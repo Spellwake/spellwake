@@ -2071,6 +2071,7 @@ impl EffectWindow {
                 self.triggers.clear_waiting_at_end_turn();
                 self.current_turn_number = 1;
                 self.cards_drawn_this_turn.clear();
+                self.extra_draws_this_turn.clear();
                 self.creatures_died_this_turn = 0.into();
                 self.token_creators_this_turn.clear();
                 self.spells_cast_by_player.clear();

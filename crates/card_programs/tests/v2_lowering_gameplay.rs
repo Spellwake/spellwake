@@ -107927,3 +107927,908 @@ fn qa_wave15_tribal_unity_prompts_creature_type_and_buffs_matching_creatures() {
         "Non-Bear Elf must remain 1/1"
     );
 }
+
+#[test]
+fn wave_b60_reed_richards_first_extra_draw_replacement() {
+    let vocab = test_vocab();
+    let reed = compile_card(
+        &vocab,
+        "Reed Richards, Smartest Man",
+        "Legendary Creature — Human",
+        Some("{2}{U}"),
+        Some(("1", "4")),
+        "Reach\nYou have no maximum hand size.\nThe first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw four cards instead.",
+    );
+    assert!(
+        reed.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                event: spellwake_engine::characteristics::ReplaceableEvent::DrawFiltered {
+                    except_first_in_draw_step: true,
+                    only_first_each_turn: true,
+                    only_on_opponent_turn: false,
+                    ..
+                },
+                ..
+            }
+        )),
+        "Reed Richards must lower FirstExtraDrawEachTurnInstead to DrawFiltered"
+    );
+
+    let draw_one = compile_card(
+        &vocab,
+        "Cantrip One",
+        "Sorcery",
+        Some("{0}"),
+        None,
+        "Draw a card.",
+    );
+    let draw_two = compile_card(
+        &vocab,
+        "Divination Test",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    // Scenario A: Turn-based draw step draws 1 (not replaced), first extra draw draws 4, second extra draw draws 1.
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: reed.clone(),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: draw_one.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: draw_one,
+        },
+    ];
+    for id in 10..25u64 {
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: island.clone(),
+        });
+    }
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        cards,
+        &[(ALICE, ManaType::Blue, 5)],
+        5,
+        Step::Upkeep,
+    );
+    assert_eq!(hand_count(&game, ALICE), 2);
+
+    // Advance to Alice's second turn (turn 3, since turn 1 skips Alice's draw step per CR 103.8a)
+    // and verify turn-based draw step draws exactly 1 card (not replaced by Reed Richards).
+    let mut safety = 0;
+    while safety < 100 {
+        if game
+            .turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+        {
+            break;
+        }
+        if let Some(d) = game.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+            safety += 1;
+            continue;
+        }
+        game = pass(&game);
+        safety += 1;
+    }
+    assert_eq!(
+        game.turn().map(|t| t.position().step),
+        Some(Step::PrecombatMain)
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        3,
+        "Turn-based draw step must draw exactly 1 card (not replaced by Reed Richards)"
+    );
+
+    // First extra draw (Draw 1): replaced by drawing 4 cards -> 3 - 1 + 4 = 6.
+    let spell1 = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell1,
+            target: None,
+            payment: CastingPayment {
+                mana: None,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        6,
+        "First extra draw of the turn must draw 4 cards instead of 1"
+    );
+
+    // Second extra draw on the same turn (Draw 1): NOT replaced -> 6 - 1 + 1 = 6.
+    let spell2 = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell2,
+            target: None,
+            payment: CastingPayment {
+                mana: None,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        6,
+        "Second extra draw of the same turn must draw only 1 card"
+    );
+
+    // Scenario B: Multi-card extra draw (Draw 2) as first extra draw draws 4 + 1 = 5 cards (CR 121.2).
+    let mut cards_b = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: reed,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: draw_two,
+        },
+    ];
+    for id in 10..25u64 {
+        cards_b.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: island.clone(),
+        });
+    }
+    let mut game_b = start_game_at(
+        Arc::clone(&vocab),
+        cards_b,
+        &[(ALICE, ManaType::Blue, 5)],
+        0,
+        Step::PrecombatMain,
+    );
+    let div_id = object(&game_b, 2).id();
+    game_b = advance(
+        &game_b,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: div_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_b = resolve_top(&game_b);
+    assert_eq!(
+        hand_count(&game_b, ALICE),
+        5,
+        "Drawing 2 cards as first extra draw must draw 4 + 1 = 5 cards per CR 121.2"
+    );
+}
+
+#[test]
+fn wave_b60_wheel_of_sun_and_moon_enchanted_player_graveyard_to_library_bottom() {
+    let vocab = test_vocab();
+    let wheel = compile_card(
+        &vocab,
+        "Wheel of Sun and Moon",
+        "Enchantment — Aura",
+        Some("{G/W}{G/W}"),
+        None,
+        "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library.",
+    );
+    assert_eq!(wheel.zone_replacements.len(), 1);
+    assert!(matches!(
+        wheel.zone_replacements[0].subject,
+        spellwake_engine::program::ZoneReplacementSubject::MatchingEnchantedPlayer { .. }
+    ));
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wheel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2), (ALICE, ManaType::Black, 6)],
+        0,
+        Step::PrecombatMain,
+    );
+
+    // Cast Wheel of Sun and Moon targeting Bob.
+    let wheel_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: wheel_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // Destroy Bob's Bear -> must go to bottom of Bob's library, NOT Bob's graveyard.
+    let bob_bear_id = object(&game, 2).id();
+    let murder1_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder1_id,
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Library(BOB),
+        "Bob's destroyed creature must be put into Bob's library instead of graveyard"
+    );
+    let bob_gy_count = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Graveyard(BOB))
+        .count();
+    assert_eq!(bob_gy_count, 0, "Bob's graveyard must remain empty");
+    let bob_lib: Vec<CardId> = game
+        .execution()
+        .window()
+        .cards()
+        .library(BOB)
+        .iter()
+        .filter_map(|&oid| game.execution().window().cards().get(oid)?.card_id())
+        .collect();
+    assert_eq!(
+        bob_lib.last().copied(),
+        Some(CardId(2)),
+        "Bob's destroyed Bear must be on the BOTTOM of Bob's library"
+    );
+
+    // Destroy Alice's Bear (Alice is NOT enchanted) -> must go to Alice's graveyard normally.
+    let alice_bear_id = object(&game, 3).id();
+    let murder2_id = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder2_id,
+            target: Some(TargetRef::Object(alice_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Unenchanted player's destroyed creature must go to graveyard normally"
+    );
+}
+
+#[test]
+fn wave_b60_wolverine_incoming_damage_heals_previous_damage() {
+    let vocab = test_vocab();
+    let wolverine = compile_card(
+        &vocab,
+        "Wolverine, Fierce Fighter",
+        "Legendary Creature — Warrior",
+        Some("{2}{R}{G}"),
+        Some(("4", "4")),
+        "Haste\nWhen Wolverine enters, he fights up to one other target creature.\nIf damage would be dealt to Wolverine, instead that damage is dealt, but all other damage already dealt to him is healed.",
+    );
+    assert!(
+        wolverine.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
+                rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                    op: spellwake_engine::characteristics::StaticDamageOp::HealPreviousDamage,
+                    ..
+                },
+                ..
+            }
+        )),
+        "Wolverine must lower DamageHealsPreviousDamage to StaticDamageOp::HealPreviousDamage"
+    );
+
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let flame_slash = compile_card(
+        &vocab,
+        "Flame Slash",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Flame Slash deals 4 damage to target creature.",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wolverine,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_slash,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5)],
+        3,
+        Step::PrecombatMain,
+    );
+
+    let wolv_id = object(&game, 1).id();
+
+    // Step 1: Deal 2 damage -> marked damage = 2, survives.
+    let shock_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(wolv_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution().battlefield_marked_damage(wolv_id),
+        Some(2.into()),
+        "Wolverine must have 2 marked damage after Shock"
+    );
+
+    // Step 2: Deal 3 damage -> previous 2 damage is healed, only 3 damage is marked -> survives!
+    let bolt_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Object(wolv_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Wolverine must survive 2 + 3 sequential damage because previous damage is healed"
+    );
+    assert_eq!(
+        game.execution().battlefield_marked_damage(wolv_id),
+        Some(3.into()),
+        "Wolverine must have exactly 3 marked damage (previous 2 healed)"
+    );
+
+    // Step 3: Deal 4 damage in a single event -> lethal -> dies!
+    let slash_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: slash_id,
+            target: Some(TargetRef::Object(wolv_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Wolverine must die to 4 damage in a single event"
+    );
+}
+
+#[test]
+fn wave_b60_masako_tapped_blockers_and_kembas_legion_dynamic_additional_blocks() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration};
+    let vocab = test_vocab();
+    let masako = compile_card(
+        &vocab,
+        "Masako the Humorless",
+        "Legendary Creature — Human Advisor",
+        Some("{2}{W}"),
+        Some(("2", "1")),
+        "Flash\nTapped creatures you control can block as though they were untapped.",
+    );
+    assert!(
+        masako.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                ..
+            }
+        )),
+        "Masako must lower CanBlockAsThoughUntapped to CombatTargetRule::CanBlockAsThoughUntapped"
+    );
+
+    let kembas_legion = compile_card(
+        &vocab,
+        "Kemba's Legion",
+        "Creature — Cat Soldier",
+        Some("{5}{W}{W}"),
+        Some(("4", "6")),
+        "Vigilance\nThis creature can block an additional creature each combat for each Equipment attached to this creature.",
+    );
+    assert!(
+        kembas_legion.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAdditionalExpr(
+                    _
+                ),
+                ..
+            }
+        )),
+        "Kemba's Legion must lower CanBlockAdditionalExpr to CombatTargetRule::CanBlockAdditionalExpr"
+    );
+
+    let llanowar = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "Haste\n{T}: Add {G}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let sword = compile_card(
+        &vocab,
+        "Short Sword",
+        "Artifact — Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {0}",
+    );
+
+    // Part A: Masako lets a tapped Llanowar Elves legally block an attacking Bear.
+    let mut game_a = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: masako,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: llanowar,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+    let attacker_id = object(&game_a, 1).id();
+    let elf_id = object(&game_a, 3).id();
+    let elf_mana_ab = game_a
+        .execution()
+        .current_characteristics(elf_id)
+        .expect("eval")
+        .expect("view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("Llanowar Elves exposes a mana ability");
+    let mut safety = 0;
+    while safety < 30 {
+        safety += 1;
+        if let Some(d) = game_a.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            game_a = reply(
+                &game_a,
+                DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                    attacker: attacker_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                }]),
+            );
+            break;
+        }
+        game_a = pass(&game_a);
+    }
+    // Pass priority from Alice to Bob so Bob can tap Llanowar Elves before DeclareBlockers.
+    game_a = pass(&game_a);
+    game_a = advance(
+        &game_a,
+        BOB,
+        GameCommand::ActivateMana {
+            source: elf_id,
+            ability: elf_mana_ab,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game_a, 3).tapped(),
+        Some(true),
+        "Elf must be tapped"
+    );
+
+    // Advance to DeclareBlockers -> Bob legally declares the tapped Elf as blocker!
+    let mut saw_blockers = false;
+    while safety < 60 {
+        safety += 1;
+        if let Some(d) = game_a.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            saw_blockers = true;
+            game_a = reply(
+                &game_a,
+                DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                    blocker: elf_id,
+                    attacker: attacker_id,
+                }]),
+            );
+            break;
+        }
+        game_a = pass(&game_a);
+    }
+    assert!(saw_blockers, "Must reach DeclareBlockers with Masako");
+    assert_eq!(
+        object(&game_a, 3).tapped(),
+        Some(true),
+        "Tapped blocker remains tapped when blocking via Masako"
+    );
+
+    // Part B: Kemba's Legion with 1 Equipment attached can block 2 attackers; without Equipment it cannot.
+    let mut game_b = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: kembas_legion,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sword,
+            },
+        ],
+        &[(BOB, ManaType::White, 3)],
+        3,
+        Step::PrecombatMain,
+    );
+    let atk1 = object(&game_b, 1).id();
+    let atk2 = object(&game_b, 2).id();
+    let legion_id = object(&game_b, 3).id();
+
+    // First, test WITHOUT Equipment attached: blocking both attackers must fail.
+    let mut game_unequipped = game_b.clone();
+    let mut s = 0;
+    while s < 30 {
+        s += 1;
+        if let Some(d) = game_unequipped.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            game_unequipped = reply(
+                &game_unequipped,
+                DecisionReply::DeclareAttackers(vec![
+                    AttackDeclaration {
+                        attacker: atk1,
+                        defender: BOB,
+                        defending_planeswalker: None,
+                    },
+                    AttackDeclaration {
+                        attacker: atk2,
+                        defender: BOB,
+                        defending_planeswalker: None,
+                    },
+                ]),
+            );
+            break;
+        }
+        game_unequipped = pass(&game_unequipped);
+    }
+    while s < 60 {
+        s += 1;
+        if let Some(d) = game_unequipped.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            let err = game_unequipped.advance(GameInput {
+                basis: game_unequipped.basis().clone(),
+                actor: BOB,
+                command: GameCommand::Reply {
+                    decision: d.id(),
+                    choice: DecisionReply::DeclareBlockers(vec![
+                        BlockDeclaration {
+                            blocker: legion_id,
+                            attacker: atk1,
+                        },
+                        BlockDeclaration {
+                            blocker: legion_id,
+                            attacker: atk2,
+                        },
+                    ]),
+                },
+            });
+            assert!(
+                err.is_err(),
+                "Kemba's Legion with 0 Equipment attached must NOT be able to block 2 attackers"
+            );
+            break;
+        }
+        game_unequipped = pass(&game_unequipped);
+    }
+
+    // Now advance to Bob's turn, equip Short Sword onto Kemba's Legion, then advance to Alice's next combat and block BOTH attackers!
+    let sword_id = object(&game_b, 4).id();
+    let equip_ab = first_activated_id(&game_b, 4);
+    let mut s2 = 0;
+    while (game_b.execution().window().active_player() != BOB
+        || game_b.turn().map(|t| t.position().step) != Some(Step::PrecombatMain))
+        && s2 < 80
+    {
+        s2 += 1;
+        if let Some(d) = game_b.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            game_b = reply(&game_b, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        game_b = pass(&game_b);
+    }
+    assert_eq!(game_b.execution().window().active_player(), BOB);
+    game_b = advance(
+        &game_b,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: sword_id,
+            ability: equip_ab,
+            target: TargetRef::Object(legion_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    game_b = resolve_top(&game_b);
+
+    // Advance to Alice's DeclareAttackers -> Alice attacks with both Bears -> Bob blocks BOTH with Kemba's Legion!
+    let mut saw_double_block = false;
+    while s2 < 160 {
+        s2 += 1;
+        if let Some(d) = game_b.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            if game_b.execution().window().active_player() == ALICE
+                && game_b.turn().map(|t| t.position().step) == Some(Step::DeclareAttackers)
+            {
+                game_b = reply(
+                    &game_b,
+                    DecisionReply::DeclareAttackers(vec![
+                        AttackDeclaration {
+                            attacker: atk1,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                        AttackDeclaration {
+                            attacker: atk2,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                    ]),
+                );
+                continue;
+            }
+            if game_b.execution().window().active_player() == ALICE
+                && game_b.turn().map(|t| t.position().step) == Some(Step::DeclareBlockers)
+            {
+                saw_double_block = true;
+                let _after_block = reply(
+                    &game_b,
+                    DecisionReply::DeclareBlockers(vec![
+                        BlockDeclaration {
+                            blocker: legion_id,
+                            attacker: atk1,
+                        },
+                        BlockDeclaration {
+                            blocker: legion_id,
+                            attacker: atk2,
+                        },
+                    ]),
+                );
+                break;
+            }
+            game_b = reply(&game_b, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        game_b = pass(&game_b);
+    }
+    assert!(
+        saw_double_block,
+        "Kemba's Legion with 1 Equipment attached must legally block 2 attackers simultaneously"
+    );
+}

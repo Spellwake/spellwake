@@ -146,6 +146,8 @@ pub enum ZoneReplacementSubject {
     DamagedBySourceThisTurn,
     /// Permanents dealt damage by a source matching `ObjectFilter` earlier this turn.
     DamagedByMatchingThisTurn(Box<super::ObjectFilter>),
+    /// Objects owned by the player enchanted by the replacement source matching `ObjectFilter` (e.g. Wheel of Sun and Moon).
+    MatchingEnchantedPlayer { filter: Box<super::ObjectFilter> },
 }
 
 /// Optional side effects applied immediately after a zone replacement commits (counters, library placement, or inline followup body).
@@ -198,7 +200,8 @@ impl ZoneReplacementAbility {
         match &self.subject {
             ZoneReplacementSubject::Matching { filter, .. }
             | ZoneReplacementSubject::MatchingNotCast { filter, .. }
-            | ZoneReplacementSubject::DamagedByMatchingThisTurn(filter) => {
+            | ZoneReplacementSubject::DamagedByMatchingThisTurn(filter)
+            | ZoneReplacementSubject::MatchingEnchantedPlayer { filter } => {
                 filter.has_target_player() || filter.uses_target_permanent()
             }
             _ => false,
@@ -211,7 +214,8 @@ pub(super) fn validate_ability(
     vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
 ) -> Result<(), DefinitionError> {
     if let ZoneReplacementSubject::Matching { filter, .. }
-    | ZoneReplacementSubject::MatchingNotCast { filter, .. } = &ability.subject
+    | ZoneReplacementSubject::MatchingNotCast { filter, .. }
+    | ZoneReplacementSubject::MatchingEnchantedPlayer { filter } = &ability.subject
     {
         filter.validate_vocabulary(vocabulary)?;
     }

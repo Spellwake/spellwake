@@ -17664,27 +17664,37 @@ fn lower_subject_rule_into_program(
             )
         }
         v2::SubjectStaticRule::CanBlockAdditionalExpr(expr) => {
-            let Some(n) = lower_value_const(expr)
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            if let Some(n) = lower_value_const(expr)
                 .and_then(|v| u8::try_from(v).ok())
                 .filter(|&v| v > 0)
-            else {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-can-block-additional-expr",
-                ));
-            };
-            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
-            let parts = (0..n)
-                .map(|_| StaticPart::BlockingRestriction(BlockingRestriction::AdditionalBlock))
-                .collect();
-            push_static_ability(
-                program,
-                StaticContinuousAbility::Battlefield {
-                    id: ctx.alloc_static_id(),
-                    selector: sel,
-                    parts: StaticParts(parts),
-                },
-                cond,
-            )
+            {
+                let parts = (0..n)
+                    .map(|_| StaticPart::BlockingRestriction(BlockingRestriction::AdditionalBlock))
+                    .collect();
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(parts),
+                    },
+                    cond,
+                )
+            } else {
+                let val_expr = lower_value_expr(expr, ctx)?;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::CombatTargetRule {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAdditionalExpr(
+                            Box::new(val_expr),
+                        ),
+                    },
+                    cond,
+                )
+            }
         }
         v2::SubjectStaticRule::LethalDamageByPower => {
             let matches_controlled_creatures = matches!(
@@ -17769,9 +17779,18 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
-        v2::SubjectStaticRule::CanBlockAsThoughUntapped => Err(LoweringError::Unsupported(
-            "v2:static-can-block-as-though-untapped",
-        )),
+        v2::SubjectStaticRule::CanBlockAsThoughUntapped => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::BoastTwicePerTurn => {
             Err(LoweringError::Unsupported("v2:static-boast-twice-per-turn"))
         }

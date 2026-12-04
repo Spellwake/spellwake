@@ -1224,11 +1224,26 @@ impl EffectWindow {
                                         .cloned()
                                         .unwrap_or_else(|| 0.into());
                                     let is_first = !draws_so_far.is_positive();
-                                    let is_first_draw_step = self.current_step
+                                    let is_first_draw_step_now = self.current_step
                                         == Some(crate::turn::Step::Draw)
                                         && is_first
                                         && self.window.active_player() == player;
-                                    if (*except_first_in_draw_step && is_first_draw_step)
+                                    if *except_first_in_draw_step && *only_first_each_turn {
+                                        let extra_so_far = self
+                                            .extra_draws_this_turn
+                                            .get(&player)
+                                            .cloned()
+                                            .unwrap_or_else(|| 0.into());
+                                        let is_first_extra = !extra_so_far.is_positive();
+                                        if !is_first_extra
+                                            || (is_first_draw_step_now && amount <= 1.into())
+                                            || (*only_on_opponent_turn
+                                                && !opponents
+                                                    .contains(&self.window.active_player()))
+                                        {
+                                            continue;
+                                        }
+                                    } else if (*except_first_in_draw_step && is_first_draw_step_now)
                                         || (*only_first_each_turn && !is_first)
                                         || (*only_on_opponent_turn
                                             && !opponents.contains(&self.window.active_player()))
@@ -1376,11 +1391,25 @@ impl EffectWindow {
                                 .cloned()
                                 .unwrap_or_else(|| 0.into());
                             let is_first = !draws_so_far.is_positive();
-                            let is_first_draw_step = self.current_step
+                            let is_first_draw_step_now = self.current_step
                                 == Some(crate::turn::Step::Draw)
                                 && is_first
                                 && self.window.active_player() == player;
-                            if (*except_first_in_draw_step && is_first_draw_step)
+                            if *except_first_in_draw_step && *only_first_each_turn {
+                                let extra_so_far = self
+                                    .extra_draws_this_turn
+                                    .get(&player)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into());
+                                let is_first_extra = !extra_so_far.is_positive();
+                                if !is_first_extra
+                                    || (is_first_draw_step_now && amount <= 1.into())
+                                    || (*only_on_opponent_turn
+                                        && !opponents.contains(&self.window.active_player()))
+                                {
+                                    continue;
+                                }
+                            } else if (*except_first_in_draw_step && is_first_draw_step_now)
                                 || (*only_first_each_turn && !is_first)
                                 || (*only_on_opponent_turn
                                     && !opponents.contains(&self.window.active_player()))
@@ -1695,6 +1724,17 @@ impl EffectWindow {
                             .into_parts();
                         (current.evaluated.clone(), state, records)
                     };
+                    let is_turn_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
+                        && self.current_step == Some(crate::turn::Step::Draw)
+                        && self.window.active_player() == player
+                        && ordinal == 1.into();
+                    if !is_turn_first_draw_step {
+                        let extra = self
+                            .extra_draws_this_turn
+                            .entry(player)
+                            .or_insert_with(|| 0.into());
+                        *extra = extra.plus(&1.into());
+                    }
                     self.cards_drawn_this_turn.insert(player, ordinal);
                     *self.triggers = state;
                     append.append(records);
