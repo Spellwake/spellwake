@@ -1193,8 +1193,15 @@ pub enum StaticRestriction {
     },
     /// Controller may activate abilities of matching creatures as though those creatures had haste (Thousand-Year Elixir, Tyvar).
     ActivateAbilitiesAsThoughHaste(Box<PermanentSelector>),
-    /// Activated abilities of matching permanents can't be activated unless they're mana abilities (Faith's Fetters, Damping Matrix).
-    PreventMatchingNonManaActivations(Box<PermanentSelector>),
+    /// Activated abilities of matching permanents (or of `players` across all zones when `players`
+    /// is `Some`) can't be activated unless they're mana abilities (or loyalty abilities when
+    /// `allow_loyalty` is true; Faith's Fetters, Damping Matrix, Overwhelming Splendor).
+    PreventMatchingNonManaActivations {
+        selector: Box<PermanentSelector>,
+        players: Option<crate::program::PlayerRelation>,
+        enchanted_player: bool,
+        allow_loyalty: bool,
+    },
     /// Cards in graveyards can't be the targets of spells or abilities (Ground Seal, Silent Gravestone).
     PreventGraveyardTargeting,
     /// Matching permanents can't be sacrificed (Hithlain Rope, Alexios, Assault Suit).
@@ -1326,9 +1333,12 @@ pub enum StaticModifierRule {
     BecomesDayIfNeither,
     ExtraEntryLoyalty,
     /// Controller may activate loyalty abilities twice per turn (all controlled planeswalkers when
-    /// `self_only` is false, or only this permanent when `self_only` is true, e.g. Urza, Planeswalker).
+    /// `self_only` is false, or only this permanent when `self_only` is true, e.g. Urza, Planeswalker),
+    /// or when `boast_selector` is `Some`, matching creatures may boast twice during each of the
+    /// source controller's turns rather than once (CR 702.142, e.g. Birgi, God of Storytelling).
     TwiceLoyaltyPerTurn {
         self_only: bool,
+        boast_selector: Option<Box<PermanentSelector>>,
     },
     AdditionalCreatureDeathTrigger,
     /// Generalized CR 603.2d trigger multiplier (Panharmonicon, Teysa, Isshin, Yarok, Roaming Throne, etc.).
@@ -1391,6 +1401,8 @@ pub enum StaticModifierRule {
         first_each_turn: bool,
         /// When true, sets the activation's mana cost to `{0}` (alternative cost of `{0}`, e.g. Bruenor Battlehammer).
         zero_cost: bool,
+        /// Signed additional loyalty delta applied to matching planeswalker loyalty abilities (CR 606.4, e.g. Carth the Lion: `+1`).
+        loyalty_delta: i8,
     },
     ThresholdDesignation(ThresholdDesignation),
     AdditionalBlockWhileMonarch,
@@ -1760,6 +1772,22 @@ pub enum CombatTargetRule {
     CanBlockAsThoughUntapped,
     /// Matching creatures may block an additional number of creatures each combat equal to the evaluated expression (CR 509.1a, e.g. Kemba's Legion).
     CanBlockAdditionalExpr(Box<crate::program::ValueExpr>),
+    /// Matching creatures can attack opponents of the source's controller (and planeswalkers those
+    /// opponents control) as though those creatures had haste (CR 508.1a / 302.6, e.g. Frenzied Saddlebrute).
+    CanAttackOpponentsAsThoughHaste,
+    /// Matching creatures can attack players (optionally only players who attacked the source's
+    /// controller during their last turn) as though those creatures didn't have defender
+    /// (CR 508.1a, e.g. Weathered Sentinels).
+    CanAttackPlayersAsThoughNoDefender { attacked_controller_last_turn: bool },
+    /// Matching creatures can block attackers matching `filter` as though the blocker had `keyword`
+    /// (CR 509.1a, e.g. Dragon Hunter blocking Dragons as though it had reach).
+    CanBlockAsThoughKeyword {
+        filter: Box<crate::program::ObjectFilter>,
+        keyword: super::KeywordAbility,
+    },
+    /// Matching creatures with negative power assign combat damage as though their power were
+    /// positive (CR 510.1a, e.g. Loot, the Anomaly).
+    AssignCombatDamageAsPositivePower,
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].
@@ -2008,7 +2036,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::PlayersCannotGainLife
                         | StaticRestriction::OthersEnterTapped(_)
                         | StaticRestriction::PreventMatchingActivations { .. }
-                        | StaticRestriction::PreventMatchingNonManaActivations(_)
+                        | StaticRestriction::PreventMatchingNonManaActivations { .. }
                         | StaticRestriction::IgnoreOpponentsHexproof { .. }
                         | StaticRestriction::ActivateAbilitiesAsThoughHaste(_)
                         | StaticRestriction::PreventGraveyardTargeting
@@ -2263,7 +2291,7 @@ impl StaticContinuousAbility {
                 StaticRestriction::OthersEnterTapped(sel)
                 | StaticRestriction::PreventControlledTransform { selector: sel, .. }
                 | StaticRestriction::PreventMatchingActivations { selector: sel, .. }
-                | StaticRestriction::PreventMatchingNonManaActivations(sel)
+                | StaticRestriction::PreventMatchingNonManaActivations { selector: sel, .. }
                 | StaticRestriction::IgnoreOpponentsHexproof { selector: sel, .. }
                 | StaticRestriction::ActivateAbilitiesAsThoughHaste(sel)
                 | StaticRestriction::CannotBeSacrificed(sel)
@@ -2883,7 +2911,9 @@ impl StaticContinuousAbility {
             }
             Self::CombatTargetRule { selector, rule, .. } => {
                 selector.validate(vocabulary)?;
-                if let CombatTargetRule::ControllerCantBeAttackedExceptBy { filter } = rule {
+                if let CombatTargetRule::ControllerCantBeAttackedExceptBy { filter }
+                | CombatTargetRule::CanBlockAsThoughKeyword { filter, .. } = rule
+                {
                     filter
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
@@ -3067,9 +3097,10 @@ impl StaticContinuousAbility {
                         delta,
                         scale,
                         zero_cost,
+                        loyalty_delta,
                         ..
                     } => {
-                        if *delta == 0 && !*zero_cost {
+                        if *delta == 0 && !*zero_cost && *loyalty_delta == 0 {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
                         match scope {
@@ -3506,7 +3537,7 @@ fn validate_static_restriction(
         StaticRestriction::OthersEnterTapped(selector)
         | StaticRestriction::PreventControlledTransform { selector, .. }
         | StaticRestriction::PreventMatchingActivations { selector, .. }
-        | StaticRestriction::PreventMatchingNonManaActivations(selector)
+        | StaticRestriction::PreventMatchingNonManaActivations { selector, .. }
         | StaticRestriction::IgnoreOpponentsHexproof { selector, .. }
         | StaticRestriction::ActivateAbilitiesAsThoughHaste(selector)
         | StaticRestriction::CannotBeSacrificed(selector)

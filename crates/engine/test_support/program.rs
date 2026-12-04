@@ -3946,7 +3946,10 @@ impl StaticAbility {
             },
             Self::TwiceLoyaltyPerTurn { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only: false },
+                rule: StaticModifierRule::TwiceLoyaltyPerTurn {
+                    self_only: false,
+                    boast_selector: None,
+                },
             },
             Self::LethalUsesPower { id } => StaticContinuousAbility::DamageRule {
                 id: StaticAbilityId(id),
@@ -10079,8 +10082,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ActivateAbilitiesAsThoughHaste(selector) => {
                     json!({"tag":"ActivateAbilitiesAsThoughHaste","id":id.0,"selector":format!("{selector:?}")})
                 }
-                StaticRestriction::PreventMatchingNonManaActivations(selector) => {
-                    json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}")})
+                StaticRestriction::PreventMatchingNonManaActivations {
+                    selector,
+                    players,
+                    enchanted_player,
+                    allow_loyalty,
+                } => {
+                    json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty})
                 }
                 StaticRestriction::PreventGraveyardTargeting => {
                     json!({"tag":"PreventGraveyardTargeting","id":id.0})
@@ -10293,6 +10301,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     except_mana,
                     first_each_turn,
                     zero_cost,
+                    loyalty_delta: _,
                 } => {
                     json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana,"first_each_turn":first_each_turn,"zero_cost":zero_cost})
                 }

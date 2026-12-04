@@ -714,6 +714,7 @@ impl EffectWindow {
                                 except_mana: false,
                                 first_each_turn,
                                 zero_cost: _,
+                                loyalty_delta: _,
                             },
                     } = ability
                     else {

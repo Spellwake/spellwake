@@ -817,6 +817,19 @@ impl EffectWindow {
                             })
                         })
                 );
+                let blocked_by_defender_target = current.get(attacker).is_some_and(|view| {
+                    view.has_keyword(KeywordAbility::Defender)
+                        && !view.blocking_restrictions.contains(
+                            &crate::characteristics::BlockingRestriction::CanAttackAsThoughNoDefender,
+                        )
+                }) && !self.can_attack_target_as_though_no_defender(current, attacker, target);
+                let blocked_by_summoning_sickness_target =
+                    self.window.cards().get(attacker).is_some_and(|card| {
+                        card.has_continuous_control_since_turn_start() != Some(true)
+                    }) && !current
+                        .get(attacker)
+                        .is_some_and(|view| view.has_keyword(KeywordAbility::Haste))
+                        && !self.can_attack_target_as_though_haste(current, attacker, target);
                 if vow_protects_defender
                     || target_cannot_be_attacked
                     || missing_required_defender_permanent
@@ -826,6 +839,8 @@ impl EffectWindow {
                     || (flying && protected_from_flying.contains(&defending_player))
                     || protected_from_enchanted.contains(&(attacker, defending_player))
                     || blocked_by_temp_rule
+                    || blocked_by_defender_target
+                    || blocked_by_summoning_sickness_target
                 {
                     frame.forbid_defender(attacker, target);
                     continue;

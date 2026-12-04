@@ -380,6 +380,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) attacked_planeswalker_controller_this_turn: BTreeSet<(SeatId, SeatId)>,
     /// `(attacker_seat, defender_seat)` pairs rotated from `attacked_player_this_turn` at turn start.
     pub(crate) attacked_player_last_turn: BTreeSet<(SeatId, SeatId)>,
+    /// For each player `attacker_seat`, the set of players they attacked during `attacker_seat`'s
+    /// most recently completed turn (persists across intervening opponents' turns in multiplayer).
+    pub(crate) attacked_player_during_own_last_turn: BTreeMap<SeatId, BTreeSet<SeatId>>,
     /// Seats dealt noncombat damage during the previous turn (rotated from `players_dealt_noncombat_damage_this_turn`).
     pub(crate) dealt_noncombat_damage_last_turn: BTreeSet<SeatId>,
     /// Seats that had zero cards in hand as the current turn began.
@@ -742,6 +745,7 @@ impl Default for CharacteristicState {
             attacked_player_this_turn: BTreeSet::new(),
             attacked_planeswalker_controller_this_turn: BTreeSet::new(),
             attacked_player_last_turn: BTreeSet::new(),
+            attacked_player_during_own_last_turn: BTreeMap::new(),
             dealt_noncombat_damage_last_turn: BTreeSet::new(),
             empty_hand_at_turn_start: BTreeSet::new(),
             spells_cast_this_game: 0,
@@ -1805,6 +1809,13 @@ impl CharacteristicState {
         if let Some(prev_active) = self.active_player_seat {
             self.players_dealt_combat_damage_since_last_turn
                 .remove(&prev_active);
+            let players_attacked_by_prev: BTreeSet<SeatId> = self
+                .attacked_player_this_turn
+                .iter()
+                .filter_map(|&(atk, def)| (atk == prev_active).then_some(def))
+                .collect();
+            self.attacked_player_during_own_last_turn
+                .insert(prev_active, players_attacked_by_prev);
         }
         self.current_turn_number = turn.max(1);
         self.active_player_seat = Some(active);

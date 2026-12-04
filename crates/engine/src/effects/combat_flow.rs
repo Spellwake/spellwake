@@ -377,6 +377,11 @@ impl EffectWindow {
                             && (!current.has_keyword(KeywordAbility::Defender)
                                 || current.blocking_restrictions.contains(
                                     &crate::characteristics::BlockingRestriction::CanAttackAsThoughNoDefender,
+                                )
+                                || self.can_attack_any_target_as_though_no_defender(
+                                    &evaluated,
+                                    actor,
+                                    card.id(),
                                 ))
                             && self.blessing_allows_combat(current, actor)
                             && self.soulbond_allows_combat(current, &evaluated)
@@ -387,7 +392,12 @@ impl EffectWindow {
                                 &crate::characteristics::BlockingRestriction::CannotAttack,
                             )
                             && (card.has_continuous_control_since_turn_start() == Some(true)
-                                || current.has_keyword(KeywordAbility::Haste))
+                                || current.has_keyword(KeywordAbility::Haste)
+                                || self.can_attack_any_target_as_though_haste(
+                                    &evaluated,
+                                    actor,
+                                    card.id(),
+                                ))
                     })
             })
             .map(GameObject::id)
@@ -1824,6 +1834,174 @@ impl EffectWindow {
             (),
             RulesJournal::default(),
         ))
+    }
+}
+
+impl EffectWindow {
+    /// Whether `attacker` may attack `target` as though it had haste via a static
+    /// `CombatTargetRule::CanAttackOpponentsAsThoughHaste` rule (CR 508.1a / 302.6).
+    pub(super) fn can_attack_target_as_though_haste(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker: ObjectId,
+        target: TargetRef,
+    ) -> bool {
+        let target_controller = match target {
+            TargetRef::Player(player) => player,
+            TargetRef::Object(obj) => {
+                let Some(view) = evaluated.get(obj) else {
+                    return false;
+                };
+                if !view.has_type(CardType::Planeswalker) {
+                    return false;
+                }
+                let Some(ctrl) = view.controller else {
+                    return false;
+                };
+                ctrl
+            }
+            TargetRef::Stack(_) => return false,
+        };
+        let rule_allows = |rule_obj: ObjectId,
+                           rule_ctrl: SeatId,
+                           sel: &crate::characteristics::PermanentSelector|
+         -> bool {
+            self.opponents_of(rule_ctrl)
+                .is_ok_and(|opps| opps.contains(&target_controller))
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    rule_obj,
+                    rule_ctrl,
+                    sel,
+                    attacker,
+                    &self.name_rules,
+                )
+        };
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller.is_some_and(|ctrl| {
+                    perm.active_battlefield_rules().any(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                selector,
+                                rule: crate::characteristics::CombatTargetRule::CanAttackOpponentsAsThoughHaste,
+                                ..
+                            } if rule_allows(perm.object, ctrl, selector)
+                        )
+                    })
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            matches!(
+                self.active_temporary_static(active, evaluated),
+                Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::CanAttackOpponentsAsThoughHaste,
+                    ..
+                }) if rule_allows(
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                )
+            )
+        })
+    }
+
+    /// Whether `attacker` with defender may attack `target` as though it didn't have defender
+    /// via a static `CombatTargetRule::CanAttackPlayersAsThoughNoDefender` rule (CR 508.1a).
+    pub(super) fn can_attack_target_as_though_no_defender(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker: ObjectId,
+        target: TargetRef,
+    ) -> bool {
+        let TargetRef::Player(defender) = target else {
+            return false;
+        };
+        let rule_allows = |rule_obj: ObjectId,
+                           rule_ctrl: SeatId,
+                           sel: &crate::characteristics::PermanentSelector,
+                           attacked_controller_last_turn: bool|
+         -> bool {
+            let defender_ok = !attacked_controller_last_turn
+                || self
+                    .characteristics
+                    .attacked_player_during_own_last_turn
+                    .get(&defender)
+                    .is_some_and(|attacked| attacked.contains(&rule_ctrl));
+            defender_ok
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    rule_obj,
+                    rule_ctrl,
+                    sel,
+                    attacker,
+                    &self.name_rules,
+                )
+        };
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller.is_some_and(|ctrl| {
+                    perm.active_battlefield_rules().any(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                selector,
+                                rule: crate::characteristics::CombatTargetRule::CanAttackPlayersAsThoughNoDefender {
+                                    attacked_controller_last_turn,
+                                },
+                                ..
+                            } if rule_allows(perm.object, ctrl, selector, *attacked_controller_last_turn)
+                        )
+                    })
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            matches!(
+                self.active_temporary_static(active, evaluated),
+                Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::CanAttackPlayersAsThoughNoDefender {
+                        attacked_controller_last_turn,
+                    },
+                    ..
+                }) if rule_allows(
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    *attacked_controller_last_turn,
+                )
+            )
+        })
+    }
+
+    fn can_attack_any_target_as_though_haste(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+        attacker: ObjectId,
+    ) -> bool {
+        let Ok(destinations) = self.attack_destinations(actor, evaluated) else {
+            return false;
+        };
+        destinations
+            .keys()
+            .any(|&target| self.can_attack_target_as_though_haste(evaluated, attacker, target))
+    }
+
+    fn can_attack_any_target_as_though_no_defender(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+        attacker: ObjectId,
+    ) -> bool {
+        let Ok(destinations) = self.attack_destinations(actor, evaluated) else {
+            return false;
+        };
+        destinations.keys().any(|&target| {
+            self.can_attack_target_as_though_no_defender(evaluated, attacker, target)
+        })
     }
 }
 
