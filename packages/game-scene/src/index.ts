@@ -117,7 +117,9 @@ export {
 } from "./harness";
 
 export {
+  PATREON_SLEEVE_CONFIGS,
   PREMIUM_SLEEVE_CONFIGS,
+  isPatreonTierSlug,
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
   type CardBack3DStyle,
@@ -125,6 +127,8 @@ export {
   type CosmeticSleeve3DSpec,
   type MountCosmeticSleeve3DOptions,
   type PaintCosmeticSleeve2DOptions,
+  type PatreonSleeveMaterialConfig,
+  type PatreonTierSlug,
   type PremiumSleeveSlug,
   type Sleeve3DCameraPreset,
   type Sleeve3DFinishKind,

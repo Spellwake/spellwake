@@ -48,13 +48,16 @@ export const CLASSIC_SOLID_SPECS: readonly CosmeticSleeve3DSpec[] =
   ]);
 
 /**
- * Canonical 43-item locked 3D sleeve and card back catalog:
+ * Canonical 43-item locked 3D store/default sleeve and card back catalog:
  * - 4 Free Default Sleeves (Spellwake Midnight Matte/Gloss, Obsidian Charcoal Matte/Gloss)
  * - 2 Free Default Card Backs (Spellwake Midnight Back, Classic Magic Back)
  * - 1 Promoted Store Card Back ($1.99 Spellwake Gilded Obsidian Back, 2K-baked PBR + fxMode 7)
  * - 24 Classic Solid Color Sleeves ($0.49 each: 12 colors x Matte & Gloss)
  * - 6 Specialty Store Sleeves ($1.49 to $3.49: 5 upgraded PBR sleeves + Clear Rigid Toploader)
  * - 6 Premium Collector Store Sleeves ($3.99 to $4.99: museum-grade sculpted PBR + live shaders)
+ *
+ * The 10 Patreon Exclusive sleeves and card backs live in `PATREON_SLEEVE_AND_BACK_SPECS`
+ * below so they resolve cleanly via `resolveSleeve3DSpec` without appearing as paid store items.
  */
 export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   // ---- 4 FREE DEFAULT SLEEVES + 2 FREE DEFAULT CARD BACKS ----
@@ -263,8 +266,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Initiate Compass Matte Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier I",
-    finishKind: "solid-color-matte",
-    solidHex: 0x1d2742,
+    finishKind: "patreon-procedural",
+    patreonTier: "patreon-01-initiate",
     notes:
       "Dusk-indigo micro-pebbled matte sleeve with parchment interior lip and debossed compass crest (Patreon Tier I).",
   },
@@ -274,7 +277,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     category: "Patreon Card Back",
     price: "Patreon Tier I",
     finishKind: "bare-card",
-    defaultBackStyle: "spellwake-midnight-default",
+    patreonTier: "patreon-01-initiate",
+    defaultBackStyle: "patreon-01-initiate",
     notes:
       "Blind-tooled dusk leatherette card back with brass astrolabe rules and glowing amber spark (Patreon Tier I).",
   },
@@ -283,8 +287,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Adept Moonlit Rune Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier II",
-    finishKind: "solid-color-matte",
-    solidHex: 0x174152,
+    finishKind: "patreon-procedural",
+    patreonTier: "patreon-02-adept",
     notes:
       "Twilight-teal dual-matte sleeve with brushed-silver collar and etched silver rune circles (Patreon Tier II).",
   },
@@ -294,7 +298,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     category: "Patreon Card Back",
     price: "Patreon Tier II",
     finishKind: "bare-card",
-    defaultBackStyle: "spellwake-midnight-default",
+    patreonTier: "patreon-02-adept",
+    defaultBackStyle: "patreon-02-adept",
     notes:
       "Silver-edged rune-grimoire card back with lunation arcs and adularescent Moonstone cabochon (Patreon Tier II).",
   },
@@ -303,8 +308,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Mage Stormglass Foil Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier III",
-    finishKind: "solid-color-gloss",
-    solidHex: 0x132b62,
+    finishKind: "patreon-procedural",
+    patreonTier: "patreon-03-mage",
     notes:
       "Midnight-cobalt satin-gloss sleeve with selective antique-brass and cyan-violet lightning foil (Patreon Tier III).",
   },
@@ -314,7 +319,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     category: "Patreon Card Back",
     price: "Patreon Tier III",
     finishKind: "bare-card",
-    defaultBackStyle: "spellwake-gilded-store",
+    patreonTier: "patreon-03-mage",
+    defaultBackStyle: "patreon-03-mage",
     notes:
       "Indigo-obsidian bookbinding card back with inlaid brass clasps and stormglass diffraction oval (Patreon Tier III).",
   },
@@ -323,9 +329,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Archmage Astral Astrolabe Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier IV",
-    finishKind: "premium-pbr",
-    premiumSlug: "celestial_astrolabe",
-    solidHex: 0x1e1338,
+    finishKind: "patreon-procedural",
+    patreonTier: "patreon-04-archmage",
     notes:
       "Obsidian-amethyst velvet-matte sleeve with prismatic foil-stamped planetary orbits and star glints (Patreon Tier IV).",
   },
@@ -335,7 +340,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     category: "Patreon Card Back",
     price: "Patreon Tier IV",
     finishKind: "bare-card",
-    defaultBackStyle: "spellwake-gilded-store",
+    patreonTier: "patreon-04-archmage",
+    defaultBackStyle: "patreon-04-archmage",
     notes:
       "Royal obsidian-amethyst card back with brushed platinum frame and iridescent 8-point star compass (Patreon Tier IV).",
   },
@@ -344,9 +350,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Benefactor Eternal Forge Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier V",
-    finishKind: "premium-pbr",
-    premiumSlug: "blood_ruby_lacquer",
-    solidHex: 0x3b0816,
+    finishKind: "patreon-procedural",
+    patreonTier: "patreon-05-benefactor",
     notes:
       "Crushed burgundy-obsidian velvet sleeve with embossed 24k gold sovereign crown and sunburst (Patreon Tier V).",
   },
@@ -356,7 +361,8 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     category: "Patreon Card Back",
     price: "Patreon Tier V",
     finishKind: "bare-card",
-    defaultBackStyle: "spellwake-gilded-store",
+    patreonTier: "patreon-05-benefactor",
+    defaultBackStyle: "patreon-05-benefactor",
     notes:
       "Gilt-beveled heirloom card back with twin sovereign crowns, ruby corner studs, and ruby diamond (Patreon Tier V).",
   },
@@ -412,11 +418,14 @@ export function resolveSleeve3DSpec(
   return null;
 }
 
-/** Shop catalog items generated directly from the 43 locked 3D sleeve and card back specs. */
+/** Shop catalog items generated directly from the 53 locked 3D sleeve and card back specs. */
 export const LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS: readonly ShopItem[] =
   LOCKED_SLEEVE_AND_BACK_SPECS.map((spec): ShopItem => {
     const isBack = spec.finishKind === "bare-card";
     const isFree = spec.price === "Free";
+    const isPatreon =
+      spec.category === "Patreon Sleeve" ||
+      spec.category === "Patreon Card Back";
     return {
       id: spec.id,
       name: spec.name,
@@ -424,12 +433,14 @@ export const LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS: readonly ShopItem[] =
       subtitle: spec.notes,
       badge: isFree
         ? "Free Default"
-        : spec.category === "Classic Color Sleeve"
-          ? "Classic Colors"
-          : "Store",
+        : isPatreon
+          ? spec.price
+          : spec.category === "Classic Color Sleeve"
+            ? "Classic Colors"
+            : "Store",
       look: { sleeve3d: { id: spec.id } },
       isOwned: isFree,
-      isSold: !isFree,
-      price: isFree ? null : spec.price,
+      isSold: !isFree && !isPatreon,
+      price: isFree || isPatreon ? null : spec.price,
     };
   });

@@ -17,8 +17,18 @@ import {
   type PlaymatEffectSelection,
 } from "./playmat-effects";
 
-export type PlaymatGroup = "brand" | "material" | "art";
+export type PlaymatGroup = "brand" | "material" | "art" | "patreon" | "store";
 export type PlaymatRarity = "common" | "uncommon" | "rare" | "mythic";
+export type PlaymatPriceLabel =
+  | "$0.99"
+  | "$1.99"
+  | "$2.99"
+  | "$3.99"
+  | "Patreon Tier I"
+  | "Patreon Tier II"
+  | "Patreon Tier III"
+  | "Patreon Tier IV"
+  | "Patreon Tier V";
 
 export type ThreadPalette = {
   readonly base: readonly [number, number, number];
@@ -54,8 +64,8 @@ export type PlaymatSpec = {
   readonly group: PlaymatGroup;
   readonly subtitle: string;
   readonly description: string;
-  readonly priceCents: 99 | 199 | 299 | 399;
-  readonly priceLabel: "$0.99" | "$1.99" | "$2.99" | "$3.99";
+  readonly priceCents: 99 | 199 | 299 | 399 | null;
+  readonly priceLabel: PlaymatPriceLabel;
   readonly rarity: PlaymatRarity;
   readonly edge: PlaymatEdgeStyle;
   /** Relative path under the app base URL for raster art playmats (`playmats/<slug>.jpg`). */
@@ -776,13 +786,6 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
   ),
 ];
 
-/** Complete ordered roster of all 53 approved store playmats (none free by default). */
-export const ALL_PLAYMATS: readonly PlaymatSpec[] = [
-  ...ART_PLAYMATS,
-  ...BRAND_PLAYMATS,
-  ...MATERIAL_PLAYMATS,
-];
-
 /** 5 Patreon Exclusive supporter-tier playmats (unlocked via app.tier_cosmetic, never sold in store). */
 export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   {
@@ -791,14 +794,21 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
     previewId: "preview-playmat-patreon-01-initiate",
     assetRef: "patreon-01-initiate-playmat",
     name: "Initiate Apprentice Playmat",
-    group: "brand",
-    subtitle: "Patreon Tier I · Compass Cartography & Antique-Brass Overlock",
+    group: "patreon",
+    subtitle:
+      "Stitched dusk-indigo neoprene playmat with compass cartography and antique-brass overlock",
     description:
-      "Stitched dusk-indigo neoprene playmat with compass cartography and antique-brass overlock. Patreon Tier I exclusive.",
-    priceCents: 199,
-    priceLabel: "$1.99",
+      "Patreon Tier I Initiate exclusive stitched dusk-indigo neoprene playmat with compass cartography and antique-brass overlock.",
+    priceCents: null,
+    priceLabel: "Patreon Tier I",
     rarity: "uncommon",
-    edge: PLAYMAT_EDGES.gold,
+    edge: customMerrowed(
+      "antique-brass",
+      "Antique-brass merrowed stitch",
+      [183, 145, 86],
+      48,
+      52,
+    ),
   },
   {
     slug: "patreon-02-adept-playmat",
@@ -806,14 +816,21 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
     previewId: "preview-playmat-patreon-02-adept",
     assetRef: "patreon-02-adept-playmat",
     name: "Adept Lunar Astrolabe Playmat",
-    group: "brand",
-    subtitle: "Patreon Tier II · Twilight-Teal & Sterling-Silver Whipstitch",
+    group: "patreon",
+    subtitle:
+      "Sterling-silver whipstitched twilight-teal neoprene playmat with 24 geometric runes",
     description:
-      "Sterling-silver whipstitched twilight-teal neoprene playmat with 24 geometric runes. Patreon Tier II exclusive.",
-    priceCents: 299,
-    priceLabel: "$2.99",
+      "Patreon Tier II Adept exclusive sterling-silver whipstitched twilight-teal neoprene playmat with 24 geometric runes.",
+    priceCents: null,
+    priceLabel: "Patreon Tier II",
     rarity: "rare",
-    edge: PLAYMAT_EDGES.light,
+    edge: customMerrowed(
+      "sterling-silver",
+      "Sterling-silver merrowed stitch",
+      [198, 212, 222],
+      46,
+      56,
+    ),
   },
   {
     slug: "patreon-03-mage-playmat",
@@ -821,12 +838,13 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
     previewId: "preview-playmat-patreon-03-mage",
     assetRef: "patreon-03-mage-playmat",
     name: "Mage Spellweaver Playmat",
-    group: "brand",
-    subtitle: "Patreon Tier III · Stormglass Neoprene & Antique-Gold Overlock",
+    group: "patreon",
+    subtitle:
+      "Antique-gold overlock stitched stormglass neoprene playmat with woven metallic spell circles",
     description:
-      "Antique-gold overlock stitched stormglass neoprene playmat with woven metallic spell circles. Patreon Tier III exclusive.",
-    priceCents: 299,
-    priceLabel: "$2.99",
+      "Patreon Tier III Mage exclusive antique-gold overlock stitched stormglass neoprene playmat with woven metallic spell circles.",
+    priceCents: null,
+    priceLabel: "Patreon Tier III",
     rarity: "rare",
     edge: PLAYMAT_EDGES.gold,
   },
@@ -836,14 +854,21 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
     previewId: "preview-playmat-patreon-04-archmage",
     assetRef: "patreon-04-archmage-playmat",
     name: "Archmage Celestial Star-Chart Playmat",
-    group: "brand",
-    subtitle: "Patreon Tier IV · Obsidian-Amethyst & Champagne-Gold Stitch",
+    group: "patreon",
+    subtitle:
+      "Double-stitched champagne-gold neoprene playmat with metallic platinum and gold star meridians",
     description:
-      "Double-stitched champagne-gold neoprene playmat with metallic platinum and gold star meridians. Patreon Tier IV exclusive.",
-    priceCents: 399,
-    priceLabel: "$3.99",
+      "Patreon Tier IV Archmage exclusive double-stitched champagne-gold neoprene playmat with metallic platinum and gold star meridians.",
+    priceCents: null,
+    priceLabel: "Patreon Tier IV",
     rarity: "mythic",
-    edge: PLAYMAT_EDGES.gold,
+    edge: customMerrowed(
+      "champagne-gold",
+      "Champagne-gold merrowed stitch",
+      [218, 194, 134],
+      42,
+      54,
+    ),
   },
   {
     slug: "patreon-05-benefactor-playmat",
@@ -851,10 +876,53 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
     previewId: "preview-playmat-patreon-05-benefactor",
     assetRef: "patreon-05-benefactor-playmat",
     name: "Benefactor Sovereign Velvet Playmat",
-    group: "brand",
-    subtitle: "Patreon Tier V · Burgundy-Obsidian Velvet & 24k Gold Stitch",
+    group: "patreon",
+    subtitle:
+      "Braided 24k gold stitched burgundy-obsidian velvet neoprene playmat with sovereign crown watermark",
     description:
-      "Braided 24k gold stitched burgundy-obsidian velvet neoprene playmat with sovereign crown watermark. Patreon Tier V exclusive.",
+      "Patreon Tier V Benefactor exclusive braided 24k gold stitched burgundy-obsidian velvet neoprene playmat with sovereign crown watermark.",
+    priceCents: null,
+    priceLabel: "Patreon Tier V",
+    rarity: "mythic",
+    edge: PLAYMAT_EDGES.gold,
+  },
+];
+
+/** 2 Featured Store collector playmats ($2.99 to $3.99). */
+export const FEATURED_STORE_PLAYMATS: readonly PlaymatSpec[] = [
+  {
+    slug: "store-playmat-moonlit-atelier-playmat",
+    canonicalId: makeUuid(59),
+    previewId: "preview-playmat-store-playmat-moonlit-atelier-playmat",
+    assetRef: "playmat:store:moonlit-atelier-playmat",
+    name: "Moonlit Atelier Playmat",
+    group: "store",
+    subtitle:
+      "Stitched nocturnal indigo neoprene playmat with ivory observatory compass arcs",
+    description:
+      "Stitched nocturnal indigo neoprene playmat with ivory observatory compass arcs and warm ivory overlock.",
+    priceCents: 299,
+    priceLabel: "$2.99",
+    rarity: "rare",
+    edge: customMerrowed(
+      "atelier-ivory",
+      "Warm ivory merrowed stitch",
+      [212, 200, 178],
+      40,
+      56,
+    ),
+  },
+  {
+    slug: "store-playmat-obsidian-gold-filigree-mat",
+    canonicalId: makeUuid(60),
+    previewId: "preview-playmat-store-playmat-obsidian-gold-filigree-mat",
+    assetRef: "playmat:store:obsidian-gold-filigree-mat",
+    name: "Obsidian Gold Filigree Playmat",
+    group: "store",
+    subtitle:
+      "Velvet-obsidian neoprene playmat with burnished gold sanctuary arch filigree and gold overlock",
+    description:
+      "Velvet-obsidian neoprene playmat with burnished gold sanctuary arch filigree and gold overlock.",
     priceCents: 399,
     priceLabel: "$3.99",
     rarity: "mythic",
@@ -862,12 +930,24 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   },
 ];
 
+/** Complete ordered roster of all 60 approved playmats (53 store + 5 Patreon + 2 featured store). */
+export const ALL_PLAYMATS: readonly PlaymatSpec[] = [
+  ...ART_PLAYMATS,
+  ...BRAND_PLAYMATS,
+  ...MATERIAL_PLAYMATS,
+  ...PATREON_PLAYMATS,
+  ...FEATURED_STORE_PLAYMATS,
+];
+
 const PLAYMAT_LOOKUP = new Map<string, PlaymatSpec>();
-for (const mat of [...ALL_PLAYMATS, ...PATREON_PLAYMATS]) {
+for (const mat of ALL_PLAYMATS) {
   PLAYMAT_LOOKUP.set(mat.slug, mat);
   PLAYMAT_LOOKUP.set(mat.canonicalId, mat);
   PLAYMAT_LOOKUP.set(mat.previewId, mat);
   PLAYMAT_LOOKUP.set(mat.assetRef, mat);
+  if (mat.slug.startsWith("store-playmat-")) {
+    PLAYMAT_LOOKUP.set(mat.slug.slice("store-playmat-".length), mat);
+  }
 }
 
 /** Resolve any canonical UUID, preview ID, asset ref, or slug to a known playmat spec. */
@@ -2181,6 +2261,362 @@ export function paintMaterialPlaymat(
   }
 }
 
+function drawPlaymatStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  points: number,
+  outerR: number,
+  innerR: number,
+  rot = -Math.PI / 2,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i += 1) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = rot + (i * Math.PI) / points;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawPlaymatCorners(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  inset: number,
+  len: number,
+): void {
+  const pts: readonly [number, number, number, number][] = [
+    [inset, inset, 1, 1],
+    [w - inset, inset, -1, 1],
+    [inset, h - inset, 1, -1],
+    [w - inset, h - inset, -1, -1],
+  ];
+  for (const [x, y, sx, sy] of pts) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + sy * len);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + sx * len, y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x + sx * (len * 0.25), y + sy * (len * 0.25));
+    ctx.lineTo(x + sx * (len * 0.6), y + sy * (len * 0.25));
+    ctx.moveTo(x + sx * (len * 0.25), y + sy * (len * 0.25));
+    ctx.lineTo(x + sx * (len * 0.25), y + sy * (len * 0.6));
+    ctx.stroke();
+  }
+}
+
+function paintCollectorPlaymat(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  slug: string,
+): boolean {
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const u = Math.min(w, h);
+  const padX = w * 0.048;
+  const padY = h * 0.068;
+
+  ctx.save();
+  switch (slug) {
+    case "patreon-01-initiate-playmat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.08, cx, cy, w * 0.65);
+      bg.addColorStop(0, "#232c40");
+      bg.addColorStop(0.62, "#171d2c");
+      bg.addColorStop(1, "#0d111c");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(196, 158, 96, 0.56)";
+      ctx.lineWidth = Math.max(1.4, u * 0.004);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      ctx.strokeStyle = "rgba(223, 211, 189, 0.28)";
+      ctx.lineWidth = Math.max(1, u * 0.0022);
+      ctx.strokeRect(padX + u * 0.02, padY + u * 0.02, w - (padX + u * 0.02) * 2, h - (padY + u * 0.02) * 2);
+
+      ctx.strokeStyle = "rgba(217, 183, 120, 0.62)";
+      ctx.lineWidth = Math.max(1.5, u * 0.0042);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.02, u * 0.14);
+
+      // Subtle compass cartography rings & rhumb lines
+      ctx.strokeStyle = "rgba(217, 183, 120, 0.34)";
+      for (const r of [0.38, 0.31, 0.19]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, u * r, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1, u * (r === 0.38 ? 0.0036 : 0.0022));
+        ctx.stroke();
+      }
+      for (let i = 0; i < 16; i += 1) {
+        const a = (i * Math.PI * 2) / 16;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * u * 0.19, cy + Math.sin(a) * u * 0.19);
+        ctx.lineTo(cx + Math.cos(a) * u * 0.38, cy + Math.sin(a) * u * 0.38);
+        ctx.stroke();
+      }
+      drawPlaymatStar(ctx, cx, cy, 4, u * 0.24, u * 0.04, -Math.PI / 2);
+      ctx.fillStyle = "rgba(217, 183, 120, 0.42)";
+      ctx.fill();
+      drawPlaymatStar(ctx, cx, cy, 4, u * 0.065, u * 0.028, -Math.PI / 2);
+      ctx.fillStyle = "rgba(244, 178, 82, 0.85)";
+      ctx.fill();
+      break;
+    }
+    case "patreon-02-adept-playmat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.06, cx, cy, w * 0.66);
+      bg.addColorStop(0, "#193c4a");
+      bg.addColorStop(0.58, "#0e2430");
+      bg.addColorStop(1, "#071218");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(214, 226, 236, 0.56)";
+      ctx.lineWidth = Math.max(1.4, u * 0.004);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.02, u * 0.14);
+
+      for (const r of [0.4, 0.33, 0.24]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, u * r, 0, Math.PI * 2);
+        ctx.strokeStyle = r === 0.33 ? "rgba(142, 216, 220, 0.44)" : "rgba(214, 226, 236, 0.42)";
+        ctx.lineWidth = Math.max(1, u * 0.003);
+        ctx.stroke();
+      }
+      // 24 geometric rune ticks around lunar astrolabe ring
+      ctx.strokeStyle = "rgba(220, 232, 240, 0.66)";
+      ctx.lineWidth = Math.max(1.1, u * 0.003);
+      for (let i = 0; i < 24; i += 1) {
+        const a = (i * Math.PI * 2) / 24;
+        const rx = cx + Math.cos(a) * u * 0.365;
+        const ry = cy + Math.sin(a) * u * 0.365;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(a + Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, -u * 0.018);
+        ctx.lineTo(0, u * 0.018);
+        ctx.moveTo(-u * 0.012, -u * 0.005);
+        ctx.lineTo(u * 0.012, u * 0.009);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Flanking moon phase arcs
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(cx + side * w * 0.29, cy, u * 0.12, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(142, 216, 220, 0.32)";
+        ctx.lineWidth = Math.max(1, u * 0.0026);
+        ctx.stroke();
+      }
+      drawPlaymatStar(ctx, cx, cy, 6, u * 0.11, u * 0.062);
+      ctx.fillStyle = "rgba(122, 208, 240, 0.5)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(232, 242, 248, 0.72)";
+      ctx.stroke();
+      break;
+    }
+    case "patreon-03-mage-playmat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.06, cx, cy, w * 0.66);
+      bg.addColorStop(0, "#1c2d5c");
+      bg.addColorStop(0.56, "#101a38");
+      bg.addColorStop(1, "#070b1a");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(228, 190, 112, 0.6)";
+      ctx.lineWidth = Math.max(1.5, u * 0.0042);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.02, u * 0.14);
+
+      for (const r of [0.4, 0.31, 0.18]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, u * r, 0, Math.PI * 2);
+        ctx.strokeStyle = r === 0.31 ? "rgba(122, 210, 255, 0.45)" : "rgba(228, 190, 112, 0.5)";
+        ctx.lineWidth = Math.max(1.1, u * 0.0032);
+        ctx.stroke();
+      }
+      for (const rot of [0, Math.PI / 6]) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i += 1) {
+          const a = rot + (i * Math.PI) / 3;
+          const x = cx + Math.cos(a) * u * 0.39;
+          const y = cy + Math.sin(a) * u * 0.39;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = rot === 0 ? "rgba(228, 190, 112, 0.52)" : "rgba(122, 210, 255, 0.42)";
+        ctx.lineWidth = Math.max(1.1, u * 0.003);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "patreon-04-archmage-playmat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.05, cx, cy, w * 0.68);
+      bg.addColorStop(0, "#261948");
+      bg.addColorStop(0.56, "#140d28");
+      bg.addColorStop(1, "#080512");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(227, 231, 245, 0.54)";
+      ctx.lineWidth = Math.max(1.4, u * 0.004);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      ctx.strokeStyle = "rgba(236, 208, 140, 0.44)";
+      ctx.lineWidth = Math.max(1, u * 0.0024);
+      ctx.strokeRect(padX + u * 0.022, padY + u * 0.022, w - (padX + u * 0.022) * 2, h - (padY + u * 0.022) * 2);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.022, u * 0.14);
+
+      // Celestial ecliptic meridian & tilted orbits
+      for (const [rx, ry, rot, col] of [
+        [0.42, 0.42, 0, "rgba(227, 231, 245, 0.42)"],
+        [0.62, 0.22, 0.16, "rgba(236, 208, 140, 0.44)"],
+        [0.62, 0.22, -0.16, "rgba(227, 231, 245, 0.34)"],
+      ] as const) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, u * rx, u * ry, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(1.1, u * 0.003);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawPlaymatStar(ctx, cx, cy, 8, u * 0.24, u * 0.06, -Math.PI / 2);
+      ctx.fillStyle = "rgba(236, 208, 140, 0.5)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(227, 231, 245, 0.65)";
+      ctx.stroke();
+      break;
+    }
+    case "patreon-05-benefactor-playmat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.06, cx, cy, w * 0.68);
+      bg.addColorStop(0, "#3a0e1d");
+      bg.addColorStop(0.55, "#1f060f");
+      bg.addColorStop(1, "#0d0206");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(242, 201, 108, 0.68)";
+      ctx.lineWidth = Math.max(1.8, u * 0.0048);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      ctx.strokeStyle = "rgba(255, 231, 168, 0.42)";
+      ctx.lineWidth = Math.max(1, u * 0.0024);
+      ctx.strokeRect(padX + u * 0.024, padY + u * 0.024, w - (padX + u * 0.024) * 2, h - (padY + u * 0.024) * 2);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.024, u * 0.15);
+
+      // 24-ray radiant solar watermark
+      ctx.strokeStyle = "rgba(242, 201, 108, 0.32)";
+      for (let i = 0; i < 24; i += 1) {
+        const a = (i * Math.PI * 2) / 24;
+        const len = i % 2 === 0 ? u * 0.39 : u * 0.27;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * u * 0.11, cy + Math.sin(a) * u * 0.11);
+        ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+        ctx.lineWidth = Math.max(1, u * (i % 2 === 0 ? 0.0036 : 0.0022));
+        ctx.stroke();
+      }
+      // Sovereign crown silhouette watermark
+      ctx.save();
+      ctx.translate(cx, cy - u * 0.02);
+      ctx.scale(u * 0.0028, u * 0.0028);
+      ctx.beginPath();
+      ctx.moveTo(-54, 24);
+      ctx.lineTo(-64, -18);
+      ctx.lineTo(-30, 4);
+      ctx.lineTo(-16, -34);
+      ctx.lineTo(0, -6);
+      ctx.lineTo(16, -34);
+      ctx.lineTo(30, 4);
+      ctx.lineTo(64, -18);
+      ctx.lineTo(54, 24);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(242, 201, 108, 0.42)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 231, 168, 0.72)";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+    case "store-playmat-moonlit-atelier-playmat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.06, cx, cy, w * 0.66);
+      bg.addColorStop(0, "#1d2740");
+      bg.addColorStop(0.6, "#121829");
+      bg.addColorStop(1, "#0a0e19");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(226, 218, 200, 0.56)";
+      ctx.lineWidth = Math.max(1.4, u * 0.0038);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.02, u * 0.14);
+
+      // Ivory observatory compass arcs
+      ctx.strokeStyle = "rgba(232, 224, 206, 0.4)";
+      for (const r of [0.42, 0.34, 0.22]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, u * r, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1, u * 0.0028);
+        ctx.stroke();
+      }
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(cx + side * w * 0.36, cy, u * 0.34, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.stroke();
+      }
+      drawPlaymatStar(ctx, cx, cy, 4, u * 0.19, u * 0.036, -Math.PI / 2);
+      ctx.fillStyle = "rgba(232, 224, 206, 0.55)";
+      ctx.fill();
+      break;
+    }
+    case "store-playmat-obsidian-gold-filigree-mat": {
+      const bg = ctx.createRadialGradient(cx, cy, u * 0.06, cx, cy, w * 0.68);
+      bg.addColorStop(0, "#1c1f2b");
+      bg.addColorStop(0.58, "#10121a");
+      bg.addColorStop(1, "#07080d");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(234, 194, 108, 0.68)";
+      ctx.lineWidth = Math.max(1.8, u * 0.0046);
+      ctx.strokeRect(padX, padY, w - padX * 2, h - padY * 2);
+      ctx.strokeStyle = "rgba(234, 194, 108, 0.38)";
+      ctx.lineWidth = Math.max(1, u * 0.0024);
+      ctx.strokeRect(padX + u * 0.022, padY + u * 0.022, w - (padX + u * 0.022) * 2, h - (padY + u * 0.022) * 2);
+      drawPlaymatCorners(ctx, w, h, padX + u * 0.022, u * 0.15);
+
+      // Burnished gold sanctuary arch filigree
+      ctx.strokeStyle = "rgba(234, 194, 108, 0.56)";
+      ctx.lineWidth = Math.max(1.4, u * 0.0038);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.34, h * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.28, h * 0.28, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(234, 194, 108, 0.36)";
+      ctx.stroke();
+      drawPlaymatStar(ctx, cx, cy, 8, u * 0.22, u * 0.058, -Math.PI / 2);
+      ctx.fillStyle = "rgba(234, 194, 108, 0.48)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 232, 168, 0.72)";
+      ctx.stroke();
+      break;
+    }
+    default:
+      ctx.restore();
+      return false;
+  }
+  ctx.restore();
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Unified 2D Canvas & Three.js CanvasTexture Compositor
 // ---------------------------------------------------------------------------
@@ -2312,6 +2748,14 @@ export function paintPlaymatCanvas(
     return () => undefined;
   }
 
+  if (spec.group === "patreon" || spec.group === "store") {
+    paintCollectorPlaymat(ctx, w, h, spec.slug);
+    drawPlaymatEdge(ctx, w, h, spec.edge);
+    applyEffect();
+    options.onReady?.();
+    return () => undefined;
+  }
+
   if (spec.group === "brand") {
     const svg = buildBrandPlaymatSvg(spec.slug);
     if (!svg) {
@@ -2426,6 +2870,102 @@ export function resolvePlaymatPbrProfile(spec: PlaymatSpec): PlaymatPbrProfile {
       hasFoilGlint: true,
       foilGlintTint: tint,
     };
+  }
+
+  if (spec.group === "patreon" || spec.group === "store") {
+    switch (spec.slug) {
+      case "patreon-01-initiate-playmat":
+        return {
+          surface: "pm_neoprene_jersey",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.25,
+          sheen: 0.48,
+          sheenColor: 0x3b4868,
+          clearcoat: 0.0,
+          clearcoatRoughness: 0.5,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [1.0, 0.84, 0.5],
+        };
+      case "patreon-02-adept-playmat":
+        return {
+          surface: "pm_neoprene_jersey",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.25,
+          sheen: 0.52,
+          sheenColor: 0x3c7e92,
+          clearcoat: 0.0,
+          clearcoatRoughness: 0.5,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [0.88, 0.95, 1.0],
+        };
+      case "patreon-03-mage-playmat":
+        return {
+          surface: "pm_neoprene_jersey",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.25,
+          sheen: 0.5,
+          sheenColor: 0x344a8c,
+          clearcoat: 0.14,
+          clearcoatRoughness: 0.28,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [1.0, 0.86, 0.46],
+        };
+      case "patreon-04-archmage-playmat":
+        return {
+          surface: "pm_neoprene_jersey",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.25,
+          sheen: 0.6,
+          sheenColor: 0x5c3696,
+          clearcoat: 0.14,
+          clearcoatRoughness: 0.28,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [0.96, 0.92, 0.84],
+        };
+      case "patreon-05-benefactor-playmat":
+        return {
+          surface: "pm_casino_felt",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.35,
+          sheen: 0.92,
+          sheenColor: 0x7d1732,
+          clearcoat: 0.0,
+          clearcoatRoughness: 0.5,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [1.0, 0.86, 0.42],
+        };
+      case "store-playmat-moonlit-atelier-playmat":
+        return {
+          surface: "pm_neoprene_jersey",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.25,
+          sheen: 0.48,
+          sheenColor: 0x3b4868,
+          clearcoat: 0.0,
+          clearcoatRoughness: 0.5,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [0.96, 0.93, 0.86],
+        };
+      case "store-playmat-obsidian-gold-filigree-mat":
+        return {
+          surface: "pm_casino_felt",
+          edge: "pm_edge_merrowed",
+          normalScale: 1.3,
+          sheen: 0.78,
+          sheenColor: 0x2c3042,
+          clearcoat: 0.1,
+          clearcoatRoughness: 0.32,
+          aoMapIntensity: 0.85,
+          hasFoilGlint: true,
+          foilGlintTint: [1.0, 0.84, 0.42],
+        };
+    }
   }
 
   // Tactile Materials (14)
@@ -2660,7 +3200,11 @@ export function createPlaymatThreeTexture(
 
   let metallicCanvas: HTMLCanvasElement | null = null;
   let metallicTexture: THREE.CanvasTexture | undefined;
-  if (spec.group === "brand") {
+  if (
+    spec.group === "brand" ||
+    spec.group === "patreon" ||
+    spec.group === "store"
+  ) {
     metallicCanvas = document.createElement("canvas");
     metallicCanvas.width = 512;
     metallicCanvas.height = 320;

@@ -27,6 +27,7 @@ const SMOOTH_SLEEVE_IDS = new Set([
   "store-sleeve-blood-ruby-mirror-gloss",
   "store-sleeve-prismatic-holo-film",
   "store-sleeve-clear-rigid-toploader",
+  "patreon-03-mage-sleeve",
 ]);
 
 /** Resolve whether an equipped sleeve uses textured matte micro-detail or a smooth gloss shell. */

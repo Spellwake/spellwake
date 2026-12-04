@@ -4,6 +4,7 @@ import {
   CLASSIC_SOLID_SLEEVE_COLORS,
   LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS,
   LOCKED_SLEEVE_AND_BACK_SPECS,
+  PATREON_SLEEVE_AND_BACK_SPECS,
   resolveSleeve3DSpec,
 } from "./sleeve-catalog";
 
@@ -19,6 +20,7 @@ describe("resolveSleeveFinish", () => {
     expect(resolveSleeveFinish("store-sleeve-blood-ruby-mirror-gloss")).toBe("smooth");
     expect(resolveSleeveFinish("store-sleeve-prismatic-holo-film")).toBe("smooth");
     expect(resolveSleeveFinish("store-sleeve-clear-rigid-toploader")).toBe("smooth");
+    expect(resolveSleeveFinish("patreon-03-mage-sleeve")).toBe("smooth");
     expect(resolveSleeveFinish("custom-smooth-sleeve")).toBe("smooth");
   });
 
@@ -33,14 +35,18 @@ describe("resolveSleeveFinish", () => {
     expect(resolveSleeveFinish("store-sleeve-verdant-sanctuary")).toBe("matte");
     expect(resolveSleeveFinish("store-sleeve-emerald-dual-matte")).toBe("matte");
     expect(resolveSleeveFinish("patreon-01-initiate-sleeve")).toBe("matte");
+    expect(resolveSleeveFinish("patreon-02-adept-sleeve")).toBe("matte");
+    expect(resolveSleeveFinish("patreon-04-archmage-sleeve")).toBe("matte");
+    expect(resolveSleeveFinish("patreon-05-benefactor-sleeve")).toBe("matte");
   });
 });
 
-describe("locked 43-item sleeve and card back catalog", () => {
-  test("contains all 43 locked items with expected free defaults and pricing", () => {
+describe("locked 43-item store catalog + 10 Patreon exclusives", () => {
+  test("contains all 43 store/default items plus 10 Patreon exclusive specs", () => {
     expect(CLASSIC_SOLID_SLEEVE_COLORS).toHaveLength(12);
     expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(43);
     expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(43);
+    expect(PATREON_SLEEVE_AND_BACK_SPECS).toHaveLength(10);
 
     const freeItems = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.filter((i) => i.isOwned);
     expect(freeItems).toHaveLength(6);
@@ -127,5 +133,44 @@ describe("locked 43-item sleeve and card back catalog", () => {
       expect(resolveSleeve3DSpec(id)?.id).toBe(id);
     }
     expect(resolveSleeve3DSpec(null)).toBeNull();
+  });
+
+  test("resolves all 5 Patreon tier sleeves and 5 Patreon tier card backs cleanly", () => {
+    const patreonSleeves = [
+      ["patreon-01-initiate-sleeve", "patreon-01-initiate", "Patreon Tier I"],
+      ["patreon-02-adept-sleeve", "patreon-02-adept", "Patreon Tier II"],
+      ["patreon-03-mage-sleeve", "patreon-03-mage", "Patreon Tier III"],
+      ["patreon-04-archmage-sleeve", "patreon-04-archmage", "Patreon Tier IV"],
+      ["patreon-05-benefactor-sleeve", "patreon-05-benefactor", "Patreon Tier V"],
+    ] as const;
+
+    for (const [id, tier, badge] of patreonSleeves) {
+      const spec = resolveSleeve3DSpec(id);
+      expect(spec).not.toBeNull();
+      expect(spec?.finishKind).toBe("patreon-procedural");
+      expect(spec?.patreonTier).toBe(tier);
+      expect(spec?.category).toBe("Patreon Sleeve");
+      expect(spec?.price).toBe(badge);
+      expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find((i) => i.id === id)).toBeUndefined();
+    }
+
+    const patreonBacks = [
+      ["patreon-01-initiate-back", "patreon-01-initiate", "Patreon Tier I"],
+      ["patreon-02-adept-back", "patreon-02-adept", "Patreon Tier II"],
+      ["patreon-03-mage-back", "patreon-03-mage", "Patreon Tier III"],
+      ["patreon-04-archmage-back", "patreon-04-archmage", "Patreon Tier IV"],
+      ["patreon-05-benefactor-back", "patreon-05-benefactor", "Patreon Tier V"],
+    ] as const;
+
+    for (const [id, tier, badge] of patreonBacks) {
+      const spec = resolveSleeve3DSpec(id);
+      expect(spec).not.toBeNull();
+      expect(spec?.finishKind).toBe("bare-card");
+      expect(spec?.patreonTier).toBe(tier);
+      expect(spec?.defaultBackStyle).toBe(tier);
+      expect(spec?.category).toBe("Patreon Card Back");
+      expect(spec?.price).toBe(badge);
+      expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find((i) => i.id === id)).toBeUndefined();
+    }
   });
 });
