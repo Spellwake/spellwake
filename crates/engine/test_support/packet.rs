@@ -527,7 +527,7 @@ impl Seed {
             initial_world_cohorts,
             mana,
             life,
-            table_variant: crate::variants::TableVariant::StandardFfa,
+            table_variant: spellwake_engine::variants::TableVariant::StandardFfa,
             seat_teams: BTreeMap::new(),
             range_of_influence: None,
             planechase: None,
