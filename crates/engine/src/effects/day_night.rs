@@ -133,6 +133,29 @@ impl EffectWindow {
         for &id in &transformable {
             if let Some(controller) = self.window.cards().get(id).and_then(|obj| obj.controller()) {
                 let _ = self.apply_as_enters_spec(id, controller, entry, cause.clone(), append)?;
+                let entry_tap = self
+                    .prospective_definition(id)
+                    .and_then(crate::program::Program::permanent)
+                    .and_then(|perm| perm.entry_tap);
+                if matches!(
+                    entry_tap,
+                    Some(
+                        crate::land::EntryTap::ChooseOpponent | crate::land::EntryTap::ChoosePlayer
+                    )
+                ) {
+                    let chosen_seat = self
+                        .resolution_cursor()
+                        .and_then(|c| c.chosen_opponent)
+                        .or_else(|| {
+                            self.combat_rules
+                                .opponents(self.window.participants(), controller)
+                                .ok()
+                                .and_then(|opps| opps.first().copied())
+                        });
+                    if let Some(seat) = chosen_seat {
+                        self.characteristics.entry_player_choices.insert(id, seat);
+                    }
+                }
             }
         }
         let clock = self.day_night();

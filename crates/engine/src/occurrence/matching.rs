@@ -806,6 +806,15 @@ pub(super) fn matches_evaluated_permanent(
             return false;
         }
         if c.flags
+            .contains(ObjectFilterFlags::IS_SOURCE_CHOSEN_PERMANENT)
+            && after
+                .characteristics
+                .entry_chosen_permanent(source.object.id())
+                != Some(candidate.object)
+        {
+            return false;
+        }
+        if c.flags
             .contains(ObjectFilterFlags::DID_NOT_ATTACK_THIS_TURN)
             && after
                 .characteristics
@@ -1110,6 +1119,22 @@ impl AppearanceFilterExt for ObjectFilter {
                     o.zone == cand_zone && o.controller == cand_ctrl
                 }
             };
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::IS_SOURCE_CHOSEN_PERMANENT)
+            {
+                let src_id = source.object.id();
+                let obj_id = object.object.id();
+                let matches_chosen = stat_view.characteristics.entry_chosen_permanent(src_id)
+                    == Some(obj_id)
+                    || after.characteristics.entry_chosen_permanent(src_id) == Some(obj_id);
+                if !matches_chosen {
+                    return false;
+                }
+                clause.flags = clause
+                    .flags
+                    .difference(ObjectFilterFlags::IS_SOURCE_CHOSEN_PERMANENT);
+            }
             if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
                 && !stat_view.evaluated.objects.values().any(|att| {
                     att.zone == ObjectZone::Battlefield
