@@ -130880,3 +130880,171 @@ fn wave_b78_intervening_if_sacrificed_this_turn_damage_anaphora() {
     );
     assert_eq!(life(&g, BOB), 18.into());
 }
+
+#[test]
+fn wave_a61_mishra_claimed_by_gix_melds_tapped_and_attacking() {
+    let vocab = test_vocab();
+    let mut mishra = compile_card(
+        &vocab,
+        "Mishra, Claimed by Gix",
+        "Legendary Creature \u{2014} Phyrexian Human Artificer",
+        Some("{2}{B}{R}"),
+        Some(("3", "5")),
+        "Whenever you attack, each opponent loses X life and you gain X life, where X is the number of attacking creatures. If Mishra, Claimed by Gix and a creature named Phyrexian Dragon Engine are attacking, and you both own and control them, exile them, then meld them into Mishra, Lost to Phyrexia. It enters tapped and attacking.",
+    );
+    // Program sanity audit: attack trigger lowers OrientationOp::Meld { enters_tapped: true, enters_attacking: true }.
+    assert_eq!(
+        mishra.triggered.len(),
+        1,
+        "Mishra, Claimed by Gix must have its attack trigger"
+    );
+    let has_tapped_attacking_meld = mishra.triggered[0].body.instructions.iter().any(|op| {
+        matches!(
+            op,
+            spellwake_engine::program::Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::ObjectMutation::Orientation(
+                        spellwake_engine::toolbox::OrientationOp::Meld {
+                            enters_tapped: true,
+                            enters_attacking: true,
+                        }
+                    )
+                )
+        )
+    });
+    assert!(
+        has_tapped_attacking_meld,
+        "Mishra, Claimed by Gix attack trigger must lower Meld with enters_tapped=true and enters_attacking=true"
+    );
+
+    let mut dragon_engine = compile_card(
+        &vocab,
+        "Phyrexian Dragon Engine",
+        "Artifact Creature \u{2014} Phyrexian Dragon",
+        Some("{3}"),
+        Some(("2", "2")),
+        "Double strike",
+    );
+    let mut lost_to_phyrexia = compile_card(
+        &vocab,
+        "Mishra, Lost to Phyrexia",
+        "Legendary Artifact Creature \u{2014} Phyrexian Artificer",
+        Some("{0}"),
+        Some(("9", "9")),
+        "Trample",
+    );
+    if let spellwake_engine::program::ProgramKind::Permanent(ref mut perm) = lost_to_phyrexia.kind {
+        perm.casting_cost = None;
+    }
+    mishra.meld_partner = Some(
+        spellwake_contracts::names::EnglishCardName::new("Phyrexian Dragon Engine".to_owned())
+            .expect("partner"),
+    );
+    mishra.transform_back = Some(Box::new(lost_to_phyrexia.clone()));
+    dragon_engine.meld_partner = Some(
+        spellwake_contracts::names::EnglishCardName::new("Mishra, Claimed by Gix".to_owned())
+            .expect("partner"),
+    );
+    dragon_engine.transform_back = Some(Box::new(lost_to_phyrexia));
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mishra,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dragon_engine,
+            },
+        ],
+        &[],
+        5,
+    );
+
+    // Advance to Alice's Turn 3 DeclareAttackers so neither creature has summoning sickness.
+    for _ in 0..80 {
+        if g.turn().is_some_and(|t| t.position().number >= 3)
+            && matches!(
+                g.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(
+                    spellwake_engine::combat::CombatDecision::Attackers(_)
+                ))
+            )
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+                }
+                _ => panic!("unexpected decision while advancing to Turn 3 combat: {pending:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    let mishra_obj = object(&g, 1).id();
+    let engine_obj = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: mishra_obj,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: engine_obj,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+
+    // Resolve Mishra's attack trigger (drains 2 life and melds into Mishra, Lost to Phyrexia tapped & attacking).
+    g = resolve_top(&g);
+
+    assert_eq!(life(&g, BOB), 18.into(), "Bob must lose 2 life");
+    assert_eq!(life(&g, ALICE), 22.into(), "Alice must gain 2 life");
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Melded Mishra, Lost to Phyrexia must be on the battlefield"
+    );
+    let melded_id = object(&g, 1).id();
+    let melded_view = g
+        .execution()
+        .current_characteristics(melded_id)
+        .expect("chars")
+        .expect("melded Mishra evaluated");
+    assert!(
+        melded_view
+            .current_names
+            .iter()
+            .any(|n| n.as_str() == "Mishra, Lost to Phyrexia"),
+        "Melded permanent must be named Mishra, Lost to Phyrexia"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Melded Mishra, Lost to Phyrexia must enter tapped"
+    );
+    assert!(
+        g.execution()
+            .combat()
+            .is_some_and(|c| c.attacker(melded_id).is_some()),
+        "Melded Mishra, Lost to Phyrexia must enter attacking"
+    );
+}

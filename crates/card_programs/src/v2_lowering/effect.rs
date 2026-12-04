@@ -443,6 +443,20 @@ fn try_lower_meld_sequence(
                 enters_attacking |= modifiers.attacking;
                 consumed += 1;
             }
+            v2::Effect::EntersTappedAndAttacking {
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                to:
+                    v2::ZoneDest {
+                        zone: v2::ZoneKind::Battlefield,
+                        ..
+                    },
+                modifiers,
+                ..
+            } => {
+                enters_tapped |= modifiers.tapped;
+                enters_attacking |= modifiers.attacking;
+                consumed += 1;
+            }
             _ => break,
         }
     }
@@ -1258,6 +1272,37 @@ pub(crate) fn lower_effects_into(
         {
             i = next_i;
             process_start = next_i;
+            continue;
+        }
+
+        if let v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } = &effects[i]
+            && else_body.is_empty()
+            && matches!(then_body.last(), Some(v2::Effect::Meld))
+            && let Some(
+                next_eff @ v2::Effect::EntersTappedAndAttacking {
+                    subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                    to:
+                        v2::ZoneDest {
+                            zone: v2::ZoneKind::Battlefield,
+                            ..
+                        },
+                    ..
+                },
+            ) = effects.get(i + 1)
+        {
+            let mut merged_then = then_body.clone();
+            merged_then.push(next_eff.clone());
+            let merged = v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: merged_then,
+                else_body: Vec::new(),
+            };
+            lower_one_effect(&merged, acc, ctx)?;
+            i += 2;
             continue;
         }
 
