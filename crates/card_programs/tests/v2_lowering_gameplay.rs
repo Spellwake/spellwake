@@ -140181,3 +140181,369 @@ fn wave_b87_ferris_wheel_visit_phase_out_until_roll_at_most_3_and_not_phased_out
         "Bear B must now be phased out"
     );
 }
+
+#[test]
+fn c66_camouflage_blocker_pile_division_and_random_assignment() {
+    let vocab = test_vocab();
+    let camouflage = compile_card(
+        &vocab,
+        "Camouflage",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Cast this spell only during your declare attackers step.\nThis turn, instead of declaring blockers, each defending player chooses any number of creatures they control and divides them into a number of piles equal to the number of attacking creatures for whom that player is the defending player. Creatures those players control that can block additional creatures may likewise be put into additional piles. Assign each pile to a different one of those attacking creatures at random. Each creature in a pile that can block the creature that pile is assigned to does so. (Piles can be empty.)",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let flyer = compile_card(
+        &vocab,
+        "Wind Drake",
+        "Creature — Bird",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying, haste",
+    );
+
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: camouflage,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: flyer,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    // Advance from PrecombatMain -> BeginningOfCombat -> DeclareAttackers.
+    g = pass(&pass(&g));
+    g = pass(&pass(&g));
+
+    // Declare both Alice's Bear (ground) and Wind Drake (flying) as attackers.
+    let bear_attacker = object(&g, 2).id();
+    let flyer_attacker = object(&g, 3).id();
+    let bob_blocker = object(&g, 4).id();
+    let atk_dec = g.pending_decision().expect("DeclareAttackers decision");
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::Reply {
+            decision: atk_dec.id(),
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear_attacker,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: flyer_attacker,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    )
+    .into_state();
+
+    // Tap Alice's Forest for {G}, then cast and resolve Camouflage during Alice's declare attackers step.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 5).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Forest,
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Green, 1)]),
+        },
+    )
+    .into_state();
+    g = pass(&pass(&g));
+
+    // Advance into DeclareBlockers.
+    g = pass(&pass(&g));
+    let blk_dec = g.pending_decision().expect("DeclareBlockers decision");
+    let RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) = blk_dec.frame()
+    else {
+        panic!("expected DeclareBlockers frame, got {:?}", blk_dec.frame());
+    };
+
+    // Under Camouflage, Bob can place their ground Bear into EITHER pile slot (including the
+    // Wind Drake's slot!) because pile division ignores evasion until after random assignment.
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::Reply {
+            decision: blk_dec.id(),
+            choice: DecisionReply::DeclareBlockers(vec![
+                spellwake_engine::combat::BlockDeclaration {
+                    blocker: bob_blocker,
+                    attacker: flyer_attacker,
+                },
+            ]),
+        },
+    )
+    .into_state();
+
+    // After random pile assignment, the ground Bear must NEVER illegally block Wind Drake (flying).
+    let combat = g.execution().combat().expect("active combat");
+    let blocked_by_bob: Vec<_> = combat
+        .blockers()
+        .filter(|b| b.combatant().object() == bob_blocker)
+        .flat_map(|b| b.attackers().iter().copied())
+        .collect();
+    assert!(
+        !blocked_by_bob.contains(&flyer_attacker),
+        "ground creature in a pile randomly assigned to a Flyer must not legally block it"
+    );
+}
+
+#[test]
+fn c66_word_of_command_resolution_control_and_land_mana_only() {
+    let vocab = test_vocab();
+    let word_of_command = compile_card(
+        &vocab,
+        "Word of Command",
+        "Instant",
+        Some("{B}{B}"),
+        None,
+        "Look at target opponent's hand and choose a card from it. You control that player until Word of Command finishes resolving. The player plays that card if able. While doing so, the player can activate mana abilities only if they're from lands that player controls and only if mana they produce is spent to activate other mana abilities of lands the player controls and/or to play that card. If the chosen card is cast as a spell, you control the player while that spell is resolving.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let mind_rot_target = compile_card(
+        &vocab,
+        "Healing Salve",
+        "Instant",
+        Some("{1}"),
+        None,
+        "You gain 3 life.",
+    );
+
+    // Part 1: Bob has an untapped Mountain and Shock in hand. Alice casts Word of Command targeting Bob,
+    // chooses Shock; Bob's Mountain is tapped (land mana only), Shock is cast onto the stack, and
+    // Alice controls Bob while Shock resolves.
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: word_of_command.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mind_rot_target.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&pass(&g));
+
+    // Alice chooses Shock from Bob's hand.
+    let choose_dec = g
+        .pending_decision()
+        .expect("Word of Command must prompt Alice to choose a card from Bob's hand");
+    let shock_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::Reply {
+            decision: choose_dec.id(),
+            choice: DecisionReply::PromptChoice(
+                spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![shock_id]),
+            ),
+        },
+    )
+    .into_state();
+
+    // Bob's Mountain was tapped to pay for Shock, and Shock is now on the stack!
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "Word of Command must tap Bob's Mountain to pay for the chosen spell"
+    );
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "chosen spell must be cast onto the stack"
+    );
+    // Word of Command has finished resolving, so Alice no longer controls Bob between resolutions.
+    assert_eq!(g.execution().effective_controller_of(BOB), BOB);
+
+    // Resolve Shock cleanly.
+    g = pass(&pass(&g));
+    assert_eq!(g.execution().effective_controller_of(BOB), BOB);
+
+    // Part 2: Land-mana-only restriction: Bob has ONLY a nonland mana artifact (Sol Ring) and no lands,
+    // plus a {1} spell in hand. Word of Command must NOT tap Sol Ring and must leave the spell in hand.
+    let mut g_no_land = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: word_of_command,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mind_rot_target.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mind_rot_target,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+    );
+    g_no_land = advance(
+        &g_no_land,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_no_land, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_no_land = pass(&pass(&g_no_land));
+    let choose_dec2 = g_no_land
+        .pending_decision()
+        .expect("Word of Command must prompt Alice to choose a card");
+    let salve_id = object(&g_no_land, 3).id();
+    g_no_land = advance(
+        &g_no_land,
+        ALICE,
+        GameCommand::Reply {
+            decision: choose_dec2.id(),
+            choice: DecisionReply::PromptChoice(
+                spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![salve_id]),
+            ),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_no_land, 2).tapped(),
+        Some(false),
+        "Word of Command must NOT activate nonland mana abilities (Sol Ring stays untapped)"
+    );
+    assert_eq!(
+        object(&g_no_land, 3).zone(),
+        ObjectZone::Hand(BOB),
+        "without land mana to pay for the spell, the chosen card remains in Bob's hand"
+    );
+}

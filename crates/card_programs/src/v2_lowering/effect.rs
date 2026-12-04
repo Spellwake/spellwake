@@ -3551,6 +3551,19 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2d4. Fuse blocker pile division & random assignment replacement (e.g. Camouflage).
+        if let Some(consumed) = try_fuse_divide_blockers_piles(&effects[i..], acc)? {
+            i += consumed;
+            continue;
+        }
+
+        // 3a2d5. Fuse forced chosen-card play with land-mana-only restriction and
+        //        while-resolving player control (e.g. Word of Command).
+        if let Some(consumed) = try_fuse_forced_play_chosen_card(&effects[i..], acc, ctx)? {
+            i += consumed;
+            continue;
+        }
+
         // 3a2e. Fuse `[PromptChoice(ChooseObject(Counted { filter: f1(ctrl=TargetPlayer), any_number: true })),
         //              PromptChoice(ChooseObject(Counted { filter: f2(ctrl=TargetPlayer), count: ThatMany })),
         //              ExchangeControl(Anaphora(ThoseCreatures|ThosePermanents|Them))]`
@@ -41564,6 +41577,123 @@ fn try_fuse_ignore_effect_exclusion(
         ));
     lower_one_effect(&fused, acc, ctx)?;
     Ok(Some(i + 2))
+}
+
+#[inline(never)]
+fn try_fuse_divide_blockers_piles(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+) -> LowerResult<Option<usize>> {
+    if let Some(v2::Effect::ScopedDuration {
+        duration: v2::Duration::UntilEndOfTurn,
+        body,
+    }) = effects.first()
+        && matches!(
+            body.as_slice(),
+            [v2::Effect::DivideBlockersStep {
+                step: v2::BlockerPileStep::DivideCreaturesIntoPiles { .. },
+                ..
+            }]
+        )
+    {
+        let mut consumed = 1;
+        while matches!(
+            effects.get(consumed),
+            Some(v2::Effect::DivideBlockersStep { .. })
+        ) {
+            consumed += 1;
+        }
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::block_declarations(
+                spellwake_engine::program::BlockDeclarationRule::RandomizeBlockerPiles,
+            ),
+        )));
+        return Ok(Some(consumed));
+    }
+    Ok(None)
+}
+
+#[inline(never)]
+fn try_fuse_forced_play_chosen_card(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if let Some(v2::Effect::MutatePlayer {
+        player,
+        mutation: v2::PlayerMutation::PlaysChosenCardIfAble,
+        duration: v2::Duration::Instant,
+    }) = effects.first()
+        && let Some(chosen_slot) = ctx.last_moved_binding
+    {
+        let mut consumed = 1;
+        let land_mana_only = if matches!(
+            effects.get(consumed),
+            Some(v2::Effect::RestrictionNote(
+                v2::EffectRestrictionNote::LandManaAbilitiesOnlyForChosenCard
+            ))
+        ) {
+            consumed += 1;
+            true
+        } else {
+            false
+        };
+        let caster = atoms::lower_player_ref(*player, acc, ctx)?;
+        let mut cast_spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
+            ObjectQuery::Bound(chosen_slot),
+            caster,
+            false,
+            false,
+            true,
+        );
+        cast_spec.land_mana_only = land_mana_only;
+        acc.push(Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::immediate_cast(cast_spec),
+        )));
+
+        if let Some(v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::SubjectCheck {
+                    subject,
+                    kind: v2::SubjectConditionKind::WasCast,
+                },
+            then_body,
+            else_body,
+        }) = effects.get(consumed)
+            && matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)
+            )
+            && else_body.is_empty()
+            && let [
+                v2::Effect::MutatePlayer {
+                    player: ctrl_actor,
+                    mutation:
+                        v2::PlayerMutation::ControlPlayerDuring {
+                            target: ctrl_target,
+                            duration: v2::Duration::WhileSpellIsResolving(_),
+                        },
+                    duration: v2::Duration::Instant,
+                },
+            ] = then_body.as_slice()
+        {
+            let target_sel = atoms::lower_player_ref(*ctrl_target, acc, ctx)?;
+            let ctrl_sel = atoms::lower_player_ref(*ctrl_actor, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                target_sel,
+                EnginePlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
+                        controller: ctrl_sel,
+                        scope:
+                            spellwake_engine::toolbox::TurnControlScope::WhileLastCastSpellResolves,
+                    },
+                ),
+            ))));
+            consumed += 1;
+        }
+        return Ok(Some(consumed));
+    }
+    Ok(None)
 }
 
 fn try_lower_paired_reveal_and_cross_life_loss(

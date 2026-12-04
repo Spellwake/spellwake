@@ -1824,9 +1824,57 @@ impl EffectWindow {
                     return Err(CombatError::WrongFrame.into());
                 }
                 bound.validate(&selected)?;
+                if self.turn_randomize_blocker_piles {
+                    let ordered_attackers: Vec<ObjectId> = bound.attackers().to_vec();
+                    let mut shuffled_attackers = ordered_attackers.clone();
+                    if shuffled_attackers.len() > 1 {
+                        let mut seed = self
+                            .revision
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(u64::from(defender.0))
+                            .wrapping_add(shuffled_attackers.len() as u64);
+                        for i in (1..shuffled_attackers.len()).rev() {
+                            seed = seed
+                                .wrapping_mul(6_364_136_223_846_793_005)
+                                .wrapping_add(1_442_695_040_888_963_407);
+                            let j = usize::try_from(seed % ((i + 1) as u64)).unwrap_or(0);
+                            shuffled_attackers.swap(i, j);
+                        }
+                    }
+                    let pile_map: BTreeMap<ObjectId, ObjectId> = ordered_attackers
+                        .into_iter()
+                        .zip(shuffled_attackers)
+                        .collect();
+                    let strict = self.blocking_domain_strict(defender)?;
+                    let mut remapped: Vec<crate::combat::BlockDeclaration> = selected
+                        .into_iter()
+                        .filter_map(|decl| {
+                            let assigned = pile_map.get(&decl.attacker).copied()?;
+                            strict.can_block(decl.blocker, assigned).then_some(
+                                crate::combat::BlockDeclaration {
+                                    blocker: decl.blocker,
+                                    attacker: assigned,
+                                },
+                            )
+                        })
+                        .collect();
+                    // Enforce per-attacker minimums (e.g. menace) and single-blocker limits:
+                    // if a creature in a pile cannot legally block its assigned attacker, it doesn't block.
+                    let mut counts_by_attacker: BTreeMap<ObjectId, usize> = BTreeMap::new();
+                    for decl in &remapped {
+                        *counts_by_attacker.entry(decl.attacker).or_insert(0) += 1;
+                    }
+                    remapped.retain(|decl| {
+                        let count = counts_by_attacker.get(&decl.attacker).copied().unwrap_or(0);
+                        count >= strict.block_minimum(decl.attacker)
+                            && (!strict.allows_only_one_blocker(decl.attacker) || count <= 1)
+                    });
+                    selected = remapped;
+                }
                 let distinct_blockers: BTreeSet<ObjectId> =
                     selected.iter().map(|b| b.blocker).collect();
-                if distinct_blockers.len() == 1
+                if !self.turn_randomize_blocker_piles
+                    && distinct_blockers.len() == 1
                     && let Some(&sole_blocker) = distinct_blockers.iter().next()
                     && self
                         .current_characteristics(sole_blocker)?

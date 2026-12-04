@@ -2678,6 +2678,10 @@ pub enum BlockDeclarationRule {
     EachOpponentOneBlocker,
     ControllerChooses,
     ControllerChoosesAttackers,
+    /// Instead of normal blocker declarations, each defending player divides chosen creatures
+    /// into piles equal to the number of attacking creatures attacking them and assigns each
+    /// pile to a different attacking creature at random (e.g. Camouflage).
+    RandomizeBlockerPiles,
 }
 /// Recipients of a resolving instruction that grants protection from one chosen color.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -431,6 +431,15 @@ impl BlockersDecision {
     pub fn defending_player(&self) -> SeatId {
         self.defending_player
     }
+    pub(crate) fn can_block(&self, blocker: ObjectId, attacker: ObjectId) -> bool {
+        self.blockers.contains(&blocker) && self.legal_attackers(blocker).contains(&attacker)
+    }
+    pub(crate) fn block_minimum(&self, attacker: ObjectId) -> usize {
+        self.block_minimums.get(&attacker).copied().unwrap_or(1)
+    }
+    pub(crate) fn allows_only_one_blocker(&self, attacker: ObjectId) -> bool {
+        self.at_most_one_blocker.contains(&attacker)
+    }
     /// Pending blocking declaration cost owed before blocks are finalized.
     pub fn payment(&self) -> Option<&AttackCost> {
         self.payment.as_ref()

@@ -4592,6 +4592,12 @@ fn lower_player_mutation_inner(
                 v2::Duration::DuringNextTurnOf(_) => {
                     spellwake_engine::toolbox::TurnControlScope::NextTurn
                 }
+                v2::Duration::UntilSourceFinishesResolving => {
+                    spellwake_engine::toolbox::TurnControlScope::UntilSourceFinishesResolving
+                }
+                v2::Duration::WhileSpellIsResolving(_) => {
+                    spellwake_engine::toolbox::TurnControlScope::WhileLastCastSpellResolves
+                }
                 _ => {
                     return Err(LoweringError::Unsupported(
                         "v2:stage4c:player-mutation-control-player-during",
@@ -4611,9 +4617,25 @@ fn lower_player_mutation_inner(
             ))));
             Ok(())
         }
-        v2::PlayerMutation::PlaysChosenCardIfAble => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-plays-chosen-card-if-able",
-        )),
+        v2::PlayerMutation::PlaysChosenCardIfAble => {
+            let Some(chosen_slot) = ctx.last_moved_binding else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-plays-chosen-card-if-able",
+                ));
+            };
+            let caster = atoms::lower_player_ref(player, acc, ctx)?;
+            let spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
+                ObjectQuery::Bound(chosen_slot),
+                caster,
+                false,
+                false,
+                true,
+            );
+            acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+                spec,
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::DivideCreaturesIntoLabeledPiles { filter, labels } => {
             let mut cleaned = filter.clone();
             if cleaned.controller
@@ -5450,6 +5472,7 @@ pub(crate) fn lower_grant_play_permission(
                 pay_life_equal_to_mv: false,
                 pay_suspend_cost: false,
                 exile_if_would_go_to_graveyard: false,
+                land_mana_only: false,
                 bind_succeeded: None,
                 face_down: None,
             })));
@@ -5480,6 +5503,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_life_equal_to_mv: false,
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
+                    land_mana_only: false,
                     bind_succeeded: None,
                     face_down: None,
                 },
@@ -5520,6 +5544,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_life_equal_to_mv: false,
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
+                    land_mana_only: false,
                     bind_succeeded: None,
                     face_down: None,
                 })));
@@ -5610,6 +5635,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_life_equal_to_mv: false,
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
+                    land_mana_only: false,
                     bind_succeeded: None,
                     face_down: None,
                 },

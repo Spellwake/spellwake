@@ -617,6 +617,17 @@ impl EffectWindow {
     /// Returns the effective decision-making controller for `seat` (CR 718).
     #[must_use]
     pub fn effective_controller_of(&self, seat: SeatId) -> SeatId {
+        if let Some(resolving) = self.window.resolving()
+            && let Some((_, controller, _)) =
+                self.resolution_player_controls
+                    .iter()
+                    .rev()
+                    .find(|(controlled, _, entry_id)| {
+                        *controlled == seat && *entry_id == resolving.id()
+                    })
+        {
+            return *controller;
+        }
         match self.active_turn_controller {
             Some((controlled, controller, _)) if controlled == seat => controller,
             _ => seat,

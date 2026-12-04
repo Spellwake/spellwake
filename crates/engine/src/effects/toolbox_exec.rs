@@ -1025,6 +1025,9 @@ impl EffectWindow {
                 crate::program::BlockDeclarationRule::ControllerChoosesAttackers => {
                     self.turn_attacking_chooser = Some(controller);
                 }
+                crate::program::BlockDeclarationRule::RandomizeBlockerPiles => {
+                    self.turn_randomize_blocker_piles = true;
+                }
             },
             ContinuousPayload::ChosenColorProtection { recipients } => {
                 use crate::characteristics::Color;
