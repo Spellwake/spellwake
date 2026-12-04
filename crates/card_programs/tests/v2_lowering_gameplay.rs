@@ -113825,3 +113825,638 @@ fn wave_b64_unpredictable_cyclone_cycling_draw_replacement() {
         "Cycling a land must NOT trigger Unpredictable Cyclone and must draw a card normally (discard 1 + draw 1 = net 0)"
     );
 }
+
+// =========================================================================
+// QA Fix Wave 16 — Pure rules-wide fixes (CR 305.8, 700.2, 603.4, 201.5, 115.5)
+// =========================================================================
+
+fn qa_wave16_advance_to_alice_attackers(mut g: GameState) -> GameState {
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if pos.number >= 3
+            && pos.step == Step::DeclareAttackers
+            && g.execution().window().active_player() == ALICE
+            && g.pending_decision().is_some()
+        {
+            return g;
+        }
+        if g.pending_decision().is_some() {
+            if pos.step == Step::DeclareAttackers {
+                g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            } else {
+                g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+            }
+        } else {
+            g = qa_wave16_step_pass(&g);
+        }
+    }
+}
+
+fn qa_wave16_step_pass(game: &GameState) -> GameState {
+    match game.execution().window().phase() {
+        WindowPhase::Priority(PriorityPhase::Ready { holder }) => {
+            advance(game, holder, GameCommand::Pass).into_state()
+        }
+        WindowPhase::Priority(PriorityPhase::RequiresChecks { candidate }) => {
+            advance(game, candidate, GameCommand::Pass).into_state()
+        }
+        other => panic!(
+            "unexpected phase {other:?}, pending={:?}",
+            game.pending_decision()
+        ),
+    }
+}
+
+#[test]
+fn qa_wave16_magmatic_hellkite_excludes_basic_land_and_targets_nonbasic_land() {
+    let vocab = test_vocab();
+    let hellkite = compile_card(
+        &vocab,
+        "Magmatic Hellkite",
+        "Creature — Dragon",
+        Some("{2}{R}{R}"),
+        Some(("4", "5")),
+        "Flying\nWhen this creature enters, destroy target nonbasic land an opponent controls. Its controller searches their library for a basic land card, puts it onto the battlefield tapped with a stun counter on it, then shuffles.",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land — Swamp", None, None, "");
+    let nonbasic = compile_card(&vocab, "Command Tower", "Land", None, None, "{T}: Add {B}.");
+
+    // Scenario A: Bob controls ONLY a basic Swamp — ETB trigger must NOT offer or destroy it.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hellkite.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Red, 4)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(
+        g.execution().pending_resolution_decision().is_none(),
+        "CR 305.8 / 601.2c: Magmatic Hellkite must not prompt to target a basic Swamp"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 603.3d: Magmatic Hellkite ETB trigger must be removed when Bob controls only a basic Swamp"
+    );
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+
+    // Scenario B: Bob controls both a basic Swamp and a nonbasic Command Tower.
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hellkite,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: nonbasic,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: swamp,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    let swamp_id = object(&g2, 2).id();
+    let tower_id = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g2, 1).id(),
+            payment: pay_mana(&[(ManaType::Red, 4)]),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert!(
+        g2.advance(GameInput {
+            basis: g2.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: g2.pending_decision().expect("decision").id(),
+                choice: DecisionReply::TriggerTarget(TargetRef::Object(swamp_id)),
+            },
+        })
+        .is_err(),
+        "CR 305.8: Basic Swamp must be rejected as a target for Magmatic Hellkite"
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::TriggerTarget(TargetRef::Object(tower_id)),
+    );
+    g2 = resolve_top(&g2);
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g2, 3).zone(), ObjectZone::Graveyard(BOB));
+}
+
+#[test]
+fn qa_wave16_call_damage_control_zero_modes_and_graveyard_targets() {
+    let vocab = test_vocab();
+    let cdc = compile_card(
+        &vocab,
+        "Call Damage Control",
+        "Sorcery",
+        Some("{3}{W}"),
+        None,
+        "Choose up to two. Return those cards from your graveyard to your hand.\n• Target artifact card.\n• Target creature card.\n• Target enchantment card.\n• Target land card.",
+    );
+    let sorcery = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let artifact = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Scenario A: 0 modes chosen with a sorcery in graveyard -> resolves with NO prompt and NO return.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cdc.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: sorcery,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                modes: vec![],
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(
+        g.execution().pending_resolution_decision().is_none(),
+        "CR 700.2: 0-mode Call Damage Control must not prompt during resolution"
+    );
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Scenario B: 2 modes chosen (artifact + creature in graveyard) -> returns both to hand.
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cdc,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+    );
+    let art_id = object(&g2, 2).id();
+    let bear_id = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Object(art_id)),
+                        targets: Vec::new(),
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(bear_id)),
+                        targets: Vec::new(),
+                    },
+                ],
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&g2, 3).zone(), ObjectZone::Hand(ALICE));
+}
+
+#[test]
+fn qa_wave16_whirling_dervish_intervening_if_checks_opponent_damage_at_trigger_time() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration};
+
+    let vocab = test_vocab();
+    let dervish = compile_card(
+        &vocab,
+        "Whirling Dervish",
+        "Creature — Human Monk",
+        Some("{G}{G}"),
+        Some(("1", "1")),
+        "Protection from black\nAt the beginning of each end step, if this creature dealt damage to an opponent this turn, put a +1/+1 counter on it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Scenario A: Dervish dealt NO damage -> advancing to End step must NOT trigger it at all.
+    let mut g = start_game_at(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: dervish.clone(),
+        }],
+        &[],
+        5,
+        Step::PostcombatMain,
+    );
+    let dervish_id = object(&g, 1).id();
+    while g.turn().expect("turn").position().step != Step::End {
+        g = qa_wave16_step_pass(&g);
+    }
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 603.4: Whirling Dervish must not trigger at end step when it dealt no damage to an opponent"
+    );
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    assert_eq!(eval.get(dervish_id).unwrap().plus_one_counters, 0.into());
+
+    // Scenario B: Dervish deals damage ONLY to a blocking creature (NOT an opponent!) -> must NOT trigger.
+    let mut g_blk = start_game_at(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dervish.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        5,
+        Step::PrecombatMain,
+    );
+    let d_blk = object(&g_blk, 1).id();
+    let bob_bear = object(&g_blk, 2).id();
+    g_blk = qa_wave16_advance_to_alice_attackers(g_blk);
+    g_blk = reply(
+        &g_blk,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: d_blk,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g_blk.pending_decision().is_none() {
+        g_blk = qa_wave16_step_pass(&g_blk);
+    }
+    g_blk = reply(
+        &g_blk,
+        DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+            blocker: bob_bear,
+            attacker: d_blk,
+        }]),
+    );
+    while g_blk.turn().expect("turn").position().step != Step::End {
+        g_blk = qa_wave16_step_pass(&g_blk);
+    }
+    assert!(
+        g_blk.execution().window().entries().is_empty(),
+        "CR 603.4: Whirling Dervish must not trigger if it only dealt damage to a creature, not an opponent"
+    );
+
+    // Scenario C: Dervish deals combat damage to Bob (opponent) -> triggers at End step and gains +1/+1 counter.
+    let mut g2 = start_game_at(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: dervish,
+        }],
+        &[],
+        5,
+        Step::PrecombatMain,
+    );
+    let d2_id = object(&g2, 1).id();
+    g2 = qa_wave16_advance_to_alice_attackers(g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: d2_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g2.turn().expect("turn").position().step != Step::End {
+        if g2.pending_decision().is_some() {
+            g2 = reply(&g2, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g2 = qa_wave16_step_pass(&g2);
+        }
+    }
+    assert_eq!(
+        g2.execution().window().entries().len(),
+        1,
+        "CR 603.4: Whirling Dervish must trigger at end step after dealing damage to an opponent"
+    );
+    g2 = resolve_top(&g2);
+    let eval2 = g2.execution().evaluated_characteristics().expect("eval2");
+    assert_eq!(eval2.get(d2_id).unwrap().plus_one_counters, 1.into());
+}
+
+#[test]
+fn qa_wave16_wicked_akuba_enforces_target_time_exact_source_damage_history() {
+    use spellwake_contracts::RulesInteger;
+    use spellwake_engine::combat::AttackDeclaration;
+
+    let vocab = test_vocab();
+    let akuba = compile_card(
+        &vocab,
+        "Wicked Akuba",
+        "Creature — Spirit",
+        Some("{B}{B}"),
+        Some(("2", "2")),
+        "{B}: Target player dealt damage by this creature this turn loses 1 life.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let swamp_mana_id = swamp.mana.first().expect("swamp mana ability").id;
+
+    let mut g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: akuba.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: akuba,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1)],
+        5,
+        Step::PrecombatMain,
+    );
+    let akuba1 = object(&g, 1).id();
+    let akuba2 = object(&g, 2).id();
+    let swamp1 = object(&g, 3).id();
+    let ab1 = first_activated_id(&g, 1);
+    let ab2 = first_activated_id(&g, 2);
+
+    // Before dealing damage, activating Akuba 1 targeting Bob must be rejected at activation time.
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateAbility {
+                source: akuba1,
+                ability: ab1,
+                target: TargetRef::Player(BOB),
+                payment: pay_mana(&[(ManaType::Black, 1)]),
+            },
+        })
+        .is_err(),
+        "CR 602.2b: Wicked Akuba must reject untargetable player before dealing damage"
+    );
+
+    // Have ONLY Akuba 1 attack and deal combat damage to Bob.
+    while g.pending_decision().is_none() {
+        g = qa_wave16_step_pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: akuba1,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = qa_wave16_step_pass(&g);
+        }
+    }
+    assert_eq!(life(&g, BOB), RulesInteger::from(18));
+
+    // Tap Swamp for {B}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: swamp1,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(swamp_mana_id),
+        },
+    )
+    .into_state();
+
+    // Akuba 2 (different ObjectId with same name — CR 201.5) must STILL reject targeting Bob!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateAbility {
+                source: akuba2,
+                ability: ab2,
+                target: TargetRef::Player(BOB),
+                payment: pay_mana(&[(ManaType::Black, 1)]),
+            },
+        })
+        .is_err(),
+        "CR 201.5: A second Wicked Akuba that did not deal damage to Bob must not be able to target Bob"
+    );
+
+    // Akuba 1 (exact ObjectId that damaged Bob) activates targeting Bob and resolves for 1 life loss.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: akuba1,
+            ability: ab1,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Black, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), RulesInteger::from(17));
+}
+
+#[test]
+fn qa_wave16_desperate_gambit_includes_controlled_stack_spells_as_damage_sources() {
+    let vocab = test_vocab();
+    let gambit = compile_card(
+        &vocab,
+        "Desperate Gambit",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Choose a source you control and flip a coin. If you win the flip, the next time that source would deal damage this turn, it deals double that damage instead. If you lose the flip, the next time it would deal damage this turn, prevent that damage.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+    let gambit_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: gambit_id,
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let stack_gambit_id = object(&g, 1).id();
+    let Some(pending) = g.pending_decision() else {
+        panic!("Expected pending PromptChoice decision for Desperate Gambit source choice");
+    };
+    let spellwake_engine::game::RuleFrame::PromptChoice(frame) = pending.frame() else {
+        panic!("Expected PromptChoice frame, got {:?}", pending.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } = &frame.domain
+    else {
+        panic!("Expected Objects prompt domain for Desperate Gambit");
+    };
+    assert!(
+        candidates.contains(&stack_gambit_id),
+        "CR 115.5 / 608.2d: Desperate Gambit must include itself (a controlled spell on the stack) in source candidates; got {candidates:?}"
+    );
+    assert!(
+        candidates.contains(&bear_id),
+        "CR 115.5: Desperate Gambit must also include controlled permanents in source candidates; got {candidates:?}"
+    );
+}

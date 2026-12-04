@@ -8080,12 +8080,15 @@ fn lower_subject_check_condition(
                 EngineObjectFilter::any().with_flags(ObjectFilterFlags::MATCHES_CHOSEN_NAME),
             )))
         }
-        v2::SubjectConditionKind::DealtDamageThisTurn { combat_only } => {
+        v2::SubjectConditionKind::DealtDamageThisTurn {
+            combat_only,
+            to_opponent_only,
+        } => {
             let vr = lower_value_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::DamageDealtThisTurn {
                     subject: vr,
-                    to_opponent_only: false,
+                    to_opponent_only: *to_opponent_only,
                     combat_only: *combat_only,
                 },
             )))

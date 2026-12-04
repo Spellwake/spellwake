@@ -16824,6 +16824,7 @@ fn is_plain_all_creatures_filter(filter: &v2::ObjectFilter) -> bool {
         any_card,
         any_spell,
         is_ability,
+        is_source: _,
     } = filter;
     all_types.union(*any_types) == AstCardTypeMask::CREATURE
         && forbidden_types.is_empty()
@@ -16885,6 +16886,7 @@ fn is_plain_typed_permanent_filter(
         any_card,
         any_spell,
         is_ability,
+        is_source: _,
     } = filter;
     all_types.union(*any_types) == required_type
         && *controller == required_controller
@@ -20646,6 +20648,7 @@ fn lower_activation_cost_modifier_into_program(
                     any_card,
                     any_spell,
                     is_ability,
+                    is_source: _,
                 } = src.as_ref();
                 let types_union = all_types.union(*any_types);
                 let no_extra_fields = forbidden_types.is_empty()

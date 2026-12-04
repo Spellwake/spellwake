@@ -1009,6 +1009,8 @@ pub struct ObjectFilter {
     pub any_card: bool,
     pub any_spell: bool,
     pub is_ability: bool,
+    #[serde(default)]
+    pub is_source: bool,
 }
 
 impl ObjectFilter {
@@ -1705,6 +1707,8 @@ pub enum SubjectConditionKind {
     AttackedBattleThisTurn,
     DealtDamageThisTurn {
         combat_only: bool,
+        #[serde(default)]
+        to_opponent_only: bool,
     },
     AttackedThisCombat {
         or_blocked: bool,
