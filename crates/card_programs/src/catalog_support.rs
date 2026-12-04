@@ -387,7 +387,7 @@ mod tests {
         // `cargo test --locked --workspace` passes without requiring `RUST_MIN_STACK`.
         let handle = std::thread::Builder::new()
             .name("catalog-support-test".into())
-            .stack_size(16 * 1024 * 1024)
+            .stack_size(32 * 1024 * 1024)
             .spawn(run_incremental_evaluation_test)
             .unwrap();
         handle.join().unwrap();

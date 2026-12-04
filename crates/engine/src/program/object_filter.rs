@@ -1749,6 +1749,68 @@ pub struct SpellTargetRequirement {
     pub min_power: Option<i16>,
 }
 
+/// Compact 16-byte ASCII-case-insensitive 128-bit fingerprint of an exact English card name,
+/// used inside nested `ObjectClause` predicates to avoid bloating `ObjectFilter` stack frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExactNameFingerprint(std::num::NonZeroU128);
+
+impl ExactNameFingerprint {
+    const FNV_OFFSET_BASIS: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const FNV_PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+
+    #[must_use]
+    const fn hash_ascii_lower(raw: &[u8]) -> std::num::NonZeroU128 {
+        let mut h = Self::FNV_OFFSET_BASIS;
+        let mut i = 0;
+        while i < raw.len() {
+            let b = raw[i].to_ascii_lowercase();
+            h ^= b as u128;
+            h = h.wrapping_mul(Self::FNV_PRIME);
+            i += 1;
+        }
+        match std::num::NonZeroU128::new(h) {
+            Some(nz) => nz,
+            None => std::num::NonZeroU128::MIN,
+        }
+    }
+
+    /// Validate and fingerprint an exact English card name label.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        let raw = name.as_bytes();
+        if raw.is_empty() || raw.len() > MAX_EXACT_NAME_BYTES {
+            return None;
+        }
+        if spellwake_contracts::names::EnglishCardName::new(name.to_owned()).is_err() {
+            return None;
+        }
+        Some(Self(Self::hash_ascii_lower(raw)))
+    }
+
+    /// Match against `names` and `name_rules` (ASCII case-insensitively).
+    #[must_use]
+    pub fn matches_with_rules(
+        self,
+        names: &spellwake_contracts::names::ObjectNames,
+        name_rules: &spellwake_contracts::names::NameRules,
+    ) -> bool {
+        if names
+            .iter()
+            .any(|held| Self::hash_ascii_lower(held.as_str().as_bytes()) == self.0)
+        {
+            return true;
+        }
+        name_rules.groups().iter().any(|group| {
+            group
+                .iter()
+                .any(|n| Self::hash_ascii_lower(n.as_str().as_bytes()) == self.0)
+                && group
+                    .iter()
+                    .any(|n| names.iter().any(|held| held.as_str() == n.as_str()))
+        })
+    }
+}
+
 /// Compositional predicate forbidding (when `negated == true`) or requiring the candidate object
 /// to currently be targeted by a stack spell or ability matching this specification (e.g. Goblin Artisans).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1761,8 +1823,8 @@ pub struct StackTargetedByFilter {
     pub source_any_types: CardTypeMask,
     /// Required relation of the stack entry's source object to the evaluating ability source.
     pub source_relation: SourceRelation,
-    /// Optional exact English card name required on the stack entry's source object.
-    pub source_exact_name: Option<ExactNameKey>,
+    /// Optional exact English card name fingerprint required on the stack entry's source object.
+    pub source_exact_name: Option<ExactNameFingerprint>,
 }
 
 /// Compositional predicate on the battlefield permanent an Aura, Equipment, or Fortification

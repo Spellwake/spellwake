@@ -4870,7 +4870,7 @@ fn apply_predicates_to_clause(
                 let source_exact_name = match source_spec.predicates.as_slice() {
                     [] => None,
                     [v2::FilterPredicate::Named(name)] => Some(
-                        ExactNameKey::from_name(name)
+                        spellwake_engine::program::ExactNameFingerprint::from_name(name)
                             .ok_or(LoweringError::Unsupported("v2:filter:pred:exact-name"))?,
                     ),
                     _ => {
