@@ -4189,9 +4189,17 @@ pub(crate) fn lower_resolution_condition(
             op,
             count,
         } => {
+            let zone_slot = ctx.last_moved_to_zone(*dest);
             if !*tapped && filter.is_empty() {
+                let left = match zone_slot {
+                    Some(binding) => EngineValueExpr::BoundCount {
+                        binding,
+                        filter: None,
+                    },
+                    None => EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+                };
                 Ok(ResolutionCondition {
-                    left: EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+                    left,
                     comparison: lower_compare_op(*op),
                     right: EngineValueExpr::literal(i64::from(*count)),
                 })
@@ -4212,8 +4220,15 @@ pub(crate) fn lower_resolution_condition(
                     }
                     ef = ef.tapped();
                 }
+                let left = match zone_slot {
+                    Some(binding) => EngineValueExpr::BoundCount {
+                        binding,
+                        filter: Some(Box::new(ef)),
+                    },
+                    None => EngineValueExpr::LastActionMatchingCount(Box::new(ef)),
+                };
                 Ok(ResolutionCondition {
-                    left: EngineValueExpr::LastActionMatchingCount(Box::new(ef)),
+                    left,
                     comparison: lower_compare_op(*op),
                     right: EngineValueExpr::literal(i64::from(*count)),
                 })

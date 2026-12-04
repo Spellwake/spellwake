@@ -417,6 +417,8 @@ pub enum TrackedPlayerStat {
     },
     /// `1` if the player was directly attacked during the current step (CR 508.1).
     AttackedThisStep,
+    /// Number of differently named dungeons the player has completed this game (CR 309.7).
+    DistinctCompletedDungeons,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
@@ -623,8 +625,8 @@ pub enum PlayerStatExpr {
     OpponentsWithMoreCardsInHandThanController,
     /// Number of active opponents who were dealt combat damage this turn.
     OpponentsDealtCombatDamageThisTurn,
-    /// Number of distinct players currently being attacked in combat.
-    PlayersBeingAttacked,
+    /// Number of distinct players in `players` currently being attacked in combat (CR 508.1b / 508.5).
+    PlayersBeingAttacked(super::AffectedPlayers),
     /// Number of active players who control more lands than the resolving controller.
     PlayersWithMoreLandsThanController,
     /// Number of distinct mana values among objects matching `filter` in `zone`.
@@ -645,10 +647,11 @@ pub enum PlayerStatExpr {
     PlayersWithAtLeastTwoMoreLandsThanController,
     /// Number of active opponents who control more creatures than the resolving controller.
     OpponentsWithMoreCreaturesThanController,
-    /// Total counters of `kind` across all players in `players` (e.g. poison counters among opponents, rad counters among players).
+    /// Total counters of `kind` (`None` = all counter kinds) across all players in `players`
+    /// (e.g. poison counters among opponents, rad counters among players, or any counters among players).
     PlayerCounterTotal {
         players: super::AffectedPlayers,
-        kind: crate::effects::CounterKind,
+        kind: Option<crate::effects::CounterKind>,
     },
     /// Maximum number of cards in any active opponent's graveyard (0 if no opponents).
     OpponentMaxGraveyardSize,
@@ -1742,7 +1745,6 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
-                | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
@@ -1751,7 +1753,8 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentMaxGraveyardSize
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
-                PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
+                PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer => true,
@@ -2087,7 +2090,6 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
-                | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
@@ -2096,7 +2098,8 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentMaxGraveyardSize
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
-                PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
+                PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer => true,
@@ -3717,7 +3720,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
-                | PlayerStatExpr::PlayersBeingAttacked
+                | PlayerStatExpr::PlayersBeingAttacked(_)
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife

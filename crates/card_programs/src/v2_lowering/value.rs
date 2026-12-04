@@ -1005,9 +1005,9 @@ pub(crate) fn lower_value_expr(
         }
         v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
             let rp = match player {
-                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent => {
-                    ResolvingPlayer::TargetPlayer
-                }
+                v2::PlayerRef::TargetPlayer
+                | v2::PlayerRef::TargetOpponent
+                | v2::PlayerRef::Targeted { .. } => ResolvingPlayer::TargetPlayer,
                 v2::PlayerRef::ThatPlayer => ctx
                     .last_player_target
                     .unwrap_or(ResolvingPlayer::TargetPlayer),
@@ -1110,15 +1110,14 @@ pub(crate) fn lower_value_expr(
             ))
         }
         v2::ValueExpr::PlayersBeingAttackedCount { opponents_only } => {
-            if *opponents_only {
-                Err(LoweringError::Unsupported(
-                    "v2:value:opponents-being-attacked-count",
-                ))
+            let players = if *opponents_only {
+                spellwake_engine::program::AffectedPlayers::EachOpponent
             } else {
-                Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::PlayersBeingAttacked,
-                ))
-            }
+                spellwake_engine::program::AffectedPlayers::EachPlayer
+            };
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::PlayersBeingAttacked(players),
+            ))
         }
         v2::ValueExpr::TokensCreatedThisTurn { player, filter } => {
             if *player == v2::PlayerRef::You && filter.is_none() {
@@ -1275,9 +1274,9 @@ pub(crate) fn lower_value_expr(
         }
         v2::ValueExpr::PlayersAttackedThisCombat {
             attacker,
-            opponents_only,
+            opponents_only: _,
         } => {
-            if *attacker == v2::PlayerRef::You && *opponents_only {
+            if *attacker == v2::PlayerRef::You {
                 Ok(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::OpponentsAttackedThisCombat,
                 ))
@@ -1300,7 +1299,14 @@ pub(crate) fn lower_value_expr(
             }
         }
         v2::ValueExpr::DungeonsCompleted { player, distinct } => {
-            if *player == v2::PlayerRef::You && !*distinct {
+            if *distinct {
+                let rp = super::atoms::lower_world_resolving_player(*player, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:value:dungeons-completed"))?;
+                Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::DistinctCompletedDungeons,
+                )))
+            } else if *player == v2::PlayerRef::You {
                 Ok(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::CompletedDungeons,
                 ))
@@ -2692,7 +2698,11 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::DifferenceThisWay => {
-            Err(LoweringError::Unsupported("v2:value:difference-this-way"))
+            if let Some((high, low)) = ctx.prior_compare_diff.clone() {
+                Ok(EngineValueExpr::Sub(Box::new(high), Box::new(low)))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:difference-this-way"))
+            }
         }
         v2::PriorActionKind::DieRollResult => {
             if ctx.use_unchosen_die_roll {
@@ -3043,7 +3053,9 @@ fn lower_count_players_with_condition(
                 min_count: 1,
             },
         ) if is_plain_attacking_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::PlayersBeingAttacked,
+            PlayerStatExpr::PlayersBeingAttacked(
+                spellwake_engine::program::AffectedPlayers::EachPlayer,
+            ),
         )),
         (
             opponents_only,
@@ -4207,17 +4219,26 @@ fn lower_counter_count_expr(
             }
         }
         v2::SubjectRef::Player(player) => {
-            let concrete =
-                engine_kind.ok_or(LoweringError::Unsupported("v2:value:player-any-counter"))?;
-            return lower_player_counter_subject_expr(*player, concrete, ctx);
+            return lower_player_counter_subject_expr(*player, engine_kind, ctx);
         }
         v2::SubjectRef::TargetPlayer { .. } => {
-            let concrete =
-                engine_kind.ok_or(LoweringError::Unsupported("v2:value:player-any-counter"))?;
-            return Ok(EngineValueExpr::CounterCount {
-                subject: CounterSubjectRef::PlayerCounter(ResolvingPlayer::TargetPlayer, concrete),
-                kind: Some(concrete),
-            });
+            return match engine_kind {
+                Some(concrete) => Ok(EngineValueExpr::CounterCount {
+                    subject: CounterSubjectRef::PlayerCounter(
+                        ResolvingPlayer::TargetPlayer,
+                        concrete,
+                    ),
+                    kind: Some(concrete),
+                }),
+                None => Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayerCounterTotal {
+                        players: spellwake_engine::program::AffectedPlayers::One(
+                            ResolvingPlayer::TargetPlayer,
+                        ),
+                        kind: None,
+                    },
+                )),
+            };
         }
         v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) => {
             if flt
@@ -4250,31 +4271,41 @@ fn lower_player_counter_count_expr(
     kind: &v2::CounterKind,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
-    let concrete = lower_counter_kind(kind)?;
-    lower_player_counter_subject_expr(player, concrete, ctx)
+    let engine_kind = if matches!(kind, v2::CounterKind::Any) {
+        None
+    } else {
+        Some(lower_counter_kind(kind)?)
+    };
+    lower_player_counter_subject_expr(player, engine_kind, ctx)
 }
 
 fn lower_player_counter_subject_expr(
     player: v2::PlayerRef,
-    concrete: spellwake_engine::effects::CounterKind,
+    engine_kind: Option<spellwake_engine::effects::CounterKind>,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
-    if !ctx.in_loop_player
-        && matches!(
-            player,
-            v2::PlayerRef::EachOpponent
-                | v2::PlayerRef::EachPlayer
-                | v2::PlayerRef::EachOtherPlayer
-        )
+    if engine_kind.is_none()
+        || (!ctx.in_loop_player
+            && matches!(
+                player,
+                v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOtherPlayer
+            ))
     {
-        let players = lower_world_affected_players(player, ctx)?;
+        let players = if ctx.in_loop_player && player == v2::PlayerRef::ThatPlayer {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::LoopPlayer)
+        } else {
+            lower_world_affected_players(player, ctx)?
+        };
         return Ok(EngineValueExpr::PlayerStat(
             PlayerStatExpr::PlayerCounterTotal {
                 players,
-                kind: concrete,
+                kind: engine_kind,
             },
         ));
     }
+    let concrete = engine_kind.expect("handled None above");
     let subject = if player == v2::PlayerRef::You {
         match concrete {
             spellwake_engine::effects::CounterKind::Energy => CounterSubjectRef::ControllerEnergy,
