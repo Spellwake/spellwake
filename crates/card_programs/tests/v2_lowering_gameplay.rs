@@ -125501,3 +125501,634 @@ fn wave_a58_diligent_zookeeper_pt_per_creature_type_capped_at_ten() {
         "12 non-Human creature types must be capped at +10/+10 (1 + 10 = 11)"
     );
 }
+
+#[test]
+fn wave_b73_altar_of_the_pantheon_increases_devotion() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b73-altar".to_string(),
+            [0u8; 32],
+            vec![
+                "Cleric".into(),
+                "Demigod".into(),
+                "God".into(),
+                "Human".into(),
+                "Knight".into(),
+                "Minotaur".into(),
+                "Shaman".into(),
+            ],
+        )
+        .expect("vocab"),
+    );
+    let altar = compile_card(
+        &vocab,
+        "Altar of the Pantheon",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Your devotion to each color and each combination of colors is increased by one.
+{T}: Add one mana of any color. If you control a God, a Demigod, or a legendary enchantment, you gain 1 life.",
+    );
+    let heliod = compile_card(
+        &vocab,
+        "Heliod, God of the Sun",
+        "Legendary Enchantment Creature — God",
+        Some("{3}{W}"),
+        Some(("5", "6")),
+        "Indestructible
+As long as your devotion to white is less than five, Heliod isn't a creature.
+Other creatures you control have vigilance.
+{2}{W}{W}: Create a 2/1 white Cleric enchantment creature token.",
+    );
+    let plains_enchantment = compile_card(
+        &vocab,
+        "Honor of the Pure",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "White creatures you control get +1/+1.",
+    );
+    let triple_white = compile_card(
+        &vocab,
+        "Benalish Marshal",
+        "Creature — Human Knight",
+        Some("{W}{W}{W}"),
+        Some(("3", "3")),
+        "",
+    );
+    let fanatic = compile_card(
+        &vocab,
+        "Fanatic of Mogis",
+        "Creature — Minotaur Shaman",
+        Some("{3}{R}"),
+        Some(("4", "2")),
+        "When this creature enters, it deals damage to each opponent equal to your devotion to red.",
+    );
+    let _ = &plains_enchantment;
+
+    // 1. Heliod ({W} = 1) + Benalish Marshal ({W}{W}{W} = 3) = 4 devotion to white (< 5 -> NOT a creature).
+    // Adding Altar of the Pantheon (+1) brings devotion to white to 5 -> Heliod IS a creature!
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: heliod,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: triple_white,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: altar,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fanatic,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 7)],
+    );
+
+    let heliod_id = object(&g, 1).id();
+    assert!(
+        !g.execution()
+            .current_characteristics(heliod_id)
+            .expect("eval")
+            .expect("heliod")
+            .has_type(spellwake_engine::program::CardType::Creature),
+        "With 4 devotion to white and no Altar, Heliod must not be a creature"
+    );
+
+    // Cast Altar of the Pantheon ({3}).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+
+    assert!(
+        g.execution()
+            .current_characteristics(heliod_id)
+            .expect("eval")
+            .expect("heliod")
+            .has_type(spellwake_engine::program::CardType::Creature),
+        "Altar of the Pantheon must increase devotion to white from 4 to 5 so Heliod becomes a creature"
+    );
+
+    // 2. Cast Fanatic of Mogis ({3}{R}): 1 red symbol + 1 from Altar = 2 devotion to red!
+    let bob_life_before = g.execution().life_total(BOB).expect("bob life").clone();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Fanatic enters
+    g = resolve_top(&g); // ETB trigger resolves
+    assert_eq!(
+        g.execution().life_total(BOB).expect("bob life"),
+        &bob_life_before.minus(&2.into()),
+        "Altar of the Pantheon must increase devotion to red from 1 to 2 for Fanatic of Mogis"
+    );
+}
+
+#[test]
+fn wave_b73_spy_kit_grants_all_nonlegendary_creature_names() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b73-spy-kit".to_string(),
+            [0u8; 32],
+            vec!["Bear".into(), "Dog".into()],
+        )
+        .expect("vocab"),
+    );
+    let spy_kit = compile_card(
+        &vocab,
+        "Spy Kit",
+        "Artifact — Equipment",
+        Some("{2}"),
+        None,
+        "Equipped creature gets +1/+1 and has all names of nonlegendary creature cards in addition to its name.
+Equip {2}",
+    );
+    let grizzly = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let runeclaw = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let isamaru = compile_card(
+        &vocab,
+        "Isamaru, Hound of Konda",
+        "Legendary Creature — Dog",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let pulse = compile_card(
+        &vocab,
+        "Maelstrom Pulse",
+        "Sorcery",
+        Some("{1}{B}{G}"),
+        None,
+        "Destroy target nonland permanent and all other permanents with the same name as that permanent.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spy_kit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: grizzly,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: runeclaw,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: isamaru,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pulse,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 3), (ALICE, ManaType::Green, 2)],
+    );
+
+    let kit_id = object(&g, 1).id();
+    let grizzly_id = object(&g, 2).id();
+    let runeclaw_id = object(&g, 3).id();
+    let isamaru_id = object(&g, 4).id();
+    let equip_id = g
+        .execution()
+        .current_characteristics(kit_id)
+        .expect("eval")
+        .expect("spy kit")
+        .printed_text
+        .activated
+        .first()
+        .map(|a| a.id)
+        .expect("Spy Kit must have Equip activated ability");
+
+    // Equip Spy Kit onto Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: kit_id,
+            ability: equip_id,
+            target: TargetRef::Object(grizzly_id),
+            payment: pay_mana(&[(ManaType::Black, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let bears_view = g
+        .execution()
+        .current_characteristics(grizzly_id)
+        .expect("eval")
+        .expect("grizzly");
+    let pt = bears_view.power_toughness.as_ref().expect("pt");
+    assert_eq!(pt.derived.power, 3.into());
+    assert_eq!(pt.derived.toughness, 3.into());
+    let name_strings: Vec<&str> = bears_view
+        .current_names
+        .iter()
+        .map(|n| n.as_str())
+        .collect();
+    assert!(
+        name_strings.contains(&"Grizzly Bears"),
+        "Equipped creature keeps its own name"
+    );
+    assert!(
+        name_strings.contains(&"Runeclaw Bear"),
+        "Spy Kit must grant names of nonlegendary creature cards"
+    );
+    assert!(
+        !name_strings.contains(&"Isamaru, Hound of Konda"),
+        "Spy Kit must NOT grant names of legendary creature cards"
+    );
+
+    // Cast Maelstrom Pulse targeting Runeclaw Bear -> destroys Runeclaw Bear AND Spy-Kit-equipped Grizzly Bears,
+    // while leaving legendary Isamaru untouched!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(runeclaw_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Maelstrom Pulse targeting Runeclaw Bear must also destroy Spy-Kit-equipped Grizzly Bears"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Legendary Isamaru must survive"
+    );
+    let _ = isamaru_id;
+}
+
+#[test]
+fn wave_b73_circling_vultures_hand_instant_special_action_discards_without_stack() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b73-vultures".to_string(),
+            [0u8; 32],
+            vec!["Bird".into()],
+        )
+        .expect("vocab"),
+    );
+    let vultures = compile_card(
+        &vocab,
+        "Circling Vultures",
+        "Creature — Bird",
+        Some("{B}"),
+        Some(("3", "2")),
+        "Flying
+You may discard this card any time you could cast an instant.
+At the beginning of your upkeep, sacrifice this creature unless you exile the top creature card of your graveyard.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: vultures,
+        }],
+        &[],
+    );
+
+    let vultures_id = object(&g, 1).id();
+    let actions = g.active_instant_special_actions(ALICE);
+    assert_eq!(
+        actions.len(),
+        1,
+        "Circling Vultures in hand must surface 1 instant special action for its owner"
+    );
+    let (src, effect_key, cost) = actions[0].clone();
+    assert_eq!(src, vultures_id);
+    assert_eq!(cost, spellwake_engine::mana::ManaCost::free());
+    assert!(
+        g.active_instant_special_actions(BOB).is_empty(),
+        "Opponent must not see Alice's hand special action"
+    );
+
+    // Opponent cannot activate Alice's hand special action.
+    let bad = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::ActivateGranted {
+            source: vultures_id,
+            effect: effect_key,
+            target: None,
+            payment: None,
+        },
+    });
+    assert!(bad.is_err());
+
+    // Alice activates the special action: discards Circling Vultures immediately without using the stack.
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: vultures_id,
+            effect: effect_key,
+            target: None,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Circling Vultures must move to Alice's graveyard immediately via special action"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Special action discard must NOT use the stack (CR 116.2)"
+    );
+}
+
+#[test]
+fn wave_b73_titanias_song_lingers_until_end_of_turn_after_leaving_battlefield() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b73-titania".to_string(),
+            [0u8; 32],
+            vec!["Human".into()],
+        )
+        .expect("vocab"),
+    );
+    let titania = compile_card(
+        &vocab,
+        "Titania's Song",
+        "Enchantment",
+        Some("{3}{G}"),
+        None,
+        "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn.",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let mind_stone = compile_card(
+        &vocab,
+        "Mind Stone",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{T}: Add {C}.",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Disenchant",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Destroy target artifact or enchantment.",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: titania,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mind_stone,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+    );
+
+    let titania_id = object(&g, 1).id();
+    let sol_ring_id = object(&g, 2).id();
+
+    // While Titania's Song is on battlefield, Sol Ring is a 1/1 Artifact Creature with no abilities.
+    let sr_while = g
+        .execution()
+        .current_characteristics(sol_ring_id)
+        .expect("eval")
+        .expect("sol ring");
+    assert!(sr_while.has_type(spellwake_engine::program::CardType::Artifact));
+    assert!(sr_while.has_type(spellwake_engine::program::CardType::Creature));
+    assert_eq!(
+        sr_while.power_toughness.as_ref().expect("pt").derived.power,
+        1.into()
+    );
+    assert_eq!(
+        sr_while
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .toughness,
+        1.into()
+    );
+    assert!(sr_while.abilities.mana.is_empty());
+
+    // Destroy Titania's Song with Disenchant.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(titania_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Sol Ring MUST REMAIN a 1/1 Artifact Creature with no abilities until end of turn!
+    let sr_after_leave = g
+        .execution()
+        .current_characteristics(sol_ring_id)
+        .expect("eval")
+        .expect("sol ring");
+    assert!(
+        sr_after_leave.has_type(spellwake_engine::program::CardType::Creature),
+        "Titania's Song effect must continue until end of turn after leaving the battlefield"
+    );
+    assert_eq!(
+        sr_after_leave
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        1.into()
+    );
+    assert!(sr_after_leave.abilities.mana.is_empty());
+
+    // Cast Mind Stone ({2}) AFTER Titania's Song has left: it ALSO becomes a 2/2 Artifact Creature until EOT!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let mind_stone_id = object(&g, 4).id();
+    let ms_same_turn = g
+        .execution()
+        .current_characteristics(mind_stone_id)
+        .expect("eval")
+        .expect("mind stone");
+    assert!(
+        ms_same_turn.has_type(spellwake_engine::program::CardType::Creature),
+        "Artifacts entering later in the same turn must also be animated by Titania's Song's lingering effect"
+    );
+    assert_eq!(
+        ms_same_turn
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        2.into()
+    );
+    assert_eq!(
+        ms_same_turn
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .toughness,
+        2.into()
+    );
+
+    // Advance to next turn (past cleanup): the lingering effect expires!
+    let start_turn = g.turn().expect("turn").position().number;
+    while g.turn().expect("turn").position().number == start_turn {
+        g = pass(&g);
+    }
+    let sr_next_turn = g
+        .execution()
+        .current_characteristics(sol_ring_id)
+        .expect("eval")
+        .expect("sol ring");
+    assert!(
+        !sr_next_turn.has_type(spellwake_engine::program::CardType::Creature),
+        "Sol Ring must revert to a noncreature artifact after cleanup"
+    );
+    assert!(
+        !sr_next_turn.abilities.mana.is_empty(),
+        "Sol Ring must regain its mana ability after cleanup"
+    );
+}

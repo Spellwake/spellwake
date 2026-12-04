@@ -1005,6 +1005,8 @@ pub enum NameOperation<T> {
 pub enum StaticNameOperand {
     Literal(ObjectNames),
     SourceCurrentNames,
+    /// All names of nonlegendary creature cards in the game (CR 201.3; Spy Kit).
+    AllNonlegendaryCreatureNames,
 }
 /// Typed name predicates, never creature-type words or source-self references.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -4153,6 +4155,31 @@ impl ObjectCharacteristics {
                             .contains(&ability.id()))
             })
     }
+    /// Total devotion bonus granted to this permanent's controller by its active static abilities (CR 700.5).
+    pub(crate) fn devotion_bonus(&self) -> usize {
+        if self.zone != ObjectZone::Battlefield {
+            return 0;
+        }
+        let mut total: usize = 0;
+        for ability in self
+            .printed_text
+            .continuous
+            .iter()
+            .chain(&self.printed_text.additional_battlefield_abilities)
+        {
+            if let StaticContinuousAbility::Modifier {
+                id,
+                rule: super::StaticModifierRule::DevotionBonus(amount),
+            } = ability
+                && (self.abilities.continuous == Some(*id)
+                    || self.abilities.additional_battlefield_abilities.contains(id))
+            {
+                total = total.saturating_add(usize::from(*amount));
+            }
+        }
+        total
+    }
+
     pub(crate) fn has_battlefield_rule(
         &self,
         matches_rule: impl Fn(&StaticContinuousAbility) -> bool,

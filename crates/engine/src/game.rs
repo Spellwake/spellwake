@@ -2111,16 +2111,12 @@ impl GameState {
                     payment,
                 },
             ) => {
-                if target.is_none()
-                    && let crate::characteristics::EffectInstanceKey::TemporaryStatic(rule_id) =
-                        effect
-                    && next.execution.has_instant_special_action(rule_id)
-                {
+                if target.is_none() && next.execution.has_instant_special_action(effect) {
                     let transition = next.execution.activate_instant_special_action(
                         next.execution.revision(),
                         input.actor,
                         source,
-                        rule_id,
+                        effect,
                         payment,
                     )?;
                     let paid = next.accept_execution(transition, &mut facts);

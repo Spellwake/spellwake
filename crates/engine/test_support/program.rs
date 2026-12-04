@@ -3810,7 +3810,9 @@ impl StaticAbility {
             Self::EnterControlledCreaturesAsEnchantedCopy { id } => {
                 StaticContinuousAbility::Modifier {
                     id: StaticAbilityId(id),
-                    rule: StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy,
+                    rule: StaticModifierRule::EnterControlledCreaturesAsCopy(
+                        spellwake_engine::characteristics::EntryCopySource::Enchanted,
+                    ),
                 }
             }
             Self::PreventEnchantedCreatureDamage { id } => StaticContinuousAbility::DamageRule {
@@ -3922,7 +3924,11 @@ impl StaticAbility {
             },
             Self::DoubleCreatedTokens { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::DoubleCreatedTokens,
+                rule: StaticModifierRule::ModifyTokens {
+                    controller: spellwake_engine::program::PlayerRelation::Controller,
+                    add: 0,
+                    multiply: 2,
+                },
             },
             Self::DoublePlacedCounters { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
@@ -9239,6 +9245,9 @@ fn name_static(value: &StaticNameOperand) -> Value {
     match value {
         StaticNameOperand::Literal(names) => name_literal(names),
         StaticNameOperand::SourceCurrentNames => json!({"tag":"SourceCurrentNames"}),
+        StaticNameOperand::AllNonlegendaryCreatureNames => {
+            json!({"tag":"AllNonlegendaryCreatureNames"})
+        }
     }
 }
 fn selector(value: &PermanentSelector) -> Value {
@@ -10257,8 +10266,11 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AdditionalTrigger(mult) => {
                     json!({"tag":"AdditionalTrigger","id":id.0,"rule":format!("{mult:?}")})
                 }
-                StaticModifierRule::DoubleCreatedTokens => {
-                    json!({"tag":"DoubleCreatedTokens","id":id.0})
+                StaticModifierRule::LingerStaticAbilitiesUntilEot => {
+                    json!({"tag":"LingerStaticAbilitiesUntilEot","id":id.0})
+                }
+                StaticModifierRule::DevotionBonus(amount) => {
+                    json!({"tag":"DevotionBonus","id":id.0,"amount":amount})
                 }
                 StaticModifierRule::DoublePlacedCounters => {
                     json!({"tag":"DoublePlacedCounters","id":id.0})
@@ -10330,10 +10342,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AdditionalCreatureDeathTrigger => {
                     json!({"tag":"AdditionalCreatureDeathTrigger","id":id.0})
                 }
-                StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy => {
+                StaticModifierRule::EnterControlledCreaturesAsCopy(
+                    spellwake_engine::characteristics::EntryCopySource::Enchanted,
+                ) => {
                     json!({"tag":"EnterControlledCreaturesAsEnchantedCopy","id":id.0})
                 }
-                StaticModifierRule::EnterControlledCreaturesAsSourceCopy => {
+                StaticModifierRule::EnterControlledCreaturesAsCopy(
+                    spellwake_engine::characteristics::EntryCopySource::Source,
+                ) => {
                     json!({"tag":"EnterControlledCreaturesAsSourceCopy","id":id.0})
                 }
                 StaticModifierRule::SbaExemption { kind, selector } => {
@@ -10606,7 +10622,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::AsYouCascade { id, body } => {
             return json!({"tag":"AsYouCascade","id":id.0,"body":format!("{body:?}")});
         }
-        StaticContinuousAbility::InstantSpecialAction { id, cost, body } => {
+        StaticContinuousAbility::InstantSpecialAction {
+            id,
+            cost,
+            body,
+            from_hand: _,
+        } => {
             return json!({
                 "tag": "InstantSpecialAction",
                 "id": id.0,

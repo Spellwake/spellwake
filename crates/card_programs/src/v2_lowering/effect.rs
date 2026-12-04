@@ -40155,12 +40155,12 @@ fn try_fuse_instant_special_action(
     child_acc.target_set = acc.target_set;
     lower_effects_into(followup, &mut child_acc, ctx)?;
     let action_body = child_acc.into_body()?;
-
     acc.push(Instruction::ApplyContinuous(Box::new(
         ApplyContinuousSpec::temporary_rule(
             TemporaryRuleKind::TemporaryStatic {
                 ability: Box::new(StaticContinuousAbility::InstantSpecialAction {
                     id: ctx.alloc_static_id(),
+                    from_hand: false,
                     cost: mana_cost,
                     body: Box::new(action_body),
                 }),

@@ -10550,7 +10550,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         ),
         StaticContinuousAbility::Modifier { rule, .. } => matches!(
             rule,
-            StaticModifierRule::DoubleCreatedTokens
+            StaticModifierRule::LingerStaticAbilitiesUntilEot
                 | StaticModifierRule::DoublePlacedCounters
                 | StaticModifierRule::OthersEnterWithCounters { .. }
                 | StaticModifierRule::OthersEnterWithCountersExpr { .. }

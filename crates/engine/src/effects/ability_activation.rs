@@ -4819,19 +4819,63 @@ impl EffectWindow {
         if doubled { 2 } else { 1 }
     }
 
-    pub(crate) fn has_instant_special_action(&self, rule_id: u64) -> bool {
-        self.temporary_rules.iter().any(|active| {
-            !active.consumed
-                && active.id == rule_id
-                && matches!(
-                    &active.rule,
-                    crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. }
-                        if matches!(
-                            ability.as_ref(),
-                            crate::characteristics::StaticContinuousAbility::InstantSpecialAction { .. }
+    fn hand_instant_special_action(
+        &self,
+        source: ObjectId,
+        ability_id: crate::characteristics::StaticAbilityId,
+    ) -> Option<(
+        SeatId,
+        &crate::mana::ManaCost,
+        &crate::program::ExecutableBody,
+    )> {
+        let object = self.window.cards().get(source)?;
+        let ObjectZone::Hand(owner) = object.zone() else {
+            return None;
+        };
+        let program = self.copiable_program(source)?;
+        for ability in program
+            .continuous
+            .iter()
+            .chain(&program.additional_battlefield_abilities)
+        {
+            if let crate::characteristics::StaticContinuousAbility::InstantSpecialAction {
+                id,
+                cost,
+                body,
+                from_hand: true,
+            } = ability
+                && *id == ability_id
+            {
+                return Some((owner, cost, body.as_ref()));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn has_instant_special_action(
+        &self,
+        effect: crate::characteristics::EffectInstanceKey,
+    ) -> bool {
+        match effect {
+            crate::characteristics::EffectInstanceKey::TemporaryStatic(rule_id) => {
+                self.temporary_rules.iter().any(|active| {
+                    !active.consumed
+                        && active.id == rule_id
+                        && matches!(
+                            &active.rule,
+                            crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. }
+                                if matches!(
+                                    ability.as_ref(),
+                                    crate::characteristics::StaticContinuousAbility::InstantSpecialAction { .. }
+                                )
                         )
-                )
-        })
+                })
+            }
+            crate::characteristics::EffectInstanceKey::Static { source, ability } => {
+                self.hand_instant_special_action(source, ability).is_some()
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn active_instant_special_actions(
@@ -4842,7 +4886,8 @@ impl EffectWindow {
         crate::characteristics::EffectInstanceKey,
         crate::mana::ManaCost,
     )> {
-        self.temporary_rules
+        let mut actions: Vec<_> = self
+            .temporary_rules
             .iter()
             .filter_map(|active| {
                 if active.consumed || !active.resolved_players.contains(&actor) {
@@ -4866,7 +4911,38 @@ impl EffectWindow {
                     cost.clone(),
                 ))
             })
-            .collect()
+            .collect();
+        for object in self.window.cards().iter() {
+            if object.zone() != ObjectZone::Hand(actor) {
+                continue;
+            }
+            let Some(program) = self.copiable_program(object.id()) else {
+                continue;
+            };
+            for ability in program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+            {
+                if let crate::characteristics::StaticContinuousAbility::InstantSpecialAction {
+                    id,
+                    cost,
+                    from_hand: true,
+                    ..
+                } = ability
+                {
+                    actions.push((
+                        object.id(),
+                        crate::characteristics::EffectInstanceKey::Static {
+                            source: object.id(),
+                            ability: *id,
+                        },
+                        cost.clone(),
+                    ));
+                }
+            }
+        }
+        actions
     }
 
     pub(crate) fn activate_instant_special_action(
@@ -4874,35 +4950,63 @@ impl EffectWindow {
         expected: u64,
         actor: SeatId,
         source: ObjectId,
-        rule_id: u64,
+        effect: crate::characteristics::EffectInstanceKey,
         payment: Option<ManaPayment>,
     ) -> Result<RulesTransition<Self, crate::mana::ManaPaymentRecord>, EffectError> {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
         self.window.validate_action_actor(actor)?;
-        let active = self
-            .temporary_rules
-            .iter()
-            .find(|active| !active.consumed && active.id == rule_id)
-            .ok_or(EffectError::UnknownActivatedAbility)?;
-        if !active.resolved_players.contains(&actor)
-            || active.source_object.is_some_and(|src| src != source)
-        {
-            return Err(EffectError::ActivationConditionNotMet);
-        }
-        let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } = &active.rule
-        else {
-            return Err(EffectError::UnknownActivatedAbility);
+        let (source_object, target_object, ability_id, cost, body) = match effect {
+            crate::characteristics::EffectInstanceKey::TemporaryStatic(rule_id) => {
+                let active = self
+                    .temporary_rules
+                    .iter()
+                    .find(|active| !active.consumed && active.id == rule_id)
+                    .ok_or(EffectError::UnknownActivatedAbility)?;
+                if !active.resolved_players.contains(&actor)
+                    || active.source_object.is_some_and(|src| src != source)
+                {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+                let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } =
+                    &active.rule
+                else {
+                    return Err(EffectError::UnknownActivatedAbility);
+                };
+                let crate::characteristics::StaticContinuousAbility::InstantSpecialAction {
+                    cost,
+                    body,
+                    ..
+                } = ability.as_ref()
+                else {
+                    return Err(EffectError::UnknownActivatedAbility);
+                };
+                (
+                    active.source_object,
+                    active.target,
+                    crate::characteristics::StaticAbilityId(0),
+                    cost.clone(),
+                    (**body).clone(),
+                )
+            }
+            crate::characteristics::EffectInstanceKey::Static {
+                source: key_source,
+                ability,
+            } => {
+                if key_source != source {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+                let (owner, cost, body) = self
+                    .hand_instant_special_action(source, ability)
+                    .ok_or(EffectError::UnknownActivatedAbility)?;
+                if owner != actor {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+                (Some(source), None, ability, cost.clone(), body.clone())
+            }
+            _ => return Err(EffectError::UnknownActivatedAbility),
         };
-        let crate::characteristics::StaticContinuousAbility::InstantSpecialAction {
-            cost,
-            body,
-            ..
-        } = ability.as_ref()
-        else {
-            return Err(EffectError::UnknownActivatedAbility);
-        };
-        let spend = prepare_payment(cost, payment.as_ref(), |kind| {
+        let spend = prepare_payment(&cost, payment.as_ref(), |kind| {
             self.unrestricted_mana(actor, kind)
         })
         .map_err(|error| match error {
@@ -4920,12 +5024,12 @@ impl EffectWindow {
         next.debit_mana(actor, &spend);
         let mut append = RulesJournal::default();
         let rep = super::event_replacement::EventBodyReplacement {
-            source: active.source_object,
-            ability: crate::characteristics::StaticAbilityId(0),
+            source: source_object,
+            ability: ability_id,
             controller: actor,
             affected_player: actor,
             optional: false,
-            body: (**body).clone(),
+            body,
         };
         let cause = crate::occurrence::EventCause::Instruction {
             entry: StackEntryId::entry_replacement_creator(),
@@ -4933,8 +5037,8 @@ impl EffectWindow {
         };
         next.execute_inline_replacement_body_with_target(
             &rep,
-            active.source_object,
-            active.target,
+            source_object,
+            target_object,
             None,
             cause,
             &mut append,
@@ -4944,7 +5048,7 @@ impl EffectWindow {
             from_lots: payment.map_or_else(Default::default, |p| p.from_lots),
             source: StackEntryId::entry_replacement_creator(),
             payer: actor,
-            cost: cost.clone(),
+            cost,
             spend,
             restricted_mana: Vec::new(),
         };

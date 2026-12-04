@@ -232,14 +232,13 @@ native!(StaticContinuousAbility, self, {
         Self::Modifier { rule, .. } => matches!(
             rule,
             StaticModifierRule::AdditionalBlockWhileMonarch
-                | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
-                | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
+                | StaticModifierRule::EnterControlledCreaturesAsCopy(_)
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
                 | StaticModifierRule::UnspentMana(
                     spellwake_engine::characteristics::UnspentManaPolicy::Retain { .. },
                 )
                 | StaticModifierRule::AdditionalSelfPlusOneCounter
-                | StaticModifierRule::DoubleCreatedTokens
+                | StaticModifierRule::LingerStaticAbilitiesUntilEot
                 | StaticModifierRule::ExtraEntryLoyalty
                 | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
         ),

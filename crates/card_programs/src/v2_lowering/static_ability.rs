@@ -3225,7 +3225,9 @@ pub(crate) fn lower_static_into_program(
                     Some(ControllerRelation::You),
                     None,
                 ) {
-                StaticModifierRule::EnterControlledCreaturesAsSourceCopy
+                StaticModifierRule::EnterControlledCreaturesAsCopy(
+                    spellwake_engine::characteristics::EntryCopySource::Source,
+                )
             } else if matches!(
                 source,
                 v2::SubjectRef::Anaphora(
@@ -3237,7 +3239,9 @@ pub(crate) fn lower_static_into_program(
                 Some(ControllerRelation::You),
                 Some(false),
             ) {
-                StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
+                StaticModifierRule::EnterControlledCreaturesAsCopy(
+                    spellwake_engine::characteristics::EntryCopySource::Enchanted,
+                )
             } else {
                 return Err(LoweringError::Unsupported("v2:static-enters-as-copy-of"));
             };
@@ -3639,9 +3643,20 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::CastFromZoneUsingKeyword { .. } => Err(LoweringError::Unsupported(
             "v2:static-cast-from-zone-using-keyword",
         )),
-        v2::StaticAbility::HasAllNonlegendaryCreatureNames(_) => Err(LoweringError::Unsupported(
-            "v2:static-has-all-nonlegendary-creature-names",
-        )),
+        v2::StaticAbility::HasAllNonlegendaryCreatureNames(subject) => {
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    parts: StaticParts(vec![StaticPart::Names(NameOperation::Add(
+                        StaticNameOperand::AllNonlegendaryCreatureNames,
+                    ))]),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::CanAttackPlayersAsThoughNoDefender { subject, condition } => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
             let attacked_controller_last_turn = match condition {
@@ -3741,9 +3756,16 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::MayRevealFirstCardDrawn { rider } => {
             lower_may_reveal_first_card_drawn(rider, program, ctx, None)
         }
-        v2::StaticAbility::ContinuesUntilEndOfTurnIfLeaves => Err(LoweringError::Unsupported(
-            "v2:static-continues-until-eot-if-leaves",
-        )),
+        v2::StaticAbility::ContinuesUntilEndOfTurnIfLeaves => {
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::LingerStaticAbilitiesUntilEot,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::KeywordWithRestriction {
             keyword,
             restriction,
@@ -4505,9 +4527,42 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::ActivateFromHandAnyTime { .. } => Err(LoweringError::Unsupported(
             "v2:static-activate-from-hand-any-time",
         )),
-        v2::StaticAbility::DiscardAnyTimeAsInstant { .. } => Err(LoweringError::Unsupported(
-            "v2:static-discard-any-time-as-instant",
-        )),
+        v2::StaticAbility::DiscardAnyTimeAsInstant { player, subject } => {
+            if *player != v2::PlayerRef::You || *subject != v2::SubjectRef::SelfObject {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-discard-any-time-as-instant",
+                ));
+            }
+            let discard_effect = v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Discard {
+                    hand: false,
+                    random: false,
+                },
+                subject: v2::SubjectRef::SelfObject,
+                from: vec![v2::ZoneRef {
+                    zone: v2::ZoneKind::Hand,
+                    owner: v2::ZoneOwner::You,
+                }],
+                to: None,
+                modifiers: v2::EntryModifiers::default(),
+                except: None,
+                count: None,
+            };
+            let mut acc = BodyAcc::new();
+            super::effect::lower_effects_into(&[discard_effect], &mut acc, ctx)?;
+            let action_body = acc.into_body()?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::InstantSpecialAction {
+                    id: ctx.alloc_static_id(),
+                    cost: ManaCost::free(),
+                    body: Box::new(action_body),
+                    from_hand: true,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::PayLifeInsteadOfManaSymbol { .. } => Err(LoweringError::Unsupported(
             "v2:static-pay-life-instead-of-mana-symbol",
         )),
@@ -6432,7 +6487,7 @@ fn temporary_static_allowed_in_context(
         ),
         StaticContinuousAbility::Modifier { rule, .. } => matches!(
             rule,
-            StaticModifierRule::DoubleCreatedTokens
+            StaticModifierRule::LingerStaticAbilitiesUntilEot
                 | StaticModifierRule::DoublePlacedCounters
                 | StaticModifierRule::OthersEnterWithCounters { .. }
                 | StaticModifierRule::OthersEnterWithCountersExpr { .. }
@@ -18990,8 +19045,15 @@ fn lower_global_flag_into_program(
                 None,
             )
         }
-        v2::StaticFlagKind::DevotionBonus(_) => {
-            Err(LoweringError::Unsupported("v2:static-flag-devotion-bonus"))
+        v2::StaticFlagKind::DevotionBonus(amount) => {
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::DevotionBonus(amount),
+                },
+                None,
+            )
         }
         v2::StaticFlagKind::NotLegendaryIfToken => push_static_ability(
             program,

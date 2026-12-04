@@ -309,28 +309,14 @@ impl EffectWindow {
         if base == 0 {
             return Ok(0);
         }
-        let mut doublers = current.controlled_rules(creator, |ability| {
-            matches!(
-                ability,
-                crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::DoubleCreatedTokens,
-                    ..
-                }
-            )
-        });
+        let doublers: usize = 0;
         let mut total_add = 0usize;
         let mut factors: Vec<usize> = Vec::new();
         let mut apply_rule = |ability: &crate::characteristics::StaticContinuousAbility,
                               rule_ctrl: SeatId,
-                              count_doubler: bool|
+                              _count_doubler: bool|
          -> Result<(), EffectError> {
             match ability {
-                crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::DoubleCreatedTokens,
-                    ..
-                } if count_doubler && rule_ctrl == creator => {
-                    doublers = doublers.saturating_add(1);
-                }
                 crate::characteristics::StaticContinuousAbility::Modifier {
                     rule:
                         crate::characteristics::StaticModifierRule::ModifyTokens {

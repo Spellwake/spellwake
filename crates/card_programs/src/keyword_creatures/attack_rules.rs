@@ -22,7 +22,11 @@ pub(super) fn compile(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
-                rule: spellwake_engine::characteristics::StaticModifierRule::DoubleCreatedTokens,
+                rule: spellwake_engine::characteristics::StaticModifierRule::ModifyTokens {
+                    controller: spellwake_engine::program::PlayerRelation::Controller,
+                    add: 0,
+                    multiply: 2,
+                },
             },
         );
         match remainder.trim() {

@@ -10598,7 +10598,8 @@ impl ExecutableBody {
                     ),
                     StaticContinuousAbility::Modifier { rule, .. } => matches!(
                         rule,
-                        StaticModifierRule::DoubleCreatedTokens
+                        StaticModifierRule::LingerStaticAbilitiesUntilEot
+                            | StaticModifierRule::DevotionBonus(_)
                             | StaticModifierRule::DoublePlacedCounters
                             | StaticModifierRule::OthersEnterWithCounters { .. }
                             | StaticModifierRule::OthersEnterWithCountersExpr { .. }

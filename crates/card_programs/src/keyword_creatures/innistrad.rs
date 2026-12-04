@@ -1322,7 +1322,7 @@ pub(super) fn compile(
         }
         "Creatures you control enter as a copy of this creature." => {
             let mut program = base("")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::EnterControlledCreaturesAsSourceCopy });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::EnterControlledCreaturesAsCopy(spellwake_engine::characteristics::EntryCopySource::Source) });
             return Some(program);
         }
         "You may have this creature enter as a copy of any creature on the battlefield, except it has \"{U}{B}, {T}: Destroy target creature with the same name as this creature.\"" => {

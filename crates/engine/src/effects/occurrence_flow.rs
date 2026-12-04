@@ -3670,6 +3670,41 @@ impl EffectWindow {
                                 .or_insert(0);
                             *destroyed = destroyed.saturating_add(1);
                         }
+                        if let Some(before_view) = before.evaluated.get(change.before.object.id())
+                            && before_view.has_battlefield_rule(|rule| {
+                                matches!(
+                                    rule,
+                                    crate::characteristics::StaticContinuousAbility::Modifier {
+                                        rule: crate::characteristics::StaticModifierRule::LingerStaticAbilitiesUntilEot,
+                                        ..
+                                    }
+                                )
+                            })
+                        {
+                            for ability in before_view
+                                .printed_text
+                                .continuous
+                                .iter()
+                                .chain(&before_view.printed_text.additional_battlefield_abilities)
+                            {
+                                if matches!(
+                                    ability,
+                                    crate::characteristics::StaticContinuousAbility::Battlefield { .. }
+                                ) && (before_view.abilities.continuous == Some(ability.id())
+                                    || before_view
+                                        .abilities
+                                        .additional_battlefield_abilities
+                                        .contains(&ability.id()))
+                                {
+                                    self.characteristics.add_temporary_static(
+                                        ctrl,
+                                        Some(change.before.object.id()),
+                                        crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                                        ability.clone(),
+                                    )?;
+                                }
+                            }
+                        }
                     }
                     if let ObjectZone::Graveyard(owner) = change.before.object.zone()
                         && change.after.object.zone() != ObjectZone::Graveyard(owner)
