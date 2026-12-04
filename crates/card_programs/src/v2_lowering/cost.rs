@@ -2658,6 +2658,26 @@ pub(crate) fn lower_activation_restrictions(
             v2::ActivationRestriction::BeforeAttackers => {
                 EngineActivationRestriction::OwnTurnBeforeAttackers
             }
+            v2::ActivationRestriction::BeforeCombat => EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::Or(vec![
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::Untap),
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::Upkeep),
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::Draw),
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::PrecombatMain),
+                ]),
+            ),
+            v2::ActivationRestriction::DuringCombatBeforeBlockers => {
+                EngineActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::Or(vec![
+                        spellwake_engine::toolbox::ConditionExpr::during_step(
+                            Step::BeginningCombat,
+                        ),
+                        spellwake_engine::toolbox::ConditionExpr::during_step(
+                            Step::DeclareAttackers,
+                        ),
+                    ]),
+                )
+            }
             v2::ActivationRestriction::OnceEachTurn => {
                 EngineActivationRestriction::once_each_turn()
             }

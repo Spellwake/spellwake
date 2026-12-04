@@ -1166,6 +1166,14 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerSelector::WithoutBound { base, exclude } => {
+                let mut seats = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                if let Some(ExecValue::Players(excluded)) = cursor.and_then(|c| c.env.get(*exclude))
+                {
+                    seats.retain(|s| !excluded.contains(s));
+                }
+                out.extend(seats);
+            }
         }
         let mut seen = BTreeSet::new();
         out.retain(|seat| seen.insert(*seat));
@@ -2583,6 +2591,9 @@ impl EffectWindow {
                         }
                     },
                     Some(ExecValue::Int(n)) => return Ok(Some(n.clone())),
+                    Some(ExecValue::OptionIndex(i)) => {
+                        return Ok(Some(RulesInteger::from(i64::from(*i))));
+                    }
                     Some(ExecValue::Piles(piles)) => piles.len(),
                     None if !snaps.is_empty() => match filter {
                         None => snaps.len(),

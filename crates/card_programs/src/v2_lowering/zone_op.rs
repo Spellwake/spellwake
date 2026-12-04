@@ -3705,9 +3705,14 @@ fn build_source_and_selection(
             };
             let prior_source_fallback =
                 if from_prior && f_clean.zones.is_empty() && prior_source_binding.is_none() {
-                    Some(effect::resolve_prior_objects_fallback(acc, ctx).ok_or(
-                        LoweringError::Unsupported("v2:filter:pred:among-prior-cards"),
-                    )?)
+                    let resolved = if ctx.inside_as_you_cascade {
+                        Some(ObjectQuery::LastMoved)
+                    } else {
+                        effect::resolve_prior_objects_fallback(acc, ctx)
+                    };
+                    Some(resolved.ok_or(LoweringError::Unsupported(
+                        "v2:filter:pred:among-prior-cards",
+                    ))?)
                 } else {
                     None
                 };

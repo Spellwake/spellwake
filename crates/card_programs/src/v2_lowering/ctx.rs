@@ -88,6 +88,10 @@ pub(crate) struct LowerCtx<'a> {
     /// Multi-chooser target bindings `(chooser, binding_id)` (e.g. Mogg Assassin).
     pub chosen_target_slots: Vec<(spellwake_oracle_compiler::v2::ir::PlayerRef, BindingId)>,
     pub last_guess_binding: Option<BindingId>,
+    /// Binding holding the integer guessed by an opponent (`NumberGuessed`).
+    pub last_guessed_number_binding: Option<BindingId>,
+    /// True while lowering an `AsYouCascade` static body where `AmongPriorCards` refers to `ObjectQuery::LastMoved`.
+    pub inside_as_you_cascade: bool,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
     /// Override expression for `ChoiceCount::UpToThatMany` inside a reflexive modal body (e.g. Tranquil Frillback).
@@ -308,6 +312,8 @@ impl<'a> LowerCtx<'a> {
             last_color_source_filter: None,
             chosen_target_slots: Vec::new(),
             last_guess_binding: None,
+            last_guessed_number_binding: None,
+            inside_as_you_cascade: false,
             one_of_them_pool: None,
             last_succeeded_binding: None,
             that_many_override: None,

@@ -3095,9 +3095,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["for", "each", "of", "those"])
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             && ts.eat_comma()
         {
+            if flt.any_permanent
+                && flt.zones.is_empty()
+                && flt.controller.is_none()
+                && flt.predicates.is_empty()
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::AmongPriorCards);
+            }
             let body = parse_sentence_top(ts)?;
             return Ok(vec![Effect::ForEach {
                 over: ForEachDomain::Object(Box::new(flt)),

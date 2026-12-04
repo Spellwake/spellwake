@@ -448,9 +448,13 @@ pub(super) fn try_parse_choose_ext(
                         && ts.eat_word("and")
                         && let Some(hi) = ts.next_number(false)
                     {
+                        let exclude_previously_chosen = ts
+                            .eat_phrase(&["that", "hasn't", "been", "chosen", "yet"])
+                            || ts.eat_phrase(&["that", "hasn't", "been", "chosen"]);
                         CharacteristicKind::NumberInRange {
                             min: u8::try_from(lo.max(0)).unwrap_or(0),
                             max: u8::try_from(hi.max(0)).unwrap_or(0),
+                            exclude_previously_chosen,
                         }
                     } else {
                         ts.restore(bcp);
@@ -1413,9 +1417,13 @@ pub(super) fn try_parse_player_verb_ext(
                             && ts.eat_word("and")
                             && let Some(hi) = ts.next_number(false)
                         {
+                            let exclude_previously_chosen = ts
+                                .eat_phrase(&["that", "hasn't", "been", "chosen", "yet"])
+                                || ts.eat_phrase(&["that", "hasn't", "been", "chosen"]);
                             ChoiceKind::ChooseCharacteristic(CharacteristicKind::NumberInRange {
                                 min: u8::try_from(lo.max(0)).unwrap_or(0),
                                 max: u8::try_from(hi.max(0)).unwrap_or(0),
+                                exclude_previously_chosen,
                             })
                         } else {
                             ts.restore(bcp);

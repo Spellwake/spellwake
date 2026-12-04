@@ -1954,6 +1954,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zg9. Fuse `[SecretlyChoose(NumberInRange), IfPrevious(true, [GuessNumberChosen, ...]), (BranchCondition(GuessedCorrectly))*]`
+        // (e.g. The Toymaker's Trap).
+        if let Some(next_i) = try_fuse_secret_number_guess(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2zh. Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer), (MutateObject(anaphora, Untap))?]`
         // (Scrambleverse-style per-permanent random control redistribution).
         if let Some(next_i) = try_fuse_random_control_redistribution(effects, i, acc, ctx)? {
@@ -7764,6 +7771,7 @@ pub(crate) fn emit_choose_any_opponent(
             min: 1,
             max: 1,
             random: false,
+            append_to: None,
         },
         category: ChoiceCategory::Generic,
         bind_to,
@@ -15289,7 +15297,7 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::Letter => {
                     return Err(LoweringError::Unsupported("v2:stage4c:choice-letter"));
                 }
-                v2::CharacteristicKind::NumberInRange { min, max } => PromptDomain::Number {
+                v2::CharacteristicKind::NumberInRange { min, max, .. } => PromptDomain::Number {
                     min: Box::new(EngineValueExpr::literal(i64::from(*min))),
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),
                 },
@@ -15637,6 +15645,7 @@ fn lower_prompt_choice(
                             min: 1,
                             max: 1,
                             random: false,
+                            append_to: None,
                         },
                         category: ChoiceCategory::Generic,
                         bind_to,
@@ -15696,6 +15705,7 @@ fn lower_prompt_choice(
                             min: 1,
                             max: 1,
                             random: false,
+                            append_to: None,
                         },
                         category: ChoiceCategory::Generic,
                         bind_to,
@@ -35387,6 +35397,9 @@ fn rewrite_player_selector_target_refs(
             rewrite_object_query_target_refs(attackers, slot, is_player_slot);
             rewrite_object_query_target_refs(blockers, slot, is_player_slot);
         }
+        PlayerSelector::WithoutBound { base, .. } => {
+            rewrite_player_selector_target_refs(base, slot, is_player_slot);
+        }
     }
 }
 
@@ -38566,6 +38579,7 @@ fn try_lower_extremum_tie_choice_effects(
                 min: 1,
                 max: 1,
                 random: false,
+                append_to: None,
             },
             category: ChoiceCategory::Generic,
             bind_to: slot,
@@ -39766,8 +39780,217 @@ fn try_fuse_choose_pay_each_and_copy_retarget(
     Ok(Some(i + 3))
 }
 
-/// Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer), (MutateObject(anaphora, Untap))?]`
-/// into a per-permanent random player assignment + Layer 2 control transfer (e.g. Scrambleverse).
+fn condition_references_guessed_correctly(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::PlayerCheck {
+            kind: v2::PlayerConditionKind::GuessedCorrectly,
+            ..
+        } => true,
+        v2::ConditionExpr::Not(inner) => condition_references_guessed_correctly(inner),
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            condition_references_guessed_correctly(a) || condition_references_guessed_correctly(b)
+        }
+        _ => false,
+    }
+}
+
+/// Fuse `[SecretlyChoose(NumberInRange { min, max, exclude_previously_chosen }),
+///        IfPrevious(true, [MutatePlayer(guesser, GuessNumberChosen), ...]),
+///        (BranchCondition(GuessedCorrectly))*]`
+/// into secret non-repeating number choice + opponent guess + equality comparison
+/// (e.g. The Toymaker's Trap).
+fn try_fuse_secret_number_guess(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::SecretlyChoose {
+        chooser: v2::PlayerRef::You,
+        kind:
+            v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::NumberInRange {
+                min,
+                max,
+                exclude_previously_chosen,
+            }),
+        reveal_immediately: false,
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body: guess_body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let guesser = match guess_body.as_slice() {
+        [
+            v2::Effect::MutatePlayer {
+                player,
+                mutation: v2::PlayerMutation::GuessNumberChosen,
+                ..
+            },
+        ]
+        | [
+            v2::Effect::MutatePlayer {
+                player,
+                mutation: v2::PlayerMutation::GuessNumberChosen,
+                ..
+            },
+            v2::Effect::MutatePlayer {
+                mutation:
+                    v2::PlayerMutation::Action(v2::PlayerActionKind::RevealChoicesSimultaneously),
+                ..
+            },
+        ] => *player,
+        _ => return Ok(None),
+    };
+    if max < min {
+        return Err(LoweringError::Unsupported("v2:secret-number-invalid-range"));
+    }
+
+    let secret_slot = ctx.alloc_binding()?;
+    let labels: Vec<String> = (*min..=*max).map(|n| n.to_string()).collect();
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::Options {
+            labels,
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            secret: true,
+            exclude_used_on_source: *exclude_previously_chosen,
+            dynamic_count: None,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: secret_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+
+    // If no unchosen numbers remain on this source, skip the guess and all follow-up branches.
+    let skip_all_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastActionCount)),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        }),
+        destination: 0,
+    });
+
+    let guesser_sel = match guesser {
+        v2::PlayerRef::AnyOpponent => {
+            let guesser_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Players {
+                    selector: PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                    min: 1,
+                    max: 1,
+                    random: false,
+                    append_to: None,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: guesser_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let sel = PlayerSelector::Bound(guesser_slot);
+            ctx.bindings.that_player_selector = Some(sel.clone());
+            sel
+        }
+        other => lower_player_selector(other, acc, ctx)?,
+    };
+
+    let guess_slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: guesser_sel,
+        domain: PromptDomain::Number {
+            min: Box::new(EngineValueExpr::literal(i64::from(*min))),
+            max: Box::new(EngineValueExpr::literal(i64::from(*max))),
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: guess_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+
+    let correct_slot = ctx.alloc_binding()?;
+    let secret_num = EngineValueExpr::Add(
+        Box::new(EngineValueExpr::BoundCount {
+            binding: secret_slot,
+            filter: None,
+        }),
+        Box::new(EngineValueExpr::literal(i64::from(*min))),
+    );
+    let guess_num = EngineValueExpr::BoundCount {
+        binding: guess_slot,
+        filter: None,
+    };
+    let eq_cond = EngineConditionExpr::Compare {
+        left: Box::new(secret_num),
+        op: Comparison::Equal,
+        right: Box::new(guess_num),
+    };
+    let branch_eq_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(eq_cond),
+        destination: 0,
+    });
+    acc.push(Instruction::BindEnv {
+        binding: correct_slot,
+        value: Box::new(ExecValue::Bool(true)),
+    });
+    let jump_after_bool_idx = acc.instructions.len();
+    acc.push(Instruction::Jump { destination: 0 });
+    let false_idx = acc.instructions.len();
+    acc.push(Instruction::BindEnv {
+        binding: correct_slot,
+        value: Box::new(ExecValue::Bool(false)),
+    });
+    let after_bool_idx = acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        acc.instructions.get_mut(branch_eq_idx)
+    {
+        *destination = false_idx;
+    }
+    if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_after_bool_idx) {
+        *destination = after_bool_idx;
+    }
+
+    ctx.last_guess_binding = Some(correct_slot);
+    ctx.last_guessed_number_binding = Some(guess_slot);
+
+    let mut consumed = i + 2;
+    while let Some(v2::Effect::BranchCondition { condition, .. }) = effects.get(consumed) {
+        if !condition_references_guessed_correctly(condition) {
+            break;
+        }
+        lower_one_effect(&effects[consumed], acc, ctx)?;
+        consumed += 1;
+    }
+
+    let end_idx = acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        acc.instructions.get_mut(skip_all_idx)
+    {
+        *destination = end_idx;
+    }
+    Ok(Some(consumed))
+}
+
+/// Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer | EachOpponent), (MutateObject(anaphora, Untap))?]`
+/// into a per-permanent random or distinct-opponent player assignment + Layer 2 control transfer
+/// (e.g. Scrambleverse, Dack Fayden, Helping Hand).
 fn try_fuse_random_control_redistribution(
     effects: &[v2::Effect],
     i: usize,
@@ -39791,10 +40014,16 @@ fn try_fuse_random_control_redistribution(
         return Ok(None);
     };
     let Some(v2::Effect::GainControlOfChosenPermanent {
-        player: v2::PlayerRef::EachPlayer,
+        player: v2::PlayerRef::EachPlayer | v2::PlayerRef::EachOpponent,
     }) = effects.get(i + 1)
     else {
         return Ok(None);
+    };
+    let is_distinct_opponent = matches!(player_ref, v2::PlayerRef::AnotherOpponent);
+    let used_players_slot = if is_distinct_opponent {
+        Some(ctx.alloc_binding()?)
+    } else {
+        None
     };
     let player_sel = match player_ref {
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
@@ -39803,9 +40032,21 @@ fn try_fuse_random_control_redistribution(
         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
             PlayerSelector::Group(AffectedPlayers::EachOpponent)
         }
+        v2::PlayerRef::AnotherOpponent => PlayerSelector::WithoutBound {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+            exclude: used_players_slot.expect("allocated above"),
+        },
         other => lower_player_selector(*other, acc, ctx)?,
     };
-    let eng_flt = filter::lower_object_filter(flt, ctx)?;
+    let among_prior = flt
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards));
+    let mut cleaned_flt = (**flt).clone();
+    cleaned_flt
+        .predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+    let eng_flt = filter::lower_object_filter(&cleaned_flt, ctx)?;
     let item_slot = ctx.alloc_binding()?;
     let chosen_player_slot = ctx.alloc_binding()?;
     let tag_key = TagKey::Label(format!("v2:redistribute_control:{}", item_slot.0));
@@ -39815,12 +40056,27 @@ fn try_fuse_random_control_redistribution(
         value: None,
         filter: None,
     };
-    acc.push(Instruction::SetObjectTag {
-        query: Box::new(ObjectQuery::ZoneScan {
+    let source_query = if among_prior {
+        if let Some(slot) = ctx.last_moved_binding {
+            ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::Bound(slot)),
+                filter: Box::new(eng_flt),
+            }
+        } else {
+            ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::LastMoved),
+                filter: Box::new(eng_flt),
+            }
+        }
+    } else {
+        ObjectQuery::ZoneScan {
             zone: QueryZone::Battlefield,
             filter: Box::new(eng_flt),
             slice: QuerySlice::All,
-        }),
+        }
+    };
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(source_query),
         key: tag_key.clone(),
         value: Some(TagValue::Flag(true)),
     });
@@ -39831,7 +40087,8 @@ fn try_fuse_random_control_redistribution(
             selector: player_sel,
             min: 1,
             max: 1,
-            random: true,
+            random: !is_distinct_opponent,
+            append_to: used_players_slot,
         },
         category: ChoiceCategory::Generic,
         bind_to: chosen_player_slot,

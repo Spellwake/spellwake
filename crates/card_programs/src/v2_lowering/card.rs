@@ -5354,80 +5354,88 @@ fn lower_cast_timing_restrictions(
             }
             continue;
         }
-        let lowered = match r {
-            v2::ActivationRestriction::AsSorcery => CastTimingRestriction::Sorcery,
-            v2::ActivationRestriction::DuringYourTurn => CastTimingRestriction::DuringYourTurn,
-            v2::ActivationRestriction::DuringYourUpkeep => {
-                CastTimingRestriction::DuringOwnStep(Step::Upkeep)
-            }
-            v2::ActivationRestriction::DuringCombat => CastTimingRestriction::DuringCombat,
-            v2::ActivationRestriction::DuringEndOfCombat => {
-                CastTimingRestriction::DuringStep(Step::EndCombat)
-            }
-            v2::ActivationRestriction::BeforeAttackers => {
-                CastTimingRestriction::BeforeAttackersDeclared
-            }
-            v2::ActivationRestriction::DuringCombatStep(step) => match step {
-                v2::CombatStepKind::DeclareAttackers => {
-                    CastTimingRestriction::DuringDeclareAttackers
-                }
-                v2::CombatStepKind::DeclareBlockers => CastTimingRestriction::DuringDeclareBlockers,
-                v2::CombatStepKind::CombatDamage => {
-                    CastTimingRestriction::DuringStep(Step::CombatDamage)
-                }
-            },
-            v2::ActivationRestriction::OnlyIf(cond) => match cond.as_ref() {
-                v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => {
-                    CastTimingRestriction::DuringYourTurn
-                }
-                v2::ConditionExpr::Not(inner)
-                    if matches!(
-                        inner.as_ref(),
-                        v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)
-                    ) =>
-                {
-                    CastTimingRestriction::DuringOpponentsTurn
-                }
-                v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(step)) => {
-                    CastTimingRestriction::DuringStep(lower_step(*step)?)
-                }
-                v2::ConditionExpr::And(a, b)
-                    if (is_declare_attackers_cond(a) && is_you_attacked_this_step_cond(b))
-                        || (is_declare_attackers_cond(b) && is_you_attacked_this_step_cond(a)) =>
-                {
-                    CastTimingRestriction::DuringDeclareAttackersIfAttacked
-                }
-                other => {
-                    let rc = lower_resolution_condition(other, ctx)?;
-                    if !rc.is_world_evaluable() {
-                        return Err(LoweringError::Unsupported("v2:spell:cast-timing-nonworld"));
-                    }
-                    CastTimingRestriction::Condition(Box::new(rc))
-                }
-            },
-            v2::ActivationRestriction::OnceEachTurn
-            | v2::ActivationRestriction::MaxTimesPerTurn(_)
-            | v2::ActivationRestriction::Once
-            | v2::ActivationRestriction::AllowedPlayer(_)
-            | v2::ActivationRestriction::AsInstant
-            | v2::ActivationRestriction::ControlledContinuously
-            | v2::ActivationRestriction::Boast => {
-                return Err(LoweringError::Unsupported(
-                    "v2:spell:cast-timing-restriction",
-                ));
-            }
-            v2::ActivationRestriction::Or(_, _) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:spell:cast-timing-or",
-                ));
-            }
-        };
-        items.push(lowered);
+        items.push(lower_single_cast_timing_restriction(r, ctx)?);
     }
     if items.len() == 1 {
         Ok(items.pop())
     } else {
         Ok(Some(CastTimingRestriction::All(items)))
+    }
+}
+
+fn lower_single_cast_timing_restriction(
+    r: &v2::ActivationRestriction,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<CastTimingRestriction> {
+    match r {
+        v2::ActivationRestriction::AsSorcery => Ok(CastTimingRestriction::Sorcery),
+        v2::ActivationRestriction::DuringYourTurn => Ok(CastTimingRestriction::DuringYourTurn),
+        v2::ActivationRestriction::DuringYourUpkeep => {
+            Ok(CastTimingRestriction::DuringOwnStep(Step::Upkeep))
+        }
+        v2::ActivationRestriction::DuringCombat => Ok(CastTimingRestriction::DuringCombat),
+        v2::ActivationRestriction::DuringEndOfCombat => {
+            Ok(CastTimingRestriction::DuringStep(Step::EndCombat))
+        }
+        v2::ActivationRestriction::BeforeCombat => Ok(CastTimingRestriction::BeforeCombat),
+        v2::ActivationRestriction::DuringCombatBeforeBlockers => {
+            Ok(CastTimingRestriction::DuringCombatBeforeBlockers)
+        }
+        v2::ActivationRestriction::BeforeAttackers => {
+            Ok(CastTimingRestriction::BeforeAttackersDeclared)
+        }
+        v2::ActivationRestriction::DuringCombatStep(step) => match step {
+            v2::CombatStepKind::DeclareAttackers => {
+                Ok(CastTimingRestriction::DuringDeclareAttackers)
+            }
+            v2::CombatStepKind::DeclareBlockers => Ok(CastTimingRestriction::DuringDeclareBlockers),
+            v2::CombatStepKind::CombatDamage => {
+                Ok(CastTimingRestriction::DuringStep(Step::CombatDamage))
+            }
+        },
+        v2::ActivationRestriction::OnlyIf(cond) => match cond.as_ref() {
+            v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => {
+                Ok(CastTimingRestriction::DuringYourTurn)
+            }
+            v2::ConditionExpr::Not(inner)
+                if matches!(
+                    inner.as_ref(),
+                    v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)
+                ) =>
+            {
+                Ok(CastTimingRestriction::DuringOpponentsTurn)
+            }
+            v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(step)) => {
+                Ok(CastTimingRestriction::DuringStep(lower_step(*step)?))
+            }
+            v2::ConditionExpr::And(a, b)
+                if (is_declare_attackers_cond(a) && is_you_attacked_this_step_cond(b))
+                    || (is_declare_attackers_cond(b) && is_you_attacked_this_step_cond(a)) =>
+            {
+                Ok(CastTimingRestriction::DuringDeclareAttackersIfAttacked)
+            }
+            other => {
+                let rc = lower_resolution_condition(other, ctx)?;
+                if !rc.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported("v2:spell:cast-timing-nonworld"));
+                }
+                Ok(CastTimingRestriction::Condition(Box::new(rc)))
+            }
+        },
+        v2::ActivationRestriction::Or(a, b) => {
+            let lhs = lower_single_cast_timing_restriction(a, ctx)?;
+            let rhs = lower_single_cast_timing_restriction(b, ctx)?;
+            Ok(CastTimingRestriction::Any(vec![lhs, rhs]))
+        }
+        v2::ActivationRestriction::OnceEachTurn
+        | v2::ActivationRestriction::MaxTimesPerTurn(_)
+        | v2::ActivationRestriction::Once
+        | v2::ActivationRestriction::AllowedPlayer(_)
+        | v2::ActivationRestriction::AsInstant
+        | v2::ActivationRestriction::ControlledContinuously
+        | v2::ActivationRestriction::Boast => Err(LoweringError::Unsupported(
+            "v2:spell:cast-timing-restriction",
+        )),
     }
 }
 

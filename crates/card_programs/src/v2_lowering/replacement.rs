@@ -2986,24 +2986,24 @@ fn lower_as_enters(
                             "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N",
                             "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
                         ]),
-                        v2::CharacteristicKind::NumberInRange { min: 0, max: 7 } => {
+                        v2::CharacteristicKind::NumberInRange { min: 0, max: 7, .. } => {
                             EntryTap::ChooseOptions(&["0", "1", "2", "3", "4", "5", "6", "7"])
                         }
-                        v2::CharacteristicKind::NumberInRange { min: 1, max: 10 } => {
-                            EntryTap::ChooseOptions(&[
-                                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
-                            ])
-                        }
-                        v2::CharacteristicKind::NumberInRange { min: 1, max: 6 } => {
+                        v2::CharacteristicKind::NumberInRange {
+                            min: 1, max: 10, ..
+                        } => EntryTap::ChooseOptions(&[
+                            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                        ]),
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 6, .. } => {
                             EntryTap::ChooseOptions(&["1", "2", "3", "4", "5", "6"])
                         }
-                        v2::CharacteristicKind::NumberInRange { min: 1, max: 5 } => {
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 5, .. } => {
                             EntryTap::ChooseOptions(&["1", "2", "3", "4", "5"])
                         }
-                        v2::CharacteristicKind::NumberInRange { min: 1, max: 4 } => {
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 4, .. } => {
                             EntryTap::ChooseOptions(&["1", "2", "3", "4"])
                         }
-                        v2::CharacteristicKind::NumberInRange { min: 1, max: 3 } => {
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 3, .. } => {
                             EntryTap::ChooseOptions(&["1", "2", "3"])
                         }
                         v2::CharacteristicKind::BasicLandTypes(2) => EntryTap::ChooseOptions(

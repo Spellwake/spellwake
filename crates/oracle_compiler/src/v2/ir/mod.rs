@@ -396,6 +396,8 @@ pub enum ActivationRestriction {
     DuringYourUpkeep,
     DuringCombat,
     DuringEndOfCombat,
+    BeforeCombat,
+    DuringCombatBeforeBlockers,
     BeforeAttackers,
     OnceEachTurn,
     Boast,
@@ -977,7 +979,12 @@ pub enum CharacteristicKind {
     NonartifactNonlandCardName,
     // --- Stage 4C Final 422 ---
     Letter,
-    NumberInRange { min: u8, max: u8 },
+    NumberInRange {
+        min: u8,
+        max: u8,
+        #[serde(default)]
+        exclude_previously_chosen: bool,
+    },
     NumberAtLeast(u8),
     NumberAtMost(u8),
 }

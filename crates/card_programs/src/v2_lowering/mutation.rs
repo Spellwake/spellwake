@@ -1915,6 +1915,7 @@ pub(crate) fn lower_object_mutation(
                             min: 1,
                             max: 1,
                             random: false,
+                            append_to: None,
                         },
                         category: ChoiceCategory::Generic,
                         bind_to: player_slot,
@@ -2109,6 +2110,7 @@ pub(crate) fn lower_object_mutation(
                             min: 1,
                             max: 1,
                             random: false,
+                            append_to: None,
                         },
                         category: ChoiceCategory::Generic,
                         bind_to: player_slot,
@@ -3272,6 +3274,7 @@ fn lower_player_ref_or_choose_opponent(
                 min: 1,
                 max: 1,
                 random: false,
+                append_to: None,
             },
             category: ChoiceCategory::Generic,
             bind_to: player_slot,
@@ -4244,6 +4247,7 @@ fn lower_player_mutation_inner(
                     min: u8::MAX,
                     max: u8::MAX,
                     random: false,
+                    append_to: None,
                 },
                 category: ChoiceCategory::Generic,
                 bind_to,
@@ -8520,6 +8524,7 @@ fn lower_scaled_player_action(
                     min: 1,
                     max: 1,
                     random: false,
+                    append_to: None,
                 },
                 category: ChoiceCategory::Generic,
                 bind_to: opp_slot,
@@ -10556,6 +10561,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::AlternativePowerCost { .. }
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. }
+        | StaticContinuousAbility::AsYouCascade { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. } => false,
     }
 }

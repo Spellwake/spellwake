@@ -6802,7 +6802,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::CombatTargetRule { .. }
         | super::StaticContinuousAbility::FlexibleCombatDamage { .. }
         | super::StaticContinuousAbility::MustTargetFilter { .. }
-        | super::StaticContinuousAbility::OpponentEffectProhibition { .. } => {}
+        | super::StaticContinuousAbility::OpponentEffectProhibition { .. }
+        | super::StaticContinuousAbility::AsYouCascade { .. } => {}
     }
     ability.validate(vocabulary)
 }

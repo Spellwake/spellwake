@@ -2525,6 +2525,8 @@ pub enum CastTimingRestriction {
     XNonZero,
     /// Cast only if announced X is at most this world-evaluable upper bound (e.g. Soul Immolation).
     XAtMost(Box<ValueExpr>),
+    /// Cast only before combat (beginning phase or precombat main phase before any combat phase).
+    BeforeCombat,
     /// Cast only after combat on your turn (postcombat main phase / end step).
     AfterCombat,
     /// Cannot be cast during the caster's first `N` turns of the game (e.g. Serra Avenger, Jace Reawakened).
@@ -2534,6 +2536,8 @@ pub enum CastTimingRestriction {
     /// (for example, Light Up the Night: "If you cast this spell this way, X can't be 0.").
     WhenAlternativeCast(Box<CastTimingRestriction>),
     All(Vec<CastTimingRestriction>),
+    /// Cast if at least one of the listed restrictions is satisfied.
+    Any(Vec<CastTimingRestriction>),
 }
 
 impl CastTimingRestriction {
@@ -2545,7 +2549,7 @@ impl CastTimingRestriction {
             Self::Condition(cond) => cond.validate_world(vocabulary),
             Self::WhenAlternativeCast(inner) => inner.validate(vocabulary),
             Self::XAtMost(bound) => bound.validate_world_condition(vocabulary),
-            Self::All(items) => {
+            Self::All(items) | Self::Any(items) => {
                 if items.is_empty() {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -2554,7 +2558,8 @@ impl CastTimingRestriction {
                 }
                 Ok(())
             }
-            Self::Sorcery
+            Self::BeforeCombat
+            | Self::Sorcery
             | Self::DuringCombat
             | Self::DuringCombatBeforeBlockers
             | Self::BeforeAttackersDeclared
@@ -4678,7 +4683,8 @@ fn validate_toolbox_player_selector(
         PlayerSelector::StatExtremum { base, .. }
         | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
         | PlayerSelector::WithDesignation { base, .. }
-        | PlayerSelector::SeatingNeighbor { base, .. } => {
+        | PlayerSelector::SeatingNeighbor { base, .. }
+        | PlayerSelector::WithoutBound { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => Ok(None),
@@ -10646,7 +10652,8 @@ impl ExecutableBody {
                     | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
                     | StaticContinuousAbility::CostSacrificeRestriction { .. }
                     | StaticContinuousAbility::CastTargetRestriction { .. }
-                    | StaticContinuousAbility::PayLifeAsManaAbility { .. } => true,
+                    | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+                    | StaticContinuousAbility::AsYouCascade { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. }
                     | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {

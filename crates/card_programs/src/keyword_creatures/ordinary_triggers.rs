@@ -2094,6 +2094,7 @@ pub(super) fn body(
                         min: 1,
                         max: 1,
                         random: false,
+                        append_to: None,
                     },
                     category: spellwake_engine::toolbox::ChoiceCategory::Generic,
                     bind_to: spellwake_engine::toolbox::BindingId(0),

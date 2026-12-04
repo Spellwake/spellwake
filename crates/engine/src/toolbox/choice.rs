@@ -75,6 +75,8 @@ pub enum PromptDomain {
         min: u8,
         max: u8,
         random: bool,
+        /// Optional binding slot to append chosen players into across loop iterations.
+        append_to: Option<BindingId>,
     },
     /// Choose `min..=max` labeled options.
     Options {
@@ -157,6 +159,7 @@ impl PromptDomain {
             min: 1,
             max: 1,
             random: false,
+            append_to: None,
         }
     }
 
@@ -172,6 +175,7 @@ impl PromptDomain {
             min: 1,
             max: 1,
             random: true,
+            append_to: None,
         }
     }
 

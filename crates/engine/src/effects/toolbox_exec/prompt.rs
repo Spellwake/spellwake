@@ -914,6 +914,10 @@ impl EffectWindow {
                 }
             }
             PromptChoiceReply::Players(seats) => {
+                let append_to = match &spec.domain {
+                    PromptDomain::Players { append_to, .. } => *append_to,
+                    _ => None,
+                };
                 chosen_count = seats.len();
                 if let Some(&first) = seats.first()
                     && let crate::stack_window::StackKind::ActivatedAbility { source }
@@ -926,6 +930,18 @@ impl EffectWindow {
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if let Some(&first) = seats.first() {
                         cur.chosen_opponent = Some(first);
+                    }
+                    if let Some(append_slot) = append_to {
+                        let mut acc = match cur.env.get(append_slot) {
+                            Some(ExecValue::Players(prev)) => prev.clone(),
+                            _ => Vec::new(),
+                        };
+                        for &seat in &seats {
+                            if !acc.contains(&seat) {
+                                acc.push(seat);
+                            }
+                        }
+                        cur.env.bind(append_slot, ExecValue::Players(acc));
                     }
                     cur.env.bind(spec.bind_to, ExecValue::Players(seats));
                 }
@@ -970,11 +986,12 @@ impl EffectWindow {
                         .entry_player_option_choices
                         .insert((src, chooser), first);
                 }
-                if let Some(cur) = self.resolution_cursor_mut()
-                    && let Some(&first) = mapped_indices.first()
-                {
-                    cur.results.chosen_option_index = Some(first);
-                    cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_count = Some(RulesInteger::from_usize(chosen_count));
+                    if let Some(&first) = mapped_indices.first() {
+                        cur.results.chosen_option_index = Some(first);
+                        cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
+                    }
                 }
             }
             PromptChoiceReply::Number(val) => {
