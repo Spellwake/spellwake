@@ -107652,3 +107652,278 @@ fn wave_b59_equipoise_phases_out_excess_lands_artifacts_creatures() {
         "Equipoise must phase out 0 of Bob's creatures (no excess over Alice's 1 creature)"
     );
 }
+
+// =========================================================================
+// QA Fix Wave 15:
+// 1. CR 613.4b / 702.6a: StaticAbility::DynamicBasePT preserves non-self subjects (e.g.
+//    EquippedCreature) and lowers them to Battlefield SetPT/SetPower/SetToughness instead of a CDA.
+// 2. CR 614.1c: "You may cast this card from your graveyard/exile... If you do, it enters with
+//    a counter" attaches CastFromZone so ordinary hand casts do not receive the counter.
+// 3. CR 608.2d: Spells/abilities with "of the creature type of your choice" prompt for a
+//    creature type at resolution time before applying the filtered effect.
+// =========================================================================
+
+#[test]
+fn qa_wave15_aettir_and_priwen_sets_equipped_creature_base_pt_to_life_total() {
+    let vocab = test_vocab();
+    let equip = compile_card(
+        &vocab,
+        "Aettir and Priwen",
+        "Legendary Artifact — Equipment",
+        Some("{6}"),
+        None,
+        "Equipped creature has base power and toughness X/X, where X is your life total.\nEquip {5}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: equip,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5)],
+    );
+
+    let eq_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let act_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: eq_id,
+            ability: act_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let view = eval.get(bear_id).expect("equipped bear");
+    let pt = view.power_toughness.as_ref().expect("pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (20.into(), 20.into()),
+        "CR 613.4b / 702.6a: Equipped creature must have base P/T equal to controller's life total (20/20)"
+    );
+}
+
+#[test]
+fn qa_wave15_undead_sprinter_hand_cast_enters_without_plus_one_counter() {
+    let vocab = test_vocab();
+    let sprinter = compile_card(
+        &vocab,
+        "Undead Sprinter",
+        "Creature — Zombie",
+        Some("{B}{R}"),
+        Some(("2", "2")),
+        "Trample, haste\nYou may cast this card from your graveyard if a non-Zombie creature died this turn. If you do, this creature enters with a +1/+1 counter on it.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: sprinter,
+        }],
+        &[(ALICE, ManaType::Black, 1), (ALICE, ManaType::Red, 1)],
+    );
+
+    let spell_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: spell_id,
+            payment: pay_mana(&[(ManaType::Black, 1), (ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let bf_sprinter = object(&g, 1);
+    assert_eq!(bf_sprinter.zone(), ObjectZone::Battlefield);
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let view = eval.get(bf_sprinter.id()).expect("sprinter on bf");
+    let pt = view.power_toughness.as_ref().expect("pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (2.into(), 2.into()),
+        "CR 614.1c: Ordinary hand cast of Undead Sprinter must enter as 2/2 with zero +1/+1 counters"
+    );
+    assert_eq!(
+        view.plus_one_counters,
+        0.into(),
+        "Hand-cast Undead Sprinter must have 0 +1/+1 counters"
+    );
+}
+
+#[test]
+fn qa_wave15_tribal_unity_prompts_creature_type_and_buffs_matching_creatures() {
+    let vocab = test_vocab();
+    let unity = compile_card(
+        &vocab,
+        "Tribal Unity",
+        "Instant",
+        Some("{X}{X}{G}"),
+        None,
+        "Creatures of the creature type of your choice get +X/+X until end of turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let bear_type = vocab.resolve_label("Bear").expect("Bear in vocab");
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: unity,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 6),
+            (ALICE, ManaType::Green, 1),
+        ],
+    );
+
+    let spell_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 6), (ManaType::Green, 1)]),
+                chosen_x: Some(3.into()),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+
+    let dec = g
+        .pending_decision()
+        .expect("CR 608.2d: Tribal Unity must prompt for a creature type choice during resolution");
+    assert!(
+        matches!(dec.frame(), RuleFrame::PromptChoice(_)),
+        "expected PromptChoice frame for Tribal Unity, got {:?}",
+        dec.frame()
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::CreatureType(bear_type)),
+    );
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let alice_bear = eval
+        .get(object(&g, 2).id())
+        .expect("alice bear")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    let bob_bear = eval
+        .get(object(&g, 3).id())
+        .expect("bob bear")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    let alice_elf = eval
+        .get(object(&g, 4).id())
+        .expect("alice elf")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(
+        (
+            alice_bear.derived.power.clone(),
+            alice_bear.derived.toughness.clone()
+        ),
+        (5.into(), 5.into()),
+        "Alice's Bear must get +3/+3 -> 5/5"
+    );
+    assert_eq!(
+        (
+            bob_bear.derived.power.clone(),
+            bob_bear.derived.toughness.clone()
+        ),
+        (5.into(), 5.into()),
+        "Bob's Bear must also get +3/+3 -> 5/5"
+    );
+    assert_eq!(
+        (
+            alice_elf.derived.power.clone(),
+            alice_elf.derived.toughness.clone()
+        ),
+        (1.into(), 1.into()),
+        "Non-Bear Elf must remain 1/1"
+    );
+}

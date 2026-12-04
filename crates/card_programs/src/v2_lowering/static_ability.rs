@@ -1974,12 +1974,78 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::AlternativeCost(costs) => {
             lower_alternative_cast_costs(costs, program, ctx)
         }
-        v2::StaticAbility::DynamicBasePT { power, toughness } => {
+        v2::StaticAbility::DynamicBasePT {
+            subject,
+            power,
+            toughness,
+        } => {
             if power.is_none() && toughness.is_none() {
                 return Err(LoweringError::Unsupported("v2:static-empty-dynamic-pt"));
             }
             let has_chosen_player = program_has_entry_chosen_player(program);
             let has_chosen_number = program_has_entry_chosen_number(program);
+            let is_non_self_subject = subject
+                .as_ref()
+                .is_some_and(|subj| !matches!(subj, v2::SubjectRef::SelfObject));
+            if is_non_self_subject && let Some(subj) = subject.as_ref() {
+                let selector = lower_subject_to_permanent_selector(subj, ctx)?;
+                let is_own_mv = |expr: &v2::ValueExpr| {
+                    matches!(
+                        expr,
+                        v2::ValueExpr::ObjectStat {
+                            subject: s,
+                            stat: StatKind::ManaValue,
+                        } if matches!(
+                            s.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                            )
+                        )
+                    )
+                };
+                let part = if power.as_ref().is_some_and(is_own_mv)
+                    && toughness.as_ref().is_some_and(is_own_mv)
+                {
+                    StaticPart::SetPTToOwnManaValue
+                } else {
+                    let p_expr = match power {
+                        Some(expr) => Some(lower_world_numeric_expr_with_number(
+                            expr,
+                            has_chosen_player,
+                            has_chosen_number,
+                            ctx,
+                        )?),
+                        None => None,
+                    };
+                    let t_expr = match toughness {
+                        Some(expr) => Some(lower_world_numeric_expr_with_number(
+                            expr,
+                            has_chosen_player,
+                            has_chosen_number,
+                            ctx,
+                        )?),
+                        None => None,
+                    };
+                    match (p_expr, t_expr) {
+                        (Some(p), Some(t)) => StaticPart::SetPT(NumericPair {
+                            power: p,
+                            toughness: t,
+                        }),
+                        (Some(p), None) => StaticPart::SetPower(p),
+                        (None, Some(t)) => StaticPart::SetToughness(t),
+                        (None, None) => unreachable!(),
+                    }
+                };
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector,
+                        parts: StaticParts(vec![part]),
+                    },
+                    None,
+                );
+            }
             let p_expr = match power {
                 Some(expr) => Some(Box::new(lower_world_numeric_expr_with_number(
                     expr,
@@ -13782,7 +13848,11 @@ fn subst_var_x_in_static(
                 condition: nc,
             })
         }
-        v2::StaticAbility::DynamicBasePT { power, toughness } => {
+        v2::StaticAbility::DynamicBasePT {
+            subject,
+            power,
+            toughness,
+        } => {
             let (np, cp) = match power {
                 Some(e) => {
                     let (ne, c) = subst_var_x_in_value(e, expr);
@@ -13798,6 +13868,7 @@ fn subst_var_x_in_static(
                 None => (None, false),
             };
             (cp || ct).then_some(v2::StaticAbility::DynamicBasePT {
+                subject: subject.clone(),
                 power: np,
                 toughness: nt,
             })

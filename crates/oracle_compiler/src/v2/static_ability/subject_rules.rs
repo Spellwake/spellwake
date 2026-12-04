@@ -1441,6 +1441,7 @@ pub(super) fn parse_subject_static_ability(
                 {
                     has_rich_tail = true;
                     parts.push(StaticAbility::DynamicBasePT {
+                        subject: Some(subject.clone()),
                         power: Some(val.clone()),
                         toughness: Some(val),
                     });
@@ -1734,6 +1735,7 @@ pub(super) fn parse_subject_static_ability(
                     ]) && let Ok(val) = try_parse(ts, parse_value_expr)
                     {
                         parts.push(StaticAbility::DynamicBasePT {
+                            subject: Some(subject.clone()),
                             power: Some(val.clone()),
                             toughness: Some(val),
                         });
@@ -1997,6 +1999,7 @@ pub(super) fn parse_subject_static_ability(
                     &subject,
                     &condition,
                     vec![StaticAbility::DynamicBasePT {
+                        subject: Some(subject.clone()),
                         power: Some(val.clone()),
                         toughness: Some(val),
                     }],
@@ -2053,6 +2056,7 @@ pub(super) fn parse_subject_static_ability(
                     &subject,
                     &condition,
                     vec![StaticAbility::DynamicBasePT {
+                        subject: Some(subject.clone()),
                         power: Some(ValueExpr::Var(crate::v2::ir::VarName::X)),
                         toughness: Some(ValueExpr::Var(crate::v2::ir::VarName::X)),
                     }],

@@ -5394,7 +5394,7 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
         s,
         StaticAbility::Compound(parts)
             if parts.iter().any(|p| matches!(p, StaticAbility::SetCardTypes { keep_existing: true, .. }))
-            && parts.iter().any(|p| matches!(p, StaticAbility::DynamicBasePT { power: Some(_), toughness: Some(_) }))
+            && parts.iter().any(|p| matches!(p, StaticAbility::DynamicBasePT { power: Some(_), toughness: Some(_), .. }))
     )));
 
     // 3. Lich's Tomb -> GlobalFlag(DontLoseForZeroLife)

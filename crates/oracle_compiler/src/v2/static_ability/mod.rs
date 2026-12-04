@@ -1226,8 +1226,22 @@ fn parse_static_ability_inner(
             continue;
         }
         ts.restore(tcp);
-        if let Some(extra) = parse_if_you_do_static_companion(ts) {
+        if let Some(mut extra) = parse_if_you_do_static_companion(ts) {
             let _ = ts.eat_period();
+            // CR 614.1c: "You may cast this card from your graveyard/exile... If you do, it enters with a counter."
+            // Gate the entry counter on actually casting from that zone, not on ordinary hand casts.
+            if let StaticAbility::EntersWithCountersStatic {
+                subject: SubjectRef::SelfObject,
+                condition: cond @ None,
+                ..
+            } = &mut extra
+                && let Some(cast_zone) = find_self_cast_from_zone(&parts)
+            {
+                *cond = Some(ConditionExpr::CastFromZone {
+                    subject: Box::new(SubjectRef::SelfObject),
+                    zone: cast_zone,
+                });
+            }
             parts.push(extra);
             continue;
         }
@@ -3821,6 +3835,7 @@ fn parse_static_core_inner(
                     parse_static_value_expr(ts)?
                 };
                 return Ok(StaticAbility::DynamicBasePT {
+                    subject: None,
                     power: Some(val.clone()),
                     toughness: Some(val),
                 });
@@ -3837,6 +3852,7 @@ fn parse_static_core_inner(
             if ts.eat_phrase(&["base", "power", "is", "equal", "to"]) {
                 let val = parse_static_value_expr(ts)?;
                 return Ok(StaticAbility::DynamicBasePT {
+                    subject: None,
                     power: Some(val),
                     toughness: None,
                 });
@@ -3859,6 +3875,7 @@ fn parse_static_core_inner(
                     None
                 };
                 return Ok(StaticAbility::DynamicBasePT {
+                    subject: None,
                     power: Some(val),
                     toughness,
                 });
@@ -3866,6 +3883,7 @@ fn parse_static_core_inner(
             if ts.eat_phrase(&["toughness", "is", "equal", "to"]) {
                 let val = parse_static_value_expr(ts)?;
                 return Ok(StaticAbility::DynamicBasePT {
+                    subject: None,
                     power: None,
                     toughness: Some(val),
                 });
@@ -4095,6 +4113,7 @@ fn parse_static_core_inner(
                         && let Ok(mv) = try_parse(ts, parse_value_expr)
                     {
                         parts.push(StaticAbility::DynamicBasePT {
+                            subject: None,
                             power: Some(mv.clone()),
                             toughness: Some(mv),
                         });
@@ -4234,4 +4253,40 @@ fn parse_prevent_damage_target(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> 
     } else {
         SubjectRef::Compound(parts)
     })
+}
+
+fn find_self_cast_from_zone(parts: &[StaticAbility]) -> Option<crate::v2::ir::ZoneRef> {
+    for part in parts {
+        let inner = match part {
+            StaticAbility::Conditional { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        match inner {
+            StaticAbility::ZoneCastPermission {
+                subject: Some(SubjectRef::SelfObject),
+                zone: Some(zr),
+                ..
+            } if matches!(
+                zr.zone,
+                crate::v2::ir::ZoneKind::Graveyard | crate::v2::ir::ZoneKind::Exile
+            ) =>
+            {
+                return Some(*zr);
+            }
+            StaticAbility::ZoneCastPermissionExt {
+                filter: None,
+                zones,
+                ..
+            } if zones.len() == 1
+                && matches!(
+                    zones[0].0.zone,
+                    crate::v2::ir::ZoneKind::Graveyard | crate::v2::ir::ZoneKind::Exile
+                ) =>
+            {
+                return Some(zones[0].0);
+            }
+            _ => {}
+        }
+    }
+    None
 }
