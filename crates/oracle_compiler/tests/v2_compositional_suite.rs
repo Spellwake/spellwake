@@ -5148,6 +5148,7 @@ fn v2_wave13_compositional_grammar_deep_ir_assertions() {
                     exclude_from: None,
                     to: None,
                     subject: SubjectRef::SelfObject,
+                    ..
                 }
             ))
         )),

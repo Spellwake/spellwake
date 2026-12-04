@@ -200,6 +200,8 @@ pub(crate) struct CharacteristicState {
     /// Count of spells cast by each seat during the current turn that spent mana with a given source trait.
     pub(crate) spells_cast_with_mana_trait_this_turn:
         BTreeMap<(SeatId, crate::program::ManaSourceTrait), u32>,
+    /// Count of cards foretold by each seat during the current turn (CR 702.143).
+    pub(crate) foretold_this_turn: BTreeMap<SeatId, u32>,
     pub(crate) attacked_this_turn_players: BTreeSet<SeatId>,
     pub(crate) creatures_entered_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_left_battlefield_this_turn: BTreeMap<SeatId, u16>,
@@ -643,6 +645,7 @@ impl Default for CharacteristicState {
             life_gained_this_turn: BTreeMap::new(),
             spells_cast_this_turn: BTreeMap::new(),
             spells_cast_with_mana_trait_this_turn: BTreeMap::new(),
+            foretold_this_turn: BTreeMap::new(),
             attacked_this_turn_players: BTreeSet::new(),
             creatures_entered_this_turn: BTreeMap::new(),
             permanents_left_battlefield_this_turn: BTreeMap::new(),
@@ -1824,6 +1827,7 @@ impl CharacteristicState {
         self.current_turn_number = turn.max(1);
         self.active_player_seat = Some(active);
         self.spells_cast_with_mana_trait_this_turn.clear();
+        self.foretold_this_turn.clear();
         self.rotate_last_turn_history();
         self.clear_extra_turn_history();
         self.expire_effects_matching(|duration| duration.expires_at_turn_start(active, turn))

@@ -673,6 +673,8 @@ pub enum PlayerDesignationOp {
     Planeswalk,
     /// Trigger chaos ensues on the current plane (CR 701.25 / Planechase).
     ChaosEnsues,
+    /// Roll the planar die (CR 901.9; no effect outside a Planechase game).
+    RollPlanarDie,
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].

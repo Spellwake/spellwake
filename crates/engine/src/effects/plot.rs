@@ -30,9 +30,16 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         actor: SeatId,
         kind: crate::characteristics::CastKeywordCostKind,
-    ) -> (i64, bool) {
+    ) -> (i64, bool, Option<ManaCost>) {
         let mut net_delta: i64 = 0;
         let mut allow_any_turn = false;
+        let mut override_cost: Option<ManaCost> = None;
+        let foretold_count = self
+            .characteristics
+            .foretold_this_turn
+            .get(&actor)
+            .copied()
+            .unwrap_or(0);
         let matches_ctrl = |rel: crate::program::PlayerRelation, ctrl: SeatId| match rel {
             crate::program::PlayerRelation::Controller => ctrl == actor,
             crate::program::PlayerRelation::Opponent => ctrl != actor,
@@ -45,10 +52,21 @@ impl EffectWindow {
                 delta,
                 less,
                 any_players_turn,
+                first_each_turn,
+                set_cost,
             } = modifier
                 && *keyword == kind
                 && matches_ctrl(*controller, ctrl)
             {
+                if *first_each_turn
+                    && !(kind == crate::characteristics::CastKeywordCostKind::Foretell
+                        && foretold_count == 0)
+                {
+                    return;
+                }
+                if let Some(cost) = set_cost {
+                    override_cost = Some((**cost).clone());
+                }
                 if *less {
                     net_delta -= i64::from(*delta);
                 } else {
@@ -94,7 +112,7 @@ impl EffectWindow {
                 apply_mod(modifier, active.controller);
             }
         }
-        (net_delta, allow_any_turn)
+        (net_delta, allow_any_turn, override_cost)
     }
 
     pub(crate) fn exile_from_hand(
@@ -195,7 +213,7 @@ impl EffectWindow {
                 } else {
                     return Err(EffectError::InvalidCastResource);
                 };
-                let (delta, _) = self.keyword_special_action_cost_modifier(
+                let (delta, _, _) = self.keyword_special_action_cost_modifier(
                     &current,
                     actor,
                     crate::characteristics::CastKeywordCostKind::Plot,
@@ -214,11 +232,12 @@ impl EffectWindow {
                 }
             }
             ExileHandAction::Foretell => {
-                let (delta, allow_any_turn) = self.keyword_special_action_cost_modifier(
-                    &current,
-                    actor,
-                    crate::characteristics::CastKeywordCostKind::Foretell,
-                );
+                let (delta, allow_any_turn, override_cost) = self
+                    .keyword_special_action_cost_modifier(
+                        &current,
+                        actor,
+                        crate::characteristics::CastKeywordCostKind::Foretell,
+                    );
                 if allow_any_turn {
                     self.window.validate_action_actor(actor)?;
                 } else {
@@ -240,6 +259,9 @@ impl EffectWindow {
                         return Err(EffectError::InvalidCastResource);
                     };
                     granted_foretell_discount = Some(discount);
+                }
+                if let Some(cost) = override_cost {
+                    foretell_cost = cost;
                 }
                 if delta != 0 {
                     let adjusted = foretell_cost.generic.plus(&delta.into());
@@ -364,6 +386,12 @@ impl EffectWindow {
                 next.characteristics
                     .foretold
                     .insert(moved.after.id(), turn.position().number);
+                let count = next
+                    .characteristics
+                    .foretold_this_turn
+                    .entry(actor)
+                    .or_insert(0);
+                *count = count.saturating_add(1);
                 if let Some(discount) = granted_foretell_discount {
                     next.characteristics
                         .foretold_granted_discount

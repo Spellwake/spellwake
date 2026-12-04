@@ -29266,32 +29266,6 @@ fn lower_object_mutation_clean_grant_ctx(
     mutation::lower_object_mutation(subject, obj_mut, effective_duration, acc, ctx)
 }
 
-fn replacement_has_anaphora_exile_event(repl: &v2::Replacement) -> bool {
-    match repl {
-        v2::Replacement::Compound(items) => items.iter().any(replacement_has_anaphora_exile_event),
-        v2::Replacement::EventInstead {
-            event:
-                v2::TriggerEvent::Dies { subject }
-                | v2::TriggerEvent::ZoneChange {
-                    from: Some(v2::ZoneKind::Battlefield),
-                    exclude_from: None,
-                    to: None,
-                    subject,
-                },
-            ..
-        } => matches!(
-            subject,
-            v2::SubjectRef::Anaphora(
-                v2::AnaphoraRef::It
-                    | v2::AnaphoraRef::ThatCreature
-                    | v2::AnaphoraRef::ThatPermanent
-                    | v2::AnaphoraRef::ThatObject
-            )
-        ),
-        _ => false,
-    }
-}
-
 fn rewrite_last_moved_exile_replacement(
     repl: &v2::Replacement,
     acc: &mut BodyAcc,
@@ -29306,7 +29280,9 @@ fn rewrite_last_moved_exile_replacement(
                 ..
             } | BodyTarget::AnyTarget(_)
         );
-    if target_is_battlefield_or_any || !replacement_has_anaphora_exile_event(repl) {
+    if target_is_battlefield_or_any
+        || !super::replacement::replacement_has_anaphora_exile_event(repl)
+    {
         return Ok(());
     }
     let moved_to_battlefield = ctx.last_moved_binding.is_some()
@@ -36424,6 +36400,7 @@ fn lower_next_time_replacement(
             to: Some(v2::ZoneKind::Battlefield),
             subject:
                 v2::SubjectRef::Group(flt) | v2::SubjectRef::Each(flt) | v2::SubjectRef::All(flt),
+            ..
         } => {
             if let [
                 v2::Effect::MutateObject {

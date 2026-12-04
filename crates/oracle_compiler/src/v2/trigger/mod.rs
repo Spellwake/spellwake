@@ -1288,6 +1288,7 @@ fn parse_trigger_event_list_with_cond(
                                 exclude_from: None,
                                 to: Some(z.zone),
                                 subject,
+                                by_controller_spell_or_ability: false,
                             }],
                             Some(source_cond),
                         ));
@@ -1447,19 +1448,28 @@ fn parse_trigger_event_list_with_cond(
                 let _ = ts.eat_phrase(&["one", "or", "more"]);
                 true
             }
-            && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && let Ok(mut subject) = try_parse(ts, parse_subject_ref)
         {
-            let from = if ts.eat_word("from") {
+            let mut from = if ts.eat_word("from") {
                 try_parse(ts, parse_zone_ref).ok().map(|z| z.zone)
             } else {
                 None
             };
+            if from.is_none()
+                && let SubjectRef::Group(ref mut flt) = subject
+                && flt.zones.len() == 1
+                && flt.zones[0].zone == ZoneKind::Battlefield
+            {
+                from = Some(ZoneKind::Battlefield);
+                flt.zones.clear();
+            }
             return Ok((
                 vec![TriggerEvent::ZoneChange {
                     from,
                     exclude_from: None,
                     to: Some(ZoneKind::Exile),
                     subject,
+                    by_controller_spell_or_ability: true,
                 }],
                 None,
             ));
@@ -3645,6 +3655,7 @@ fn try_parse_player_trigger_event(
                     exclude_from: None,
                     to: Some(ZoneKind::Battlefield),
                     subject,
+                    by_controller_spell_or_ability: false,
                 }]));
             }
         }
@@ -3667,6 +3678,7 @@ fn try_parse_player_trigger_event(
                     exclude_from: None,
                     to: Some(ZoneKind::Exile),
                     subject,
+                    by_controller_spell_or_ability: false,
                 }]));
             }
         }

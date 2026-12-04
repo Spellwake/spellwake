@@ -863,6 +863,7 @@ pub(crate) fn lower_temporary_replacement(
                 exclude_from: None,
                 to: Some(v2::ZoneKind::Battlefield),
                 subject: v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
+                ..
             } = event
                 && let [
                     v2::Effect::ZoneOp {
@@ -1578,6 +1579,7 @@ fn lower_replacement_with_condition(
                             exclude_from: None,
                             to: Some(v2::ZoneKind::Battlefield),
                             subject: v2::SubjectRef::SelfObject,
+                            by_controller_spell_or_ability: false,
                         }],
                         intervening_if: Some(cond.clone()),
                     };
@@ -7899,12 +7901,14 @@ fn try_lower_not_cast_enters_zone_replacement(
             exclude_from: None,
             to: Some(v2::ZoneKind::Battlefield),
             subject: v2::SubjectRef::SelfObject,
+            ..
         } if not_cast_or_no_mana => (true, None),
         v2::TriggerEvent::ZoneChange {
             from: None,
             exclude_from: None,
             to: Some(v2::ZoneKind::Battlefield),
             subject: v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+            ..
         } if !not_cast_or_no_mana => (false, Some(f)),
         _ => return Ok(None),
     };
@@ -8234,6 +8238,7 @@ fn lower_event_instead_into_program(
                 exclude_from: None,
                 to: Some(v2::ZoneKind::Battlefield),
                 subject: v2::SubjectRef::SelfObject,
+                ..
             }
         )
         && try_lower_as_enters_body(instead, program, ctx)?
@@ -9562,6 +9567,7 @@ fn try_lower_temp_exile_replacement(
             exclude_from: None,
             to: None,
             subject,
+            ..
         } => {
             let eff_subj = lower_replacement_effect_subject(subject, ctx)?;
             Ok(Some(TemporaryRuleKind::exile_if_leaves_battlefield(
@@ -9688,6 +9694,7 @@ fn try_lower_zone_replacement(
             exclude_from,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
+            ..
         } => {
             if let Some(excl) = exclude_from {
                 exclude_from_zone = Some(match excl {
@@ -9715,6 +9722,7 @@ fn try_lower_zone_replacement(
             exclude_from: None,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
+            ..
         } => (
             subject,
             PublicZoneDestination::Graveyard,
@@ -11635,4 +11643,31 @@ pub(super) fn try_lower_scoped_turn_prevention_source(
     }
 
     Ok(false)
+}
+
+pub(super) fn replacement_has_anaphora_exile_event(repl: &v2::Replacement) -> bool {
+    match repl {
+        v2::Replacement::Compound(items) => items.iter().any(replacement_has_anaphora_exile_event),
+        v2::Replacement::EventInstead {
+            event:
+                v2::TriggerEvent::Dies { subject }
+                | v2::TriggerEvent::ZoneChange {
+                    from: Some(v2::ZoneKind::Battlefield),
+                    exclude_from: None,
+                    to: None,
+                    subject,
+                    ..
+                },
+            ..
+        } => matches!(
+            subject,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+            )
+        ),
+        _ => false,
+    }
 }

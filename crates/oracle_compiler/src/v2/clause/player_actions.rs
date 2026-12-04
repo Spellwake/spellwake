@@ -2324,6 +2324,7 @@ fn try_parse_next_time_event(
                             exclude_from: None,
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
+                            by_controller_spell_or_ability: false,
                         },
                     ));
                 }

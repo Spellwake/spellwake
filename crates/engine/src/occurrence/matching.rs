@@ -3971,8 +3971,30 @@ pub(super) fn match_trigger_event(
                 related,
             });
         }
-        TriggerEvent::Exiled { subject, from_zone } => {
-            if let RulesOccurrence::ZoneChange(change) = value
+        TriggerEvent::Exiled {
+            subject,
+            from_zone,
+            by_controller_spell_or_ability,
+        } => {
+            let cause_ok = !*by_controller_spell_or_ability
+                || match event_cause {
+                    EventCause::Instruction { entry, .. }
+                    | EventCause::ActivatedAbilityCost { entry, .. }
+                    | EventCause::ActivatedAbilityCompleted { entry, .. }
+                    | EventCause::CastObjectPayment { entry, .. }
+                    | EventCause::EscapePayment { entry } => after
+                        .window
+                        .entries()
+                        .iter()
+                        .chain(after.window.resolving())
+                        .chain(before.window.entries().iter())
+                        .chain(before.window.resolving())
+                        .find(|item| item.id() == *entry)
+                        .is_some_and(|item| item.controller() == controller),
+                    _ => false,
+                };
+            if cause_ok
+                && let RulesOccurrence::ZoneChange(change) = value
                 && change.after.object.zone() == ObjectZone::Exile
                 && match from_zone {
                     TriggerFromZone::Any => true,

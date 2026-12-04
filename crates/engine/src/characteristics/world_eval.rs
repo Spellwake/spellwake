@@ -1060,6 +1060,10 @@ pub(super) fn object_has_keyword_tag(
                         kind: crate::face_down::FaceDownKind::Morph,
                         ..
                     }
+                    | FaceUpAbility::Reduced {
+                        kind: crate::face_down::FaceDownKind::Morph,
+                        ..
+                    }
             )
         }),
         KeywordTag::Disguise => p.printed_text.face_up_abilities.iter().any(|f| {
@@ -1067,6 +1071,10 @@ pub(super) fn object_has_keyword_tag(
                 f,
                 FaceUpAbility::Disguise(_)
                     | FaceUpAbility::VariableX {
+                        kind: crate::face_down::FaceDownKind::Disguise,
+                        ..
+                    }
+                    | FaceUpAbility::Reduced {
                         kind: crate::face_down::FaceDownKind::Disguise,
                         ..
                     }
