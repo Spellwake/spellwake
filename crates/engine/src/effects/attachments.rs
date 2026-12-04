@@ -193,6 +193,22 @@ impl EffectWindow {
         }
         self.characteristics.attach(source, target, false)?;
         if let Some(view) = current.get(source)
+            && let Some(chooser) = view.controller
+        {
+            for ab in view.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice {
+                    choices,
+                    ..
+                } = ab
+                {
+                    for &rule in choices {
+                        self.pending_attach_choices
+                            .push_back((chooser, source, rule));
+                    }
+                }
+            }
+        }
+        if let Some(view) = current.get(source)
             && view.active_battlefield_rules().any(|ab| {
                 matches!(
                     ab,

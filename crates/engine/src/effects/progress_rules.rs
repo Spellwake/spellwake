@@ -31,6 +31,20 @@ impl EffectWindow {
     ) -> Result<RuleProgress, EffectError> {
         loop {
             self.settle_departed_payer(&mut append)?;
+            if let Some(frame) = self.pending_attach_choice_frame() {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: CheckJournal::default(),
+                        frame: EffectDecision::EntryChoice(frame),
+                        journal,
+                        declarations,
+                        assignments,
+                        draws,
+                    },
+                    append,
+                ));
+            }
             if let Some(frame) = self
                 .pending_turn_replacement_decision()
                 .or_else(|| self.pending_life_replacement_decision())

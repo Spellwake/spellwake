@@ -250,7 +250,43 @@ pub(crate) fn lower_activated_ability(
                 None => inc,
             });
         } else if let Some((delta, scale, condition)) = extract_inline_self_cost_reduction(eff) {
-            if let Some(v2::ConditionExpr::TargetsFilter { subject, filter }) = condition
+            let counted_target_filter = match condition {
+                Some(v2::ConditionExpr::SubjectMatches { subject, filter })
+                    if scale.is_none()
+                        && matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::SelfObject
+                                | v2::SubjectRef::Anaphora(
+                                    v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSource
+                                )
+                        )
+                        && filter.predicates.len() == 1
+                        && let v2::FilterPredicate::TargetsSubject(inner) =
+                            &filter.predicates[0]
+                        && let v2::SubjectRef::Counted {
+                            filter: inner_filter,
+                            count,
+                        } = inner.as_ref()
+                        && !count.up_to
+                        && !count.any_number
+                        && matches!(count.count, v2::ValueExpr::Const(2)) =>
+                {
+                    Some(inner_filter.as_ref())
+                }
+                _ => None,
+            };
+            if let Some(inner_filter) = counted_target_filter {
+                let discount = lower_pure_generic_discount_u8(delta)?;
+                let obj_filter = lower_object_filter(inner_filter, ctx)?;
+                if inline_target_cost_reduction
+                    .replace((obj_filter, discount))
+                    .is_some()
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:duplicate-target-cost-reduction",
+                    ));
+                }
+            } else if let Some(v2::ConditionExpr::TargetsFilter { subject, filter }) = condition
                 && scale.is_none()
                 && matches!(
                     subject.as_ref(),

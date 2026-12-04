@@ -129377,3 +129377,802 @@ fn wave_c61_woolly_razorback_prevents_own_combat_damage_while_ice_counters_prese
         "Grizzly Bears must survive combat because Woolly Razorback's combat damage is prevented while it has ice counters"
     );
 }
+#[test]
+fn wave_b77_psychic_paper_attach_choices_name_and_creature_type() {
+    let vocab = test_vocab();
+    let paper = compile_card(
+        &vocab,
+        "Psychic Paper",
+        "Artifact — Equipment",
+        Some("{2}"),
+        None,
+        "As this Equipment becomes attached to a creature, choose a creature card name and a creature type.\nEquipped creature has ward {1}, it can't be blocked, and its name and creature type are the last chosen name and creature type.\nEquip {2}",
+    );
+    let equip_ab = paper.activated[0].id;
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let elves = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let forest_mana = forest.mana[0].id;
+
+    let g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: paper,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elves,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    let mut g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 10).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 11).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+        },
+    )
+    .into_state();
+
+    // Activate Equip {2} targeting Grizzly Bears.
+    let paper_id = object(&g, 1).id();
+    let bears_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: paper_id,
+            ability: equip_ab,
+            target: TargetRef::Object(bears_id),
+            payment: pay_mana(&[(ManaType::Green, 2)]),
+        },
+    )
+    .into_state();
+
+    // Both players pass -> Equip resolves -> pauses for Choice 1 (ChooseCardName).
+    g = pass(&g);
+    g = pass(&g);
+    let name_idx = match g.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::EntryChoice(frame)) => frame
+            .card_names()
+            .iter()
+            .position(|n| n.as_str() == "Llanowar Elves")
+            .expect("Llanowar Elves should be in card_names"),
+        other => panic!("Expected EntryChoice(ChooseCardName), got {other:?}"),
+    };
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CardName(
+            spellwake_engine::land::CardNameIndex(name_idx),
+        )),
+    );
+
+    // Pauses for Choice 2 (ChooseCreatureType) -> choose Elf.
+    let elf_id = vocab.resolve_label("Elf").unwrap();
+    let bear_id = vocab.resolve_label("Bear").unwrap();
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::EntryChoice(_))
+        ),
+        "Expected second EntryChoice(ChooseCreatureType)"
+    );
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CreatureType(elf_id)),
+    );
+
+    assert!(g.pending_decision().is_none());
+    let chars = g.execution().evaluated_characteristics().unwrap();
+    let bear_view = chars.get(bears_id).unwrap();
+    assert!(
+        bear_view
+            .current_names
+            .iter()
+            .any(|n| n.as_str() == "Llanowar Elves"),
+        "Equipped creature should have chosen name Llanowar Elves, got {:?}",
+        bear_view.current_names
+    );
+    assert!(
+        !bear_view
+            .current_names
+            .iter()
+            .any(|n| n.as_str() == "Grizzly Bears"),
+        "Equipped creature's original name should be replaced"
+    );
+    assert!(
+        bear_view.current_creature_subtypes.contains(&elf_id),
+        "Equipped creature should have chosen creature type Elf"
+    );
+    assert!(
+        !bear_view.current_creature_subtypes.contains(&bear_id),
+        "Equipped creature's original Bear type should be replaced"
+    );
+    assert!(
+        bear_view
+            .blocking_restrictions
+            .contains(&spellwake_engine::characteristics::BlockingRestriction::CannotBeBlocked),
+        "Equipped creature should not be blockable"
+    );
+}
+
+#[test]
+fn wave_b77_wayta_trainer_prodigy_dealt_damage_trigger_multiplier() {
+    let vocab = test_vocab();
+    let wayta = compile_card(
+        &vocab,
+        "Wayta, Trainer Prodigy",
+        "Legendary Creature — Human Warrior",
+        Some("{R}{G}{W}"),
+        Some(("1", "5")),
+        "Haste\n{2}{G}, {T}: Target creature you control fights another target creature. This ability costs {2} less to activate if it targets two creatures you control.\nIf a creature you control being dealt damage causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let raptor = compile_card(
+        &vocab,
+        "Ripjaw Raptor",
+        "Creature — Dinosaur",
+        Some("{2}{G}{G}"),
+        Some(("4", "5")),
+        "Enrage — Whenever this creature is dealt damage, draw a card.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mountain_mana = mountain.mana[0].id;
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: wayta,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: raptor.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: raptor,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: shock.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: shock,
+        },
+        SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+        SeedCard {
+            card: CardId(11),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+    ];
+    for id in 20..24 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: mountain.clone(),
+        });
+    }
+    for id in 30..34 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: mountain.clone(),
+        });
+    }
+
+    let mut g = start_game(vocab, seeds, &[]);
+
+    // 1. Shock Alice's Ripjaw Raptor -> Wayta doubles Enrage trigger -> Alice draws 2 cards!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 10).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mountain_mana),
+        },
+    )
+    .into_state();
+    let alice_raptor_id = object(&g, 2).id();
+    let alice_hand_before = hand_count(&g, ALICE) - 1;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(alice_raptor_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Shock -> Wayta doubles Enrage trigger -> pauses for TriggerOrder with 2 instances!
+    g = resolve_top(&g);
+    match g.pending_decision().map(|d| d.frame().clone()) {
+        Some(RuleFrame::Triggers(order)) => {
+            assert_eq!(
+                order.instances().len(),
+                2,
+                "Wayta must cause Ripjaw Raptor's Enrage to trigger twice"
+            );
+            g = reply(&g, DecisionReply::OrderTriggers(order.instances().to_vec()));
+        }
+        other => panic!("Expected RuleFrame::Triggers with 2 Enrage instances, got {other:?}"),
+    }
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before + 2,
+        "Wayta must double Enrage trigger on Alice's Ripjaw Raptor (draw 2)"
+    );
+
+    // 2. Negative case: Shock Bob's Ripjaw Raptor -> Wayta does NOT double opponent's trigger -> Bob draws 1 card!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 11).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mountain_mana),
+        },
+    )
+    .into_state();
+    let bob_raptor_id = object(&g, 3).id();
+    let bob_hand_before = hand_count(&g, BOB);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(bob_raptor_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        hand_count(&g, BOB),
+        bob_hand_before + 1,
+        "Wayta must NOT double Enrage trigger on Bob's Ripjaw Raptor (draw 1)"
+    );
+}
+
+#[test]
+fn wave_b77_savage_summoning_flash_uncounterable_and_entry_counter() {
+    let vocab = test_vocab();
+    let savage = compile_card(
+        &vocab,
+        "Savage Summoning",
+        "Instant",
+        Some("{G}"),
+        None,
+        "This spell can't be countered.\nThe next creature spell you cast this turn can be cast as though it had flash. That spell can't be countered. That creature enters with an additional +1/+1 counter on it.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let counterspell = compile_card(
+        &vocab,
+        "Counterspell",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Counter target spell.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let forest_mana = forest.mana[0].id;
+    let island_mana = island.mana[0].id;
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: savage,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: bears.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: bears,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: counterspell.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: counterspell,
+        },
+    ];
+    for id in 10..15 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: forest.clone(),
+        });
+    }
+    for id in 20..24 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: island.clone(),
+        });
+    }
+
+    let mut g = start_game(vocab, seeds, &[]);
+    // Advance to Bob's PrecombatMain and pass priority to Alice (instant timing only!).
+    g = wave_a21_advance_to_step(g, BOB, Step::PrecombatMain);
+    g = pass(&g);
+
+    // Alice taps 5 Forests for {G}{G}{G}{G}{G} and casts Savage Summoning.
+    for id in 10..15 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let savage_entry = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g);
+
+    // Bob tries to Counterspell Savage Summoning -> Savage Summoning can't be countered!
+    for id in 20..22 {
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(island_mana),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Stack(savage_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    // Bob has priority again; pass to Alice.
+    g = pass(&g);
+
+    // Alice casts first Grizzly Bears at instant speed (Flash from Savage Summoning!).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bears_entry = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g);
+
+    // Bob casts Counterspell targeting Grizzly Bears -> can't be countered!
+    for id in 22..24 {
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(island_mana),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Stack(bears_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    // First Grizzly Bears must be on the battlefield as a 3/3 (with +1/+1 counter)!
+    let bears_obj = object(&g, 2);
+    assert_eq!(bears_obj.zone(), ObjectZone::Battlefield);
+    let chars = g.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        chars.get(bears_obj.id()).unwrap().plus_one_counters,
+        1.into(),
+        "First creature cast after Savage Summoning must enter with an additional +1/+1 counter"
+    );
+
+    // Negative case: Bob passes priority to Alice; Alice tries to cast second Grizzly Bears at instant speed -> REJECTED!
+    g = pass(&g);
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&g, 3).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 2)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Second creature spell must NOT get flash after Savage Summoning was already consumed"
+    );
+}
+
+#[test]
+fn wave_b77_hierophant_bio_titan_remove_counters_cost_reduction() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "test".to_string(),
+            [0u8; 32],
+            vec!["Bear".to_string(), "Tyranid".to_string()],
+        )
+        .unwrap(),
+    );
+    let titan = compile_card(
+        &vocab,
+        "Hierophant Bio-Titan",
+        "Creature — Tyranid",
+        Some("{10}{G}{G}"),
+        Some(("12", "12")),
+        "Frenzied Metabolism — As an additional cost to cast this spell, you may remove any number of +1/+1 counters from among creatures you control. This spell costs {2} less to cast for each counter removed this way.\nReach, vigilance, ward {2}\nTitanic — This creature can't be blocked by creatures with power 2 or less.",
+    );
+    let bear_three = compile_card(
+        &vocab,
+        "Three Counter Bear",
+        "Creature — Bear",
+        Some("{G}"),
+        Some(("2", "2")),
+        "This creature enters with three +1/+1 counters on it.",
+    );
+    let bear_two = compile_card(
+        &vocab,
+        "Two Counter Bear",
+        "Creature — Bear",
+        Some("{G}"),
+        Some(("2", "2")),
+        "This creature enters with two +1/+1 counters on it.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let forest_mana = forest.mana[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: titan,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear_three,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear_two,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    // Tap 4 Forests and cast both bears so Bear A enters with 3 +1/+1 counters and Bear B enters with 2 +1/+1 counters.
+    for id in 10..14 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let bear_a = object(&g, 2).id();
+    let bear_b = object(&g, 3).id();
+    let chars_before = g.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        chars_before.get(bear_a).unwrap().plus_one_counters,
+        3.into()
+    );
+    assert_eq!(
+        chars_before.get(bear_b).unwrap().plus_one_counters,
+        2.into()
+    );
+
+    // 1. Negative case: trying to remove 4 counters from Bear A (which only has 3) must fail!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&g, 1).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 2)]),
+                    objects: vec![
+                        spellwake_engine::mana::CastResource::RemoveCountersForReduction {
+                            object: bear_a,
+                            count: 4,
+                        },
+                        spellwake_engine::mana::CastResource::RemoveCountersForReduction {
+                            object: bear_b,
+                            count: 1,
+                        },
+                    ],
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Cannot remove more +1/+1 counters than a creature has"
+    );
+
+    // 2. Positive case: remove 3 from Bear A + 2 from Bear B = 5 counters -> {10} discount -> pay only {G}{G}!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                objects: vec![
+                    spellwake_engine::mana::CastResource::RemoveCountersForReduction {
+                        object: bear_a,
+                        count: 3,
+                    },
+                    spellwake_engine::mana::CastResource::RemoveCountersForReduction {
+                        object: bear_b,
+                        count: 2,
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    let chars_after = g.execution().evaluated_characteristics().unwrap();
+    assert_eq!(chars_after.get(bear_a).unwrap().plus_one_counters, 0.into());
+    assert_eq!(chars_after.get(bear_b).unwrap().plus_one_counters, 0.into());
+}

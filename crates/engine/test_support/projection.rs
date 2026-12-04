@@ -2170,6 +2170,9 @@ fn cast_resource(resource: spellwake_engine::mana::CastResource) -> Value {
         CastResource::FlashbackSacrifice(object) => {
             json!({"tag":"FlashbackSacrifice","object":opaque(object)})
         }
+        CastResource::RemoveCountersForReduction { object, count } => {
+            json!({"tag":"RemoveCountersForReduction","object":opaque(object),"count":count})
+        }
     }
 }
 fn stack_entry(entry: &StackEntry) -> Value {

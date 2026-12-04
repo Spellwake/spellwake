@@ -1462,6 +1462,7 @@ pub struct EffectWindow {
     entry_creature_type_choices:
         BTreeMap<ObjectId, spellwake_contracts::creature_types::CreatureTypeId>,
     entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
+    pending_attach_choices: std::collections::VecDeque<(SeatId, ObjectId, crate::land::EntryTap)>,
     entry_pay_life_choices: BTreeMap<ObjectId, bool>,
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
@@ -2962,6 +2963,7 @@ impl EffectWindow {
             entry_color_choices: BTreeMap::new(),
             entry_creature_type_choices: BTreeMap::new(),
             entry_choices: BTreeMap::new(),
+            pending_attach_choices: std::collections::VecDeque::new(),
             entry_pay_life_choices: BTreeMap::new(),
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
@@ -10049,6 +10051,27 @@ impl EffectWindow {
             _ => Ok(None),
         }
     }
+    pub(super) fn pending_attach_choice_frame(&self) -> Option<EntryChoiceFrame> {
+        let &(chooser, object, rule) = self.pending_attach_choices.front()?;
+        let card_names = if matches!(
+            rule,
+            crate::land::EntryTap::ChooseCardName | crate::land::EntryTap::ChooseNonlandCardName
+        ) {
+            self.copiable_program(object)
+                .and_then(|def| self.entry_card_names_for(rule, def))
+        } else {
+            None
+        };
+        Some(EntryChoiceFrame {
+            revision: self.revision,
+            chooser,
+            object,
+            rule,
+            eligible_reveals: Vec::new(),
+            card_names,
+        })
+    }
+
     fn entry_choice_frame(&self) -> Result<Option<EntryChoiceFrame>, EffectError> {
         let entry = self.window.resolving().ok_or(EffectError::WrongPhase)?;
         let (object, chooser) = if self.resolution_cursor().is_some() {

@@ -1007,6 +1007,8 @@ pub enum StaticNameOperand {
     SourceCurrentNames,
     /// All names of nonlegendary creature cards in the game (CR 201.3; Spy Kit).
     AllNonlegendaryCreatureNames,
+    /// Card name chosen for the ability source (CR 613.1c; Psychic Paper).
+    SourceChosenName,
 }
 /// Typed name predicates, never creature-type words or source-self references.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

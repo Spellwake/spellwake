@@ -1660,6 +1660,8 @@ pub enum TriggerMultiplierEvent {
         to_player_only: bool,
         source_controller: crate::program::ControllerFilter,
     },
+    /// A permanent matching `ObjectFilter` being dealt damage (CR 603.2d; Wayta, Trainer Prodigy).
+    DealtDamage(crate::program::ObjectFilter),
     /// A room ability of a dungeon you own triggers (CR 309.4c; Hama Pashar, Dungeon Delver).
     DungeonRoom,
     /// A player drawing a card causes a triggered ability to trigger (CR 603.2d; Krang, the All-Powerful).
@@ -1676,7 +1678,8 @@ impl TriggerMultiplierEvent {
             | Self::Dies(f)
             | Self::LeavesBattlefield(f)
             | Self::Attacks(f)
-            | Self::TurnedFaceUp(f) => f.rewrite_creature_type(from, to),
+            | Self::TurnedFaceUp(f)
+            | Self::DealtDamage(f) => f.rewrite_creature_type(from, to),
             Self::SpellCastOrCopy(f) => f.rewrite_creature_type(from, to),
             Self::AnyOf(items) => {
                 for item in items {
@@ -1696,7 +1699,8 @@ impl TriggerMultiplierEvent {
             | Self::Dies(f)
             | Self::LeavesBattlefield(f)
             | Self::Attacks(f)
-            | Self::TurnedFaceUp(f) => f
+            | Self::TurnedFaceUp(f)
+            | Self::DealtDamage(f) => f
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
             Self::SpellCastOrCopy(f) => f

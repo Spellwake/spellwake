@@ -470,6 +470,13 @@ pub enum CastReduction {
     },
     /// Optional additional untapped creature taps, reducing generic mana by `per_card` each.
     TapCreatures { per_card: u8 },
+    /// Optional counter removal from matching controlled permanents, reducing generic mana by
+    /// `per_counter` for each counter removed (CR 601.2f / 601.2h; Hierophant Bio-Titan).
+    RemoveCounters {
+        filter: Box<ObjectFilter>,
+        kind: crate::effects::CounterKind,
+        per_counter: u8,
+    },
     /// Reduce the generic cost by one per matching object.
     PerObject(CastCostCount),
     /// Compute the reduction from permanents the caster currently controls.
@@ -13489,6 +13496,7 @@ impl Program {
                     | CastReduction::ExileHandCards { per_card: 0, .. }
                     | CastReduction::SacrificePermanents { per_card: 0, .. }
                     | CastReduction::TapCreatures { per_card: 0 }
+                    | CastReduction::RemoveCounters { per_counter: 0, .. }
                     | CastReduction::CountZone { per_card: 0, .. }
                     | CastReduction::Conditional { discount: 0, .. }
                     | CastReduction::IfTargets { discount: 0, .. }
@@ -13497,7 +13505,8 @@ impl Program {
             }
             if let CastReduction::CountZone { filter, .. }
             | CastReduction::IfTargets { filter, .. }
-            | CastReduction::SacrificePermanents { filter, .. } = reduction
+            | CastReduction::SacrificePermanents { filter, .. }
+            | CastReduction::RemoveCounters { filter, .. } = reduction
             {
                 filter
                     .validate_vocabulary(vocabulary)
