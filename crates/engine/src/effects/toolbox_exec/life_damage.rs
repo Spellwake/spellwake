@@ -2341,9 +2341,38 @@ impl EffectWindow {
                     cursor_snap.as_ref(),
                 )?;
                 let ctrl_seat = ctrl_seats.first().copied().unwrap_or(controller);
-                for target_seat in seats {
-                    self.pending_turn_controls
-                        .push((target_seat, ctrl_seat, *scope));
+                match *scope {
+                    crate::toolbox::TurnControlScope::UntilSourceFinishesResolving => {
+                        for target_seat in seats {
+                            self.resolution_player_controls.push((
+                                target_seat,
+                                ctrl_seat,
+                                entry.id(),
+                            ));
+                        }
+                    }
+                    crate::toolbox::TurnControlScope::WhileLastCastSpellResolves => {
+                        if let Some(cast_entry_id) = cursor_snap
+                            .as_ref()
+                            .and_then(|c| c.results.cast_stack_entries_this_resolution.last())
+                            .copied()
+                        {
+                            for target_seat in seats {
+                                self.resolution_player_controls.push((
+                                    target_seat,
+                                    ctrl_seat,
+                                    cast_entry_id,
+                                ));
+                            }
+                        }
+                    }
+                    crate::toolbox::TurnControlScope::NextTurn
+                    | crate::toolbox::TurnControlScope::NextCombatPhase => {
+                        for target_seat in seats {
+                            self.pending_turn_controls
+                                .push((target_seat, ctrl_seat, *scope));
+                        }
+                    }
                 }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalStep {
@@ -2445,6 +2474,7 @@ impl EffectWindow {
                 self.additional_step_resume = None;
                 self.pending_turn_controls.clear();
                 self.active_turn_controller = None;
+                self.resolution_player_controls.clear();
                 self.skip_turns_remaining.clear();
                 self.skip_steps_remaining.clear();
                 self.skipped_turns.clear();

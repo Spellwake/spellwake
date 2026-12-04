@@ -1369,6 +1369,8 @@ pub struct EffectWindow {
     additional_step_resume: Option<crate::turn::Step>,
     pending_turn_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
     active_turn_controller: Option<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
+    /// Resolution-scoped player controls `(controlled, controller, resolving_entry)` (CR 718, e.g. Word of Command).
+    resolution_player_controls: Vec<(SeatId, SeatId, StackEntryId)>,
     planeswalk_count: u32,
     chaos_count: u32,
     resume_turn_order_at: Option<SeatId>,
@@ -1433,6 +1435,7 @@ pub struct EffectWindow {
     turn_blocking_chooser: Option<SeatId>,
     /// Turn-scoped player override for choosing how each player votes (e.g. Illusion of Choice, CR 705.1).
     turn_vote_chooser: Option<SeatId>,
+    turn_randomize_blocker_piles: bool,
     flash_through_cleanup: BTreeSet<SeatId>,
     /// `(player, source_object, static_id)` entries for `IgnorableStatic` abilities paid to ignore until cleanup (CR 116.2e).
     ignored_statics_this_turn:
@@ -3043,6 +3046,7 @@ impl EffectWindow {
             turn_attacking_chooser: None,
             turn_blocking_chooser: None,
             turn_vote_chooser: None,
+            turn_randomize_blocker_piles: false,
             flash_through_cleanup: BTreeSet::new(),
             ignored_statics_this_turn: BTreeSet::new(),
             ability_resolutions_this_turn: BTreeMap::new(),
@@ -3104,6 +3108,7 @@ impl EffectWindow {
             additional_step_resume: None,
             pending_turn_controls: Vec::new(),
             active_turn_controller: None,
+            resolution_player_controls: Vec::new(),
             planeswalk_count: 0,
             chaos_count: 0,
             resume_turn_order_at: None,

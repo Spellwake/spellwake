@@ -197,6 +197,8 @@ impl EffectWindow {
                 .finish_unresolved_with_exit(self.window.revision(), entry.id(), destination)?,
         };
         self.window = window;
+        self.resolution_player_controls
+            .retain(|(_, _, id)| *id != entry.id());
         let mut movement = match &exit {
             Some(crate::stack_window::StackExit::Object(movement)) => Some(movement.clone()),
             _ => None,

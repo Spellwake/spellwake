@@ -628,6 +628,10 @@ pub enum TurnControlScope {
     NextTurn,
     /// Control the target player during their next combat phase (Secret of Bloodbending).
     NextCombatPhase,
+    /// Control the target player until the current stack entry finishes resolving (Word of Command).
+    UntilSourceFinishesResolving,
+    /// Control the target player while the spell most recently cast during this resolution is resolving.
+    WhileLastCastSpellResolves,
 }
 
 /// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].

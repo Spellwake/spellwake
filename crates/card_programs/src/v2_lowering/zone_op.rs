@@ -7420,6 +7420,8 @@ pub(super) fn try_lower_choose_pile_immediate_play(
                 pay_life_equal_to_mv: false,
                 pay_suspend_cost: false,
                 exile_if_would_go_to_graveyard: false,
+                face_down: None,
+                land_mana_only: false,
                 bind_succeeded: Some(ok_slot),
             },
         )),

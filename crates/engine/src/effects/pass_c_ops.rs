@@ -4155,6 +4155,7 @@ impl EffectWindow {
                                             pay_life_equal_to_mv: false,
                                             pay_suspend_cost: false,
                                             exile_if_would_go_to_graveyard: false,
+                                            land_mana_only: false,
                                             bind_succeeded: None,
                                             face_down: None,
                                         },

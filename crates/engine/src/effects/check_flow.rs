@@ -773,6 +773,7 @@ impl EffectWindow {
         self.turn_attacking_chooser = None;
         self.turn_blocking_chooser = None;
         self.turn_vote_chooser = None;
+        self.turn_randomize_blocker_piles = false;
         self.damage_exile_until_cleanup.clear();
         self.temporary_rules
             .retain(|rule| !rule.duration.expires_at_cleanup(active, number));

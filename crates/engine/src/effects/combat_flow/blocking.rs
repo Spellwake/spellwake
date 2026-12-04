@@ -220,6 +220,21 @@ impl EffectWindow {
     }
 
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
+        self.blocking_domain_with_mode(actor, self.turn_randomize_blocker_piles)
+    }
+
+    pub(super) fn blocking_domain_strict(
+        &self,
+        actor: SeatId,
+    ) -> Result<BlockersDecision, EffectError> {
+        self.blocking_domain_with_mode(actor, false)
+    }
+
+    fn blocking_domain_with_mode(
+        &self,
+        actor: SeatId,
+        pile_division_mode: bool,
+    ) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
         let max_blockers: Option<usize> = evaluated
@@ -520,6 +535,34 @@ impl EffectWindow {
                     (!free.is_empty()).then_some((attacker_id, free))
                 })
                 .collect();
+        if pile_division_mode {
+            let mut pile_choices: BTreeMap<ObjectId, Vec<ObjectId>> = BTreeMap::new();
+            for blocker in &blockers {
+                pile_choices.insert(blocker.object, attackers.clone());
+            }
+            let pile_minimums: BTreeMap<ObjectId, usize> =
+                attackers.iter().map(|&id| (id, 1usize)).collect();
+            return Ok(BlockersDecision::new(
+                self.revision,
+                actor,
+                attackers,
+                pile_choices,
+                pile_minimums,
+            )
+            .chosen_by(
+                combat
+                    .blocking_chooser
+                    .or(self.turn_blocking_chooser)
+                    .or_else(|| {
+                        self.attacking_player_chooses_blockers(&evaluated)
+                            .then_some(self.window.active_player())
+                    })
+                    .unwrap_or(actor),
+            )
+            .with_single_blocker(single_blocker)
+            .with_max_blockers(max_blockers)
+            .with_additional_blockers(additional));
+        }
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
                 .chosen_by(

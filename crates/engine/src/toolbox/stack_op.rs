@@ -122,6 +122,9 @@ pub struct ImmediateCastSpec {
     /// When true, pay the card's suspend cost instead of its mana cost (CR 118.9 / The Face of Boe).
     pub pay_suspend_cost: bool,
     pub exile_if_would_go_to_graveyard: bool,
+    /// When true, the caster may tap only lands they control to produce mana specifically for
+    /// paying this card's cost (CR 601.2 / Word of Command).
+    pub land_mana_only: bool,
     /// Optional binding updated with `ExecValue::Bool(true/false)` indicating whether a card was cast/played.
     pub bind_succeeded: Option<crate::toolbox::BindingId>,
     /// Optional face-down cast configuration (e.g. Illusionary Mask).
@@ -149,6 +152,7 @@ impl ImmediateCastSpec {
             pay_life_equal_to_mv: false,
             pay_suspend_cost: false,
             exile_if_would_go_to_graveyard: false,
+            land_mana_only: false,
             bind_succeeded: None,
             face_down: None,
         }
