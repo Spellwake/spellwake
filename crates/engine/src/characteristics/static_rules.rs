@@ -1202,10 +1202,12 @@ pub enum StaticRestriction {
     ControllerCantLoseForZeroLife,
     /// Controller cannot win the game and opponents cannot lose the game (Abyssal Persecutor).
     ControllerCantWinOpponentsCantLose,
-    /// Players matching this relation cannot play lands (optionally gated by a per-player condition).
+    /// Players matching this relation cannot play lands (optionally gated by a per-player
+    /// condition, and optionally restricted to lands played from hand when `from_hand_only` is true).
     CantPlayLands {
         player: crate::program::PlayerRelation,
         player_condition: Option<Box<crate::program::ResolutionCondition>>,
+        from_hand_only: bool,
     },
     /// Counters (optionally restricted to `counter_kind`) cannot be placed on (or removed from, when
     /// `prevent_removal` is true, or exceed `max_counters` on) matching permanents and/or players.
@@ -1248,12 +1250,14 @@ pub enum StaticRestriction {
     ActivateAbilitiesAsThoughHaste(Box<PermanentSelector>),
     /// Activated abilities of matching permanents (or of `players` across all zones when `players`
     /// is `Some`) can't be activated unless they're mana abilities (or loyalty abilities when
-    /// `allow_loyalty` is true; Faith's Fetters, Damping Matrix, Overwhelming Splendor).
+    /// `allow_loyalty` is true; or only cycling abilities when `cycling_only` is true;
+    /// Faith's Fetters, Damping Matrix, Overwhelming Splendor, Stabilizer).
     PreventMatchingNonManaActivations {
         selector: Box<PermanentSelector>,
         players: Option<crate::program::PlayerRelation>,
         enchanted_player: bool,
         allow_loyalty: bool,
+        cycling_only: bool,
     },
     /// Cards in graveyards can't be the targets of spells or abilities (Ground Seal, Silent Gravestone).
     PreventGraveyardTargeting,
