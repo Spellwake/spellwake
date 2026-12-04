@@ -4215,6 +4215,12 @@ fn lower_group_with_clean_filter(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
     if f.zones.is_empty() {
+        if f.predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::ExiledWithCardsNamed(_)))
+        {
+            return Ok(ObjectQuery::zone(QueryZone::Exile, ef));
+        }
         if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
             return Ok(if ef == EngineObjectFilter::any() {
                 ObjectQuery::LinkedExile { group: None }

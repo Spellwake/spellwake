@@ -166,6 +166,45 @@ impl EffectWindow {
             .insert(noted_seat);
     }
 
+    pub(crate) fn note_draft_card_name(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        noted_card_name: String,
+    ) {
+        self.characteristics
+            .noted_draft_card_names
+            .entry((seat, card_name))
+            .or_default()
+            .insert(noted_card_name);
+    }
+
+    pub(crate) fn note_draft_colors(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        colors: BTreeSet<ManaType>,
+    ) {
+        self.characteristics
+            .noted_draft_colors
+            .entry((seat, card_name))
+            .or_default()
+            .extend(colors);
+    }
+
+    pub(crate) fn note_draft_exiled_card(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        exiled_card: ObjectId,
+    ) {
+        self.characteristics
+            .noted_draft_exiled_cards
+            .entry((seat, card_name))
+            .or_default()
+            .insert(exiled_card);
+    }
+
     pub(crate) fn set_circled_colors(&mut self, object: ObjectId, colors: BTreeSet<ManaType>) {
         self.circled_colors.insert(object, colors);
     }

@@ -2051,6 +2051,20 @@ pub struct ObjectClause {
     pub targeted_by: Option<StackTargetedByFilter>,
     /// Optional compositional predicate on the battlefield permanent this object is attached to.
     pub attached_host: Option<AttachedHostFilter>,
+    /// Optional pre-game/draft note filter evaluated against the controller's draft notes for the source's card name.
+    pub draft_note: Option<DraftNoteFilter>,
+}
+
+/// Pre-game / draft note filter evaluated against the resolving controller's draft notes
+/// for cards with the source's card name (Conspiracy draft-matters mechanics).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DraftNoteFilter {
+    /// Candidate card/permanent has a name noted during draft for cards with the source's name.
+    NotedCardName,
+    /// Candidate card/permanent is one or more of the colors chosen while drafting cards with the source's name.
+    DraftChosenColors,
+    /// Candidate card was exiled pre-game with cards with the source's name.
+    ExiledWithCardsNamed,
 }
 
 impl ObjectClause {
@@ -2103,6 +2117,7 @@ impl ObjectClause {
             target_requirement: None,
             targeted_by: None,
             attached_host: None,
+            draft_note: None,
         }
     }
 

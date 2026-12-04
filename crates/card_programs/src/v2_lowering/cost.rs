@@ -4386,6 +4386,13 @@ fn try_lower_mana_spec_outputs(
                     )]))
                 }
                 v2::ManaColorDomain::Among(filter) => {
+                    if let [v2::FilterPredicate::DraftColorsForCardsNamed(card_name)] =
+                        filter.predicates.as_slice()
+                    {
+                        return Ok(Some(vec![ManaOutput::SpecialColor(
+                            SpecialColorYield::DraftColorsForCardName(card_name.clone()),
+                        )]));
+                    }
                     if let [zr] = filter.zones.as_slice()
                         && zr.zone != v2::ZoneKind::Battlefield
                         && let Ok(src_zone) =

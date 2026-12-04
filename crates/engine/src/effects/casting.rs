@@ -2675,10 +2675,15 @@ impl EffectWindow {
                 } else if let Some(enchant) = enchant {
                     self.aura_target_legal(enchant, target, actor, &current)
                 } else {
-                    self.legal_body_target_in(
+                    self.legal_body_target_in_with_source(
                         payload.body().ok_or(EffectError::IllegalTarget)?,
                         target,
                         actor,
+                        TargetSourceContext {
+                            id: Some(spell),
+                            names: Some(&current_spell.current_names),
+                            related_player: None,
+                        },
                         &current,
                     )
                 };

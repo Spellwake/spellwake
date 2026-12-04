@@ -63,6 +63,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Plant".to_string(),
         "Detective".to_string(),
         "Serpent".to_string(),
+        "Chimera".to_string(),
         "Incarnation".to_string(),
         "Squirrel".to_string(),
         "Beast".to_string(),
@@ -139165,5 +139166,521 @@ fn wave_a66_celestial_toymaker_exile_piles_and_end_step_life_loss() {
         life(&g, BOB),
         bob_life_next_turn,
         "Bob must lose 0 life at next end step when no guess or pile ability occurred"
+    );
+}
+
+#[test]
+fn lane_b_wave_b86_draft_notes_colors_names_and_exiled_cards() {
+    let vocab = test_vocab();
+    let paliano = compile_card(
+        &vocab,
+        "Paliano, the High City",
+        "Legendary Land",
+        None,
+        None,
+        "Reveal this card as you draft it. The player to your right chooses a color, you choose another color, then the player to your left chooses a third color.\n{T}: Add one mana of any color chosen as you drafted cards named Paliano, the High City.",
+    );
+    assert_eq!(
+        paliano.mana.len(),
+        1,
+        "Paliano must compile as a CR 605 mana ability"
+    );
+    let paliano_mana_id = paliano.mana[0].id;
+
+    let regicide = compile_card(
+        &vocab,
+        "Regicide",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Reveal this card as you draft it. The player to your right chooses a color, you choose another color, then the player to your left chooses a third color.\nDestroy target creature that's one or more of the colors chosen as you drafted cards named Regicide.",
+    );
+    let banneret = compile_card(
+        &vocab,
+        "Noble Banneret",
+        "Creature — Human Knight",
+        Some("{2}{W}"),
+        Some(("2", "2")),
+        "Draft this card face up.\nAs you draft a creature card, you may reveal it, note its name, then turn this card face down.\nAs long as you control one or more creatures with a name you noted for cards named Noble Banneret, this creature and those creatures get +1/+1 and have lifelink.",
+    );
+    let chimera = compile_card(
+        &vocab,
+        "Volatile Chimera",
+        "Creature — Elemental Chimera",
+        Some("{2}{R}"),
+        Some(("3", "2")),
+        "Before you shuffle your deck to start the game, you may reveal this card from your deck and exile three or more creature cards you drafted that aren't in your deck.\n{1}{R}: Choose a card at random you exiled with cards named Volatile Chimera. This creature becomes a copy of that card, except it has this ability.",
+    );
+    let chimera_act_id = chimera.activated[0].id;
+    let red_bear = compile_card(
+        &vocab,
+        "Crimson Bear",
+        "Creature — Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "",
+    );
+    let green_bear = compile_card(
+        &vocab,
+        "Forest Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let big_beast = compile_card(
+        &vocab,
+        "Drafted Leviathan",
+        "Creature — Serpent",
+        Some("{5}{U}"),
+        Some(("6", "6")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: paliano,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: regicide,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: banneret,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chimera,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: red_bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: green_bear,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Exile,
+                program: big_beast,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 1)],
+    );
+
+    // Record pre-game draft notes:
+    g.note_draft_colors(
+        ALICE,
+        "Paliano, the High City",
+        std::collections::BTreeSet::from([ManaType::Black]),
+    );
+    g.note_draft_colors(
+        ALICE,
+        "Regicide",
+        std::collections::BTreeSet::from([ManaType::Red]),
+    );
+    g.note_draft_card_name(ALICE, "Noble Banneret", "Forest Bear");
+    let leviathan_id = object(&g, 7).id();
+    g.note_draft_exiled_card(ALICE, "Volatile Chimera", leviathan_id);
+
+    // Verify Noble Banneret buffs itself (3/3 + lifelink) and Forest Bear (3/3 + lifelink),
+    // while Volatile Chimera stays 3/2 without lifelink.
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let banneret_id = object(&g, 3).id();
+    let chimera_id = object(&g, 4).id();
+    let red_bear_id = object(&g, 5).id();
+    let green_bear_id = object(&g, 6).id();
+    assert_eq!(
+        eval.objects[&banneret_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        3.into(),
+        "Noble Banneret must get +1/+1 while controlling a noted-name creature"
+    );
+    assert!(
+        eval.objects[&banneret_id]
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Lifelink),
+        "Noble Banneret must have lifelink"
+    );
+    assert_eq!(
+        eval.objects[&green_bear_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        3.into(),
+        "Noted-name creature Forest Bear must get +1/+1"
+    );
+    assert!(
+        eval.objects[&green_bear_id]
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Lifelink),
+        "Noted-name creature Forest Bear must have lifelink"
+    );
+    assert_eq!(
+        eval.objects[&chimera_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        3.into(),
+        "Unnoted Volatile Chimera must stay 3/2"
+    );
+    assert!(
+        !eval.objects[&chimera_id]
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Lifelink),
+        "Unnoted Volatile Chimera must not gain lifelink"
+    );
+
+    // Activate Paliano's CR 605 mana ability: adds {B} without using the stack!
+    let paliano_id = object(&g, 1).id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: paliano_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(paliano_mana_id),
+        },
+    )
+    .into_state();
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Paliano mana ability must not use the stack (CR 605)"
+    );
+
+    // Negative check: Regicide cannot target Forest Bear (green is not a drafted color for Regicide).
+    let regicide_id = object(&g, 2).id();
+    let bad_cast = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: regicide_id,
+            target: Some(TargetRef::Object(green_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    });
+    assert!(
+        bad_cast.is_err(),
+        "Regicide must reject targeting a creature not matching its draft-chosen colors"
+    );
+
+    // Positive check: Regicide destroys Crimson Bear (red matches draft-chosen colors) using Paliano's {B}!
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: regicide_id,
+            target: Some(TargetRef::Object(red_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Regicide must destroy Crimson Bear"
+    );
+
+    // Activate Volatile Chimera ({1}{R}) -> becomes a copy of Drafted Leviathan (6/6) while keeping its ability!
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: chimera_id,
+            ability: chimera_act_id,
+            payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    let eval2 = g.execution().evaluated_characteristics().expect("eval2");
+    assert_eq!(
+        eval2.objects[&chimera_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        6.into(),
+        "Volatile Chimera must become a 6/6 copy of the draft-exiled Drafted Leviathan"
+    );
+}
+
+#[test]
+fn lane_b_wave_b86_psychic_battle_target_choosing_trigger_and_tie_guard() {
+    let vocab = test_vocab();
+    let psychic_battle = compile_card(
+        &vocab,
+        "Psychic Battle",
+        "Enchantment",
+        Some("{3}{U}{U}"),
+        None,
+        "Whenever a player chooses one or more targets, each player reveals the top card of their library. The player who reveals the card with the greatest mana value may change the target or targets. If two or more cards are tied for greatest, the target or targets remain unchanged. Changing targets this way doesn't trigger abilities of permanents named Psychic Battle.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear_a = compile_card(
+        &vocab,
+        "Bear A",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_b = compile_card(
+        &vocab,
+        "Bear B",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let big_top = compile_card(
+        &vocab,
+        "Six Drop",
+        "Creature — Bear",
+        Some("{5}{G}"),
+        Some(("6", "6")),
+        "",
+    );
+    let small_top = compile_card(
+        &vocab,
+        "Two Drop",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case 1: Unique greatest MV (Alice reveals MV 6 vs Bob reveals MV 2) -> Alice retargets Bolt from Bear A to Bear B!
+    let g = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: psychic_battle.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_a.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_b.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: big_top,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: small_top.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        0,
+    );
+    let bear_a_id = object(&g, 3).id();
+    let bear_b_id = object(&g, 4).id();
+
+    let mut g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(bear_a_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Psychic Battle must trigger when Lightning Bolt chooses a target"
+    );
+
+    let mut saw_optional = false;
+    let mut saw_retarget = false;
+    for _ in 0..30 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    saw_optional = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::CopyTargets(_) => {
+                    saw_retarget = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Object(
+                            bear_b_id,
+                        ))),
+                    );
+                }
+                other => panic!("unexpected pending decision: {other:?}"),
+            }
+        } else if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+    assert!(
+        saw_optional,
+        "Winning player must be prompted to optionally retarget"
+    );
+    assert!(
+        saw_retarget,
+        "Winning player must be prompted to choose new target"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bear A must survive after Psychic Battle retargeted Bolt to Bear B"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bear B must be destroyed by the retargeted Lightning Bolt"
+    );
+
+    // Case 2: Tied greatest MV (both Alice and Bob reveal MV 2) -> targets remain unchanged!
+    let g2 = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: psychic_battle,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_a,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_b,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: small_top.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: small_top,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        0,
+    );
+    let bear_a_id2 = object(&g2, 3).id();
+    let mut g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: Some(TargetRef::Object(bear_a_id2)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    for _ in 0..20 {
+        assert!(
+            g2.pending_decision().is_none(),
+            "Tied greatest MV must NOT prompt anyone to change targets"
+        );
+        if !g2.execution().window().entries().is_empty() {
+            g2 = pass(&g2);
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bear A must be destroyed when Psychic Battle ties and targets remain unchanged"
+    );
+    assert_eq!(
+        object(&g2, 4).zone(),
+        ObjectZone::Battlefield,
+        "Bear B must remain untouched on tie"
     );
 }

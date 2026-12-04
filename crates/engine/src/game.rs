@@ -1350,6 +1350,39 @@ impl GameState {
             .note_draft_player(seat, card_name.into(), noted_seat);
     }
 
+    /// Record a pre-game/draft noted card name for `seat` and `card_name` (e.g. Aether Searcher, Noble Banneret, Smuggler Captain).
+    pub fn note_draft_card_name(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        noted_card_name: impl Into<String>,
+    ) {
+        self.execution
+            .note_draft_card_name(seat, card_name.into(), noted_card_name.into());
+    }
+
+    /// Record pre-game/draft chosen colors for `seat` and `card_name` (e.g. Paliano, the High City, Regicide).
+    pub fn note_draft_colors(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        colors: BTreeSet<crate::mana::ManaType>,
+    ) {
+        self.execution
+            .note_draft_colors(seat, card_name.into(), colors);
+    }
+
+    /// Record a card exiled pre-game with cards named `card_name` for `seat` (e.g. Arcane Savant, Caller of the Untamed, Volatile Chimera).
+    pub fn note_draft_exiled_card(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        exiled_card: ObjectId,
+    ) {
+        self.execution
+            .note_draft_exiled_card(seat, card_name.into(), exiled_card);
+    }
+
     /// Set the circled deckbuilding colors for `object` (e.g. Cryptic Spires).
     pub fn set_circled_colors(
         &mut self,

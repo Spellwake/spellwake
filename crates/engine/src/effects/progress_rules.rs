@@ -2973,6 +2973,14 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             };
             TargetRef::Stack(id)
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Triggering)
+        {
+            let Some(id) = self.triggering_stack_entry(entry.id()) else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            TargetRef::Stack(id)
         } else {
             let bound = self.instruction_target(&entry)?;
             bound.choice().target
@@ -3034,6 +3042,13 @@ impl EffectWindow {
                         };
                         id
                     }
+                    crate::toolbox::StackTargetSelector::Triggering => {
+                        let Some(id) = self.triggering_stack_entry(entry.id()) else {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        };
+                        id
+                    }
                     _ => {
                         let TargetRef::Stack(original) = target else {
                             return Err(EffectError::InconsistentProgram);
@@ -3051,6 +3066,7 @@ impl EffectWindow {
                         spec.target,
                         crate::toolbox::StackTargetSelector::Bound(_)
                             | crate::toolbox::StackTargetSelector::Source
+                            | crate::toolbox::StackTargetSelector::Triggering
                     ) {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);

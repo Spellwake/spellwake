@@ -6362,7 +6362,9 @@ fn lower_player_action_trigger(
             player_action_spec(scope, PlayerTriggerAction::BecameMonarch)
         }
         v2::PlayerTriggerKind::IsAttacked => unreachable!("handled above"),
-        v2::PlayerTriggerKind::WinClash => player_action_spec(scope, PlayerTriggerAction::WonClash),
+        v2::PlayerTriggerKind::WinClash => {
+            player_action_spec(scope, PlayerTriggerAction::Clashed { won_only: true })
+        }
         v2::PlayerTriggerKind::WinCoinFlip => {
             player_action_spec(scope, PlayerTriggerAction::FlippedCoin { won: Some(true) })
         }
@@ -6416,7 +6418,9 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::Discovers => {
             player_action_spec(scope, PlayerTriggerAction::Discovered)
         }
-        v2::PlayerTriggerKind::Clashes => player_action_spec(scope, PlayerTriggerAction::Clashed),
+        v2::PlayerTriggerKind::Clashes => {
+            player_action_spec(scope, PlayerTriggerAction::Clashed { won_only: false })
+        }
         v2::PlayerTriggerKind::ActivatesBoast => {
             let TriggerPlayerScope::Relation(rel) = scope else {
                 return Err(LoweringError::Unsupported("v2:trigger-activates-boast"));
@@ -6498,7 +6502,7 @@ fn lower_player_action_trigger(
             },
         ),
         v2::PlayerTriggerKind::ChooseTargets => {
-            return Err(LoweringError::Unsupported("v2:trigger-choose-targets"));
+            player_action_spec(scope, PlayerTriggerAction::ChoseTargets)
         }
         v2::PlayerTriggerKind::Firebend => player_action_spec(
             scope,

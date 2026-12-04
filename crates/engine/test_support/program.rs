@@ -13958,6 +13958,9 @@ fn mana_output_view(output: &ManaOutput) -> Value {
         } => json!({"tag":"CountedColor","permanents":selector(permanents)}),
         ManaOutput::SpecialColor(kind) => match kind {
             SpecialColorYield::CircledColors => json!({"tag":"CircledColors"}),
+            SpecialColorYield::DraftColorsForCardName(name) => {
+                json!({"tag":"DraftColorsForCardName","card_name":name})
+            }
             SpecialColorYield::CommanderColorIdentity => json!({"tag":"CommanderColorIdentity"}),
             SpecialColorYield::ChosenPlayerColor => json!({"tag":"ChosenPlayerColor"}),
             SpecialColorYield::OpponentsLandColors => json!({"tag":"OpponentsLandColors"}),

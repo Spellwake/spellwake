@@ -2255,6 +2255,25 @@ pub(super) fn select_affected(
                                     .any(|ct| object.current_creature_subtypes.contains(ct))
                             })
                     })
+                && selector
+                    .noted_draft_card_names_for
+                    .as_ref()
+                    .is_none_or(|card_name| {
+                        let Some(src_ctrl) = objects.get(&source).and_then(|src| src.controller)
+                        else {
+                            return false;
+                        };
+                        state
+                            .and_then(|s| {
+                                s.noted_draft_card_names.get(&(src_ctrl, card_name.clone()))
+                            })
+                            .is_some_and(|noted| {
+                                object
+                                    .current_names
+                                    .iter()
+                                    .any(|n| noted.contains(n.as_str()))
+                            })
+                    })
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,
