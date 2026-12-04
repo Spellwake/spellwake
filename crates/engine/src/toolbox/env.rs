@@ -155,6 +155,19 @@ impl ExecEnv {
         self.slots.get(&id)
     }
 
+    /// Return the most recently bound non-empty object list (highest `BindingId` with `ExecValue::Objects`).
+    #[must_use]
+    pub fn last_bound_objects(&self) -> Vec<ObjectId> {
+        self.slots
+            .iter()
+            .rev()
+            .find_map(|(_, val)| match val {
+                ExecValue::Objects(ids) if !ids.is_empty() => Some(ids.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// Return whether `id` is currently bound in either `slots` or the companion snapshot ledger.
     #[must_use]
     pub fn contains(&self, id: BindingId) -> bool {

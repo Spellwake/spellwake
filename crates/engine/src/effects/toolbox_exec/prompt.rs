@@ -992,6 +992,9 @@ impl EffectWindow {
                 if !is_secret {
                     option_indices = mapped_indices.clone();
                 }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.chosen_option_index = mapped_indices.first().copied();
+                }
                 if let Some(src) = source_id
                     && let Some(&first) = mapped_indices.first()
                 {

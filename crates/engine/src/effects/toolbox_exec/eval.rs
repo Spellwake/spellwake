@@ -2100,7 +2100,19 @@ impl EffectWindow {
                 zone,
                 filter,
             } => {
-                let mut tagged = self.object_tags.objects_with_tag(key, value.as_ref());
+                let resolved_val = match value {
+                    Some(crate::toolbox::TagValue::ChosenOptionIndex) => {
+                        cursor.and_then(|c| c.chosen_option_index).map(|idx| {
+                            crate::toolbox::TagValue::Int(RulesInteger::from_usize(usize::from(
+                                idx,
+                            )))
+                        })
+                    }
+                    other => other.clone(),
+                };
+                let mut tagged = self
+                    .object_tags
+                    .objects_with_tag(key, resolved_val.as_ref());
                 if let Some(z) = zone {
                     let allowed: BTreeSet<ObjectId> = self
                         .collect_zone_objects(controller, entry, z, cursor)?
@@ -3181,11 +3193,47 @@ impl EffectWindow {
             }
             QueryAggregateOp::StickerMetadata(query) => {
                 let key = crate::toolbox::TagKey::Label("sticker:name".to_owned());
+                let chosen_letter = self
+                    .resolution_cursor()
+                    .and_then(|c| c.chosen_option_index)
+                    .filter(|&idx| idx < 26)
+                    .map(|i| b'A' + i);
                 let mut total: usize = 0;
                 for &(id, _, _) in items {
                     let Some(oid) = id else {
                         continue;
                     };
+                    if matches!(
+                        query,
+                        crate::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter
+                    ) {
+                        if let Some(target_letter) = chosen_letter {
+                            let names_vec = self.characteristics.name_stickers.get(&oid);
+                            if let Some(names) = names_vec
+                                && !names.is_empty()
+                            {
+                                total = total.saturating_add(
+                                    names
+                                        .iter()
+                                        .filter(|n| {
+                                            n.bytes().find(|b| b.is_ascii_alphabetic()).is_some_and(
+                                                |b| b.to_ascii_uppercase() == target_letter,
+                                            )
+                                        })
+                                        .count(),
+                                );
+                            } else if let Some(crate::toolbox::TagValue::Text(name)) =
+                                self.object_tags.get(oid, &key)
+                                && name
+                                    .bytes()
+                                    .find(|b| b.is_ascii_alphabetic())
+                                    .is_some_and(|b| b.to_ascii_uppercase() == target_letter)
+                            {
+                                total = total.saturating_add(1);
+                            }
+                        }
+                        continue;
+                    }
                     let Some(crate::toolbox::TagValue::Text(name)) =
                         self.object_tags.get(oid, &key)
                     else {
@@ -3221,6 +3269,7 @@ impl EffectWindow {
                                 total = total.saturating_add(1);
                             }
                         }
+                        crate::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter => {}
                     }
                 }
                 RulesInteger::from_usize(total)

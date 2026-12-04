@@ -2159,6 +2159,25 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::StickerCountOn {
             subject,
             kind: v2::StickerKind::Name,
+            starts_with_chosen_letter: true,
+            ..
+        } => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                    spellwake_engine::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter,
+                ),
+            })
+        }
+        v2::ValueExpr::StickerCountOn {
+            subject,
+            kind: v2::StickerKind::Name,
             min_letters,
             max_letters,
             starts_with_chosen_letter: false,
@@ -3901,6 +3920,23 @@ fn lower_count_expr(
         normalize_trigger_spell_shares_ref(&mut stripped_chooser);
     }
     let filter = &stripped_chooser;
+    if filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::WithSticker {
+                kind: v2::StickerKind::Name,
+                starts_with_chosen_letter: true,
+                ..
+            }
+        )
+    }) {
+        return Ok(EngineValueExpr::QueryAggregate {
+            query: Box::new(ObjectQuery::Source),
+            op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                spellwake_engine::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter,
+            ),
+        });
+    }
     if filter
         .predicates
         .iter()

@@ -4535,10 +4535,31 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::PlaysChosenCardIfAble => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-plays-chosen-card-if-able",
         )),
-        v2::PlayerMutation::DivideCreaturesIntoLabeledPiles { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:player-mutation-divide-creatures-into-labeled-piles",
-            ))
+        v2::PlayerMutation::DivideCreaturesIntoLabeledPiles { filter, labels } => {
+            let mut cleaned = filter.clone();
+            if cleaned.controller
+                == Some(spellwake_oracle_compiler::ast::ControllerRelation::ThatPlayer)
+            {
+                cleaned.controller =
+                    Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent);
+            }
+            let ef = super::filter::lower_object_filter(&cleaned, ctx)?;
+            let buckets = u8::try_from(labels.len().clamp(2, 8)).unwrap_or(2);
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(ef),
+                    slice: spellwake_engine::toolbox::QuerySlice::All,
+                },
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::AssignPartition {
+                        partition: 2,
+                        bucket_count: buckets,
+                        only_unassigned: false,
+                    },
+                ),
+            ))));
+            Ok(())
         }
         v2::PlayerMutation::ChooseOneOfTwoPiles { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-choose-one-of-two-piles",
@@ -7101,14 +7122,48 @@ fn lower_apply_rule_mutation(
             return Ok(());
         }
         v2::RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile => {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:rule-cant-be-blocked-except-by-flying-and-chosen-pile",
-            ));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                query.clone(),
+                EngineObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::AssignPartitionFromChosenOption {
+                        partition: 2,
+                    },
+                ),
+            ))));
+            let ability =
+                spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: spellwake_engine::characteristics::PermanentSelector::default(),
+                    rule: spellwake_engine::characteristics::CombatTargetRule::CantBeBlockedExceptByFlyingAndPartition {
+                        partition: 2,
+                    },
+                };
+            let rule_kind = TemporaryRuleKind::temporary_static_for_players(
+                ability,
+                AffectedPlayers::EachPlayer,
+            );
+            let mut spec = ApplyContinuousSpec::temporary_rule(rule_kind, dur);
+            spec.selector = Some(query);
+            acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+            return Ok(());
         }
         v2::RuleRestrictionKind::BlockedOnlyBySameSector => {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:rule-blocked-only-by-same-sector",
-            ));
+            let ability =
+                spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: spellwake_engine::characteristics::PermanentSelector::default(),
+                    rule: spellwake_engine::characteristics::CombatTargetRule::BlockedOnlyBySamePartition {
+                        partition: 1,
+                    },
+                };
+            let rule_kind = TemporaryRuleKind::temporary_static_for_players(
+                ability,
+                AffectedPlayers::EachPlayer,
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(rule_kind, dur),
+            )));
+            return Ok(());
         }
         v2::RuleRestrictionKind::DamageToFilterCantBePreventedOrRedirected { .. } => {
             return Err(LoweringError::Unsupported(
@@ -8484,9 +8539,18 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::ClaimAttractionPrize => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-claim-attraction-prize",
-        )),
+        v2::PlayerActionKind::ClaimAttractionPrize => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::SideDeckOp(Box::new(
+                spellwake_engine::toolbox::SideDeckOpSpec {
+                    owner: Some(ps),
+                    kind: spellwake_engine::toolbox::SideDeckKind::Attraction,
+                    op: spellwake_engine::toolbox::SideDeckOpKind::ClaimAttractionPrize,
+                    bind_succeeded: None,
+                },
+            )));
+            Ok(())
+        }
         v2::PlayerActionKind::DoubleVariableX => {
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(

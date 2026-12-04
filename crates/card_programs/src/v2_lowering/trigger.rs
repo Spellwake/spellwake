@@ -692,8 +692,23 @@ fn lower_triggered_ability_with_engine_guards(
             ctx.intervening_if_all_listed = Some((*player, branches.clone()));
         }
     }
+    let body_remaining_cond = if specs.iter().any(|s| {
+        matches!(
+            s.event,
+            EngineTriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::RolledToVisit {
+                    result_filter: Some(_),
+                    ..
+                }
+            )
+        )
+    }) {
+        None
+    } else {
+        remaining_cond
+    };
     let exec_body_res =
-        lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
+        lower_triggered_body_with_extra_guard(&exec_effects, body_remaining_cond, extra_guard, ctx);
     // CR 603.4: lower world-evaluable intervening-if while trigger context (`self_antecedent`,
     // `in_trigger`, etc.) is still active, so it can be attached to `cond_spec.intervening_if`.
     let prev_in_trig = ctx.in_trigger;
@@ -1187,7 +1202,34 @@ fn lower_trigger_events_inner(
     );
     let once_each_turn = extracted.once_each_turn;
     let attacking_alone = extracted.attacking_alone;
-    let remaining_cond = extracted.remaining.as_ref();
+    let mut roll_visit_exact: Option<u16> = None;
+    let remaining_storage;
+    let remaining_cond = if spec.events.iter().any(|ev| {
+        matches!(
+            ev,
+            v2::TriggerEvent::PlayerAction {
+                action: v2::PlayerTriggerKind::RollToVisitAttractions,
+                ..
+            }
+        )
+    }) && let Some(v2::ConditionExpr::Compare {
+        lhs,
+        op: CompareOp::Eq,
+        rhs,
+    }) = extracted.remaining.as_ref()
+        && matches!(
+            lhs.as_ref(),
+            v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DieRollResult)
+        )
+        && let v2::ValueExpr::Const(n) = rhs.as_ref()
+        && *n > 0
+    {
+        roll_visit_exact = u16::try_from(*n).ok();
+        remaining_storage = None;
+        remaining_storage.as_ref()
+    } else {
+        extracted.remaining.as_ref()
+    };
 
     let mut lowered_specs: Vec<EngineTriggerSpec> = Vec::new();
     let mut grouping = if once_each_turn {
@@ -1264,6 +1306,21 @@ fn lower_trigger_events_inner(
             ctx,
         )?;
         grouping = merge_grouping(grouping, ev_grouping)?;
+        if let Some(exact_val) = roll_visit_exact {
+            for s in &mut ev_specs {
+                if let EngineTriggerEvent::Attraction(
+                    spellwake_engine::program::AttractionTriggerKind::RolledToVisit {
+                        ref mut result_filter,
+                        ..
+                    },
+                ) = s.event
+                {
+                    *result_filter = Some(spellwake_engine::program::DieRollTriggerFilter::Exact(
+                        exact_val,
+                    ));
+                }
+            }
+        }
         lowered_specs.append(&mut ev_specs);
         idx += 1;
     }
@@ -2394,7 +2451,7 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::Targeted { .. }
         | EngineTriggerEvent::TargetedByController { .. }
         | EngineTriggerEvent::ChoiceMade { .. }
-        | EngineTriggerEvent::AttractionVisited
+        | EngineTriggerEvent::Attraction(_)
         | EngineTriggerEvent::PutSticker { .. }
         | EngineTriggerEvent::PlayerCountersChanged { .. }
         | EngineTriggerEvent::DealsExcessDamage { .. }
@@ -2520,7 +2577,7 @@ fn trigger_event_has_object_subject(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::SpellCast { .. }
         | EngineTriggerEvent::Targeted { .. }
         | EngineTriggerEvent::TargetedByController { .. }
-        | EngineTriggerEvent::AttractionVisited
+        | EngineTriggerEvent::Attraction(_)
         | EngineTriggerEvent::PutSticker { .. }
         | EngineTriggerEvent::DealsExcessDamage { .. }
         | EngineTriggerEvent::PlayerTapsPermanent { .. } => true,
@@ -3899,9 +3956,9 @@ fn lower_single_trigger_event(
                     && matches!(rhs.as_ref(), v2::ValueExpr::Const(1))
             ) {
                 return Ok((
-                    vec![EngineTriggerSpec::new(
-                        EngineTriggerEvent::AttractionVisited,
-                    )],
+                    vec![EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                        spellwake_engine::program::AttractionTriggerKind::SelfVisited,
+                    ))],
                     TriggerGrouping::EachOccurrence,
                 ));
             }
@@ -4330,9 +4387,26 @@ fn lower_single_trigger_event(
             if matches!(player, v2::PlayerRef::You) && matches!(subject, v2::SubjectRef::SelfObject)
             {
                 Ok((
-                    vec![EngineTriggerSpec::new(
-                        EngineTriggerEvent::AttractionVisited,
-                    )],
+                    vec![EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                        spellwake_engine::program::AttractionTriggerKind::SelfVisited,
+                    ))],
+                    TriggerGrouping::EachOccurrence,
+                ))
+            } else if matches!(
+                subject,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                )
+            ) {
+                let scope = lower_trigger_player_scope(*player, is_attachment)?;
+                Ok((
+                    vec![EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                        spellwake_engine::program::AttractionTriggerKind::SpecificVisited {
+                            player: scope,
+                        },
+                    ))],
                     TriggerGrouping::EachOccurrence,
                 ))
             } else {
@@ -6435,24 +6509,32 @@ fn lower_player_action_trigger(
             PlayerTriggerAction::Elementbended(spellwake_engine::program::ElementbendKind::Air),
         ),
         v2::PlayerTriggerKind::OpenAttraction => {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:trigger-open-attraction",
-            ));
+            EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::Opened { player: scope },
+            ))
         }
         v2::PlayerTriggerKind::VisitAttraction => {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:trigger-visit-attraction",
-            ));
+            EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::AnyVisited { player: scope },
+            ))
         }
         v2::PlayerTriggerKind::ClaimAttractionPrize => {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:trigger-claim-attraction-prize",
-            ));
+            EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::ClaimedPrize { player: scope },
+            ))
+        }
+        v2::PlayerTriggerKind::ClaimThisAttractionPrize => {
+            EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::SelfClaimedPrize,
+            ))
         }
         v2::PlayerTriggerKind::RollToVisitAttractions => {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:trigger-roll-to-visit-attractions",
-            ));
+            EngineTriggerSpec::new(EngineTriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::RolledToVisit {
+                    player: scope,
+                    result_filter: None,
+                },
+            ))
         }
         v2::PlayerTriggerKind::PlaceSticker => {
             let subject = match player {

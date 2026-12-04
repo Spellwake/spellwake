@@ -989,25 +989,55 @@ pub(super) fn try_parse_put_ext(
     // 11. `put(s) (up to <val> | a power and toughness) [name|ability|art] sticker(s) on <subj>`
     {
         let cp = ts.checkpoint();
-        if (ts.eat_phrase(&["a", "power", "and", "toughness", "sticker", "on"])
-            || (ts.eat_phrase(&["up", "to"])
-                && ts.next_number(false).is_some()
-                && ts.eat_any_phrase(&[
-                    &["name", "stickers", "on"],
-                    &["ability", "stickers", "on"],
-                    &["art", "stickers", "on"],
-                    &["stickers", "on"],
-                ])))
+        if ts.eat_phrase(&["a", "power", "and", "toughness", "sticker", "on"])
             && let Ok(subject) = try_parse(ts, parse_subject_ref)
         {
             return Some(Ok((
                 vec![mutate_obj(
                     subject,
-                    ObjectMutation::StateAction(crate::v2::ir::ObjectStateAction::PutSticker),
+                    ObjectMutation::PutSticker {
+                        kind: crate::v2::ir::StickerKind::PowerToughness,
+                        free: false,
+                        max_ticket_cost: None,
+                    },
                     Duration::Permanent,
                 )],
                 (),
             )));
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&["up", "to"])
+            && let Some(count) = ts.next_number(false)
+            && let Some(kind) = if ts.eat_phrase(&["name", "stickers", "on"]) {
+                Some(crate::v2::ir::StickerKind::Name)
+            } else if ts.eat_phrase(&["ability", "stickers", "on"]) {
+                Some(crate::v2::ir::StickerKind::Ability)
+            } else if ts.eat_phrase(&["art", "stickers", "on"]) {
+                Some(crate::v2::ir::StickerKind::Art)
+            } else if ts.eat_phrase(&["stickers", "on"]) {
+                Some(crate::v2::ir::StickerKind::Any)
+            } else {
+                None
+            }
+            && let Ok(subject) = try_parse(ts, parse_subject_ref)
+        {
+            let n = usize::try_from(count).unwrap_or(1).clamp(1, 6);
+            let mut effs = Vec::with_capacity(n);
+            for _ in 0..n {
+                effs.push(Effect::Optional {
+                    actor: PlayerRef::You,
+                    body: vec![mutate_obj(
+                        subject.clone(),
+                        ObjectMutation::PutSticker {
+                            kind,
+                            free: false,
+                            max_ticket_cost: None,
+                        },
+                        Duration::Permanent,
+                    )],
+                });
+            }
+            return Some(Ok((effs, ())));
         }
         ts.restore(cp);
         if ts.eat_phrase(&["one", "of", "those", "cards", "with"]) {

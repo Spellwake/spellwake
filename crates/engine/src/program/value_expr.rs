@@ -86,6 +86,8 @@ pub enum StickerMetadataQuery {
         min_letters: Option<u8>,
         max_letters: Option<u8>,
     },
+    /// Count of name stickers on queried objects that begin with the letter chosen earlier in this resolution.
+    NameStickersStartingWithChosenLetter,
 }
 
 /// Object statistic read by [`ValueExpr::ObjectStat`] or [`ValueExpr::Aggregate`].

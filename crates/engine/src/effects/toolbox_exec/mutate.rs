@@ -2195,6 +2195,47 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AssignPartition {
+                partition,
+                bucket_count,
+                only_unassigned,
+            }) => {
+                let key = crate::toolbox::TagKey::Partition(*partition);
+                let buckets = usize::from((*bucket_count).max(1));
+                for (pos, id) in selected.into_iter().enumerate() {
+                    if *only_unassigned && self.object_tags.get(id, &key).is_some() {
+                        continue;
+                    }
+                    let bucket = pos % buckets;
+                    self.object_tags.set(
+                        id,
+                        key.clone(),
+                        crate::toolbox::TagValue::Int(RulesInteger::from_usize(bucket)),
+                    );
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AssignPartitionFromChosenOption {
+                partition,
+            }) => {
+                let key = crate::toolbox::TagKey::Partition(*partition);
+                let chosen_idx = self
+                    .resolution_cursor()
+                    .and_then(|c| c.chosen_option_index)
+                    .unwrap_or(0);
+                for id in selected {
+                    self.object_tags.set(
+                        id,
+                        key.clone(),
+                        crate::toolbox::TagValue::Int(RulesInteger::from_usize(usize::from(
+                            chosen_idx,
+                        ))),
+                    );
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker { kind, optional: _ }) => {
                 let (kind_str, placed_kind) = match kind {
                     crate::toolbox::StickerKind::Any => {

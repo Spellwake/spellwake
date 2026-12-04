@@ -20554,6 +20554,24 @@ fn lower_temp_rule_restriction(
             )));
             Ok(())
         }
+        v2::RuleRestrictionKind::BlockedOnlyBySameSector => {
+            let ability =
+                spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: spellwake_engine::characteristics::PermanentSelector::default(),
+                    rule: spellwake_engine::characteristics::CombatTargetRule::BlockedOnlyBySamePartition {
+                        partition: 1,
+                    },
+                };
+            let rule_kind = TemporaryRuleKind::temporary_static_for_players(
+                ability,
+                AffectedPlayers::EachPlayer,
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(rule_kind, duration),
+            )));
+            Ok(())
+        }
         v2::RuleRestrictionKind::CantBeCountered => {
             let (filter, controller_only) = match subject {
                 None => (None, true),
@@ -25803,9 +25821,16 @@ fn try_lower_granted_spell_keyword(
             _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
         },
         v2::KeywordKind::Emerge => match &kw.param {
-            None => Ok(Some(GrantedSpellKeyword::EmergeEqualToManaCost)),
+            None => Ok(Some(GrantedSpellKeyword::Emerge(None))),
             Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
-                Some(res) => Ok(Some(GrantedSpellKeyword::Emerge(res?))),
+                Some(res) => Ok(Some(GrantedSpellKeyword::Emerge(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::StickerKicker => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::StickerKicker(res?))),
                 None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
             },
             _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
@@ -26031,7 +26056,6 @@ fn try_lower_granted_spell_keyword(
         | v2::KeywordKind::Storied
         | v2::KeywordKind::Tiered
         | v2::KeywordKind::Epic
-        | v2::KeywordKind::StickerKicker
         | v2::KeywordKind::SpaceSculptor
         | v2::KeywordKind::BandsWithOther => Ok(None),
     }

@@ -15509,9 +15509,9 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::Direction => {
                     PromptDomain::labeled_option(vec!["Left".to_string(), "Right".to_string()])
                 }
-                v2::CharacteristicKind::Letter => {
-                    return Err(LoweringError::Unsupported("v2:stage4c:choice-letter"));
-                }
+                v2::CharacteristicKind::Letter => PromptDomain::labeled_option(
+                    (b'A'..=b'Z').map(|c| (c as char).to_string()).collect(),
+                ),
                 v2::CharacteristicKind::NumberInRange { min, max, .. } => PromptDomain::Number {
                     min: Box::new(EngineValueExpr::literal(i64::from(*min))),
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),

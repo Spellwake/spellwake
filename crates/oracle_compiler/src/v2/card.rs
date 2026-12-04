@@ -275,21 +275,35 @@ fn compile_face_v2_inner(
         }
 
         // 0d. Attraction Visit / Prize ability rows (`Visit - <effect>`, `Prize - <effect>`)
-        if let Some(visit_rhs) = line
-            .strip_prefix("Visit \u{2014} ")
-            .or_else(|| line.strip_prefix("Prize \u{2014} "))
-        {
+        let (is_prize, visit_rhs_opt) = if let Some(r) = line.strip_prefix("Visit \u{2014} ") {
+            (false, Some(r))
+        } else if let Some(r) = line.strip_prefix("Prize \u{2014} ") {
+            (true, Some(r))
+        } else {
+            (false, None)
+        };
+        if let Some(visit_rhs) = visit_rhs_opt {
             let rhs = visit_rhs.trim();
             let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
-            let visit_trigger = TriggerSpec {
-                events: vec![TriggerEvent::StateTrigger {
-                    condition: Box::new(ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::VisitedAttractionsThisTurn),
-                        op: CompareOp::Ge,
-                        rhs: Box::new(ValueExpr::Const(1)),
-                    }),
-                }],
-                intervening_if: None,
+            let visit_trigger = if is_prize {
+                TriggerSpec {
+                    events: vec![TriggerEvent::PlayerAction {
+                        player: PlayerRef::You,
+                        action: crate::v2::ir::PlayerTriggerKind::ClaimThisAttractionPrize,
+                    }],
+                    intervening_if: None,
+                }
+            } else {
+                TriggerSpec {
+                    events: vec![TriggerEvent::StateTrigger {
+                        condition: Box::new(ConditionExpr::Compare {
+                            lhs: Box::new(ValueExpr::VisitedAttractionsThisTurn),
+                            op: CompareOp::Ge,
+                            rhs: Box::new(ValueExpr::Const(1)),
+                        }),
+                    }],
+                    intervening_if: None,
+                }
             };
             if let Some(hdr) = parse_modal_header(rhs, next_is_bullet, vocab) {
                 i += 1;

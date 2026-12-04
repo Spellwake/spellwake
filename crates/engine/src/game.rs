@@ -1260,7 +1260,50 @@ impl GameState {
         self.execution.put_pt_sticker(object, power, toughness);
     }
 
+    /// Place a name sticker on `object` (CR 123.3).
+    pub fn put_name_sticker(&mut self, object: ObjectId, name: impl Into<String>) {
+        self.execution.put_name_sticker(object, name.into());
+    }
+
     /// Record a pre-game/draft noted number for `seat` and `card_name` (Conspiracy draft-matters).
+    /// Roll to visit Attractions for `seat` (CR 701.49 / CR 505.5).
+    /// When `forced_result` is `Some(1..=6)`, uses that result; otherwise rolls deterministically.
+    pub fn roll_to_visit_attractions(
+        &mut self,
+        seat: SeatId,
+        forced_result: Option<u8>,
+    ) -> Result<u8, crate::effects::EffectError> {
+        let position = self
+            .turn
+            .as_ref()
+            .ok_or(crate::effects::EffectError::WrongResolutionFrame)?
+            .position();
+        self.execution
+            .roll_to_visit_attractions_now(seat, forced_result, position)
+    }
+
+    /// Assign an object to a numbered partition bucket (e.g. Space Beleren sector `1`, Raging River pile `2`).
+    pub fn set_object_partition(&mut self, object: ObjectId, partition: u16, bucket: usize) {
+        self.execution.object_tags_mut().set(
+            object,
+            crate::toolbox::TagKey::Partition(partition),
+            crate::toolbox::TagValue::Int(spellwake_contracts::RulesInteger::from_usize(bucket)),
+        );
+    }
+
+    /// Read an object's assigned partition bucket index, if any.
+    #[must_use]
+    pub fn object_partition(&self, object: ObjectId, partition: u16) -> Option<usize> {
+        match self
+            .execution
+            .object_tags()
+            .get(object, &crate::toolbox::TagKey::Partition(partition))
+        {
+            Some(crate::toolbox::TagValue::Int(v)) => v.to_usize(),
+            _ => None,
+        }
+    }
+
     pub fn note_draft_number(&mut self, seat: SeatId, card_name: impl Into<String>, number: u32) {
         self.execution
             .note_draft_number(seat, card_name.into(), number);

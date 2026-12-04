@@ -1159,6 +1159,15 @@ impl EffectWindow {
                     }
                 }
             }
+            if position.step == Step::PrecombatMain {
+                next.perform_roll_to_visit_attractions(
+                    active,
+                    None,
+                    EventCause::StepBegan { position },
+                    Some(next_turn),
+                    &mut append,
+                )?;
+            }
             next.emit_from(
                 EventCause::StepBegan { position },
                 &before,
@@ -2199,6 +2208,117 @@ impl EffectWindow {
         };
         occurrences.extend(stun_occurrences);
         Ok(occurrences)
+    }
+}
+
+impl EffectWindow {
+    /// CR 701.49 / CR 505.5: Roll a six-sided die to visit Attractions controlled by `player`.
+    /// When `forced_result` is `Some(1..=6)`, uses that result; otherwise rolls deterministically.
+    /// Emits `DieRolled`, `AttractionEvent(RolledToVisit)`, and `AttractionEvent(Visited)` for
+    /// each controlled Attraction whose lit lights include the roll result.
+    pub(crate) fn perform_roll_to_visit_attractions(
+        &mut self,
+        player: SeatId,
+        forced_result: Option<u8>,
+        cause: EventCause,
+        next_turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<Option<u8>, EffectError> {
+        let current = self.evaluated_characteristics()?;
+        let mut controlled_attractions: Vec<(ObjectId, u8)> = current
+            .objects
+            .iter()
+            .filter_map(|(&id, obj)| {
+                if obj.zone == ObjectZone::Battlefield
+                    && obj.controller == Some(player)
+                    && obj
+                        .defined
+                        .artifact_subtypes
+                        .contains(&crate::program::ArtifactSubtype::Attraction)
+                {
+                    let lights = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .and_then(|c| c.card_id())
+                        .and_then(|cid| self.programs.get(&cid))
+                        .map_or(0, |prog| prog.attraction_lights);
+                    Some((id, lights))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if controlled_attractions.is_empty() && forced_result.is_none() {
+            return Ok(None);
+        }
+        controlled_attractions.sort_by_key(|&(id, _)| id);
+        let result = forced_result.map(|r| r.clamp(1, 6)).unwrap_or_else(|| {
+            let seed = self
+                .current_turn_number
+                .wrapping_mul(31)
+                .wrapping_add(self.window.revision())
+                .wrapping_add(controlled_attractions.len() as u64);
+            ((seed % 6) as u8) + 1
+        });
+        let visited_ids: Vec<ObjectId> = controlled_attractions
+            .into_iter()
+            .filter(|&(_, lights)| (lights & (1u8 << result)) != 0)
+            .map(|(id, _)| id)
+            .collect();
+        if !visited_ids.is_empty() {
+            let delta = RulesInteger::from_usize(visited_ids.len());
+            self.state_tracks.add_int(
+                crate::toolbox::StateTrackKey::Player(
+                    player,
+                    "visited_attractions_this_turn".to_owned(),
+                ),
+                &delta,
+            );
+            self.characteristics.add_player_state_track_int(
+                player,
+                "visited_attractions_this_turn".to_owned(),
+                &delta,
+            );
+        }
+        let before = self.rules_snapshot(next_turn)?;
+        self.emit_from(cause, &before, next_turn, append, |_, _, _| {
+            let mut occs = Vec::with_capacity(2 + visited_ids.len());
+            occs.push(RulesOccurrence::DieRolled {
+                player,
+                sides: 6,
+                result: u16::from(result),
+            });
+            occs.push(RulesOccurrence::AttractionEvent {
+                player,
+                attraction: None,
+                kind: crate::occurrence::AttractionEventKind::RolledToVisit { result },
+            });
+            for &attr_id in &visited_ids {
+                occs.push(RulesOccurrence::AttractionEvent {
+                    player,
+                    attraction: Some(attr_id),
+                    kind: crate::occurrence::AttractionEventKind::Visited,
+                });
+            }
+            Ok(occs)
+        })?;
+        Ok(Some(result))
+    }
+
+    /// Roll to visit Attractions for `player` (CR 701.49 / CR 505.5), returning the roll result.
+    pub(crate) fn roll_to_visit_attractions_now(
+        &mut self,
+        player: SeatId,
+        forced_result: Option<u8>,
+        position: crate::turn::TurnPosition,
+    ) -> Result<u8, EffectError> {
+        let mut append = RulesJournal::default();
+        let cause = EventCause::StepBegan { position };
+        let res = self
+            .perform_roll_to_visit_attractions(player, forced_result, cause, None, &mut append)?
+            .unwrap_or(1);
+        Ok(res)
     }
 }
 

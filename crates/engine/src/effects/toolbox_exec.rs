@@ -29,6 +29,10 @@ impl EffectWindow {
         &self.object_tags
     }
 
+    pub(crate) fn object_tags_mut(&mut self) -> &mut crate::toolbox::ObjectTagStore {
+        &mut self.object_tags
+    }
+
     /// Read-only access to the generic state-track store.
     #[must_use]
     pub fn state_tracks(&self) -> &crate::toolbox::StateTrackStore {
@@ -56,6 +60,14 @@ impl EffectWindow {
             .entry(object)
             .or_default()
             .push(row);
+    }
+
+    pub(crate) fn put_name_sticker(&mut self, object: ObjectId, name: String) {
+        self.characteristics
+            .name_stickers
+            .entry(object)
+            .or_default()
+            .push(name);
     }
 
     pub(crate) fn put_pt_sticker(&mut self, object: ObjectId, power: i64, toughness: i64) {
@@ -1746,6 +1758,15 @@ impl EffectWindow {
                                                 )));
                                             }
                                         }
+                                        if kind == crate::toolbox::SideDeckKind::Attraction {
+                                            for &id in &moved_ids {
+                                                occs.push(RulesOccurrence::AttractionEvent {
+                                                    player: target_controller,
+                                                    attraction: Some(id),
+                                                    kind: crate::occurrence::AttractionEventKind::Opened,
+                                                });
+                                            }
+                                        }
                                         Ok(occs)
                                     },
                                 )?;
@@ -1777,6 +1798,30 @@ impl EffectWindow {
                                         0,
                                     )?;
                                 }
+                                if kind == crate::toolbox::SideDeckKind::Attraction
+                                    && !ids.is_empty()
+                                {
+                                    let opened_ids = ids.clone();
+                                    self.emit_from(
+                                        EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
+                                        &before,
+                                        None,
+                                        ctx.append,
+                                        |_, _, _| {
+                                            Ok(opened_ids
+                                                .iter()
+                                                .map(|&id| RulesOccurrence::AttractionEvent {
+                                                    player: target_controller,
+                                                    attraction: Some(id),
+                                                    kind: crate::occurrence::AttractionEventKind::Opened,
+                                                })
+                                                .collect())
+                                        },
+                                    )?;
+                                }
                                 if let Some(cur) = self.resolution_cursor_mut() {
                                     cur.results.last_moved_objects = ids;
                                     cur.results.last_action_succeeded = true;
@@ -1789,6 +1834,33 @@ impl EffectWindow {
                         } else {
                             false
                         }
+                    }
+                    SideDeckOpKind::ClaimAttractionPrize => {
+                        let target_player = owner_seat.unwrap_or(controller);
+                        let source_id = match entry.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        };
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![RulesOccurrence::AttractionEvent {
+                                    player: target_player,
+                                    attraction: source_id,
+                                    kind: crate::occurrence::AttractionEventKind::ClaimedPrize,
+                                }])
+                            },
+                        )?;
+                        true
                     }
                     SideDeckOpKind::RecycleDiscardToBottom => {
                         let deck = self.side_decks.get_mut_or_default(owner_seat, kind);

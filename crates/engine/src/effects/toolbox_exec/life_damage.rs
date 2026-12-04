@@ -2226,7 +2226,7 @@ impl EffectWindow {
                         cur.results.last_die_roll = Some(RulesInteger::from(i64::from(result)));
                         cur.results.last_die_rolls = vec![result];
                     }
-                    let visited_count = self
+                    let visited_ids: Vec<ObjectId> = self
                         .window
                         .cards()
                         .iter()
@@ -2240,9 +2240,10 @@ impl EffectWindow {
                                         (prog.attraction_lights & (1u8 << result)) != 0
                                     })
                         })
-                        .count();
-                    if visited_count > 0 {
-                        let delta = RulesInteger::from_usize(visited_count);
+                        .map(GameObject::id)
+                        .collect();
+                    if !visited_ids.is_empty() {
+                        let delta = RulesInteger::from_usize(visited_ids.len());
                         self.state_tracks.add_int(
                             crate::toolbox::StateTrackKey::Player(
                                 seat,
@@ -2265,11 +2266,27 @@ impl EffectWindow {
                         None,
                         ctx.append,
                         |_, _, _| {
-                            Ok(vec![RulesOccurrence::DieRolled {
+                            let mut occs = Vec::with_capacity(2 + visited_ids.len());
+                            occs.push(RulesOccurrence::DieRolled {
                                 player: seat,
                                 sides: 6,
                                 result,
-                            }])
+                            });
+                            occs.push(RulesOccurrence::AttractionEvent {
+                                player: seat,
+                                attraction: None,
+                                kind: crate::occurrence::AttractionEventKind::RolledToVisit {
+                                    result: result as u8,
+                                },
+                            });
+                            for &attr_id in &visited_ids {
+                                occs.push(RulesOccurrence::AttractionEvent {
+                                    player: seat,
+                                    attraction: Some(attr_id),
+                                    kind: crate::occurrence::AttractionEventKind::Visited,
+                                });
+                            }
+                            Ok(occs)
                         },
                     )?;
                 }

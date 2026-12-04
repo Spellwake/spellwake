@@ -1818,6 +1818,20 @@ fn parse_effect_body_str_inner(
                         Ok(()) => return,
                         Err(e) => e,
                     };
+                    effs = match try_fold_delayed_copy_cast_followup(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
+                    effs = match try_fold_foreach_chosen_pile_rule(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                 }
                 if slice_has_creature_type_of_your_choice(slice)
                     && !effects_already_prompt_creature_type(&effs)
@@ -5930,4 +5944,82 @@ fn effects_already_prompt_creature_type(effs: &[Effect]) -> bool {
             }
         )
     })
+}
+
+/// Fold a standalone `You may cast the copy (without paying its mana cost).` sentence
+/// into a preceding `ScopedDuration { body: [DelayedTrigger { body }] }` whose body ends
+/// with `CopyObject` (e.g. `Myra the Magnificent`).
+fn try_fold_delayed_copy_cast_followup(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_cast_the_copy = matches!(
+        effs.as_slice(),
+        [Effect::Optional { body, .. }]
+            if matches!(
+                body.as_slice(),
+                [Effect::MutatePlayer {
+                    mutation: PlayerMutation::GrantPlayPermission {
+                        cast_only: true,
+                        subject,
+                        ..
+                    },
+                    ..
+                }] if matches!(
+                    subject.as_ref(),
+                    SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::TheCopy)
+                )
+            )
+    );
+    if !is_cast_the_copy {
+        return Err(effs);
+    }
+    if let Some(Effect::ScopedDuration { body: sd_body, .. }) = prev.last_mut()
+        && let Some(Effect::DelayedTrigger { body: dt_body, .. }) = sd_body.last_mut()
+        && matches!(dt_body.last(), Some(Effect::CopyObject { .. }))
+    {
+        dt_body.extend(effs);
+        return Ok(());
+    }
+    Err(effs)
+}
+
+/// Fold a standalone `That creature can't be blocked this combat except by creatures with flying
+/// and creatures in a pile with the chosen label.` sentence into the preceding `ForEach` loop
+/// that chooses a pile label per attacking creature (e.g. `Raging River`).
+fn try_fold_foreach_chosen_pile_rule(
+    prev: &mut [Effect],
+    mut effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_pile_rule = matches!(
+        effs.as_slice(),
+        [Effect::MutateObject {
+            subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCreature),
+            mutation: ObjectMutation::ApplyRule(
+                RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile
+            ),
+            ..
+        }]
+    );
+    if !is_pile_rule {
+        return Err(effs);
+    }
+    if let Some(Effect::ForEach { body: fe_body, .. }) = prev.last_mut()
+        && fe_body.iter().any(|e| {
+            matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::ChooseFromNamedOptions { .. },
+                    ..
+                }
+            )
+        })
+    {
+        if let Some(Effect::MutateObject { duration, .. }) = effs.first_mut() {
+            *duration = Duration::UntilEndOfCombat;
+        }
+        fe_body.extend(effs);
+        return Ok(());
+    }
+    Err(effs)
 }

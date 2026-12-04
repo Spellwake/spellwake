@@ -1950,7 +1950,37 @@ impl EffectWindow {
         } = instruction
         {
             if let Some(resolved_expires) = self.resolve_duration(entry, expires)? {
-                let bound_targets: Vec<Option<ObjectId>> = if bind_target {
+                let is_specific_visit = matches!(
+                    trigger.event,
+                    crate::program::TriggerEvent::Attraction(
+                        crate::program::AttractionTriggerKind::SpecificVisited { .. }
+                    )
+                );
+                let linked_object = if is_specific_visit {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.last_moved_objects.first().copied())
+                } else {
+                    None
+                };
+                let bound_targets: Vec<Option<ObjectId>> = if is_specific_visit {
+                    let chosen: Vec<Option<ObjectId>> = self
+                        .resolution_cursor()
+                        .map(|c| c.env.last_bound_objects().into_iter().map(Some).collect())
+                        .unwrap_or_default();
+                    if chosen.is_empty() {
+                        entry
+                            .targets()
+                            .targets()
+                            .iter()
+                            .filter_map(|t| match t.choice().target {
+                                crate::targets::TargetRef::Object(id) => Some(Some(id)),
+                                _ => None,
+                            })
+                            .collect()
+                    } else {
+                        chosen
+                    }
+                } else if bind_target {
                     entry
                         .targets()
                         .targets()
@@ -2029,15 +2059,31 @@ impl EffectWindow {
                     bound_trigger.event.bind_specific_player_scope(seat);
                 }
                 for bound_target in bound_targets {
+                    let item_expires = if is_specific_visit
+                        && let Some(attr_id) = bound_target
+                        && matches!(
+                            resolved_expires,
+                            crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield
+                                | crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield { .. }
+                                | crate::characteristics::ResolvedDuration::WhileObjectInZone { .. }
+                        )
+                    {
+                        crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
+                            source: attr_id,
+                        }
+                    } else {
+                        resolved_expires.clone()
+                    };
                     self.triggers.delay_event_trigger(
                         appearance.clone(),
                         entry.controller(),
                         bound_trigger.clone(),
                         (*body).clone(),
-                        resolved_expires.clone(),
+                        item_expires,
                         once,
                         bound_target,
                         target_bound_player,
+                        linked_object,
                     );
                 }
             }

@@ -700,6 +700,9 @@ impl EffectWindow {
         if attacker.granted_unblockable {
             return Ok(false);
         }
+        if !self.partition_blocking_allows(evaluated, attacker, blocker, blocker_has(Flying)) {
+            return Ok(false);
+        }
         for restriction in &attacker.blocking_restrictions {
             match restriction {
                 BlockingRestriction::CannotBeBlockedByObject(id) if blocker.object == *id => {
@@ -1277,5 +1280,90 @@ impl EffectWindow {
             combat.reassign_blocker_attacker(bid, second, first);
         }
         Ok(true)
+    }
+}
+
+impl EffectWindow {
+    fn partition_blocking_allows(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker: &ObjectCharacteristics,
+        blocker: &ObjectCharacteristics,
+        blocker_has_flying: bool,
+    ) -> bool {
+        let check_rule = |ability: &crate::characteristics::StaticContinuousAbility,
+                          rule_ctrl: SeatId,
+                          rule_src: Option<ObjectId>|
+         -> bool {
+            let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule,
+                ..
+            } = ability
+            else {
+                return true;
+            };
+            let (partition, allow_flying) = match rule {
+                crate::characteristics::CombatTargetRule::BlockedOnlyBySamePartition {
+                    partition,
+                } => (*partition, false),
+                crate::characteristics::CombatTargetRule::CantBeBlockedExceptByFlyingAndPartition {
+                    partition,
+                } => (*partition, true),
+                _ => return true,
+            };
+            if allow_flying && blocker_has_flying {
+                return true;
+            }
+            let src_id = rule_src.unwrap_or(attacker.object);
+            if !crate::characteristics::selector_matches_permanent(
+                self.window.cards(),
+                evaluated,
+                src_id,
+                rule_ctrl,
+                selector,
+                attacker.object,
+                &self.name_rules,
+            ) {
+                return true;
+            }
+            let key = crate::toolbox::TagKey::Partition(partition);
+            let Some(att_tag) = self.object_tags.get(attacker.object, &key) else {
+                return true;
+            };
+            self.object_tags.get(blocker.object, &key) == Some(att_tag)
+        };
+
+        for permanent in evaluated.objects.values() {
+            if permanent.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = permanent.controller else {
+                continue;
+            };
+            for ability in permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+            {
+                if !check_rule(ability, ctrl, Some(permanent.object)) {
+                    return false;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if !active.resolved_objects.is_empty()
+                && !active.resolved_objects.contains(&attacker.object)
+            {
+                continue;
+            }
+            if let Some(ability) = self.active_temporary_static(active, evaluated)
+                && !check_rule(ability, active.controller, active.source_object)
+            {
+                return false;
+            }
+        }
+        true
     }
 }
