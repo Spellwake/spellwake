@@ -111643,3 +111643,564 @@ fn wave_b62_emblazoned_golem_colored_max_one_per_color_x_kicker() {
         Some(&5.into())
     );
 }
+
+#[test]
+fn wave_a52_shamans_trance_blocks_opponent_gy_and_casts_opponent_flashback() {
+    let vocab = test_vocab();
+    let shamans_trance = compile_card(
+        &vocab,
+        "Shaman's Trance",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Other players can't play lands or cast spells from their graveyards this turn. You may play lands and cast spells from other players' graveyards this turn as though those cards were in your graveyard.",
+    );
+
+    let think_twice = compile_card(
+        &vocab,
+        "Think Twice",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Draw a card.\nFlashback {2}{U}",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shamans_trance,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: think_twice.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: think_twice,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: shock,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 4),
+            (ALICE, ManaType::Blue, 3),
+            (BOB, ManaType::Blue, 3),
+        ],
+    );
+
+    // Alice casts Shaman's Trance and resolves it.
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+
+    // 1. Alice MUST NOT be able to cast Bob's ordinary Shock from Bob's graveyard.
+    let shock_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        shock_err.is_err(),
+        "Shaman's Trance must not allow casting a non-flashback spell from an opponent's graveyard without permission"
+    );
+
+    // 2. Alice CAN cast Bob's Think Twice (Card 2) from Bob's graveyard using Flashback {2}{U}!
+    let alice_hand_before = hand_count(&g, ALICE);
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before + 1,
+        "Alice must draw a card from casting Bob's Think Twice via Flashback"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Flashback spell cast from opponent's graveyard must be exiled on resolution"
+    );
+
+    // 3. Pass priority to Bob: Bob MUST NOT be able to cast his second Think Twice (Card 3)
+    //    from his graveyard this turn!
+    let g = pass(&g);
+    let bob_fb_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bob_fb_err.is_err(),
+        "Other players must be prohibited from casting spells from their graveyards this turn"
+    );
+}
+
+#[test]
+fn wave_a52_shamans_trance_blocks_opponent_graveyard_land_play() {
+    let vocab = test_vocab();
+    let shamans_trance = compile_card(
+        &vocab,
+        "Shaman's Trance",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Other players can't play lands or cast spells from their graveyards this turn. You may play lands and cast spells from other players' graveyards this turn as though those cards were in your graveyard.",
+    );
+    let crucible = compile_card(
+        &vocab,
+        "Crucible of Worlds",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "You may play lands from your graveyard.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shamans_trance,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: crucible,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: forest,
+            },
+        ],
+        &[(BOB, ManaType::Red, 3)],
+    );
+
+    // Alice passes priority to Bob in her main phase; Bob casts Shaman's Trance!
+    let g = pass(&g);
+    let g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+
+    // Now Alice has priority in her main phase with Crucible of Worlds,
+    // but Shaman's Trance prevents other players from playing lands from their graveyards this turn.
+    let land_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::PlayLand {
+            land: object(&g, 3).id(),
+        },
+    });
+    assert!(
+        land_err.is_err(),
+        "Other players must be prohibited from playing lands from their graveyards this turn even with Crucible of Worlds"
+    );
+}
+
+#[test]
+fn wave_a52_juxtapose_exchanges_greatest_creature_then_artifact_with_tie_break() {
+    let vocab = test_vocab();
+    let juxtapose = compile_card(
+        &vocab,
+        "Juxtapose",
+        "Sorcery",
+        Some("{3}{U}"),
+        None,
+        "You and target player exchange control of the creature you each control with the greatest mana value. Then exchange control of artifacts the same way. If two or more permanents a player controls are tied for greatest, their controller chooses one of them.",
+    );
+
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature \u{2014} Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let lotus = compile_card(
+        &vocab,
+        "Gilded Lotus",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "{T}: Add three mana of any one color.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: juxtapose,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wurm,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: lotus,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+    );
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass both players to start resolving Juxtapose -> Bob is prompted for the Hill Giant tie-break!
+    let mut g = pass(&g);
+    g = pass(&g);
+    let pending = g
+        .pending_decision()
+        .expect("Bob must be prompted to break the tie between his two MV-4 Hill Giants");
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "The tied permanents' controller (Bob) must choose"
+    );
+    let giant2_id = object(&g, 6).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![giant2_id])),
+    );
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    assert_eq!(
+        eval.get(object(&g, 3).id()).and_then(|o| o.controller),
+        Some(BOB),
+        "Bob must now control Alice's Craw Wurm (MV 6)"
+    );
+    assert_eq!(
+        eval.get(object(&g, 6).id()).and_then(|o| o.controller),
+        Some(ALICE),
+        "Alice must now control Bob's chosen Hill Giant (Card 6)"
+    );
+    assert_eq!(
+        eval.get(object(&g, 5).id()).and_then(|o| o.controller),
+        Some(BOB),
+        "Bob must keep his unchosen Hill Giant (Card 5)"
+    );
+    assert_eq!(
+        eval.get(object(&g, 2).id()).and_then(|o| o.controller),
+        Some(ALICE),
+        "Alice must keep her lower-MV Grizzly Bears"
+    );
+    assert_eq!(
+        eval.get(object(&g, 4).id()).and_then(|o| o.controller),
+        Some(BOB),
+        "Bob must now control Alice's Sol Ring"
+    );
+    assert_eq!(
+        eval.get(object(&g, 7).id()).and_then(|o| o.controller),
+        Some(ALICE),
+        "Alice must now control Bob's Gilded Lotus"
+    );
+}
+
+#[test]
+fn wave_a52_exterminator_magmarch_copies_and_retargets_to_other_opponent() {
+    let vocab = test_vocab();
+    let magmarch = compile_card(
+        &vocab,
+        "Exterminator Magmarch",
+        "Artifact Creature \u{2014} Phyrexian Construct",
+        Some("{2}{B}{R}"),
+        Some(("5", "3")),
+        "Whenever you cast an instant or sorcery spell that targets only a single nonland permanent an opponent controls, if another opponent controls one or more nonland permanents that spell could target, choose one of those permanents. Copy that spell. The copy targets the chosen permanent.\n{1}{B}: Regenerate this creature.",
+    );
+
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let hexproof_troll = compile_card(
+        &vocab,
+        "Troll Ascetic",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}{G}"),
+        Some(("3", "2")),
+        "Hexproof",
+    );
+
+    let carol = SeatId(2);
+    let names = Arc::new(NameRules::literal_names());
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: magmarch,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: murder,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bears,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: carol,
+            destination: ObjectDestination::Battlefield { controller: carol },
+            program: giant,
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: carol,
+            destination: ObjectDestination::Battlefield { controller: carol },
+            program: hexproof_troll,
+        },
+    ];
+    let battlefield_order = vec![CardId(1), CardId(3), CardId(4), CardId(5)];
+    let context = GameContext::new(
+        "wave-a52-magmarch".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "wave-a52-magmarch-v1".into(),
+        "wave-a52-magmarch".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, carol],
+            ALICE,
+            cards,
+            battlefield_order,
+            vec![FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Black,
+                amount: 3.into(),
+            }],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3p game")
+    .into_state();
+
+    // Alice casts Murder targeting Bob's Grizzly Bears (Card 3).
+    let bears_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(bears_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Exterminator Magmarch should trigger and go on the stack above Murder!
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Exterminator Magmarch must trigger on casting Murder targeting Bob's creature"
+    );
+
+    // Resolve everything (Exterminator Magmarch trigger -> copies Murder targeting Carol's Hill Giant,
+    // excluding Carol's Hexproof Troll Ascetic and Bob's Grizzly Bears; then copy resolves, then original resolves).
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's Grizzly Bears must be destroyed by the original Murder"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(carol),
+        "Carol's Hill Giant must be destroyed by the copied Murder"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Carol's Hexproof Troll Ascetic could not be targeted and must survive"
+    );
+}

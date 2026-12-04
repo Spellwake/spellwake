@@ -12954,6 +12954,12 @@ fn lower_player_restriction_into_program(
                 },
             }
         }
+        v2::PlayerRestrictionKind::CantPlayLandsFromGraveyard
+        | v2::PlayerRestrictionKind::CantCastSpellsFromGraveyard => {
+            return Err(LoweringError::Unsupported(
+                "v2:static:player-restriction-graveyard",
+            ));
+        }
         v2::PlayerRestrictionKind::LifeTotalCantChange => match player {
             v2::PlayerRef::You => StaticContinuousAbility::Restriction {
                 id: ctx.alloc_static_id(),
@@ -19812,6 +19818,19 @@ fn lower_temp_player_restriction(
             players,
             filter: None,
         },
+        v2::PlayerRestrictionKind::CantPlayLandsFromGraveyard => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantPlayLandsFromGraveyard,
+            }
+        }
+        v2::PlayerRestrictionKind::CantCastSpellsFromGraveyard => {
+            TemporaryRuleKind::CantCastSpells {
+                players,
+                zone: Some(spellwake_engine::program::SourceZoneFilter::Graveyard),
+                filter: None,
+            }
+        }
         v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities => {
             TemporaryRuleKind::TemporaryPlayerRestriction {
                 players,

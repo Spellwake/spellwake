@@ -88,6 +88,7 @@ impl EnchantRestriction {
                     ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
                     ControllerFilter::RelatedPlayer
                     | ControllerFilter::OpponentOf(None)
+                    | ControllerFilter::OtherOpponent
                     | ControllerFilter::TargetPlayer
                     | ControllerFilter::TargetOpponent
                     | ControllerFilter::ActivePlayer
@@ -139,6 +140,7 @@ impl EnchantRestriction {
                             | ControllerFilter::OwnerOpponent
                             | ControllerFilter::RelatedPlayer
                             | ControllerFilter::OpponentOf(None)
+                            | ControllerFilter::OtherOpponent
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
@@ -160,6 +162,7 @@ impl EnchantRestriction {
                             ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
                             ControllerFilter::RelatedPlayer
                             | ControllerFilter::OpponentOf(None)
+                            | ControllerFilter::OtherOpponent
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer

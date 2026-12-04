@@ -4728,6 +4728,7 @@ fn additional_trigger_count_for(
             }
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::OpponentOf(None)
+            | crate::program::ControllerFilter::OtherOpponent
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
             | crate::program::ControllerFilter::ActivePlayer

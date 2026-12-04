@@ -623,7 +623,11 @@ fn lower_triggered_ability_with_engine_guards(
         ))
     );
     if let Some(cond) = effective_spec.intervening_if.as_ref() {
-        if let Some(flt) = extract_intervening_if_battlefield_filter(cond, ctx) {
+        let prev_extract_trig = ctx.in_trigger;
+        ctx.in_trigger = true;
+        let extracted = extract_intervening_if_battlefield_filter(cond, ctx);
+        ctx.in_trigger = prev_extract_trig;
+        if let Some(flt) = extracted {
             ctx.intervening_if_object_filter = Some(flt);
         }
         if intervening_if_references_linked_exile(cond) {
@@ -7463,10 +7467,14 @@ fn extract_intervening_if_battlefield_filter(
             }
             _ => None,
         },
-        v2::ConditionExpr::Controls { filter, .. }
+        v2::ConditionExpr::Controls { player, filter, .. }
             if is_implicit_or_battlefield_zone(&filter.zones) =>
         {
-            super::filter::lower_object_filter(filter, ctx).ok()
+            let lowered = super::filter::lower_object_filter(filter, ctx).ok()?;
+            Some(match player {
+                v2::PlayerRef::EachOtherOpponent => lowered.other_opposing(),
+                _ => lowered,
+            })
         }
         v2::ConditionExpr::SubjectAttachedTo { subject, target }
             if is_implicit_or_battlefield_zone(&target.zones)

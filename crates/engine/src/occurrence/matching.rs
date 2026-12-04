@@ -747,7 +747,8 @@ pub(super) fn matches_evaluated_permanent(
             crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
                 candidate.controller.is_some_and(|cand| cand != seat)
             }
-            crate::program::ControllerFilter::OpponentOf(None) => false,
+            crate::program::ControllerFilter::OpponentOf(None)
+            | crate::program::ControllerFilter::OtherOpponent => false,
         };
         if !controller_ok {
             return false;
@@ -773,7 +774,8 @@ pub(super) fn matches_evaluated_permanent(
             }
             crate::program::ControllerFilter::Player(seat) => candidate.owner == seat,
             crate::program::ControllerFilter::OpponentOf(Some(seat)) => candidate.owner != seat,
-            crate::program::ControllerFilter::OpponentOf(None) => false,
+            crate::program::ControllerFilter::OpponentOf(None)
+            | crate::program::ControllerFilter::OtherOpponent => false,
         };
         if !owner_ok {
             return false;

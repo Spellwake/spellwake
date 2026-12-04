@@ -12,7 +12,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> Option<Option<ManaCost>> {
         let cand = evaluated.get(spell)?;
-        if cand.zone != ObjectZone::Graveyard(actor) {
+        if !self.in_own_or_shared_graveyard(cand.zone, actor) {
             return None;
         }
         let empty_subtypes = BTreeSet::new();
@@ -214,9 +214,9 @@ impl EffectWindow {
         if aftermath && !matches!(source.zone(), ObjectZone::Graveyard(_)) {
             return Err(EffectError::InvalidCastResource);
         }
-        let own_aftermath = aftermath && source.zone() == ObjectZone::Graveyard(actor);
+        let own_aftermath = aftermath && self.in_own_or_shared_graveyard(source.zone(), actor);
         let disturb = if payment.disturb {
-            if source.zone() != ObjectZone::Graveyard(actor)
+            if !self.in_own_or_shared_graveyard(source.zone(), actor)
                 || payment.adventure
                 || payment.modal_back
                 || payment.prototype
@@ -402,7 +402,7 @@ impl EffectWindow {
         let cast_graveyard_target = resolving_cast
             .as_ref()
             .is_some_and(|cast| cast.kind == ExileCastAbility::TargetedGraveyard)
-            && source.zone() == ObjectZone::Graveyard(actor);
+            && self.in_own_or_shared_graveyard(source.zone(), actor);
         let cast_revealed = matches!(
             resolving_cast.as_ref().map(|value| value.kind),
             Some(ExileCastAbility::RevealedLibrary)
@@ -438,7 +438,7 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        let from_graveyard = source.zone() == ObjectZone::Graveyard(actor);
+        let from_graveyard = self.in_own_or_shared_graveyard(source.zone(), actor);
         let pre_eval = if from_graveyard || own_aftermath || disturb.is_some() {
             Some(self.evaluated_characteristics()?)
         } else {

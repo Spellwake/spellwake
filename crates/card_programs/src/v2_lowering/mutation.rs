@@ -4297,9 +4297,20 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::PaySuspendCostInsteadOfManaCost => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-pay-suspend-cost-instead-of-mana-cost",
         )),
-        v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-play-from-other-graveyards-as-own",
-        )),
+        v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn => {
+            let players = atoms::lower_affected_players(player, acc, ctx)?;
+            let dur = atoms::lower_duration(duration)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryPlayerRestriction {
+                        players,
+                        kind: spellwake_engine::program::TempPlayerRestrictionKind::PlayFromOtherGraveyardsAsOwn,
+                    },
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::PlayerMutation::ControlPlayerDuring { target, duration } => {
             let scope = match duration {
                 v2::Duration::DuringNextCombatOf(_) => {
