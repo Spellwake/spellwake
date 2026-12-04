@@ -1248,10 +1248,12 @@ pub(super) fn parse_filter_post_modifiers(
             flt.controller = Some(ControllerRelation::Opponents);
             continue;
         }
-        if ts.eat_any_phrase(&[
-            &["controlled", "by", "the", "same", "opponent"],
-            &["controlled", "by", "the", "same", "player"],
-        ]) {
+        if ts.eat_phrase(&["controlled", "by", "the", "same", "opponent"]) {
+            flt.controller = Some(ControllerRelation::Opponents);
+            flt.predicates.push(FilterPredicate::SameController);
+            continue;
+        }
+        if ts.eat_phrase(&["controlled", "by", "the", "same", "player"]) {
             flt.predicates.push(FilterPredicate::SameController);
             continue;
         }

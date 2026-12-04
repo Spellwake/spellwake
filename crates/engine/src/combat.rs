@@ -914,6 +914,24 @@ impl CombatState {
     pub fn blocker(&self, object: ObjectId) -> Option<&BlockingCreature> {
         self.blockers.get(&object)
     }
+    /// Remove a blocking creature from combat without altering any attacker's `BlockStatus`
+    /// (CR 509.1h: once blocked, an attacker remains blocked even if its blockers leave combat).
+    pub(crate) fn remove_blocker(&mut self, object: ObjectId) -> Option<BlockingCreature> {
+        self.blockers.remove(&object)
+    }
+    /// Reassign `blocker` so it stops blocking `old_attacker` and instead blocks `new_attacker`.
+    pub(crate) fn reassign_blocker_attacker(
+        &mut self,
+        blocker: ObjectId,
+        old_attacker: ObjectId,
+        new_attacker: ObjectId,
+    ) {
+        if let Some(entry) = self.blockers.get_mut(&blocker)
+            && entry.attackers.remove(&old_attacker)
+        {
+            entry.attackers.insert(new_attacker);
+        }
+    }
     /// Combatants with first or double strike when the first combat damage step began.
     pub fn first_strike_participants(&self) -> &BTreeMap<ObjectId, Combatant> {
         &self.first_strike_participants

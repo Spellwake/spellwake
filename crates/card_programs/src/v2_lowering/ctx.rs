@@ -256,6 +256,12 @@ pub(crate) struct BindingEnv {
     pub second_player_binding: Option<BindingId>,
     /// Binding holding the chosen option index from the most recent `ChooseFromNamedOptions`.
     pub last_option_choice_binding: Option<BindingId>,
+    /// Binding holding `Bool(true)` when "land" was chosen or `Bool(false)` when "nonland" was
+    /// chosen in a two-option land/nonland `ChooseFromNamedOptions` prompt (e.g. Gollum, Scheming Guide).
+    pub chosen_kind_is_land_binding: Option<BindingId>,
+    /// Binding holding the chosen player(s) from the most recent `PromptChoice(Players)` in the
+    /// current body (used for "If you can't choose an opponent this way" checks).
+    pub last_player_choice_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.

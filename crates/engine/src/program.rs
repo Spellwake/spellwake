@@ -4705,7 +4705,8 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
         | PlayerSelector::WithDesignation { base, .. }
         | PlayerSelector::SeatingNeighbor { base, .. }
-        | PlayerSelector::WithoutBound { base, .. } => {
+        | PlayerSelector::WithoutBound { base, .. }
+        | PlayerSelector::NotAttackedBySourceLastCombat { base } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => Ok(None),

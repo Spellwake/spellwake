@@ -11548,4 +11548,69 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_a65_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Sorrow's Path",
+            "General Jarkeld",
+            "Gollum, Scheming Guide",
+            "Territorial Hellkite",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Sorrow's Path" => {
+                    assert!(
+                        dbg.contains("ExchangeBlocking { as_attackers: false }")
+                            && dbg.contains("SameController")
+                            && dbg.contains("Opponent")
+                            && dbg.contains("BecomesTapped")
+                            && dbg.contains("DealDamage"),
+                        "Sorrow's Path: expected ExchangeBlocking(false), SameController + Opponent, and BecomesTapped 2 damage trigger"
+                    );
+                }
+                "General Jarkeld" => {
+                    assert!(
+                        dbg.contains("ExchangeBlocking { as_attackers: true }")
+                            && dbg.contains("combat: Blocked")
+                            && dbg.contains("DeclareBlockers"),
+                        "General Jarkeld: expected ExchangeBlocking(true), combat: Blocked target filter, and DeclareBlockers timing restriction"
+                    );
+                }
+                "Gollum, Scheming Guide" => {
+                    assert!(
+                        dbg.contains("land")
+                            && dbg.contains("nonland")
+                            && dbg.contains("RevealOnly")
+                            && dbg.contains("Top(Literal(RulesInteger(1)))")
+                            && dbg.contains("RemoveFromCombat")
+                            && dbg.contains("CannotBeBlocked"),
+                        "Gollum, Scheming Guide: expected land/nonland choice, guess, top-1 reveal, RemoveFromCombat, and draw + unblockable"
+                    );
+                }
+                "Territorial Hellkite" => {
+                    assert!(
+                        dbg.contains("NotAttackedBySourceLastCombat")
+                            && dbg.contains("random: true")
+                            && dbg.contains("MustAttackTarget { defender_player: Some(Bound(")
+                            && dbg.contains("TapState(Set(true))"),
+                        "Territorial Hellkite: expected NotAttackedBySourceLastCombat random opponent choice, MustAttackTarget(Bound), and tap fallback"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

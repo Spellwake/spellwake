@@ -799,6 +799,17 @@ impl EffectWindow {
         selected: Vec<crate::combat::AttackDeclaration>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        for decl in &selected {
+            if decl.defending_planeswalker.is_none() {
+                self.characteristics
+                    .current_combat_attacked_players
+                    .entry(actor)
+                    .or_default()
+                    .entry(decl.attacker)
+                    .or_default()
+                    .insert(decl.defender);
+            }
+        }
         self.emit_from(
             EventCause::AttackersDeclared {
                 position: turn.position(),

@@ -3094,6 +3094,65 @@ pub(crate) fn lower_object_mutation(
                 }
             }
             let resolved_dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let dual_target_player: Option<(bool, v2::TargetCount)> = match defender_subj.as_ref() {
+                v2::SubjectRef::TargetPlayer {
+                    opponent_only,
+                    count,
+                } => Some((*opponent_only, *count)),
+                v2::SubjectRef::Player(v2::PlayerRef::TargetOpponent) => {
+                    Some((true, v2::TargetCount::Exact(1)))
+                }
+                v2::SubjectRef::Player(v2::PlayerRef::TargetPlayer) => {
+                    Some((false, v2::TargetCount::Exact(1)))
+                }
+                _ => None,
+            };
+            if let Some((opponents_only, p_count)) = dual_target_player
+                && let v2::SubjectRef::TargetObject {
+                    filter: obj_flt,
+                    count: obj_count,
+                    ..
+                } = subject
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                let (obj_min, obj_max) = atoms::lower_target_count_bounds(*obj_count)?;
+                let (p_min, p_max) = atoms::lower_target_count_bounds(p_count)?;
+                let obj_filter = filter::lower_object_filter(obj_flt, ctx)?;
+                let obj_slot = ctx.alloc_binding()?;
+                let player_slot = ctx.alloc_binding()?;
+                acc.register_multi_slot(TargetSlotSpec::new(
+                    SingleTargetKind::Object {
+                        zone: spellwake_engine::program::TargetZone::Battlefield,
+                        filter: obj_filter,
+                    },
+                    obj_min,
+                    obj_max,
+                    obj_slot,
+                ))?;
+                acc.register_multi_slot(TargetSlotSpec::new(
+                    SingleTargetKind::Player { opponents_only },
+                    p_min,
+                    p_max,
+                    player_slot,
+                ))?;
+                ctx.has_object_target = true;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                acc.push(Instruction::MutateObject(Box::new(
+                    MutateObjectSpec::with_selection(
+                        ObjectQuery::Bound(obj_slot),
+                        ZoneSelection::All,
+                        EngineObjectMutation::Combat(
+                            spellwake_engine::toolbox::ObjectCombatOp::MustAttackTarget {
+                                defender_player: Some(PlayerSelector::Bound(player_slot)),
+                                defender_object: None,
+                                attacker_controller: None,
+                                duration: resolved_dur,
+                            },
+                        ),
+                    ),
+                )));
+                return Ok(());
+            }
             let (defender_player, defender_object) = match defender_subj.as_ref() {
                 v2::SubjectRef::Player(p) => (Some(atoms::lower_player_ref(*p, acc, ctx)?), None),
                 v2::SubjectRef::TargetPlayer { .. } => {
@@ -4298,6 +4357,29 @@ fn lower_player_mutation_inner(
             let bind_to = ctx.alloc_binding()?;
             ctx.entry_choice_labels = options.clone();
             ctx.bindings.last_option_choice_binding = Some(bind_to);
+            let mut option_branches = Vec::new();
+            if options.len() == 2 {
+                let first_lower = options[0].trim().to_ascii_lowercase();
+                let second_lower = options[1].trim().to_ascii_lowercase();
+                if (first_lower == "land" && second_lower == "nonland")
+                    || (first_lower == "nonland" && second_lower == "land")
+                {
+                    let is_land_slot = ctx.alloc_binding()?;
+                    ctx.bindings.chosen_kind_is_land_binding = Some(is_land_slot);
+                    let first_is_land = first_lower == "land";
+                    for is_land in [first_is_land, !first_is_land] {
+                        option_branches.push(ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::BindEnv {
+                                binding: is_land_slot,
+                                value: Box::new(spellwake_engine::toolbox::ExecValue::Bool(
+                                    is_land,
+                                )),
+                            }],
+                        ));
+                    }
+                }
+            }
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser,
                 domain: PromptDomain::Options {
@@ -4314,7 +4396,7 @@ fn lower_player_mutation_inner(
                 bind_unchosen: None,
                 tag_partition: None,
                 auto_resolve_trivial: false,
-                option_branches: Vec::new(),
+                option_branches,
             })));
             Ok(())
         }

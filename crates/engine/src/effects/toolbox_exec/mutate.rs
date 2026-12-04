@@ -2546,6 +2546,15 @@ impl EffectWindow {
                     succeeded = !mutated.is_empty();
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::ExchangeBlocking { as_attackers }) => {
+                if let [first, second] = selected.as_slice()
+                    && self.exchange_blocking(*first, *second, *as_attackers)?
+                {
+                    mutated.push(*first);
+                    mutated.push(*second);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled) => {
                 for &id in &selected {
                     if self

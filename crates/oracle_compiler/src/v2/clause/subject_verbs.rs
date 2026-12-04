@@ -3262,17 +3262,22 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
     {
         let acp = ts.checkpoint();
         if ts.eat_any_word(&["attacks", "attack"])
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && ts.eat_any_phrase(&[
-                &["this", "combat", "if", "able"],
-                &["this", "turn", "if", "able"],
-            ])
+            && let Ok(tgt) = try_parse(ts, parse_subject_ref)
         {
-            return Ok(vec![mutate_obj(
-                subject,
-                ObjectMutation::StateAction(ObjectStateAction::MustAttackEachCombat),
-                Duration::UntilEndOfCombat,
-            )]);
+            let dur = if ts.eat_phrase(&["this", "combat", "if", "able"]) {
+                Some(Duration::UntilEndOfCombat)
+            } else if ts.eat_phrase(&["this", "turn", "if", "able"]) {
+                Some(Duration::UntilEndOfTurn)
+            } else {
+                None
+            };
+            if let Some(dur) = dur {
+                return Ok(vec![mutate_obj(
+                    subject,
+                    ObjectMutation::MustAttackTarget(Box::new(tgt)),
+                    dur,
+                )]);
+            }
         }
         ts.restore(acp);
     }
