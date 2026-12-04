@@ -105888,3 +105888,131 @@ fn wave_b58_arcee_spell_target_creature_or_vehicle_and_convert() {
         "Arcee, Acrobatic Coupe must convert back to Arcee, Sharpshooter after putting counters"
     );
 }
+
+#[test]
+fn wave_a50_semesters_end_conditional_entering_counters() {
+    let vocab = test_vocab();
+    let semesters_end = compile_card(
+        &vocab,
+        "Semester's End",
+        "Instant",
+        Some("{3}{W}"),
+        None,
+        "Exile any number of target creatures and/or planeswalkers you control. At the beginning of the next end step, return each of them to the battlefield under its owner's control. Each of them enters with an additional +1/+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut jace = Program::artifact(
+        Some(spellwake_engine::mana::ManaCost::generic(0.into())),
+        vec![],
+    );
+    jace.card_types =
+        std::collections::BTreeSet::from([spellwake_engine::program::CardType::Planeswalker]);
+    jace.planeswalker_subtypes =
+        std::collections::BTreeSet::from([spellwake_engine::program::PlaneswalkerSubtype::Jace]);
+    jace.printed_loyalty = Some(3.into());
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: semesters_end,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jace,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+
+    // Cast Jace onto the battlefield first so it enters with its 3 printed loyalty counters.
+    g = wave_b50_cast(&g, ALICE, object(&g, 3).id(), None, &[]);
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+
+    let bear_id = object(&g, 2).id();
+    let jace_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 3)]),
+                permanent_targets: vec![TargetRef::Object(bear_id), TargetRef::Object(jace_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+
+    // Advance to the next end step so the delayed return trigger fires and resolves.
+    while g.turn().expect("turn").position().step != Step::End {
+        g = pass(&g);
+    }
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 2).controller(), Some(ALICE));
+    assert_eq!(object(&g, 3).controller(), Some(ALICE));
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let bear_view = eval.get(object(&g, 2).id()).expect("bear on battlefield");
+    assert_eq!(
+        bear_view.plus_one_counters,
+        1.into(),
+        "Returned creature must enter with 1 additional +1/+1 counter"
+    );
+    assert_eq!(
+        g.execution().counters_of_kind(
+            object(&g, 2).id(),
+            spellwake_engine::effects::CounterKind::Loyalty
+        ),
+        0.into(),
+        "Returned non-planeswalker creature must not get a loyalty counter"
+    );
+
+    let jace_view = eval.get(object(&g, 3).id()).expect("jace on battlefield");
+    assert_eq!(
+        g.execution().counters_of_kind(
+            object(&g, 3).id(),
+            spellwake_engine::effects::CounterKind::Loyalty
+        ),
+        4.into(),
+        "Returned planeswalker must enter with 3 base + 1 additional = 4 loyalty counters"
+    );
+    assert_eq!(
+        jace_view.plus_one_counters,
+        0.into(),
+        "Returned non-creature planeswalker must not get a +1/+1 counter"
+    );
+}

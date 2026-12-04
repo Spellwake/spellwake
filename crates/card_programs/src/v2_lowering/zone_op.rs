@@ -152,18 +152,30 @@ pub(crate) fn lower_zone_op(
         | v2::PlayerRef::ThatSpellController => {
             if let v2::SubjectRef::TargetObject {
                 filter,
-                count,
+                count: target_count,
                 another,
             } = subject
             {
-                if atoms::has_target_filter_extras(filter, *count, ctx) {
-                    let slot_id =
-                        atoms::register_target_object_slot(filter, *count, *another, acc, ctx)?;
+                let effective_count = if *target_count == v2::TargetCount::Exact(1)
+                    && count.is_some_and(|cs| cs.any_number)
+                {
+                    v2::TargetCount::AnyNumber
+                } else {
+                    *target_count
+                };
+                if atoms::has_target_filter_extras(filter, effective_count, ctx) {
+                    let slot_id = atoms::register_target_object_slot(
+                        filter,
+                        effective_count,
+                        *another,
+                        acc,
+                        ctx,
+                    )?;
                     ctx.last_moved_binding = Some(slot_id);
                     rewritten_subject_storage = Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::It));
                 } else {
-                    let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
-                    acc.register_target(target, t_count)?;
+                    let (target, _) = atoms::lower_subject_to_target(subject, ctx)?;
+                    acc.register_target(target, effective_count)?;
                     ctx.has_object_target = true;
                 }
             } else if !acc.target_set
