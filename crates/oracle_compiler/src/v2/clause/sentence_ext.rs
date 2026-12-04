@@ -326,7 +326,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 && !body.is_empty()
             {
                 let delayed = Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(TriggerSpec {
+                    trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                         events,
                         intervening_if: None,
                     }),

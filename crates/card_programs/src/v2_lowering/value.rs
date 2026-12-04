@@ -2630,6 +2630,8 @@ fn lower_prior_action_count(
                         op: StatAggregate::Sum,
                     },
                 })
+            } else if let Some(ref expr) = ctx.intervening_if_count_expr {
+                Ok(expr.clone())
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",

@@ -168,6 +168,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Specter".to_string(),
         "Citizen".to_string(),
         "Treefolk".to_string(),
+        "Hero".to_string(),
+        "Tyranid".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -130175,4 +130177,706 @@ fn wave_b77_hierophant_bio_titan_remove_counters_cost_reduction() {
     let chars_after = g.execution().evaluated_characteristics().unwrap();
     assert_eq!(chars_after.get(bear_a).unwrap().plus_one_counters, 0.into());
     assert_eq!(chars_after.get(bear_b).unwrap().plus_one_counters, 0.into());
+}
+
+fn b78_advance_to_step(mut g: GameState, target_step: Step, target_active: SeatId) -> GameState {
+    let start_pos = g.turn().map(|t| (t.position().number, t.position().step));
+    for _ in 0..120 {
+        if let Some(pending) = g.pending_decision().cloned() {
+            let reply_choice = match pending.frame() {
+                RuleFrame::Combat(_) => DecisionReply::DeclareAttackers(vec![]),
+                RuleFrame::OptionalEffect(_) => {
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline)
+                }
+                RuleFrame::TriggerTarget(t) => DecisionReply::TriggerTarget(t.domain()[0]),
+                _ => panic!("unexpected decision while advancing step: {pending:?}"),
+            };
+            g = reply(&g, reply_choice);
+        } else {
+            g = pass(&g);
+        }
+        let cur_pos = g.turn().map(|t| (t.position().number, t.position().step));
+        if cur_pos != start_pos
+            && g.turn().map(|t| t.position().step) == Some(target_step)
+            && g.execution().window().active_player() == target_active
+            && g.execution().window().entries().is_empty()
+            && g.pending_decision().is_none()
+        {
+            return g;
+        }
+    }
+    panic!("did not reach ({target_step:?}, {target_active:?})");
+}
+
+fn b78_drain_stack(mut g: GameState) -> GameState {
+    for _ in 0..24 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            return g;
+        }
+        if let Some(pending) = g.pending_decision().cloned() {
+            let reply_choice = match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline)
+                }
+                _ => panic!("unexpected pending decision in b78_drain_stack: {pending:?}"),
+            };
+            g = reply(&g, reply_choice);
+        } else {
+            g = pass(&g);
+        }
+    }
+    panic!("stack did not drain");
+}
+
+#[test]
+fn wave_b78_power_up_extra_turn_activation_lock() {
+    // CR 602.2 / 611.2b / 702.193: Kang the Conqueror takes an extra turn and locks
+    // power-up activations during that extra turn, then expires afterward.
+    let vocab = test_vocab();
+    let kang = compile_card(
+        &vocab,
+        "Kang the Conqueror",
+        "Legendary Creature — Human Villain",
+        Some("{2}{U}{U}"),
+        Some(("4", "5")),
+        "Flying\nPower-up — {5}{U}{U}{U}: Put a +1/+1 counter on Kang. Take an extra turn after this one. During that turn, power-up abilities can't be activated. (Activate each power-up ability only once. Reduce the cost by his mana cost if he entered this turn.)",
+    );
+    let ally = compile_card(
+        &vocab,
+        "Ally Hero",
+        "Creature — Human Hero",
+        Some("{1}{U}"),
+        Some(("2", "2")),
+        "Power-up — {1}{U}: Put a +1/+1 counter on this creature. (Activate each power-up ability only once. Reduce the cost by its mana cost if it entered this turn.)",
+    );
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+
+    let kang_act_id = kang.activated[0].id;
+    let ally_act_id = ally.activated[0].id;
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: kang,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: ally,
+        },
+    ];
+    for i in 3..=6 {
+        seeds.push(SeedCard {
+            card: CardId(i),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: island.clone(),
+        });
+    }
+    let mut g = start_game(vocab, seeds, &[(ALICE, ManaType::Blue, 8)]);
+
+    // Activate Kang's Power-Up ability -> +1/+1 counter, extra turn, and delayed Untap lock.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: kang_act_id,
+            payment: pay_mana(&[(ManaType::Blue, 8)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(object(&g, 1).id())
+            .unwrap()
+            .plus_one_counters,
+        1.into()
+    );
+
+    // Advance into Alice's extra turn precombat main phase.
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+    assert_eq!(g.turn().unwrap().position().number, 2);
+
+    // Tap 2 Islands for {U}{U}.
+    for i in 3..=4 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, i).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                    spellwake_engine::land::BasicLandType::Island,
+                ),
+            },
+        )
+        .into_state();
+    }
+
+    // Negative case: during Kang's extra turn, Power-Up abilities cannot be activated.
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: object(&g, 2).id(),
+                ability: ally_act_id,
+                payment: pay_mana(&[(ManaType::Blue, 2)]),
+            },
+        })
+        .is_err(),
+        "Power-Up abilities must be blocked during Kang's extra turn"
+    );
+
+    // Advance past the extra turn -> Bob's turn -> Alice's next regular turn (restriction expired).
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+
+    for i in 3..=4 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, i).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                    spellwake_engine::land::BasicLandType::Island,
+                ),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 2).id(),
+            ability: ally_act_id,
+            payment: pay_mana(&[(ManaType::Blue, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(object(&g, 2).id())
+            .unwrap()
+            .plus_one_counters,
+        1.into(),
+        "Power-Up abilities must succeed again after the extra turn ends"
+    );
+}
+
+#[test]
+fn wave_b78_one_shot_multi_event_delayed_copy_x_spell_and_ability() {
+    // CR 603.7 / 707.10: Magus Lucea Kane's Psychic Stimulus adds {C}{C} and schedules a single
+    // one-shot AnyOf delayed trigger that copies the next {X} spell OR {X} activated ability.
+    let vocab = test_vocab();
+    let lucea = compile_card(
+        &vocab,
+        "Magus Lucea Kane",
+        "Legendary Creature — Human Tyranid Wizard",
+        Some("{1}{G}{U}{R}"),
+        Some(("1", "1")),
+        "Spiritual Leader — At the beginning of combat on your turn, put a +1/+1 counter on target creature.\nPsychic Stimulus — {T}: Add {C}{C}. When you next cast a spell with {X} in its mana cost or activate an ability with {X} in its activation cost this turn, copy that spell or ability. You may choose new targets for the copy. (A copy of a permanent spell becomes a token.)",
+    );
+    let blaze = compile_card(
+        &vocab,
+        "Blaze",
+        "Sorcery",
+        Some("{X}{R}"),
+        None,
+        "Blaze deals X damage to any target.",
+    );
+    let x_drain = compile_card(
+        &vocab,
+        "X Drain Artifact",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{X}: Target opponent loses X life.",
+    );
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let lucea_act_id = lucea.activated[0].id;
+    let drain_act_id = x_drain.activated[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lucea,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blaze,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: x_drain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[],
+    );
+
+    // Advance past summoning sickness to Alice's next turn (turn 3), then add 3 Red mana via Mountains.
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+    // Tap Mountain 4, 5, 6 for {R}{R}{R}.
+    for m_id in [4u64, 5, 6] {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, m_id).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                    spellwake_engine::land::BasicLandType::Mountain,
+                ),
+            },
+        )
+        .into_state();
+    }
+
+    // Case A: Activate Psychic Stimulus -> adds {C}{C} and schedules one-shot AnyOf delayed trigger.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: lucea_act_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Cast Blaze with X = 2 targeting BOB -> delayed trigger copies Blaze -> 2 + 2 = 4 damage.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+                chosen_x: Some(2.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Blaze X=2 plus copy must deal 4 damage"
+    );
+
+    // Negative check: activating an {X} ability later this SAME turn must NOT be copied
+    // because the single one-shot AnyOf delayed trigger was already consumed by Blaze.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateLoyaltyX {
+            source: object(&g, 3).id(),
+            ability: drain_act_id,
+            target: TargetRef::Player(BOB),
+            chosen_x: 2.into(),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        life(&g, BOB),
+        14.into(),
+        "Second X action in same turn must NOT be copied (only 2 life lost, not 4)"
+    );
+
+    // Case B: Advance to Alice's next turn -> tap Magus Lucea Kane and activate {X} ability with X = 3 -> COPIED (6 life lost)!
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: lucea_act_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 4).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Mountain,
+            ),
+        },
+    )
+    .into_state();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateLoyaltyX {
+            source: object(&g, 3).id(),
+            ability: drain_act_id,
+            target: TargetRef::Player(BOB),
+            chosen_x: 3.into(),
+            payment: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        life(&g, BOB),
+        8.into(),
+        "Activated X=3 ability must be copied by Psychic Stimulus (6 life lost: 14 -> 8)"
+    );
+}
+
+#[test]
+fn wave_b78_multi_source_hand_or_graveyard_battlefield_entry_counters() {
+    // CR 400.7 / 608.2: Nissa of Shadowed Boughs -5 puts a creature card with MV <= lands
+    // from hand OR graveyard onto the battlefield with two +1/+1 counters on it.
+    let vocab = test_vocab();
+    use spellwake_card_programs::custom_card::{
+        CustomCardCompileInput, CustomCardFaceRules, compile_custom_card,
+    };
+    let nissa_input = CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![CustomCardFaceRules {
+            name: "Nissa of Shadowed Boughs".to_string(),
+            mana_cost: Some("{2}{B}{G}".to_string()),
+            type_line: "Legendary Planeswalker — Nissa".to_string(),
+            oracle_text: "Landfall — Whenever a land you control enters, put a loyalty counter on Nissa.\n+1: Untap target land you control. You may have it become a 3/3 Elemental creature with haste and menace until end of turn. It's still a land.\n−5: You may put a creature card with mana value less than or equal to the number of lands you control onto the battlefield from your hand or graveyard with two +1/+1 counters on it.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("4".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let nissa = *compile_custom_card(&nissa_input, &vocab)
+        .program
+        .expect("Nissa of Shadowed Boughs should lower cleanly");
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let courser = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let hand_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let minus_five_id = nissa.activated[1].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: nissa,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: courser,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: wurm,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hand_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2), (ALICE, ManaType::Green, 2)],
+    );
+
+    // Cast Nissa from hand ({2}{B}{G}) so she enters with 4 loyalty counters (CR 306.5b).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Play 3rd Forest -> Landfall puts Nissa at 5 loyalty and Alice controls 3 lands.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&g, 4).id(),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    // Activate Nissa's -5 loyalty ability.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: minus_five_id,
+            payment: None,
+        },
+    )
+    .into_state();
+
+    g = pass(&g);
+    g = pass(&g);
+    let mut saw_select = false;
+    for _ in 0..10 {
+        let Some(pending) = g.pending_decision().cloned() else {
+            break;
+        };
+        match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(prompt) => {
+                saw_select = true;
+                let courser_id = object(&g, 5).id();
+                let wurm_id = object(&g, 6).id();
+                let bear_id = object(&g, 7).id();
+                let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+                    &prompt.domain
+                else {
+                    panic!("expected Objects prompt domain, got {:?}", prompt.domain);
+                };
+                assert!(
+                    candidates.contains(&courser_id),
+                    "MV 3 creature in graveyard must be selectable"
+                );
+                assert!(
+                    candidates.contains(&bear_id),
+                    "MV 2 creature in hand must also be selectable"
+                );
+                assert!(
+                    !candidates.contains(&wurm_id),
+                    "MV 6 creature in graveyard must NOT be selectable with only 3 lands"
+                );
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![courser_id])),
+                );
+            }
+            other => panic!("unexpected decision: {other:?}"),
+        }
+    }
+    assert!(saw_select, "expected SelectResolution prompt for Nissa -5");
+
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(object(&g, 5).id())
+            .unwrap()
+            .plus_one_counters,
+        2.into(),
+        "Creature put onto battlefield by Nissa -5 must enter with two +1/+1 counters"
+    );
+}
+
+#[test]
+fn wave_b78_intervening_if_sacrificed_this_turn_damage_anaphora() {
+    // CR 603.4 / 608.2h: Sawblade Skinripper's end-step trigger deals damage equal to
+    // the number of permanents you sacrificed this turn, and does not trigger if 0 were sacrificed.
+    let vocab = test_vocab();
+    let skinripper = compile_card(
+        &vocab,
+        "Sawblade Skinripper",
+        "Creature — Human Assassin",
+        Some("{2}{B}{R}"),
+        Some(("3", "2")),
+        "Menace\n{2}, Sacrifice another creature or enchantment: Put a +1/+1 counter on this creature.\nAt the beginning of your end step, if you sacrificed one or more permanents this turn, this creature deals that much damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let sac_act_id = skinripper.activated[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: skinripper,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+    );
+
+    // Sacrifice Bear 2 and Bear 3 using Skinripper's activated ability (2 permanents sacrificed this turn).
+    for bear_num in [2u64, 3u64] {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateWithCostObjects {
+                source: object(&g, 1).id(),
+                ability: sac_act_id,
+                granting_effect: None,
+                target: None,
+                objects: vec![object(&g, bear_num).id()],
+                payment: pay_mana(&[(ManaType::Black, 2)]),
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+    }
+
+    // Advance to Alice's End step -> trigger fires; pick BOB as target and resolve -> 2 damage!
+    for _ in 0..40 {
+        if let Some(pending) = g.pending_decision().cloned() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                    continue;
+                }
+                _ => break,
+            }
+        }
+        g = pass(&g);
+        if g.turn().map(|t| t.position().step) == Some(Step::End)
+            && g.execution().window().active_player() == ALICE
+            && g.pending_decision().is_some()
+        {
+            break;
+        }
+    }
+    assert_eq!(g.turn().unwrap().position().step, Step::End);
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    g = b78_drain_stack(g);
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Sawblade Skinripper must deal 2 damage for 2 permanents sacrificed this turn"
+    );
+
+    // Negative case: on Alice's next turn with 0 permanents sacrificed, end step does not trigger.
+    g = b78_advance_to_step(g, Step::End, BOB);
+    g = b78_advance_to_step(g, Step::End, ALICE);
+    assert!(
+        g.pending_decision().is_none(),
+        "Intervening-if trigger must not fire when 0 permanents were sacrificed this turn"
+    );
+    assert_eq!(life(&g, BOB), 18.into());
 }

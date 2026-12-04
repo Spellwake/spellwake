@@ -1963,6 +1963,8 @@ pub enum TempPlayerRestrictionKind {
     /// Affected players may play lands and cast spells from other players' graveyards as though
     /// those cards were in their own graveyard (e.g. Shaman's Trance).
     PlayFromOtherGraveyardsAsOwn,
+    /// Affected players can't activate power-up abilities while this rule lasts (CR 702.193, e.g. Kang the Conqueror).
+    CantActivatePowerUpAbilities,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
