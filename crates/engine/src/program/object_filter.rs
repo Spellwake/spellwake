@@ -3917,6 +3917,15 @@ impl ObjectFilter {
         any_const_clause!(self, has_rp)
     }
 
+    /// True if any clause requires the matched object to be face down.
+    #[must_use]
+    pub(crate) const fn requires_face_down(self) -> bool {
+        const fn is_fd(c: ObjectClause) -> bool {
+            c.flags.contains(ObjectFilterFlags::FACE_DOWN)
+        }
+        any_const_clause!(self, is_fd)
+    }
+
     /// True if any clause filters by the resolving spell or ability's targeted player/opponent.
     #[must_use]
     pub const fn has_target_player(self) -> bool {

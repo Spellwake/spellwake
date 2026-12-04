@@ -5033,6 +5033,34 @@ fn additional_trigger_count_for(
                 .members()
                 .iter()
                 .any(|m| matches!(&m.related, TriggerRelated::CardDrawn { .. })),
+            TriggerMultiplierEvent::TurnedFaceUp(filter) => causes.members().iter().any(|m| {
+                matches!(
+                    &m.related,
+                    TriggerRelated::StatusChange(change)
+                        if change.before.face_down().is_some()
+                            && change.after.face_down().is_none()
+                            && {
+                                let check_state = if filter.requires_face_down() {
+                                    before
+                                } else {
+                                    after
+                                };
+                                check_state
+                                    .evaluated
+                                    .get(change.after.id())
+                                    .or_else(|| cut.evaluated.get(change.after.id()))
+                                    .is_some_and(|view| {
+                                        matches_multiplier_object(
+                                            *filter,
+                                            mult_source,
+                                            controller,
+                                            enchanted_player,
+                                            view,
+                                        )
+                                    })
+                            }
+                )
+            }),
             TriggerMultiplierEvent::AnyOf(items) => items
                 .iter()
                 .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),
