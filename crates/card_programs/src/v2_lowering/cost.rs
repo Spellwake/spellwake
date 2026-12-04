@@ -4367,6 +4367,9 @@ fn try_lower_mana_spec_outputs(
             }
             _ => Ok(None),
         },
+        v2::ManaSpec::CircledColors => Ok(Some(vec![ManaOutput::SpecialColor(
+            SpecialColorYield::CircledColors,
+        )])),
         v2::ManaSpec::ColorFromDomain { amount, domain } => {
             if !matches!(amount, v2::ValueExpr::Const(1)) {
                 return Ok(None);

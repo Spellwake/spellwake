@@ -88,6 +88,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Kirin".to_string(),
         "Homunculus".to_string(),
         "Advisor".to_string(),
+        "Alien".to_string(),
         "Flagbearer".to_string(),
         "Frog".to_string(),
         "Giant".to_string(),
@@ -135432,5 +135433,835 @@ fn wave_a64_noxious_vapors_keeps_one_per_color_and_discards_other_nonlands() {
         object(&g, 10).zone(),
         ObjectZone::Hand(BOB),
         "Bob kept land card"
+    );
+}
+
+// =========================================================================
+// Wave B84: Pre-Game Draft & Deckbuilding Notes + Sticker Distribution/PT
+// =========================================================================
+
+#[test]
+fn wave_b84_draft_noted_numbers_counters_damage_and_power_bound() {
+    let vocab = test_vocab();
+
+    let automaton = compile_card(
+        &vocab,
+        "Lurking Automaton",
+        "Artifact Creature — Construct",
+        Some("{5}"),
+        Some(("0", "0")),
+        "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nThis creature enters with X +1/+1 counters on it, where X is the highest number you noted for cards named Lurking Automaton.",
+    );
+    let hunter = compile_card(
+        &vocab,
+        "Pyretic Hunter",
+        "Creature — Elemental Cat",
+        Some("{4}{R}"),
+        Some(("0", "0")),
+        "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nMenace\nThis creature enters with X +1/+1 counters on it, where X is the highest number you noted for cards named Pyretic Hunter.",
+    );
+    let garbage_fire = compile_card(
+        &vocab,
+        "Garbage Fire",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nGarbage Fire deals damage to target creature equal to the highest number you noted for cards named Garbage Fire.",
+    );
+    let peacekeeper = compile_card(
+        &vocab,
+        "Custodi Peacekeeper",
+        "Creature — Human Cleric",
+        Some("{2}{W}"),
+        Some(("2", "3")),
+        "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\n{W}, {T}: Tap target creature with power less than or equal to the highest number you noted for cards named Custodi Peacekeeper.",
+    );
+
+    assert!(
+        automaton
+            .draft_metadata
+            .as_ref()
+            .is_some_and(|d| d.reveal_on_draft)
+    );
+    assert!(
+        hunter
+            .draft_metadata
+            .as_ref()
+            .is_some_and(|d| d.reveal_on_draft)
+    );
+    assert!(
+        garbage_fire
+            .draft_metadata
+            .as_ref()
+            .is_some_and(|d| d.reveal_on_draft)
+    );
+    assert!(
+        peacekeeper
+            .draft_metadata
+            .as_ref()
+            .is_some_and(|d| d.reveal_on_draft)
+    );
+
+    let small_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let big_beast = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: automaton,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: garbage_fire,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: peacekeeper,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: small_bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: big_beast,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 10), (ALICE, ManaType::White, 2)],
+    );
+
+    // Note draft numbers: max(2, 5) = 5 for Lurking Automaton; 4 for Garbage Fire; 3 for Custodi Peacekeeper.
+    g.note_draft_number(ALICE, "Lurking Automaton", 2);
+    g.note_draft_number(ALICE, "Lurking Automaton", 5);
+    g.note_draft_number(ALICE, "Garbage Fire", 4);
+    g.note_draft_number(ALICE, "Custodi Peacekeeper", 3);
+
+    // Cast Lurking Automaton -> enters with 5 +1/+1 counters (5/5).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let auto_id = object(&g, 1).id();
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let auto_pt = eval.objects[&auto_id]
+        .power_toughness
+        .as_ref()
+        .expect("auto pt");
+    assert_eq!(
+        auto_pt.derived.power,
+        5.into(),
+        "Lurking Automaton must enter with 5 +1/+1 counters"
+    );
+    assert_eq!(auto_pt.derived.toughness, 5.into());
+
+    // Advance to Turn 3 PrecombatMain so Custodi Peacekeeper has no summoning sickness.
+    for _ in 0..80 {
+        if g.turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                _ => break,
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    // Tap Plains for {W} to pay Custodi Peacekeeper's activation cost.
+    let plains_mana = g
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(6))
+        .expect("plains")
+        .1
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 6).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(plains_mana),
+        },
+    )
+    .into_state();
+
+    // Custodi Peacekeeper ({W}, {T}: Tap target creature with power <= 3):
+    // Rejects 4/4 Hill Giant, accepts 2/2 Grizzly Bears.
+    let pk_id = object(&g, 3).id();
+    let bear_id = object(&g, 4).id();
+    let giant_id = object(&g, 5).id();
+    let pk_ability = first_activated_id(&g, 3);
+
+    let reject = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: pk_id,
+            ability: pk_ability,
+            target: TargetRef::Object(giant_id),
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    });
+    assert!(
+        reject.is_err(),
+        "Custodi Peacekeeper (noted 3) must reject targeting a 4-power creature"
+    );
+
+    let mut g2 = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: pk_id,
+            ability: pk_ability,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 4).tapped(),
+        Some(true),
+        "Grizzly Bears must be tapped by Custodi Peacekeeper"
+    );
+
+    // Test Garbage Fire (noted 4) in a fresh game targeting 4/4 Hill Giant -> deals 4 lethal damage!
+    let mut g_fire = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard { card: CardId(1), owner: ALICE, destination: ObjectDestination::Hand, program: compile_card(&vocab, "Garbage Fire", "Instant", Some("{2}{R}"), None, "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.
+Garbage Fire deals damage to target creature equal to the highest number you noted for cards named Garbage Fire.") },
+            SeedCard { card: CardId(2), owner: BOB, destination: ObjectDestination::Battlefield { controller: BOB }, program: compile_card(&vocab, "Hill Giant", "Creature — Giant", Some("{3}{R}"), Some(("4", "4")), "") },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+    );
+    g_fire.note_draft_number(ALICE, "Garbage Fire", 4);
+    g_fire = advance(
+        &g_fire,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_fire, 1).id(),
+            target: Some(TargetRef::Object(object(&g_fire, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g_fire = resolve_top(&g_fire);
+    assert_eq!(
+        object(&g_fire, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Garbage Fire (noted 4) must deal 4 lethal damage to Hill Giant"
+    );
+}
+
+#[test]
+fn wave_b84_paliano_vanguard_and_archdemon_draft_metadata() {
+    let vocab = test_vocab();
+    let vanguard = compile_card(
+        &vocab,
+        "Paliano Vanguard",
+        "Creature — Human Soldier",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Draft this card face up.\nAs you draft a creature card, you may reveal it, note its creature types, then turn this card face down.\nOther creatures you control of a type you noted for cards named Paliano Vanguard get +1/+1.",
+    );
+    let archdemon = compile_card(
+        &vocab,
+        "Archdemon of Paliano",
+        "Creature — Demon",
+        Some("{2}{B}{B}"),
+        Some(("5", "4")),
+        "Draft this card face up.\nAs long as this card is face up during the draft, you can't look at booster packs and must draft cards at random. After you draft three cards this way, turn this card face down.\nFlying",
+    );
+
+    let arch_meta = archdemon
+        .draft_metadata
+        .as_ref()
+        .expect("archdemon draft metadata");
+    assert!(arch_meta.draft_face_up);
+    assert!(
+        arch_meta
+            .rule_tags
+            .iter()
+            .any(|t| t == "cant_look_at_packs_must_draft_random")
+    );
+    assert!(arch_meta.rule_tags.iter().any(|t| t == "after_drafting_3"));
+
+    let soldier = compile_card(
+        &vocab,
+        "Elite Vanguard",
+        "Creature — Human Soldier",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vanguard,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: soldier.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: soldier,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: archdemon,
+            },
+        ],
+        &[],
+    );
+
+    let soldier_type = vocab.resolve_label("Soldier").expect("Soldier");
+    g.note_draft_creature_type(ALICE, "Paliano Vanguard", soldier_type);
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let vg_pt = eval.objects[&object(&g, 1).id()]
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    let ally_soldier_pt = eval.objects[&object(&g, 2).id()]
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    let ally_bear_pt = eval.objects[&object(&g, 3).id()]
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    let opp_soldier_pt = eval.objects[&object(&g, 4).id()]
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    let arch_obj = &eval.objects[&object(&g, 5).id()];
+
+    assert_eq!(
+        vg_pt.derived.power,
+        2.into(),
+        "Paliano Vanguard must not buff itself"
+    );
+    assert_eq!(
+        ally_soldier_pt.derived.power,
+        3.into(),
+        "Other controlled Soldier must get +1/+1"
+    );
+    assert_eq!(ally_soldier_pt.derived.toughness, 2.into());
+    assert_eq!(
+        ally_bear_pt.derived.power,
+        2.into(),
+        "Non-noted Bear must not be buffed"
+    );
+    assert_eq!(
+        opp_soldier_pt.derived.power,
+        2.into(),
+        "Opponent's Soldier must not be buffed"
+    );
+    assert!(
+        arch_obj
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying)
+    );
+}
+
+#[test]
+fn wave_b84_cogwork_tracker_must_attack_noted_player() {
+    let vocab = test_vocab();
+    const CAROL: SeatId = SeatId(2);
+    let tracker = compile_card(
+        &vocab,
+        "Cogwork Tracker",
+        "Artifact Creature — Dog Construct",
+        Some("{4}"),
+        Some(("4", "4")),
+        "Reveal this card as you draft it and note the player who passed it to you.\nThis creature attacks each combat if able.\nThis creature attacks a player you noted for cards named Cogwork Tracker each combat if able.",
+    );
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: tracker,
+    }];
+    for i in 0..4u64 {
+        for (seat_idx, &seat) in [ALICE, BOB, CAROL].iter().enumerate() {
+            cards.push(SeedCard {
+                card: CardId(100 + (seat_idx as u64) * 10 + i),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: Program::artifact(None, vec![]),
+            });
+        }
+    }
+    let mut g = GameState::initialize_scheduled(
+        GameId(8403),
+        context,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, CAROL],
+            CAROL,
+            cards,
+            vec![CardId(1)],
+            vec![],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::End,
+        },
+    )
+    .expect("start 3-player game")
+    .into_state();
+    g.note_draft_player(ALICE, "Cogwork Tracker", CAROL);
+
+    // Advance from Carol's End step into Alice's Turn 2 DeclareAttackers step (no summoning sickness).
+    for _ in 0..40 {
+        if matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            break;
+        }
+        g = pass(&g);
+    }
+    let pending = g
+        .pending_decision()
+        .expect("expected DeclareAttackers decision");
+    assert!(matches!(pending.frame(), RuleFrame::Combat(_)));
+
+    let tracker_id = object(&g, 1).id();
+    // Attacking BOB instead of noted player CAROL must be rejected.
+    let wrong_attack = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: tracker_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        wrong_attack.is_err(),
+        "Cogwork Tracker must reject attacking BOB when noted player CAROL can be attacked"
+    );
+
+    // Attacking noted player CAROL must succeed.
+    let right_attack = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: tracker_id,
+                    defender: CAROL,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        right_attack.is_ok(),
+        "Cogwork Tracker must allow attacking noted player CAROL"
+    );
+}
+
+#[test]
+fn wave_b84_cryptic_spires_circled_colors_mana_ability() {
+    let vocab = test_vocab();
+    let spires = compile_card(
+        &vocab,
+        "Cryptic Spires",
+        "Land",
+        None,
+        None,
+        "As you create your deck, circle two of the colors below.\nThis land enters tapped.\n{T}: Add one mana of either of the circled colors.",
+    );
+
+    // CR 605 check: must lower as a true mana ability, NOT a stack activated ability.
+    assert_eq!(
+        spires.mana.len(),
+        1,
+        "Cryptic Spires must have 1 CR 605 mana ability"
+    );
+    assert!(
+        spires.activated.is_empty(),
+        "Cryptic Spires must not route mana onto the stack"
+    );
+    let mana_id = spires.mana[0].id;
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: spires,
+        }],
+        &[],
+    );
+
+    let spires_id = object(&g, 1).id();
+
+    // Uncircled: tapping produces no mana.
+    let g_empty = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: spires_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+    assert_eq!(g_empty.execution().mana(ALICE, ManaType::Red), 0.into());
+    assert_eq!(g_empty.execution().mana(ALICE, ManaType::Blue), 0.into());
+
+    // Circle Blue and Red: activating prompts ManaColorChoice with {Blue, Red} and adds chosen color!
+    let mut circled = std::collections::BTreeSet::new();
+    circled.insert(ManaType::Blue);
+    circled.insert(ManaType::Red);
+    g.set_circled_colors(spires_id, circled.clone());
+
+    let g_pending = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: spires_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+    let frame = g_pending
+        .pending_decision()
+        .expect("expected ManaColorChoice");
+    match frame.frame() {
+        RuleFrame::ManaColor(choice) => {
+            assert_eq!(
+                choice.colors(),
+                &circled,
+                "Cryptic Spires must offer only its circled colors"
+            );
+        }
+        other => panic!("expected ManaColorChoice, got {other:?}"),
+    }
+    let g_done = reply(&g_pending, DecisionReply::ManaColor(ManaType::Red));
+    assert_eq!(g_done.execution().mana(ALICE, ManaType::Red), 1.into());
+    assert_eq!(g_done.execution().mana(ALICE, ManaType::Blue), 0.into());
+}
+
+#[test]
+fn wave_b84_roxi_distribute_art_stickers_and_ambassador_sticker_base_pt() {
+    let vocab = test_vocab();
+
+    // 1. Roxi, Publicist to the Stars: distribute up to two art stickers + dynamic power.
+    let roxi = compile_card(
+        &vocab,
+        "Roxi, Publicist to the Stars",
+        "Legendary Creature — Human Employee",
+        Some("{2}{G}{U}"),
+        Some(("*", "4")),
+        "Flying\nRoxi's power is equal to the number of permanents you control with an art sticker plus the number of cards in your graveyard with an art sticker.\nWhen Roxi enters, distribute up to two art stickers among one or two nonland permanents you own.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roxi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2), (ALICE, ManaType::Blue, 2)],
+    );
+
+    // Cast Roxi -> ETB trigger resolves with two up-to-1 prompts to distribute art stickers.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Blue, 2)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // resolve Roxi spell -> ETB on stack
+    g = resolve_top(&g); // resolve ETB -> prompt #1
+    let roxi_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Roxi ETB must prompt for first art sticker placement"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![roxi_id])),
+    );
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Roxi ETB must prompt for second art sticker placement"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bear_id])),
+    );
+
+    // Now both Roxi and Grizzly Bears have an art sticker -> Roxi's power must be 2 (2/4)!
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let roxi_pt = eval.objects[&roxi_id]
+        .power_toughness
+        .as_ref()
+        .expect("roxi pt");
+    assert_eq!(
+        roxi_pt.derived.power,
+        2.into(),
+        "Roxi's power must equal controlled permanents with art stickers (2)"
+    );
+    assert_eq!(roxi_pt.derived.toughness, 4.into());
+
+    // 2. Ambassador Blorpityblorpboop: at beginning of combat, may set base P/T to total P/T of all stickers on controlled permanents (indefinitely, CR 611.2a).
+    let ambassador = compile_card(
+        &vocab,
+        "Ambassador Blorpityblorpboop",
+        "Legendary Creature — Alien Advisor Guest",
+        Some("{3}{G}{U}"),
+        Some(("2", "2")),
+        "When Ambassador Blorpityblorpboop enters, you get {TK}{TK}{TK}, then you may put a sticker on a nonland permanent you own.\nAt the beginning of each combat, you may have Ambassador Blorpityblorpboop's base power become equal to the total power of all stickers on permanents you control and its base toughness become equal to those stickers' total toughness.",
+    );
+
+    let mut ga = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ambassador,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+        8,
+        Step::PrecombatMain,
+    );
+    let amb_id = object(&ga, 1).id();
+    let bear2_id = object(&ga, 2).id();
+    // Place a 4/2 P/T sticker on Ambassador and a 3/5 P/T sticker on Grizzly Bears -> total 7/7!
+    ga.put_pt_sticker(amb_id, 4, 2);
+    ga.put_pt_sticker(bear2_id, 3, 5);
+
+    // Advance into Beginning of Combat so Ambassador's trigger fires and resolves.
+    for _ in 0..30 {
+        if let Some(pending) = ga.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    ga = reply(
+                        &ga,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                    break;
+                }
+                RuleFrame::Combat(_) => break,
+                other => panic!("unexpected decision before Ambassador trigger: {other:?}"),
+            }
+        }
+        ga = pass(&ga);
+    }
+
+    let eval_amb = ga
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval amb");
+    let amb_pt = eval_amb.objects[&amb_id]
+        .power_toughness
+        .as_ref()
+        .expect("amb pt");
+    assert_eq!(
+        amb_pt.derived.power,
+        7.into(),
+        "Ambassador base power must equal total sticker power (4 + 3 = 7)"
+    );
+    assert_eq!(
+        amb_pt.derived.toughness,
+        7.into(),
+        "Ambassador base toughness must equal total sticker toughness (2 + 5 = 7)"
+    );
+
+    // Advance past cleanup into Bob's turn -> indefinite duration (CR 611.2a) must persist!
+    let start_turn = ga.turn().expect("turn").position().number;
+    for _ in 0..60 {
+        if ga.turn().expect("turn").position().number > start_turn {
+            break;
+        }
+        if let Some(pending) = ga.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    ga = reply(&ga, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    ga = reply(
+                        &ga,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                }
+                _ => break,
+            }
+        } else {
+            ga = pass(&ga);
+        }
+    }
+    assert!(
+        ga.turn().expect("turn").position().number > start_turn,
+        "expected to advance to next turn"
+    );
+    let eval_next = ga
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval next turn");
+    let amb_pt_next = eval_next.objects[&amb_id]
+        .power_toughness
+        .as_ref()
+        .expect("amb pt next");
+    assert_eq!(
+        amb_pt_next.derived.power,
+        7.into(),
+        "Ambassador base power must persist past end of turn (CR 611.2a)"
+    );
+    assert_eq!(
+        amb_pt_next.derived.toughness,
+        7.into(),
+        "Ambassador base toughness must persist past end of turn (CR 611.2a)"
     );
 }

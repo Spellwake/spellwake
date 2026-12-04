@@ -10547,6 +10547,12 @@ pub(crate) fn lower_filter_to_permanent_selector(
             | v2::FilterPredicate::OfChosenPlaneswalkerType => {
                 sel.matches_source_entry_type = true;
             }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CreatureType,
+                for_cards_named: Some(card_name),
+            } => {
+                sel.noted_draft_creature_types_for = Some(card_name.clone());
+            }
             v2::FilterPredicate::OfChosenName => {
                 if sel.name != NameFilter::Any && sel.name != NameFilter::MatchesSourceChosenName {
                     return Err(LoweringError::Unsupported(
@@ -11911,6 +11917,9 @@ fn lower_dynamic_stat_bound(
     let cmp = lower_compare_op(op);
     let value = match val {
         v2::ValueExpr::Devotion(mask) => DynamicBoundValue::Devotion(lower_color_mask(*mask)),
+        v2::ValueExpr::HighestNotedNumberForCardsNamed(_) => {
+            DynamicBoundValue::HighestNotedDraftNumber
+        }
         v2::ValueExpr::DomainCount(v2::PlayerRef::You) => DynamicBoundValue::ControllerDomain,
         v2::ValueExpr::PlayerStat {
             player: v2::PlayerRef::ThatPlayer,

@@ -123,6 +123,10 @@ pub enum ObjectStatKind {
     ExcessDamageDealtThisResolution,
     /// Number of times modes were chosen when casting this modal spell (CR 700.2).
     ModesChosen,
+    /// Sum of power (`toughness == false`) or toughness (`toughness == true`) across all P/T stickers on this object (CR 123.5).
+    StickerStatTotal {
+        toughness: bool,
+    },
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -3362,6 +3366,7 @@ impl ValueExpr {
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
                     | ObjectStatKind::ModesChosen
+                    | ObjectStatKind::StickerStatTotal { .. }
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution => {

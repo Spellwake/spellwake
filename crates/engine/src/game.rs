@@ -1254,6 +1254,48 @@ impl GameState {
     ) {
         self.execution.put_ability_sticker_row(object, row);
     }
+
+    /// Place a power/toughness sticker directly onto `object` (CR 123.5).
+    pub fn put_pt_sticker(&mut self, object: ObjectId, power: i64, toughness: i64) {
+        self.execution.put_pt_sticker(object, power, toughness);
+    }
+
+    /// Record a pre-game/draft noted number for `seat` and `card_name` (Conspiracy draft-matters).
+    pub fn note_draft_number(&mut self, seat: SeatId, card_name: impl Into<String>, number: u32) {
+        self.execution
+            .note_draft_number(seat, card_name.into(), number);
+    }
+
+    /// Record a pre-game/draft noted creature type for `seat` and `card_name` (e.g. Paliano Vanguard).
+    pub fn note_draft_creature_type(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) {
+        self.execution
+            .note_draft_creature_type(seat, card_name.into(), creature_type);
+    }
+
+    /// Record a pre-game/draft noted player for `seat` and `card_name` (e.g. Cogwork Tracker).
+    pub fn note_draft_player(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        noted_seat: SeatId,
+    ) {
+        self.execution
+            .note_draft_player(seat, card_name.into(), noted_seat);
+    }
+
+    /// Set the circled deckbuilding colors for `object` (e.g. Cryptic Spires).
+    pub fn set_circled_colors(
+        &mut self,
+        object: ObjectId,
+        colors: BTreeSet<crate::mana::ManaType>,
+    ) {
+        self.execution.set_circled_colors(object, colors);
+    }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()
     }

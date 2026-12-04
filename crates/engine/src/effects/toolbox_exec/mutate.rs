@@ -2243,6 +2243,21 @@ impl EffectWindow {
                                 .or_default()
                                 .push(name.clone());
                         }
+                        if *kind == crate::toolbox::StickerKind::Art {
+                            *self.characteristics.art_stickers.entry(id).or_insert(0) += 1;
+                        }
+                        if *kind == crate::toolbox::StickerKind::PowerToughness
+                            && let Some(pt) = sheet_card
+                                .and_then(|cid| self.programs.get(&cid))
+                                .and_then(|prog| prog.sticker_sheet.as_deref())
+                                .and_then(|sheet| sheet.pt_rows.first())
+                        {
+                            self.characteristics
+                                .pt_stickers
+                                .entry(id)
+                                .or_default()
+                                .push((i64::from(pt.power), i64::from(pt.toughness)));
+                        }
                         if matches!(
                             kind,
                             crate::toolbox::StickerKind::Ability | crate::toolbox::StickerKind::Any

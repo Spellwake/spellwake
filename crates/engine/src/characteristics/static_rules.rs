@@ -2048,6 +2048,8 @@ pub enum MustAttackPlayerTarget {
     OpponentWithMostLife,
     /// The controller of the permanent the rule's source is attached to (Public Enemy).
     AttachedController,
+    /// A player noted during draft by the attacker's controller for cards with the source's name (e.g. Cogwork Tracker).
+    NotedDraftPlayer,
 }
 
 impl StaticContinuousAbility {

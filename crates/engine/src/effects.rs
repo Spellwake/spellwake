@@ -1462,6 +1462,7 @@ pub struct EffectWindow {
     timed_skip_steps: Vec<TimedSkipStep>,
     phased_out_until_source_leaves: BTreeMap<ObjectId, Vec<(ObjectId, bool)>>,
     entry_color_choices: BTreeMap<ObjectId, ManaType>,
+    circled_colors: BTreeMap<ObjectId, BTreeSet<ManaType>>,
     entry_creature_type_choices:
         BTreeMap<ObjectId, spellwake_contracts::creature_types::CreatureTypeId>,
     entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
@@ -2965,6 +2966,7 @@ impl EffectWindow {
             timed_skip_steps: Vec::new(),
             phased_out_until_source_leaves: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
+            circled_colors: BTreeMap::new(),
             entry_creature_type_choices: BTreeMap::new(),
             entry_choices: BTreeMap::new(),
             pending_attach_choices: std::collections::VecDeque::new(),
@@ -15928,6 +15930,17 @@ impl EffectWindow {
                 DynamicBoundValue::CandidateColorManaSymbols(colors) => self
                     .copiable_program(id)
                     .map(|prog| RulesInteger::from_usize(program_color_mana_symbols(prog, colors))),
+                DynamicBoundValue::HighestNotedDraftNumber => {
+                    let source_name = ability_source
+                        .and_then(|src| evaluated.get(src))
+                        .and_then(|src| src.current_names.iter().next())
+                        .map(|n| n.as_str());
+                    let val = source_name.map_or(0, |name| {
+                        self.characteristics
+                            .highest_noted_draft_number(controller, name)
+                    });
+                    Some(RulesInteger::from(i64::from(val)))
+                }
             };
             if !cand_val
                 .zip(rhs_val)
@@ -16298,6 +16311,7 @@ impl EffectWindow {
             )
             | ManaOutput::SpecialColor(
                 SpecialColorYield::CommanderColorIdentity
+                | SpecialColorYield::CircledColors
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ColorsAmong(_)
                 | SpecialColorYield::ExiledWithSource

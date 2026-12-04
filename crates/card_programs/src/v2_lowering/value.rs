@@ -613,6 +613,7 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
                     | ObjectStatKind::ModesChosen
+                    | ObjectStatKind::StickerStatTotal { .. }
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -2225,9 +2226,37 @@ pub(crate) fn lower_value_expr(
                 },
             )))
         }
-        v2::ValueExpr::StickerStatTotal { .. }
-        | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
-        | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
+        v2::ValueExpr::HighestNotedNumberForCardsNamed(card_name) => {
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                    )),
+                    name: format!("draft_noted_max:{card_name}"),
+                },
+            )))
+        }
+        v2::ValueExpr::StickerStatTotal { filter, stat } => {
+            let ef = super::filter::lower_object_filter(filter, ctx)?;
+            let toughness = match stat {
+                ast::StatKind::Power => false,
+                ast::StatKind::Toughness => true,
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    ef,
+                )),
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    stat: ObjectStatKind::StickerStatTotal { toughness },
+                    op: StatAggregate::Sum,
+                },
+            })
+        }
+        v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)

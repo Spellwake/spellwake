@@ -2236,6 +2236,25 @@ pub(super) fn select_affected(
                     || state
                         .and_then(|s| s.entry_land_types.get(&source))
                         .is_some_and(|lt| object.current_land_subtypes.contains(lt)))
+                && selector
+                    .noted_draft_creature_types_for
+                    .as_ref()
+                    .is_none_or(|card_name| {
+                        let Some(src_ctrl) = objects.get(&source).and_then(|src| src.controller)
+                        else {
+                            return false;
+                        };
+                        state
+                            .and_then(|s| {
+                                s.noted_draft_creature_types
+                                    .get(&(src_ctrl, card_name.clone()))
+                            })
+                            .is_some_and(|noted| {
+                                noted
+                                    .iter()
+                                    .any(|ct| object.current_creature_subtypes.contains(ct))
+                            })
+                    })
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,
@@ -2952,6 +2971,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
                             | crate::program::ObjectStatKind::ModesChosen
+                            | crate::program::ObjectStatKind::StickerStatTotal { .. }
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -2985,6 +3005,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
                             | crate::program::ObjectStatKind::ModesChosen
+                            | crate::program::ObjectStatKind::StickerStatTotal { .. }
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {

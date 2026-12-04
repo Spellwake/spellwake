@@ -563,6 +563,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
     pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
     pub(crate) ability_stickers: BTreeMap<ObjectId, Vec<crate::program::StickerAbilityRow>>,
+    pub(crate) pt_stickers: BTreeMap<ObjectId, Vec<(i64, i64)>>,
+    pub(crate) art_stickers: BTreeMap<ObjectId, u16>,
+    pub(crate) noted_draft_numbers: BTreeMap<(SeatId, String), u32>,
+    pub(crate) noted_draft_creature_types:
+        BTreeMap<(SeatId, String), BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>>,
+    pub(crate) noted_draft_players: BTreeMap<(SeatId, String), BTreeSet<SeatId>>,
     pub(crate) indestructible_counters: BTreeMap<ObjectId, RulesInteger>,
     indestructible_grants: BTreeMap<ObjectId, ContinuousEffectId>,
     keyword_counter_grants: BTreeMap<(ObjectId, crate::effects::CounterKind), ContinuousEffectId>,
@@ -873,6 +879,11 @@ impl Default for CharacteristicState {
             entry_player_choices: BTreeMap::new(),
             name_stickers: BTreeMap::new(),
             ability_stickers: BTreeMap::new(),
+            pt_stickers: BTreeMap::new(),
+            art_stickers: BTreeMap::new(),
+            noted_draft_numbers: BTreeMap::new(),
+            noted_draft_creature_types: BTreeMap::new(),
+            noted_draft_players: BTreeMap::new(),
             indestructible_counters: BTreeMap::new(),
             indestructible_grants: BTreeMap::new(),
             keyword_counter_grants: BTreeMap::new(),
@@ -2788,6 +2799,46 @@ impl CharacteristicState {
     }
 
     #[must_use]
+    pub(crate) fn has_sticker_kind(
+        &self,
+        object: ObjectId,
+        kind: crate::program::StickerKindFilter,
+    ) -> bool {
+        let has_name = self
+            .name_stickers
+            .get(&object)
+            .is_some_and(|v| !v.is_empty());
+        let has_art = self.art_stickers.get(&object).copied().unwrap_or(0) > 0;
+        let has_ability = self
+            .ability_stickers
+            .get(&object)
+            .is_some_and(|v| !v.is_empty());
+        let has_pt = self.pt_stickers.get(&object).is_some_and(|v| !v.is_empty());
+        match kind {
+            crate::program::StickerKindFilter::Any => has_name || has_art || has_ability || has_pt,
+            crate::program::StickerKindFilter::Name => has_name,
+            crate::program::StickerKindFilter::Art => has_art,
+            crate::program::StickerKindFilter::Ability => has_ability,
+            crate::program::StickerKindFilter::PowerToughness => has_pt,
+        }
+    }
+
+    pub(crate) fn sticker_pt_total(&self, object: ObjectId, toughness: bool) -> i64 {
+        self.pt_stickers.get(&object).map_or(0, |entries| {
+            entries
+                .iter()
+                .map(|&(power, tough)| if toughness { tough } else { power })
+                .sum()
+        })
+    }
+
+    pub(crate) fn highest_noted_draft_number(&self, seat: SeatId, card_name: &str) -> u32 {
+        self.noted_draft_numbers
+            .get(&(seat, card_name.to_owned()))
+            .copied()
+            .unwrap_or(0)
+    }
+
     pub(crate) fn regenerated_this_turn(&self, object: ObjectId) -> u16 {
         self.regenerated_this_turn
             .get(&object)

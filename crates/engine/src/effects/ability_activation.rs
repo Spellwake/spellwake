@@ -1830,8 +1830,19 @@ impl EffectWindow {
                     other => other,
                 };
             }
+            let source_ctx = TargetSourceContext {
+                id: Some(source),
+                names: evaluated.get(source).map(|o| &o.current_names),
+                related_player: None,
+            };
             let legal_target = if bound_target == selected.body.target {
-                self.legal_body_target_in(&selected.body, target, actor, &evaluated)
+                self.legal_body_target_in_with_source(
+                    &selected.body,
+                    target,
+                    actor,
+                    source_ctx,
+                    &evaluated,
+                )
             } else {
                 self.legal_target_kind_in(&bound_target, target, actor, &evaluated)
             };

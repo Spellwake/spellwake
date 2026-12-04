@@ -1620,6 +1620,8 @@ pub enum DynamicBoundValue {
     TriggerSubjectStat(FilterStatKind),
     /// Number of colored mana symbols matching `colors` in the candidate object's mana cost.
     CandidateColorManaSymbols(ColorMask),
+    /// Highest pre-game/draft number noted by the resolving controller for cards with the source's name (e.g. Custodi Peacekeeper).
+    HighestNotedDraftNumber,
 }
 
 impl DynamicBoundValue {

@@ -334,6 +334,11 @@ impl EffectWindow {
                 SpecialColorYield::CommanderColorIdentity => {
                     self.commander_mana_colors(controller)?
                 }
+                SpecialColorYield::CircledColors => self
+                    .circled_colors
+                    .get(&source)
+                    .cloned()
+                    .unwrap_or_default(),
                 SpecialColorYield::EntryChosenColor { fixed } => fixed
                     .iter()
                     .copied()
