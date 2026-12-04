@@ -25,7 +25,11 @@ import {
   type IconComponent,
 } from "@spellwake/ui/icons";
 import { LoadingShape, LoadingState, SplitStageBackdrop } from "@spellwake/ui";
-import { paintCosmeticSleeve2D } from "@spellwake/game-scene";
+import {
+  paintCosmeticDice2D,
+  paintCosmeticSleeve2D,
+  resolveDice3DSpec,
+} from "@spellwake/game-scene";
 import {
   paintPlaymatCanvas,
   resolvePlaymat,
@@ -47,6 +51,7 @@ import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { useActivePlaymat } from "../../cosmetics/use-active-playmat";
 import { useWearSeeds, type WearTarget } from "../../cosmetics/wear-effects";
 import { motionLanguage as m } from "../../lib/motion";
+import { CosmeticDice3D } from "./CosmeticDice3D";
 import { CosmeticEffect3D } from "./CosmeticEffect3D";
 import { CosmeticSleeve3D } from "./CosmeticSleeve3D";
 import * as s from "./cosmetics.css";
@@ -374,9 +379,59 @@ function Sleeve3DLookCanvas({
   );
 }
 
+const DICE_TILE_CACHE = new Map<string, string>();
+
+function Dice3DLookCanvas({
+  diceId,
+}: {
+  diceId: string;
+}): ReactElement {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const spec = resolveDice3DSpec(diceId);
+  const width = 180;
+  const height = 180;
+  const cacheKey = `${diceId}:${width}x${height}`;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || !spec) return;
+
+    const cached = DICE_TILE_CACHE.get(cacheKey);
+    if (cached) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = cached;
+      return;
+    }
+
+    paintCosmeticDice2D(ctx, width, height, spec);
+    try {
+      DICE_TILE_CACHE.set(cacheKey, canvas.toDataURL("image/png"));
+    } catch {
+      // Skip cache if canvas export is unavailable in headless environments.
+    }
+  }, [spec, cacheKey]);
+
+  return (
+    <span className={s.sleeveTileFrame} aria-hidden="true">
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        className={s.sleeveTileCanvas}
+      />
+    </span>
+  );
+}
+
 const paintOf = (item: CosmeticItem): string | null =>
   !item.look ||
   "sleeve3d" in item.look ||
+  "dice3d" in item.look ||
   "wear" in item.look ||
   "playmat" in item.look ||
   "playmatEffect" in item.look
@@ -416,6 +471,15 @@ export function ItemLook({
     }
     if (spec) {
       return <Sleeve3DLookCanvas sleeveId={spec.id} />;
+    }
+  }
+  if (item?.look && "dice3d" in item.look) {
+    const spec = resolveDice3DSpec(item.look.dice3d.id);
+    if (spec && size === "preview") {
+      return <CosmeticDice3D spec={spec} autoRotate height={340} transparent />;
+    }
+    if (spec) {
+      return <Dice3DLookCanvas diceId={spec.id} />;
     }
   }
   if (item?.look && "wear" in item.look) {
@@ -503,6 +567,7 @@ export function ItemPreview({
   if (
     item?.look &&
     ("sleeve3d" in item.look ||
+      "dice3d" in item.look ||
       "wear" in item.look ||
       "playmat" in item.look ||
       "playmatEffect" in item.look)

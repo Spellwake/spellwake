@@ -129,3 +129,22 @@ export {
   type Sleeve3DCameraPreset,
   type Sleeve3DFinishKind,
 } from "./cosmetic-sleeve-3d";
+
+export {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  buildDice3DAssembly,
+  createBeveledD20Geometry,
+  createBeveledD6Geometry,
+  createDoubleSidedCoinGeometry,
+  mountCosmeticDice3D,
+  paintCosmeticDice2D,
+  resolveDice3DSpec,
+  type BuildDice3DAssemblyOptions,
+  type BuiltDice3DAssembly,
+  type CosmeticDice3DHandle,
+  type CosmeticDice3DSpec,
+  type Dice3DArchetype,
+  type Dice3DCategory,
+  type Dice3DEmblemKind,
+  type MountCosmeticDice3DOptions,
+} from "./cosmetic-dice-3d";

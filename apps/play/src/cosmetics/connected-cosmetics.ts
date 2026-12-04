@@ -6,6 +6,7 @@ import type {
   AppearanceSelection,
   CosmeticSummary,
 } from "@spellwake/application-contracts";
+import { resolveDice3DSpec } from "@spellwake/game-scene";
 import { resolvePlaymat } from "spellwake-renderer-benchmark/playmats";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
@@ -118,6 +119,19 @@ function ownedAppearances(items: readonly CosmeticSummary[]): CosmeticItem[] {
             name: sleeveSpec.name,
             kind,
             look: { sleeve3d: { id: sleeveSpec.id } },
+          };
+        }
+      }
+      if (kind === "dice") {
+        const diceSpec = resolveDice3DSpec(id);
+        if (diceSpec) {
+          return {
+            id,
+            name: diceSpec.name,
+            kind,
+            subtitle: diceSpec.subtitle,
+            badge: diceSpec.badge,
+            look: { dice3d: { id: diceSpec.id } },
           };
         }
       }
@@ -582,6 +596,10 @@ export function useConnectedCosmetics(): CosmeticsSource {
           kind === "sleeve" || kind === "back"
             ? (resolveSleeve3DSpec(id) ?? resolveSleeve3DSpec(rich?.assetRef))
             : null;
+        const diceSpec =
+          kind === "dice"
+            ? (resolveDice3DSpec(id) ?? resolveDice3DSpec(rich?.assetRef))
+            : null;
         const wear = resolveWearEffect(id) ?? resolveWearEffect(rich?.assetRef);
         const playmat =
           kind === "playmat"
@@ -596,23 +614,29 @@ export function useConnectedCosmetics(): CosmeticsSource {
           name:
             back?.name ??
             sleeveSpec?.name ??
+            diceSpec?.name ??
             playmat?.name ??
             playmatEffect?.name ??
             (rich?.name || name),
           kind,
+          ...(diceSpec
+            ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
+            : {}),
           look:
             back?.look ??
             (sleeveSpec
               ? { sleeve3d: { id: sleeveSpec.id } }
-              : wear
-                ? { wear: { target: wear.target, tier: wear.tier } }
-                : playmat
-                  ? { playmat: { id: playmat.slug } }
-                  : playmatEffect
-                    ? { playmatEffect: { id: playmatEffect.id } }
-                    : rich?.previewUrl
-                      ? { imageUrl: rich.previewUrl }
-                      : null),
+              : diceSpec
+                ? { dice3d: { id: diceSpec.id } }
+                : wear
+                  ? { wear: { target: wear.target, tier: wear.tier } }
+                  : playmat
+                    ? { playmat: { id: playmat.slug } }
+                    : playmatEffect
+                      ? { playmatEffect: { id: playmatEffect.id } }
+                      : rich?.previewUrl
+                        ? { imageUrl: rich.previewUrl }
+                        : null),
           isOwned: rich ? rich.owned : isOwned,
           isSold: rich
             ? rich.priceCents !== null && rich.priceCents > 0
@@ -627,6 +651,10 @@ export function useConnectedCosmetics(): CosmeticsSource {
       const sleeveSpec =
         rich.kind === "sleeve" || rich.kind === "back"
           ? (resolveSleeve3DSpec(rich.id) ?? resolveSleeve3DSpec(rich.assetRef))
+          : null;
+      const diceSpec =
+        rich.kind === "dice"
+          ? (resolveDice3DSpec(rich.id) ?? resolveDice3DSpec(rich.assetRef))
           : null;
       const wear =
         resolveWearEffect(rich.id) ?? resolveWearEffect(rich.assetRef);
@@ -643,21 +671,27 @@ export function useConnectedCosmetics(): CosmeticsSource {
         id: rich.id,
         name:
           sleeveSpec?.name ??
+          diceSpec?.name ??
           playmat?.name ??
           playmatEffect?.name ??
           rich.name,
         kind: rich.kind,
+        ...(diceSpec
+          ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
+          : {}),
         look: sleeveSpec
           ? { sleeve3d: { id: sleeveSpec.id } }
-          : wear
-            ? { wear: { target: wear.target, tier: wear.tier } }
-            : playmat
-              ? { playmat: { id: playmat.slug } }
-              : playmatEffect
-                ? { playmatEffect: { id: playmatEffect.id } }
-                : rich.previewUrl
-                  ? { imageUrl: rich.previewUrl }
-                  : null,
+          : diceSpec
+            ? { dice3d: { id: diceSpec.id } }
+            : wear
+              ? { wear: { target: wear.target, tier: wear.tier } }
+              : playmat
+                ? { playmat: { id: playmat.slug } }
+                : playmatEffect
+                  ? { playmatEffect: { id: playmatEffect.id } }
+                  : rich.previewUrl
+                    ? { imageUrl: rich.previewUrl }
+                    : null,
         isOwned: rich.owned,
         isSold: rich.priceCents !== null && rich.priceCents > 0,
         price: formatUsdCents(rich.priceCents),

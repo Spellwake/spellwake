@@ -17,6 +17,14 @@ export function useActivePlaymat(): string | null {
 }
 
 /**
+ * Read the viewer's equipped 3D dice cosmetic ID (defaults to Classic Charcoal / starter die).
+ */
+export function useActiveDiceId(): string | null {
+  const account = useAccountSummary();
+  return account.data?.defaults.diceId ?? null;
+}
+
+/**
  * Read the viewer's active Playmat Effect and persisted pattern seed for the 3D tabletop.
  * Defaults cleanly to Clean (zero overhead / bypassed).
  */
