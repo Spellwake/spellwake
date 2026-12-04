@@ -1330,6 +1330,8 @@ impl EffectWindow {
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
+                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
+                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                 | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
@@ -1531,6 +1533,8 @@ impl EffectWindow {
                         crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
+                        | crate::characteristics::StaticReplacementAction::PlaneswalkLookReorder { .. }
+                        | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. } => {}
                     }
                 }

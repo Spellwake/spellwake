@@ -1921,7 +1921,71 @@ impl EffectWindow {
                 }
             }
             PlayerMutation::Designation(PlayerDesignationOp::Planeswalk) => {
-                self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+                let actor_seat = seats.first().copied().unwrap_or(entry.controller());
+                if self.planechase.is_some() {
+                    let before = self.rules_snapshot(None)?;
+                    let replacements = self.find_planeswalk_look_reorder_replacements(
+                        &before.view().evaluated,
+                        actor_seat,
+                    );
+                    if let Some(&(_src_id, look, bottom)) = replacements.first()
+                        && look >= 2
+                        && bottom >= 1
+                    {
+                        let deck_len = self
+                            .planechase
+                            .as_ref()
+                            .map_or(0, |pc| pc.planar_deck().len());
+                        if deck_len >= 2 {
+                            let look_n = usize::from(look).min(deck_len);
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            let Some(choice) = chosen else {
+                                let labels: Vec<String> = self
+                                    .planechase
+                                    .as_ref()
+                                    .map(|pc| {
+                                        pc.planar_deck()
+                                            .iter()
+                                            .take(look_n)
+                                            .map(|card| format!("Put {} on bottom", card.name))
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    actor_seat,
+                                    labels,
+                                )?));
+                            };
+                            if let Some(pc) = self.planechase.as_mut() {
+                                let _ = pc.reorder_top_put_bottom(look_n, usize::from(choice));
+                            }
+                        }
+                    }
+                    let events = self
+                        .planechase
+                        .as_mut()
+                        .and_then(|pc| pc.planeswalk(actor_seat).ok())
+                        .unwrap_or_default();
+                    self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+                    if !events.is_empty() {
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| Ok(events.clone()),
+                        )?;
+                    }
+                } else {
+                    self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+                }
             }
             PlayerMutation::Designation(PlayerDesignationOp::ChaosEnsues) => {
                 self.chaos_count = self.chaos_count.saturating_add(1);
@@ -1932,6 +1996,41 @@ impl EffectWindow {
                         continue;
                     }
                     let before = self.rules_snapshot(None)?;
+                    // Resume from a suspended PlaneswalkLookReorder replacement prompt.
+                    if let Some(choice) = self
+                        .resolution_cursor_mut()
+                        .and_then(|c| c.chosen_option_index.take())
+                    {
+                        let look_n = self
+                            .find_planeswalk_look_reorder_replacements(
+                                &before.view().evaluated,
+                                seat,
+                            )
+                            .first()
+                            .map_or(2, |&(_, look, _)| usize::from(look));
+                        if let Some(pc) = self.planechase.as_mut() {
+                            let _ = pc.reorder_top_put_bottom(look_n, usize::from(choice));
+                        }
+                        let events = self
+                            .planechase
+                            .as_mut()
+                            .and_then(|pc| pc.planeswalk(seat).ok())
+                            .unwrap_or_default();
+                        self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+                        if !events.is_empty() {
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| Ok(events.clone()),
+                            )?;
+                        }
+                        continue;
+                    }
                     let (ignore_lowest, ignore_highest, ignore_chosen) =
                         self.count_roll_dice_replacements(&before.view().evaluated, seat, true);
                     let extra_rolls = ignore_lowest + ignore_highest + ignore_chosen;
@@ -1973,6 +2072,46 @@ impl EffectWindow {
                                 }
                             } else if rank(cand) > rank(chosen_entropy) {
                                 chosen_entropy = cand;
+                            }
+                        }
+                    }
+                    if crate::variants::PlanarDieOutcome::from_entropy(chosen_entropy)
+                        == crate::variants::PlanarDieOutcome::Planeswalk
+                    {
+                        let replacements = self.find_planeswalk_look_reorder_replacements(
+                            &before.view().evaluated,
+                            seat,
+                        );
+                        if let Some(&(_src_id, look, bottom)) = replacements.first()
+                            && look >= 2
+                            && bottom >= 1
+                        {
+                            let deck_len = self
+                                .planechase
+                                .as_ref()
+                                .map_or(0, |pc| pc.planar_deck().len());
+                            if deck_len >= 2 {
+                                let look_n = usize::from(look).min(deck_len);
+                                if let Some(pc) = self.planechase.as_mut() {
+                                    pc.record_planar_die_roll();
+                                }
+                                let labels: Vec<String> = self
+                                    .planechase
+                                    .as_ref()
+                                    .map(|pc| {
+                                        pc.planar_deck()
+                                            .iter()
+                                            .take(look_n)
+                                            .map(|card| format!("Put {} on bottom", card.name))
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    seat,
+                                    labels,
+                                )?));
                             }
                         }
                     }

@@ -233,7 +233,7 @@ impl EffectWindow {
         )
     }
 
-    fn option_frame(
+    pub(in crate::effects) fn option_frame(
         &self,
         entry_id: StackEntryId,
         index: usize,
@@ -3381,6 +3381,109 @@ impl EffectWindow {
                                         if let Some(cur) = self.resolution_cursor_mut() {
                                             cur.results.die_roll_mod_done.push((src_id, die_idx));
                                         }
+                                    }
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                        }
+                        // CR 706.6 / 613.4b: Offer optional after-die-roll base-stat exchanges
+                        // (e.g. Vedalken Squirrel-Whacker) before finalizing results or emitting
+                        // DieRolled triggers.
+                        if !cursor_snap.results.last_die_rolls.is_empty() {
+                            let evaluated = self.evaluated_characteristics()?;
+                            let exchanges = self.collect_die_roll_base_stat_exchanges(
+                                &evaluated,
+                                roller,
+                                sides.get(),
+                            );
+                            let mut next_exchange = None;
+                            for src_id in exchanges {
+                                if cursor_snap
+                                    .results
+                                    .die_roll_mod_done
+                                    .contains(&(src_id, usize::MAX))
+                                {
+                                    continue;
+                                }
+                                if let Some(src_obj) = evaluated.objects.get(&src_id)
+                                    && src_obj.zone == ObjectZone::Battlefield
+                                    && let Some(pt) = src_obj.power_toughness.as_ref()
+                                {
+                                    next_exchange = Some((
+                                        src_id,
+                                        pt.base.power.clone(),
+                                        pt.base.toughness.clone(),
+                                    ));
+                                    break;
+                                }
+                            }
+                            if let Some((src_id, base_power, base_toughness)) = next_exchange {
+                                let chosen = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.chosen_option_index.take());
+                                let Some(choice) = chosen else {
+                                    let mut labels = vec!["Keep rolled results".to_owned()];
+                                    for (die_idx, &die_val) in
+                                        cursor_snap.results.last_die_rolls.iter().enumerate()
+                                    {
+                                        labels.push(format!(
+                                            "Exchange die #{} ({die_val}) with base power ({})",
+                                            die_idx + 1,
+                                            base_power.to_usize().unwrap_or(0)
+                                        ));
+                                        labels.push(format!(
+                                            "Exchange die #{} ({die_val}) with base toughness ({})",
+                                            die_idx + 1,
+                                            base_toughness.to_usize().unwrap_or(0)
+                                        ));
+                                    }
+                                    return Ok(StepOutcome::Pending(self.option_frame(
+                                        entry.id(),
+                                        index,
+                                        roller,
+                                        labels,
+                                    )?));
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.die_roll_mod_done.push((src_id, usize::MAX));
+                                }
+                                if choice > 0 {
+                                    let slot = usize::from(choice - 1);
+                                    let die_idx = slot / 2;
+                                    let is_power = slot % 2 == 0;
+                                    if let Some(&old_die) =
+                                        cursor_snap.results.last_die_rolls.get(die_idx)
+                                    {
+                                        let old_base = if is_power {
+                                            &base_power
+                                        } else {
+                                            &base_toughness
+                                        };
+                                        let new_die = old_base
+                                            .to_usize()
+                                            .map_or(0, |v| u16::try_from(v).unwrap_or(u16::MAX));
+                                        if let Some(cur) = self.resolution_cursor_mut()
+                                            && let Some(slot_mut) =
+                                                cur.results.last_die_rolls.get_mut(die_idx)
+                                        {
+                                            *slot_mut = new_die;
+                                        }
+                                        let new_stat = RulesInteger::from(i64::from(old_die));
+                                        let part = if is_power {
+                                            crate::characteristics::ResolvedPart::SetPower(new_stat)
+                                        } else {
+                                            crate::characteristics::ResolvedPart::SetToughness(
+                                                new_stat,
+                                            )
+                                        };
+                                        self.modify_objects_for_duration(
+                                            entry,
+                                            index,
+                                            [src_id].into(),
+                                            crate::characteristics::ResolvedParts(vec![part]),
+                                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                            ctx.append,
+                                        )?;
                                     }
                                 }
                                 return Ok(StepOutcome::Continue);

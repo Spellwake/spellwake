@@ -1870,6 +1870,8 @@ impl EffectWindow {
             | StaticReplacementAction::RollExtraDieIgnoreLowest
             | StaticReplacementAction::RollExtraDieIgnoreHighest
             | StaticReplacementAction::RollExtraDieIgnoreChosen
+            | StaticReplacementAction::PlaneswalkLookReorder { .. }
+            | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
             | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
             | StaticReplacementAction::EnterThenSacrificeExcess { .. }
@@ -2073,6 +2075,8 @@ impl EffectWindow {
                 StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
                 | StaticReplacementAction::RollExtraDieIgnoreChosen
+                | StaticReplacementAction::PlaneswalkLookReorder { .. }
+                | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::EnterThenSacrificeExcess { .. }
@@ -2289,6 +2293,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
                 | StaticReplacementAction::RollExtraDieIgnoreChosen
+                | StaticReplacementAction::PlaneswalkLookReorder { .. }
+                | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::EnterThenSacrificeExcess { .. }
@@ -2420,6 +2426,7 @@ impl EffectWindow {
                         ReplaceableEvent::RollDice {
                             player,
                             planar: rule_planar,
+                            ..
                         },
                     condition,
                     action,
@@ -2495,6 +2502,7 @@ impl EffectWindow {
                     ReplaceableEvent::RollDice {
                         player,
                         planar: rule_planar,
+                        ..
                     },
                 condition,
                 action,
@@ -2966,6 +2974,7 @@ impl EffectWindow {
                         ReplaceableEvent::RollDice {
                             player,
                             planar: false,
+                            ..
                         },
                     condition,
                     action:
@@ -3006,6 +3015,130 @@ impl EffectWindow {
                     continue;
                 }
                 out.push((perm.object, cost.clone(), *delta, *once_each_turn, *reroll));
+            }
+        }
+        out
+    }
+
+    /// Collect active battlefield `RollDice` + `ExchangeDieResultWithSourceBaseStat`
+    /// replacement sources applying to `roller` for a regular die with `roll_sides` sides
+    /// (CR 706.6 / 613.4b, e.g. Vedalken Squirrel-Whacker).
+    pub(super) fn collect_die_roll_base_stat_exchanges(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        roller: SeatId,
+        roll_sides: u16,
+    ) -> Vec<ObjectId> {
+        let mut out = Vec::new();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                let StaticContinuousAbility::EventReplacement {
+                    event:
+                        ReplaceableEvent::RollDice {
+                            player,
+                            planar: false,
+                            sides,
+                        },
+                    condition,
+                    action: StaticReplacementAction::ExchangeDieResultWithSourceBaseStat,
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                if sides.is_some_and(|req| u16::from(req) != roll_sides) {
+                    continue;
+                }
+                let player_ok = match player {
+                    AffectedPlayers::One(ResolvingPlayer::Controller) => roller == ctrl,
+                    AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                        roller != ctrl
+                    }
+                    AffectedPlayers::EachPlayer
+                    | AffectedPlayers::One(_)
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_) => true,
+                    AffectedPlayers::BoundSlot(_) => false,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        Some(perm.object),
+                        ctrl,
+                        Some(roller),
+                    )
+                {
+                    continue;
+                }
+                out.push(perm.object);
+            }
+        }
+        out
+    }
+
+    /// Collect active battlefield `Planeswalk` + `PlaneswalkLookReorder` replacement effects
+    /// applying to `actor` (CR 901.9 / 614.1a, e.g. Susan Foreman).
+    pub(super) fn find_planeswalk_look_reorder_replacements(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+    ) -> Vec<(ObjectId, u8, u8)> {
+        let mut out = Vec::new();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                let StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::Planeswalk { player },
+                    condition,
+                    action: StaticReplacementAction::PlaneswalkLookReorder { look, bottom },
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                let player_ok = match player {
+                    AffectedPlayers::One(ResolvingPlayer::Controller) => actor == ctrl,
+                    AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                        actor != ctrl
+                    }
+                    AffectedPlayers::EachPlayer
+                    | AffectedPlayers::One(_)
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_) => true,
+                    AffectedPlayers::BoundSlot(_) => false,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        Some(perm.object),
+                        ctrl,
+                        Some(actor),
+                    )
+                {
+                    continue;
+                }
+                out.push((perm.object, *look, *bottom));
             }
         }
         out
@@ -3271,6 +3404,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
                 | StaticReplacementAction::RollExtraDieIgnoreChosen
+                | StaticReplacementAction::PlaneswalkLookReorder { .. }
+                | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::EnterThenSacrificeExcess { .. }
@@ -4915,6 +5050,133 @@ impl EffectWindow {
                                     seat,
                                     append,
                                 )?;
+                            }
+                        }
+                        crate::toolbox::PlayerMutation::RandomEvent(
+                            crate::toolbox::RandomEventOp::RollDie { sides, count, .. },
+                        ) => {
+                            let roller = seats.first().copied().unwrap_or(rep.controller);
+                            let raw_n = self.resolve_inline_value_expr_env(
+                                rep,
+                                count,
+                                event_amount,
+                                inline_env,
+                            )?;
+                            let n = if raw_n.is_positive() {
+                                raw_n.to_usize().unwrap_or(1).min(64)
+                            } else {
+                                0
+                            };
+                            if n > 0 {
+                                let evaluated = self.evaluated_characteristics()?;
+                                let (extra_ignore_lowest, extra_ignore_highest, _) =
+                                    self.count_roll_dice_replacements(&evaluated, roller, false);
+                                let total_rolls = n
+                                    .saturating_add(extra_ignore_lowest)
+                                    .saturating_add(extra_ignore_highest)
+                                    .min(64);
+                                let side_count = u64::from(sides.get());
+                                let src_raw = synthetic_entry.raw();
+                                let mut rolls = Vec::with_capacity(total_rolls);
+                                for roll_idx in 0..total_rolls {
+                                    let mut z = self.revision.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                                        ^ self
+                                            .current_turn_number
+                                            .wrapping_mul(0xBF58_476D_1CE4_E5B9)
+                                        ^ src_raw.wrapping_mul(0x94D0_49BB_1331_11EB)
+                                        ^ u64::from(roller.0).wrapping_mul(0xD6E8_FEB8_6659_FD93)
+                                        ^ (roll_idx as u64).wrapping_mul(0xA24B_AED4_963E_E407);
+                                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                                    z ^= z >> 31;
+                                    let val =
+                                        u16::try_from((z % side_count) + 1).unwrap_or(sides.get());
+                                    rolls.push(val);
+                                }
+                                for _ in 0..extra_ignore_lowest {
+                                    if rolls.len() <= n {
+                                        break;
+                                    }
+                                    if let Some((min_idx, _)) =
+                                        rolls.iter().enumerate().min_by_key(|&(_, &v)| v)
+                                    {
+                                        rolls.remove(min_idx);
+                                    }
+                                }
+                                for _ in 0..extra_ignore_highest {
+                                    if rolls.len() <= n {
+                                        break;
+                                    }
+                                    if let Some((max_idx, _)) =
+                                        rolls.iter().enumerate().max_by_key(|&(_, &v)| v)
+                                    {
+                                        rolls.remove(max_idx);
+                                    }
+                                }
+                                let before = self.rules_snapshot(None)?;
+                                let occs: Vec<RulesOccurrence> = rolls
+                                    .iter()
+                                    .map(|&result| RulesOccurrence::DieRolled {
+                                        player: roller,
+                                        sides: sides.get(),
+                                        result,
+                                    })
+                                    .collect();
+                                self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                                    Ok(occs.clone())
+                                })?;
+                                let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
+                                let odd_cnt = rolls.len().saturating_sub(even_cnt);
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "last_roll_even_count".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(
+                                        even_cnt,
+                                    )),
+                                );
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "last_roll_odd_count".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(
+                                        odd_cnt,
+                                    )),
+                                );
+                                for v in 1u16..=20 {
+                                    let cnt = rolls.iter().filter(|&&r| r == v).count();
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Global(format!(
+                                            "last_roll_value_{v}"
+                                        )),
+                                        crate::toolbox::StateTrackValue::Int(
+                                            RulesInteger::from_usize(cnt),
+                                        ),
+                                    );
+                                }
+                                let distinct_count =
+                                    rolls.iter().copied().collect::<BTreeSet<u16>>().len();
+                                let rolled_doubles =
+                                    i64::from(rolls.len() >= 2 && distinct_count < rolls.len());
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "last_roll_doubles".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        rolled_doubles,
+                                    )),
+                                );
+                                for (idx, &r) in rolls.iter().enumerate() {
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Global(format!(
+                                            "last_roll_index_{}",
+                                            idx + 1
+                                        )),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(r),
+                                        )),
+                                    );
+                                }
                             }
                         }
                         _ => {}
