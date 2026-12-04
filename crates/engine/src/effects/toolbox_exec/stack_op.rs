@@ -1464,9 +1464,6 @@ impl EffectWindow {
         };
         if spec.copy_card {
             // CR 707.12: Create a copy of the card and cast the copy, leaving the original card in its zone.
-            let crate::program::ProgramKind::Spell(spell) = &program.kind else {
-                return Err(EffectError::NotCastableSpell);
-            };
             let spend: Vec<crate::mana::ManaSpend> = payment
                 .mana
                 .as_ref()
@@ -1481,34 +1478,44 @@ impl EffectWindow {
                 self.window
                     .push_card_spell_copy(self.window.revision(), entry.id(), caster)?;
             let mut target_choices = Vec::new();
-            if let Some(target_ref) = auto_target {
-                let clause_id = crate::targets::TargetClauseId(0);
-                let target_id = crate::TargetId(1);
-                next_window.bind_targets(
-                    copy_id,
-                    vec![crate::targets::TargetClause {
-                        id: clause_id,
-                        minimum: 1,
-                        maximum: 1,
-                    }],
-                    vec![crate::targets::TargetChoice {
-                        id: target_id,
-                        clause: clause_id,
-                        target: target_ref,
-                    }],
-                )?;
-                target_choices.push(crate::targets::TargetChoice {
-                    id: target_id,
-                    clause: clause_id,
-                    target: target_ref,
-                });
-            }
-            self.window = next_window;
             let traits = CopiableSpellTraits::from_program(&program);
-            let mut payload = StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
-            if let StackPayload::Instructions(p) = &mut payload {
-                p.copied_mana_value = Some(program.mana_value());
-            }
+            let payload = match &program.kind {
+                crate::program::ProgramKind::Spell(spell) => {
+                    if let Some(target_ref) = auto_target {
+                        let clause_id = crate::targets::TargetClauseId(0);
+                        let target_id = crate::TargetId(1);
+                        next_window.bind_targets(
+                            copy_id,
+                            vec![crate::targets::TargetClause {
+                                id: clause_id,
+                                minimum: 1,
+                                maximum: 1,
+                            }],
+                            vec![crate::targets::TargetChoice {
+                                id: target_id,
+                                clause: clause_id,
+                                target: target_ref,
+                            }],
+                        )?;
+                        target_choices.push(crate::targets::TargetChoice {
+                            id: target_id,
+                            clause: clause_id,
+                            target: target_ref,
+                        });
+                    }
+                    let mut payload =
+                        StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
+                    if let StackPayload::Instructions(p) = &mut payload {
+                        p.copied_mana_value = Some(program.mana_value());
+                    }
+                    payload
+                }
+                crate::program::ProgramKind::Permanent(_) => {
+                    next_window.give_copy_permanent_definition(copy_id, program.clone())?;
+                    StackPayload::Permanent
+                }
+            };
+            self.window = next_window;
             self.payloads.insert(copy_id, payload);
             self.emit_from(
                 EventCause::Instruction {

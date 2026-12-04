@@ -1140,6 +1140,32 @@ impl EffectWindow {
                     out.push(seat);
                 }
             }
+            PlayerSelector::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => {
+                let attacker_ids =
+                    self.eval_object_query_at(controller, entry, attackers, cursor)?;
+                let blocker_set: BTreeSet<ObjectId> = self
+                    .eval_object_query_at(controller, entry, blockers, cursor)?
+                    .into_iter()
+                    .collect();
+                for raw_att in attacker_ids {
+                    let att = cursor
+                        .and_then(|c| c.results.moved_from_id.get(&raw_att).copied())
+                        .unwrap_or(raw_att);
+                    if let Some(seat) = self
+                        .characteristics
+                        .turn_block_records
+                        .iter()
+                        .rev()
+                        .find(|rec| rec.attacker == att && blocker_set.contains(&rec.blocker))
+                        .and_then(|rec| rec.attacker_controller)
+                    {
+                        out.push(seat);
+                    }
+                }
+            }
         }
         let mut seen = BTreeSet::new();
         out.retain(|seat| seen.insert(*seat));
@@ -1971,10 +1997,22 @@ impl EffectWindow {
                 targets.extend(partners);
                 targets
             }
-            ObjectQuery::Source => source_id
-                .filter(|id| self.window.cards().get(*id).is_some())
-                .into_iter()
-                .collect(),
+            ObjectQuery::Source => {
+                let mut resolved: Vec<ObjectId> = source_id
+                    .filter(|id| self.window.cards().get(*id).is_some())
+                    .into_iter()
+                    .collect();
+                if resolved.is_empty()
+                    && let Some(entry_ref) = entry
+                    && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                        self.payloads.get(&entry_ref.id())
+                    && let Some(exiled_src) = payload.exiled_source_object
+                    && self.window.cards().get(exiled_src).is_some()
+                {
+                    resolved.push(exiled_src);
+                }
+                resolved
+            }
             ObjectQuery::GrantingSource => {
                 let granting = entry
                     .or_else(|| self.window.resolving())

@@ -4650,7 +4650,22 @@ pub(crate) fn apply_face_keyword(
                 {
                     return Err(LoweringError::Unsupported("v2:kw:craft-material-filter"));
                 }
-                let lowered_filter = lower_object_filter(&mat.filter, ctx)?;
+                let mut share_card_type = false;
+                let mut mat_filter = mat.filter.clone();
+                if let Some(pos) = mat_filter.predicates.iter().position(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::SharesPropertyWith {
+                            property: v2::SharedProperty::CardType,
+                            reference,
+                            negated: false,
+                        } if matches!(reference.as_ref(), v2::SubjectRef::Each(inner) if **inner == v2::ObjectFilter::default())
+                    )
+                }) {
+                    mat_filter.predicates.remove(pos);
+                    share_card_type = true;
+                }
+                let lowered_filter = lower_object_filter(&mat_filter, ctx)?;
                 match (mat.min_count, mat.max_count) {
                     (n, Some(m)) if n == m => {
                         let nz = NonZeroU8::new(n)
@@ -4661,9 +4676,10 @@ pub(crate) fn apply_face_keyword(
                             count: Some(nz),
                             exclude_source: true,
                             count_expr: None,
+                            share_card_type,
                         });
                     }
-                    (1, None) if idx + 1 == mat_count => {
+                    (1, None) if !share_card_type && idx + 1 == mat_count => {
                         extra_costs.push(ExtraActivationCost::ExileAnyNumber {
                             zone: CostExileZone::BattlefieldOrGraveyard,
                             filter: lowered_filter.other_than_ability_source(),
@@ -4671,7 +4687,7 @@ pub(crate) fn apply_face_keyword(
                             face_down: false,
                         });
                     }
-                    (n, None) if n > 1 && idx + 1 == mat_count => {
+                    (n, None) if !share_card_type && n > 1 && idx + 1 == mat_count => {
                         let fixed = NonZeroU8::new(n - 1)
                             .ok_or(LoweringError::Unsupported("v2:kw:craft-zero-materials"))?;
                         extra_costs.push(ExtraActivationCost::ExileObjects {
@@ -4680,6 +4696,7 @@ pub(crate) fn apply_face_keyword(
                             count: Some(fixed),
                             exclude_source: true,
                             count_expr: None,
+                            share_card_type: false,
                         });
                         extra_costs.push(ExtraActivationCost::ExileAnyNumber {
                             zone: CostExileZone::BattlefieldOrGraveyard,

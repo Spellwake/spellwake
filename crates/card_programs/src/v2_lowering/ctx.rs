@@ -135,6 +135,7 @@ pub(crate) struct LowerCtx<'a> {
     /// emit `link_to_source: true`.
     pub link_exiles_to_source: bool,
     pub has_entry_chosen_permanent: bool,
+    pub chooses_entry_card_type: bool,
     /// Ordered printed kicker costs on this face, used to map `KickedWith(cost)` conditions
     /// to deterministic `SourceStateExpr::KickedIndex(idx)`.
     pub kicker_costs: Vec<spellwake_oracle_compiler::v2::ir::Cost>,
@@ -333,6 +334,7 @@ impl<'a> LowerCtx<'a> {
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
             has_entry_chosen_permanent: false,
+            chooses_entry_card_type: false,
             kicker_costs: Vec::new(),
             last_amassed_army: false,
             has_spell_target: false,

@@ -1691,6 +1691,7 @@ pub(crate) fn lower_extra_cost_atom(
                 count: opt_count,
                 exclude_source,
                 count_expr,
+                share_card_type: false,
             })
         }
         v2::Cost::ExileTop { zone, count } => {
@@ -1713,6 +1714,7 @@ pub(crate) fn lower_extra_cost_atom(
                         count: opt_count,
                         exclude_source: false,
                         count_expr: None,
+                        share_card_type: false,
                     })
                 }
                 _ => Err(LoweringError::Unsupported("v2:cost:exile-top-zone")),
@@ -1965,6 +1967,7 @@ pub(crate) fn lower_extra_cost_atom(
                 count: cnt,
                 exclude_source: false,
                 count_expr: None,
+                share_card_type: false,
             })
         }
         v2::Cost::PayObjectManaCost { .. } => {
@@ -2370,6 +2373,7 @@ pub(crate) fn lower_additional_cast_costs(
                     count: Some(nz),
                     exclude_source: true,
                     count_expr: None,
+                    share_card_type: false,
                 }),
                 Box::new(ExtraActivationCost::ExileObjects {
                     zone: CostExileZone::Hand,
@@ -2377,6 +2381,7 @@ pub(crate) fn lower_additional_cast_costs(
                     count: Some(nz),
                     exclude_source: false,
                     count_expr: None,
+                    share_card_type: false,
                 }),
             ));
             idx += 2;
@@ -2486,6 +2491,7 @@ fn lower_alternative_cast_cost_parts(
                     count: Some(nz),
                     exclude_source: true,
                     count_expr: None,
+                    share_card_type: false,
                 }),
                 Box::new(ExtraActivationCost::ExileObjects {
                     zone: CostExileZone::Hand,
@@ -2493,6 +2499,7 @@ fn lower_alternative_cast_cost_parts(
                     count: Some(nz),
                     exclude_source: false,
                     count_expr: None,
+                    share_card_type: false,
                 }),
             ));
             idx += 2;
@@ -3394,6 +3401,37 @@ fn try_lower_primary_source_cost(
         } if !sac_self
             && lower_cost_exile_zone(from, filter).ok() == Some(CostExileZone::Graveyard) =>
         {
+            if matches!(count, v2::ValueExpr::Var(v2::VarName::X))
+                && let Some(sym_idx) = filter.stat_bounds.iter().position(|sb| {
+                    sb.stat == spellwake_oracle_compiler::ast::StatKind::ManaValue
+                        && sb.op == spellwake_oracle_compiler::ast::CompareOp::Ge
+                        && !sb.total
+                        && matches!(
+                            sb.value.as_ref(),
+                            v2::ValueExpr::Add(lhs, rhs)
+                                if matches!(lhs.as_ref(), v2::ValueExpr::Devotion(_))
+                                    && matches!(rhs.as_ref(), v2::ValueExpr::Const(n) if *n >= 0 && *n <= i32::from(u16::MAX))
+                        )
+                })
+            {
+                let mut cleaned = filter.clone();
+                let sb = cleaned.stat_bounds.remove(sym_idx);
+                if let v2::ValueExpr::Add(lhs, rhs) = *sb.value
+                    && let (v2::ValueExpr::Devotion(cm), v2::ValueExpr::Const(n)) =
+                        (lhs.as_ref(), rhs.as_ref())
+                {
+                    let obj_filter = lower_object_filter(&cleaned, ctx)?;
+                    let colors = super::atoms::lower_color_mask(*cm);
+                    return Ok(Some(SourceCost::ExileGraveyard {
+                        filter: GraveyardExileCost::FilteredWithMinColorSymbols {
+                            filter: obj_filter,
+                            colors,
+                            min_symbols: *n as u16,
+                        },
+                        tap_source: tap_self,
+                    }));
+                }
+            }
             let obj_filter = lower_object_filter(filter, ctx)?;
             let gy_cost = match count {
                 v2::ValueExpr::Const(n) if *n > 0 && *n <= i32::from(u8::MAX) => {

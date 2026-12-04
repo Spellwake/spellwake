@@ -616,6 +616,23 @@ fn infer_meld_partner_from_face(face: &CompiledFaceV2) -> Option<String> {
     None
 }
 
+fn replacement_chooses_card_type(rep: &v2::Replacement) -> bool {
+    match rep {
+        v2::Replacement::AsEnters(effects) => effects.iter().any(|eff| {
+            matches!(
+                eff,
+                v2::Effect::PromptChoice {
+                    kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::CardType)
+                        | v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. },
+                    ..
+                }
+            )
+        }),
+        v2::Replacement::Compound(parts) => parts.iter().any(replacement_chooses_card_type),
+        _ => false,
+    }
+}
+
 fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
     if face
         .keywords
@@ -2568,6 +2585,10 @@ fn lower_face_v2_inner(
         && compiled.statics.is_empty()
         && compiled.replacements.is_empty();
     ctx.link_exiles_to_source = face_reads_exiled_with_self(compiled);
+    ctx.chooses_entry_card_type = compiled
+        .replacements
+        .iter()
+        .any(replacement_chooses_card_type);
     ctx.has_entry_chosen_permanent = compiled.replacements.iter().any(|rep| {
         matches!(
             rep,

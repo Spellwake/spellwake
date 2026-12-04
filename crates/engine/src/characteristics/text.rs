@@ -1314,11 +1314,15 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
                 mode: crate::activated::DiscardCostMode::Filtered { filter, .. },
             }
             | crate::activated::SourceCost::ExileGraveyard {
-                filter: crate::activated::GraveyardExileCost::Filtered { filter, .. },
+                filter:
+                    crate::activated::GraveyardExileCost::Filtered { filter, .. }
+                    | crate::activated::GraveyardExileCost::FilteredWithMinColorSymbols { filter, .. },
                 ..
             }
             | crate::activated::SourceCost::GraveyardExileOther {
-                filter: crate::activated::GraveyardExileCost::Filtered { filter, .. },
+                filter:
+                    crate::activated::GraveyardExileCost::Filtered { filter, .. }
+                    | crate::activated::GraveyardExileCost::FilteredWithMinColorSymbols { filter, .. },
             } => {
                 filter.rewrite_creature_type(change.from, change.to);
             }

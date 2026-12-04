@@ -3095,8 +3095,11 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         if ts.eat_phrase(&["blocked", "by"])
             && let Ok(blocker) = try_parse(ts, parse_subject_ref)
         {
-            let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
-            flt.combat = Some(CombatState::Blocked);
+            let this_turn = ts.eat_phrase(&["this", "turn"]);
+            if !this_turn {
+                let _ = ts.eat_phrase(&["this", "combat"]);
+                flt.combat = Some(CombatState::Blocked);
+            }
             flt.predicates
                 .push(FilterPredicate::BlockedByTarget(Box::new(blocker)));
             return Ok(true);

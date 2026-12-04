@@ -4685,6 +4685,20 @@ fn validate_toolbox_player_selector(
         PlayerSelector::LastDamageSourceController { recipient, .. } => {
             validate_toolbox_player_selector(recipient, context, target, definitely_exiled_target)
         }
+        PlayerSelector::LastBlockedByAttackerController {
+            attackers,
+            blockers,
+        } => {
+            let a = validate_toolbox_object_query(
+                attackers,
+                context,
+                target,
+                definitely_exiled_target,
+            )?;
+            let b =
+                validate_toolbox_object_query(blockers, context, target, definitely_exiled_target)?;
+            toolbox_merge_family(a, b)
+        }
         PlayerSelector::Union(sels) => {
             let mut merged = None;
             for sel in sels {
@@ -14508,11 +14522,15 @@ impl Program {
                 mode: DiscardCostMode::Filtered { filter, .. },
             }
             | SourceCost::ExileGraveyard {
-                filter: GraveyardExileCost::Filtered { filter, .. },
+                filter:
+                    GraveyardExileCost::Filtered { filter, .. }
+                    | GraveyardExileCost::FilteredWithMinColorSymbols { filter, .. },
                 ..
             }
             | SourceCost::GraveyardExileOther {
-                filter: GraveyardExileCost::Filtered { filter, .. },
+                filter:
+                    GraveyardExileCost::Filtered { filter, .. }
+                    | GraveyardExileCost::FilteredWithMinColorSymbols { filter, .. },
             } = ability.source_cost
             {
                 filter.validate_vocabulary(vocabulary)?;

@@ -2116,6 +2116,13 @@ impl EffectWindow {
                     }
                 }
                 let mut resolved_domain = self.resolve_prompt_domain(entry, &spec.domain)?;
+                if matches!(
+                    &resolved_domain,
+                    crate::toolbox::ResolvedPromptDomain::CardType { allowed } if allowed.is_empty()
+                ) {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
                 if spec.category == crate::toolbox::ChoiceCategory::VillainousChoice
                     && let crate::toolbox::ResolvedPromptDomain::Options {
                         min,

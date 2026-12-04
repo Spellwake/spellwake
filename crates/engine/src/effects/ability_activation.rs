@@ -1270,6 +1270,54 @@ impl EffectWindow {
                                 return Err(EffectError::InvalidCastResource);
                             }
                         }
+                        SourceCost::ExileGraveyard {
+                            filter:
+                                GraveyardExileCost::FilteredWithMinColorSymbols {
+                                    filter,
+                                    colors,
+                                    min_symbols,
+                                },
+                            ..
+                        }
+                        | SourceCost::GraveyardExileOther {
+                            filter:
+                                GraveyardExileCost::FilteredWithMinColorSymbols {
+                                    filter,
+                                    colors,
+                                    min_symbols,
+                                },
+                        } => {
+                            let excluded = BTreeSet::new();
+                            let mut total_symbols = 0usize;
+                            for object in objects {
+                                if evaluated.get(*object).is_none_or(|card| {
+                                    card.zone != ObjectZone::Graveyard(actor)
+                                        || !self.matches_object_filter(
+                                            filter,
+                                            card,
+                                            actor,
+                                            Some(source),
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                }) || self
+                                    .window
+                                    .cards()
+                                    .get(*object)
+                                    .is_none_or(|card| card.card_id().is_none())
+                                {
+                                    return Err(EffectError::InvalidCastResource);
+                                }
+                                if let Some(prog) = self.copiable_program(*object) {
+                                    total_symbols = total_symbols.saturating_add(
+                                        crate::characteristics::world_eval::program_color_mana_symbols(prog, colors),
+                                    );
+                                }
+                            }
+                            if total_symbols < usize::from(min_symbols) {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                        }
                         SourceCost::PayLife {
                             amount,
                             sacrifice: Some(filter),
@@ -3940,6 +3988,12 @@ impl EffectWindow {
         } else {
             Vec::new()
         };
+        if selected.source_cost.exiles_source()
+            && source_after.zone() == ObjectZone::Exile
+            && let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&entry)
+        {
+            payload.exiled_source_object = Some(source_after.id());
+        }
         let activation = AbilityActivationRecord {
             granting_effect,
             entry,

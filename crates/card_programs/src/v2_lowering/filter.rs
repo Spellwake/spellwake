@@ -3036,8 +3036,18 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR);
             }
-            v2::FilterPredicate::OfChosenCreatureType
-            | v2::FilterPredicate::OfChosenPlaneswalkerType => {
+            v2::FilterPredicate::OfChosenCreatureType => {
+                if ctx.chooses_entry_card_type {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE);
+                } else {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE);
+                }
+            }
+            v2::FilterPredicate::OfChosenPlaneswalkerType => {
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE);

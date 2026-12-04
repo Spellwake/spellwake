@@ -365,6 +365,13 @@ pub enum GraveyardExileCost {
         filter: crate::program::ObjectFilter,
         count: std::num::NonZeroU8,
     },
+    /// Exile any number of cards matching `filter` from the activator's graveyard whose mana costs
+    /// contain at least `min_symbols` mana symbols of any color in `colors` (e.g. Baron Helmut Zemo).
+    FilteredWithMinColorSymbols {
+        filter: crate::program::ObjectFilter,
+        colors: crate::program::ColorMask,
+        min_symbols: u16,
+    },
 }
 
 /// Hand discard-self keyword action (CR 702.29 / 702.53 / 702.77 / Channel).
@@ -1161,6 +1168,8 @@ pub enum ExtraActivationCost {
         count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
         count_expr: Option<Box<crate::program::ValueExpr>>,
+        /// When true, all exiled objects must share at least one card type (CR 702.167, e.g. Eye of Ojer Taq).
+        share_card_type: bool,
     },
     CollectEvidence(Box<crate::program::ValueExpr>),
     Forage,

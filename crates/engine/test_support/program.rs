@@ -13614,6 +13614,14 @@ fn activated(abilities: &[ActivatedAbility]) -> Value {
                 row["cost_filter"] = json!(format!("{filter:?}"));
                 row["cost_tap_source"] = json!(tap_source);
             }
+            SourceCost::ExileGraveyard {
+                filter: GraveyardExileCost::FilteredWithMinColorSymbols { filter, colors, min_symbols },
+                tap_source,
+            } => {
+                row["source_cost"] = json!(format!("ExileGraveyardColorSymbols({colors:?}>={min_symbols})"));
+                row["cost_filter"] = json!(format!("{filter:?}"));
+                row["cost_tap_source"] = json!(tap_source);
+            }
             SourceCost::Mill { .. } => row["source_cost"] = json!("TapMillOne"),
             SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling) => row["source_cost"] = json!("CycleDiscard"),
             SourceCost::HandDiscardSelf(HandDiscardKeyword::Transmute) => row["source_cost"] = json!("TransmuteDiscard"),

@@ -1099,6 +1099,7 @@ impl EffectWindow {
                 count,
                 exclude_source,
                 count_expr,
+                share_card_type,
             } => {
                 let needed = if let Some(expr) = count_expr {
                     self.resolve_value_expr_with_source(actor, expr, None, source)?
@@ -1161,6 +1162,21 @@ impl EffectWindow {
                             return Err(EffectError::InvalidCastResource);
                         }
                     }
+                    if *share_card_type && ids.len() >= 2 {
+                        let mut shared: Option<BTreeSet<CardType>> = None;
+                        for &id in &ids {
+                            let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                            let types: BTreeSet<CardType> =
+                                view.current_types.iter().copied().collect();
+                            shared = Some(match shared {
+                                None => types,
+                                Some(prev) => prev.intersection(&types).copied().collect(),
+                            });
+                        }
+                        if shared.is_none_or(|s| s.is_empty()) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
                     ids
                 };
                 if !ids.is_empty() {
@@ -1176,6 +1192,16 @@ impl EffectWindow {
                         &moves,
                     )?;
                     self.window = window;
+                    if *zone == CostExileZone::BattlefieldOrGraveyard
+                        && let Some(StackPayload::Instructions(payload)) =
+                            self.payloads.get_mut(&entry)
+                    {
+                        for movement in &movements {
+                            if movement.after.zone() == ObjectZone::Exile {
+                                payload.exiled_cost_objects.push(movement.after.id());
+                            }
+                        }
+                    }
                     if matches!(
                         *zone,
                         CostExileZone::Graveyard | CostExileZone::Battlefield | CostExileZone::Hand
