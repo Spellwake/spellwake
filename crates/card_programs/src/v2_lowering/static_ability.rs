@@ -3280,14 +3280,15 @@ pub(crate) fn lower_static_into_program(
             filter,
             condition,
         } => {
-            if !is_plain_typed_permanent_filter(filter, AstCardTypeMask::LAND, None, None) {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-player-cant-play-lands-matching",
-                ));
-            }
             let rel = lower_static_player_relation(*player)?;
             let (cond, player_condition) =
                 lower_opt_player_scoped_static_cond(condition.as_ref(), ctx)?;
+            let land_filter =
+                if is_plain_typed_permanent_filter(filter, AstCardTypeMask::LAND, None, None) {
+                    None
+                } else {
+                    Some(Box::new(lower_object_filter(filter, ctx)?))
+                };
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {
@@ -3296,6 +3297,7 @@ pub(crate) fn lower_static_into_program(
                         player: rel,
                         player_condition,
                         from_hand_only: false,
+                        filter: land_filter,
                     },
                 },
                 cond,
@@ -13325,6 +13327,7 @@ fn lower_player_restriction_into_program(
                 player: rel,
                 player_condition,
                 from_hand_only: false,
+                filter: None,
             },
             _ => unreachable!(),
         };
@@ -13571,6 +13574,7 @@ fn lower_player_restriction_into_program(
                         player: rel,
                         player_condition: player_condition.clone(),
                         from_hand_only: true,
+                        filter: None,
                     },
                 },
                 cond.clone(),
@@ -13695,6 +13699,7 @@ fn lower_player_restriction_into_program(
                     player: rel,
                     player_condition: None,
                     from_hand_only: false,
+                    filter: None,
                 },
             }
         }
@@ -13812,9 +13817,21 @@ fn lower_player_restriction_into_program(
             }
         }
         v2::PlayerRestrictionKind::RevealEachCardDrawn => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-reveal-each-card-drawn",
-            ));
+            let scope = match player {
+                v2::PlayerRef::ChosenPlayer => {
+                    spellwake_engine::program::TriggerPlayerScope::ChosenPlayer
+                }
+                v2::PlayerRef::EnchantedPlayer => {
+                    spellwake_engine::program::TriggerPlayerScope::EnchantedPlayer
+                }
+                other => spellwake_engine::program::TriggerPlayerScope::Relation(
+                    lower_static_player_relation(other)?,
+                ),
+            };
+            StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::RevealEachCardDrawn { player: scope },
+            }
         }
         v2::PlayerRestrictionKind::CantActivateNonManaOrLoyalty => {
             let (players, enchanted_player) = match player {

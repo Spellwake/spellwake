@@ -813,7 +813,7 @@ impl EffectWindow {
                     }
                     crate::occurrence::TriggerRelated::Discard { player, .. } => Some(*player),
                     crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.controller()),
-                    crate::occurrence::TriggerRelated::CardDrawn { player }
+                    crate::occurrence::TriggerRelated::CardDrawn { player, .. }
                     | crate::occurrence::TriggerRelated::PlayerLost(player) => Some(*player),
                     _ => None,
                 };

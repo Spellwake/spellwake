@@ -1143,6 +1143,61 @@ impl EffectWindow {
         Ok(false)
     }
 
+    fn player_reveals_each_card_drawn(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> bool {
+        let scope_matches = |scope: &crate::program::TriggerPlayerScope,
+                             source: &crate::characteristics::ObjectCharacteristics,
+                             ctrl: SeatId| match scope {
+            crate::program::TriggerPlayerScope::Relation(rel) => match rel {
+                crate::program::PlayerRelation::Controller => ctrl == player,
+                crate::program::PlayerRelation::Opponent => ctrl != player,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            },
+            crate::program::TriggerPlayerScope::EnchantedPlayer => {
+                source.attached_to == Some(TargetRef::Player(player))
+            }
+            crate::program::TriggerPlayerScope::AttachedHostController => matches!(
+                source.attached_to,
+                Some(TargetRef::Object(host))
+                    if evaluated.get(host).and_then(|v| v.controller) == Some(player)
+            ),
+            crate::program::TriggerPlayerScope::Monarch => {
+                self.characteristics.monarch == Some(player)
+            }
+            crate::program::TriggerPlayerScope::ChosenPlayer => {
+                self.characteristics
+                    .entry_player_choices
+                    .get(&source.object)
+                    == Some(&player)
+                    || self
+                        .characteristics
+                        .chosen_entry_players
+                        .get(&source.object)
+                        .is_some_and(|pair| pair[0] == player)
+            }
+            crate::program::TriggerPlayerScope::Specific(seat) => *seat == Some(player),
+        };
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller.is_some_and(|ctrl| {
+                    perm.has_battlefield_rule(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::RevealEachCardDrawn {
+                                    player: scope,
+                                },
+                                ..
+                            } if scope_matches(scope, perm, ctrl)
+                        )
+                    })
+                })
+        })
+    }
+
     pub(super) fn draw_at_cuts(
         &mut self,
         player: SeatId,
@@ -1811,6 +1866,13 @@ impl EffectWindow {
                             values.push(RulesOccurrence::CardDrawOrdinal {
                                 player,
                                 number: ordinal.clone(),
+                            });
+                        }
+                        if !matches!(origin, DrawOrigin::Opening)
+                            && self.player_reveals_each_card_drawn(&current.evaluated, player)
+                        {
+                            values.push(RulesOccurrence::HandCardRevealed {
+                                object: movement.after.clone(),
                             });
                         }
                         let triggers = std::mem::take(&mut self.triggers);

@@ -576,6 +576,7 @@ fn member_event_context(
         | TriggerRelated::CombatDamageToPlayer { source: id, .. } => Some(*id),
         TriggerRelated::SpellCast(cast) => Some(cast.spell().object.id()),
         TriggerRelated::StatusChange(ch) => Some(ch.after.id()),
+        TriggerRelated::CardDrawn { card: Some(id), .. } => Some(*id),
         _ => None,
     };
     let defending_player = match &member.related {
@@ -6299,7 +6300,10 @@ pub(super) fn match_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(*player),
-                            related: TriggerRelated::CardDrawn { player: *player },
+                            related: TriggerRelated::CardDrawn {
+                                player: *player,
+                                card: None,
+                            },
                         });
                     }
                     (None, RulesOccurrence::ZoneChange(change))
@@ -6309,7 +6313,10 @@ pub(super) fn match_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(player),
-                            related: TriggerRelated::CardDrawn { player },
+                            related: TriggerRelated::CardDrawn {
+                                player,
+                                card: Some(change.after.object.id()),
+                            },
                         });
                     }
                     _ => {}
@@ -6434,7 +6441,10 @@ pub(super) fn match_trigger_event(
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
                                 related_player: Some(player),
-                                related: TriggerRelated::CardDrawn { player },
+                                related: TriggerRelated::CardDrawn {
+                                    player,
+                                    card: Some(change.after.object.id()),
+                                },
                             });
                         }
                     }

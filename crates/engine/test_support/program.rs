@@ -10018,6 +10018,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticDrawRule::OptionalSkipDraw { player } => {
                     json!({"tag":"OptionalSkipDraw","id":id.0,"player":format!("{player:?}")})
                 }
+                StaticDrawRule::RevealEachCardDrawn { player } => {
+                    json!({"tag":"RevealEachCardDrawn","id":id.0,"player":format!("{player:?}")})
+                }
             };
         }
         StaticContinuousAbility::UntapRule { id, rule } => {

@@ -2432,9 +2432,9 @@ fn trigger_event_has_object_subject(event: &EngineTriggerEvent) -> bool {
         EngineTriggerEvent::PlayerAction { action, .. }
         | EngineTriggerEvent::ScopedPlayerAction { action, .. } => !matches!(
             action,
-            PlayerTriggerAction::DrewCard { .. }
-                | PlayerTriggerAction::DrewCardExceptFirstInDrawStep
-                | PlayerTriggerAction::Scried
+            PlayerTriggerAction::DrewCard {
+                nth_each_turn: Some(_),
+            } | PlayerTriggerAction::Scried
                 | PlayerTriggerAction::Surveilled
                 | PlayerTriggerAction::SagaFinalChapterResolved
         ),
