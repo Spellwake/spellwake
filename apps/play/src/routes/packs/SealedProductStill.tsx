@@ -10,7 +10,7 @@ import {
 } from "@spellwake/sealed-products";
 import { inferPackTier } from "@spellwake/booster-pack";
 import { paletteFor } from "./pack-palette";
-import { useSetSymbol } from "./pack-assets";
+import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 
 const STILL_SIZE = 240;
 
@@ -28,10 +28,23 @@ export function buildSealedProductSkin(options: {
   productLine: SealedProductLine;
   symbolUrl: string | null;
   artUrl?: string | null;
+  secondaryArtUrl?: string | null;
+  commanderCardUrl?: string | null;
+  dropCardUrls?: readonly string[];
   packCount?: number | null;
 }): SealedProductSkin {
-  const { setCode, setName, title, productLine, symbolUrl, artUrl, packCount } =
-    options;
+  const {
+    setCode,
+    setName,
+    title,
+    productLine,
+    symbolUrl,
+    artUrl,
+    secondaryArtUrl,
+    commanderCardUrl,
+    dropCardUrls,
+    packCount,
+  } = options;
   const palette = paletteFor(setName);
   const packTier = inferPackTier(title);
   return {
@@ -42,6 +55,9 @@ export function buildSealedProductSkin(options: {
     trimColor: hexToInt(palette.deep, 0x0b101d),
     finish: defaultFinishForProductLine(productLine),
     artUrl: artUrl ?? null,
+    ...(secondaryArtUrl ? { secondaryArtUrl } : {}),
+    ...(commanderCardUrl ? { commanderCardUrl } : {}),
+    ...(dropCardUrls && dropCardUrls.length > 0 ? { dropCardUrls } : {}),
     symbolUrl,
     packTier,
     ...(productLine.includes("booster")
@@ -98,20 +114,25 @@ export function SealedProductStill({
   }, [inView]);
 
   const symbol = useSetSymbol(setCode, setName);
+  const showcase = useSetShowcaseArt(setCode, inView);
+  const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const still = useQuery({
     queryKey: [
-      "sealed-product-still-v2",
+      "sealed-product-still-v3",
       modelKind,
       productLine,
       setCode.toUpperCase(),
       setName,
       title,
-      artUrl ?? null,
+      resolvedArtUrl ?? null,
+      showcase.secondaryArtUrl ?? null,
+      showcase.commanderCardUrl ?? null,
+      showcase.dropCardUrls.join("|"),
       symbol.url,
       packCount ?? null,
       STILL_SIZE,
     ],
-    enabled: inView && symbol.isSettled,
+    enabled: inView && symbol.isSettled && showcase.isSettled,
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,
@@ -124,7 +145,10 @@ export function SealedProductStill({
           title,
           productLine,
           symbolUrl: symbol.url,
-          artUrl: artUrl ?? null,
+          artUrl: resolvedArtUrl,
+          secondaryArtUrl: showcase.secondaryArtUrl,
+          commanderCardUrl: showcase.commanderCardUrl,
+          dropCardUrls: showcase.dropCardUrls,
           packCount: packCount ?? null,
         }),
         0,

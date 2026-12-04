@@ -483,7 +483,7 @@ fn expand_recipe_recursive(
                             out.push(OpenedCardGrant {
                                 printing_ref: entry.printing_ref.clone(),
                                 card_name: entry.card_name.clone(),
-                                finish: if *guaranteed_foil {
+                                finish: if *guaranteed_foil && entry.finish == CardFinish::Nonfoil {
                                     CardFinish::Foil
                                 } else {
                                     entry.finish
@@ -788,6 +788,84 @@ mod tests {
         let promo = run1.last().expect("promo card");
         assert!(promo.date_stamped);
         assert_eq!(promo.finish, CardFinish::Foil);
+    }
+
+    #[test]
+    fn guaranteed_foil_slot_preserves_special_foil_treatments_without_clobbering() {
+        let mut sheets = BTreeMap::new();
+        sheets.insert(
+            "collector-chase".to_owned(),
+            vec![
+                SheetWeightEntry {
+                    printing_ref: "galaxy-sol-ring".to_owned(),
+                    card_name: "Sol Ring".to_owned(),
+                    finish: CardFinish::Galaxy,
+                    weight: 1,
+                },
+                SheetWeightEntry {
+                    printing_ref: "surge-sheoldred".to_owned(),
+                    card_name: "Sheoldred, the Apocalypse".to_owned(),
+                    finish: CardFinish::Surge,
+                    weight: 1,
+                },
+                SheetWeightEntry {
+                    printing_ref: "fractured-lathril".to_owned(),
+                    card_name: "Lathril, Blade of the Elves".to_owned(),
+                    finish: CardFinish::Fractured,
+                    weight: 1,
+                },
+            ],
+        );
+        sheets.insert(
+            "plain-common".to_owned(),
+            vec![SheetWeightEntry {
+                printing_ref: "plain-bolt".to_owned(),
+                card_name: "Lightning Bolt".to_owned(),
+                finish: CardFinish::Nonfoil,
+                weight: 1,
+            }],
+        );
+        let collector_booster = SealedProductRecipe {
+            sku_key: "test-collector-booster".to_owned(),
+            set_code: "TST".to_owned(),
+            title: "Test Collector Booster".to_owned(),
+            product_line: SealedProductLine::CollectorBooster,
+            msrp_usd_cents: 2_500,
+            base_price_coins: 5_000,
+            pack_equivalent_units: 5,
+            contents: vec![
+                SealedContentComponent::WeightedSheetSlot {
+                    sheet_key: "collector-chase".to_owned(),
+                    count: 3,
+                    guaranteed_foil: true,
+                    date_stamped: false,
+                },
+                SealedContentComponent::WeightedSheetSlot {
+                    sheet_key: "plain-common".to_owned(),
+                    count: 1,
+                    guaranteed_foil: true,
+                    date_stamped: false,
+                },
+            ],
+        };
+        let nested = BTreeMap::new();
+        let opened =
+            open_sealed_product_deterministic(&collector_booster, &nested, &sheets, &[9u8; 32])
+                .expect("collector booster opens");
+        assert_eq!(opened.len(), 4);
+        // Special foil treatments must NOT be clobbered to plain CardFinish::Foil.
+        for chase in &opened[0..3] {
+            assert!(
+                matches!(
+                    chase.finish,
+                    CardFinish::Galaxy | CardFinish::Surge | CardFinish::Fractured
+                ),
+                "unexpected clobbered finish: {:?}",
+                chase.finish
+            );
+        }
+        // Plain Nonfoil entry in a guaranteed_foil slot still upgrades to CardFinish::Foil.
+        assert_eq!(opened[3].finish, CardFinish::Foil);
     }
 
     #[test]

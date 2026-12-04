@@ -14,12 +14,14 @@ export default function PortraitSeal3D({
   portrait,
   size,
   interactive = true,
+  hoverTilt = null,
   label,
 }: {
   sealId: PortraitSealId;
   portrait: PortraitData | null;
   size: number;
   interactive?: boolean | undefined;
+  hoverTilt?: { readonly x: number; readonly y: number } | null | undefined;
   label?: string | undefined;
 }): ReactElement {
   return (
@@ -32,6 +34,7 @@ export default function PortraitSeal3D({
       size={size}
       fitContainer
       interactive={interactive}
+      hoverTilt={hoverTilt}
       sway
       ariaLabel={label}
     />

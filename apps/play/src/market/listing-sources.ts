@@ -21,8 +21,10 @@ export type ListingCard = {
   setCode: string | null;
   setName: string;
   number: string | null;
-  /** "Nonfoil" or "Foil", as written for people. */
+  /** Full printing finish & treatment label (e.g. "Galaxy Foil", "Extended Art · Surge Foil", "Nonfoil"). */
   finish: string;
+  /** Optional Scryfall/MTGJSON promoTypes for exact WebGL2 foil shader selection. */
+  promoTypes?: readonly string[] | null;
   rarity: Rarity | null;
   faceUrl: string | null;
   artUrl: string | null;
@@ -273,6 +275,8 @@ export type ListingsSource =
       balance: number | null;
       /** What you can list, or null while it is being read. */
       assets: readonly ListableAsset[] | null;
+      /** All catalog sealed products available to bid on even when unlisted. */
+      catalogPacks?: readonly { assetId: string; item: ListingItem }[];
       /** False where the account may not create, buy or cancel. */
       canTrade: boolean;
       operation: Operation | null;

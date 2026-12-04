@@ -2567,9 +2567,19 @@ export class ApplicationApi {
     );
   }
 
-  seasonBallot(bearer: string, seasonId: string, signal?: AbortSignal) {
+  seasonBallot(
+    bearer: string,
+    seasonId: string,
+    signal?: AbortSignal,
+    after?: string | null,
+    limit?: number,
+  ) {
+    const q = new URLSearchParams();
+    if (after) q.set("after", after);
+    if (limit !== undefined) q.set("limit", String(limit));
+    const qs = q.toString();
     return this.request(
-      `/v1/seasons/${encodeURIComponent(seasonId)}/ballot`,
+      `/v1/seasons/${encodeURIComponent(seasonId)}/ballot${qs ? `?${qs}` : ""}`,
       bearer,
       z.record(z.string(), z.unknown()),
       undefined,
@@ -3773,6 +3783,38 @@ export class ApplicationApi {
       bearer,
       marketFillAckSchema,
       parsed.data,
+      signal,
+    );
+  }
+
+  /** Read open marketplace buy orders (public + caller ownership flag). */
+  listBuyOrders(bearer: string, signal?: AbortSignal) {
+    const buyOrderAssetSchema = z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("card"), printingId: z.string() }),
+      z.object({ kind: z.literal("pack"), recipeId: z.string() }),
+      z.object({ kind: z.literal("coin"), currencyKey: z.string() }),
+    ]);
+    const buyOrderListSchema = z.object({
+      items: z.array(
+        z.object({
+          id: z.string(),
+          assetId: z.string(),
+          asset: buyOrderAssetSchema,
+          quantity: z.string(),
+          remainingQuantity: z.string(),
+          unitPriceCoins: z.string(),
+          state: z.string(),
+          revision: z.string(),
+          isMine: z.boolean(),
+          createdAt: z.string().nullable().optional(),
+        }),
+      ),
+    });
+    return this.request(
+      "/v1/market/buy-orders",
+      bearer,
+      buyOrderListSchema,
+      undefined,
       signal,
     );
   }

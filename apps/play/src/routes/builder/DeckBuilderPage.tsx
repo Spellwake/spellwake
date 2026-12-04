@@ -35,6 +35,10 @@ import {
 } from "@spellwake/ui";
 import { ColorSelector } from "../../components/ColorSelector";
 import { FormatSelector } from "../../components/FormatSelector";
+import {
+  PrintingPicker,
+  type PrintingChoice,
+} from "../../components/PrintingPicker";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
@@ -272,6 +276,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
   const [quantityError, setQuantityError] = useState<string | null>(null);
+  const [activePrinting, setActivePrinting] = useState<{
+    entryId: string;
+    choice: PrintingChoice;
+  } | null>(null);
   /** Set once the deck is being left on purpose, so the unsaved-changes dialog stays out of the way. */
   const isLeaving = useRef(false);
 
@@ -1081,9 +1089,31 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 >
                     {selectedCard ? (
                       <CardPreviewStage
-                        url={selectedCard.faceUrl}
+                        url={
+                          (selectedEntry &&
+                          activePrinting?.entryId === selectedEntry.id
+                            ? activePrinting.choice.faceUrl
+                            : null) ?? selectedCard.faceUrl
+                        }
                         name={selectedCard.name}
-                        hideFinishTag
+                        finish={
+                          selectedEntry &&
+                          activePrinting?.entryId === selectedEntry.id
+                            ? activePrinting.choice.finish
+                            : "Nonfoil"
+                        }
+                        promoTypes={
+                          selectedEntry &&
+                          activePrinting?.entryId === selectedEntry.id
+                            ? activePrinting.choice.promoTypes
+                            : null
+                        }
+                        hideFinishTag={
+                          !(
+                            selectedEntry &&
+                            activePrinting?.entryId === selectedEntry.id
+                          )
+                        }
                       />
                     ) : (
                       <EmptyState
@@ -1092,6 +1122,41 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                           selectedEntry?.name ??
                           (selection.origin === "search" ? selection.name : "")
                         }
+                      />
+                    )}
+                    {selectedEntry && (
+                      <PrintingPicker
+                        definitionId={selectedEntry.card?.definitionId ?? null}
+                        selectedPrintingId={selectedEntry.card?.printingId ?? null}
+                        mode={deck.mode === "open" ? "open" : "collection"}
+                        onResolveActive={(choice) => {
+                          setActivePrinting(
+                            choice
+                              ? { entryId: selectedEntry.id, choice }
+                              : null,
+                          );
+                        }}
+                        onSelect={(choice) => {
+                          setActivePrinting({
+                            entryId: selectedEntry.id,
+                            choice,
+                          });
+                          const defId = selectedEntry.card?.definitionId;
+                          if (!defId) return;
+                          editEntries((entries) =>
+                            entries.map((entry) =>
+                              entry.id === selectedEntry.id
+                                ? {
+                                    ...entry,
+                                    card: {
+                                      definitionId: defId,
+                                      printingId: choice.printingId,
+                                    },
+                                  }
+                                : entry,
+                            ),
+                          );
+                        }}
                       />
                     )}
                     {selectedEntry ? (
@@ -1888,7 +1953,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                           });
                         }}
                       />
-                      {found.facts ? (
+                      {found.facts?.artUrl ? (
                         <img
                           className={s.resultArt}
                           src={found.facts.artUrl}

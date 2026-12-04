@@ -281,18 +281,25 @@ const MONTHS = [
   "Dec",
 ];
 /** The UTC quarter a moment falls in: "Oct–Dec 2026", ending "Jan 1". */
-export function seasonOf(now: Date): { label: string; ends: string } {
+export function seasonOf(now: Date): {
+  label: string;
+  ends: string;
+  endAt: string;
+} {
   const first = Math.floor(now.getUTCMonth() / 3) * 3;
   const end = new Date(Date.UTC(now.getUTCFullYear(), first + 3, 1));
   return {
     label: `${MONTHS[first]}–${MONTHS[first + 2]} ${now.getUTCFullYear()}`,
     ends: `${MONTHS[end.getUTCMonth()]} ${end.getUTCDate()}`,
+    endAt: end.toISOString(),
   };
 }
 
 export interface LeagueFormat {
   id: string;
   name: string;
+  /** Scheduled competitive Limited formats (Draft, Sealed) vs Constructed formats. */
+  category?: "constructed" | "limited";
 }
 export interface FormatRank {
   format: LeagueFormat;
@@ -333,7 +340,7 @@ export type LeagueSource =
   | { status: LeagueGap }
   | {
       status: "ready";
-      season: { label: string; ends: string };
+      season: { label: string; ends: string; endAt?: string };
       formats: readonly LeagueFormat[];
       ranks: {
         state: "loading" | "ready" | "failed";

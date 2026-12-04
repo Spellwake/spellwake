@@ -15,11 +15,9 @@ import {
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  ArrowUpDown,
   Copy,
   Download,
   LayoutList,
-  MagicCard,
   Minus,
   MoreVertical,
   Plus,
@@ -44,28 +42,22 @@ import {
   toast,
 } from "@spellwake/ui";
 import type { CubeMode, CubeRules } from "@spellwake/application-contracts";
-import { ColorSelector } from "../../components/ColorSelector";
+import { CardSearchPane } from "../../components/CardSearchPane";
+import {
+  PrintingPicker,
+  type PrintingChoice,
+} from "../../components/PrintingPicker";
+import { SortSelector } from "../../components/SortSelector";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
-import { parseCubeCobraList } from "../../data/cube-importer";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { ImportCubeDialog } from "./ImportCubeDialog";
 import * as s from "../builder/builder.css";
 
 const MIN_PLAYABLE_CARDS = 180;
-
-const TYPES = [
-  "All types",
-  "Creature",
-  "Instant",
-  "Sorcery",
-  "Artifact",
-  "Enchantment",
-  "Planeswalker",
-  "Land",
-] as const;
 
 type GroupBy = "type" | "color" | "mana" | "tag";
 type ViewMode = "list" | "cards";
@@ -310,28 +302,17 @@ function ReadyCubeBuilder({
     null,
   );
   const [tagInput, setTagInput] = useState("");
-  const [highlightedSearchIdx, setHighlightedSearchIdx] = useState(0);
 
   const [dialog, setDialog] = useState<
     null | "rules" | "import" | "export" | "leave" | "archive"
   >(null);
-  const [importText, setImportText] = useState("");
-  const [isImporting, setIsImporting] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
 
   const deckScrollRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
   const searchListRef = useRef<HTMLDivElement>(null);
 
-  useScrollTopOnChange(
-    searchListRef,
-    `${search.query}|${search.color}|${search.type}`,
-  );
   useScrollTopOnChange(deckScrollRef, `${groupBy}|${tagFilter}`);
-
-  useEffect(() => {
-    setHighlightedSearchIdx(0);
-  }, [search.query, search.results.length]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -396,6 +377,16 @@ function ReadyCubeBuilder({
     () => entries.find((entry) => entry.id === selectedId) ?? null,
     [entries, selectedId],
   );
+  const [activePrinting, setActivePrinting] = useState<{
+    entryId: string;
+    choice: PrintingChoice;
+  } | null>(null);
+  const resolvedPrinting =
+    !previewSearchCard &&
+    selectedEntry &&
+    activePrinting?.entryId === selectedEntry.id
+      ? activePrinting.choice
+      : null;
 
   const inspectedCard: CubeCard | null =
     previewSearchCard ?? selectedEntry?.card ?? null;
@@ -611,24 +602,19 @@ function ReadyCubeBuilder({
     }
   }
 
-  async function handleImport(): Promise<void> {
-    if (!importText.trim() || isImporting) return;
-    setIsImporting(true);
-    try {
-      const res = await source.importText(importText.trim());
-      if (res.ok) {
-        setEntries(res.entries);
-        setSelectedId(res.entries[0]?.id ?? null);
-        setIsDirty(true);
-        setDialog(null);
-        setImportText("");
-        toast.success(`Imported ${res.entries.length} cards.`);
-      } else {
-        toast.error(res.message);
-      }
-    } finally {
-      setIsImporting(false);
+  async function handleImport(
+    text: string,
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    const res = await source.importText(text.trim());
+    if (res.ok) {
+      setEntries(res.entries);
+      setSelectedId(res.entries[0]?.id ?? null);
+      setIsDirty(true);
+      setDialog(null);
+      toast.success(`Imported ${res.entries.length} cards.`);
+      return { ok: true };
     }
+    return res;
   }
 
   async function handleArchive(): Promise<void> {
@@ -658,11 +644,6 @@ function ReadyCubeBuilder({
         })
         .join("\n"),
     [entries],
-  );
-
-  const parsedImportPreview = useMemo(
-    () => (importText.trim() ? parseCubeCobraList(importText) : null),
-    [importText],
   );
 
   const leave = (): void => {
@@ -786,14 +767,60 @@ function ReadyCubeBuilder({
                 <div className={s.inspectorCardMotion}>
                   <div className={s.faceWrap}>
                     <CardPreviewStage
-                      url={inspectedCard.faceUrl ?? null}
+                      url={
+                        resolvedPrinting?.faceUrl ||
+                        inspectedCard.faceUrl ||
+                        null
+                      }
                       name={inspectedCard.name}
-                      finish="nonfoil"
+                      finish={resolvedPrinting?.finish || "Nonfoil"}
+                      promoTypes={resolvedPrinting?.promoTypes ?? null}
+                      hideFinishTag={!resolvedPrinting}
                       size="default"
                     />
                   </div>
                   {selectedEntry && !previewSearchCard && (
                     <>
+                      <PrintingPicker
+                        definitionId={selectedEntry.definitionId}
+                        selectedPrintingId={selectedEntry.printingId}
+                        mode={cube.mode === "open" ? "open" : "collection"}
+                        onResolveActive={(choice) => {
+                          setActivePrinting(
+                            choice
+                              ? { entryId: selectedEntry.id, choice }
+                              : null,
+                          );
+                        }}
+                        onSelect={(choice) => {
+                          setActivePrinting({
+                            entryId: selectedEntry.id,
+                            choice,
+                          });
+                          setEntries((current) =>
+                            current.map((entry) =>
+                              entry.id === selectedEntry.id
+                                ? {
+                                    ...entry,
+                                    printingId: choice.printingId,
+                                    ...(entry.card
+                                      ? {
+                                          card: {
+                                            ...entry.card,
+                                            printingId: choice.printingId,
+                                            faceUrl:
+                                              choice.faceUrl ??
+                                              entry.card.faceUrl,
+                                          },
+                                        }
+                                      : {}),
+                                  }
+                                : entry,
+                            ),
+                          );
+                          markDirty();
+                        }}
+                      />
                       <div className={s.moves}>
                         <div className={s.movePair}>
                           <ActionButton
@@ -950,12 +977,11 @@ function ReadyCubeBuilder({
                   </div>
                 )}
                 <div className={s.sortBox}>
-                  <SelectMenu
+                  <SortSelector
                     label="Group by"
-                    leadingIcon={<ArrowUpDown />}
                     value={groupBy}
                     options={GROUP_OPTIONS}
-                    onValueChange={(value) => setGroupBy(value as GroupBy)}
+                    onValueChange={setGroupBy}
                   />
                 </div>
                 <div
@@ -1174,127 +1200,26 @@ function ReadyCubeBuilder({
             </div>
           </section>
 
-          {/* Right pane: Real Card Search */}
-          <aside
-            className={`${s.pane} ${s.searchPane}`}
-            aria-label="Add cards"
-            data-active={pane === "search" || undefined}
-            onKeyDown={(event) => {
-              if (search.results.length === 0) return;
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const delta = event.key === "ArrowDown" ? 1 : -1;
-                const nextIdx =
-                  (highlightedSearchIdx + delta + search.results.length) %
-                  search.results.length;
-                setHighlightedSearchIdx(nextIdx);
-                const nextCard = search.results[nextIdx];
-                if (nextCard) setPreviewSearchCard(nextCard);
-              } else if (event.key === "Enter") {
-                const chosen = search.results[highlightedSearchIdx];
-                if (chosen) {
-                  event.preventDefault();
-                  addCardToCube(chosen);
-                }
-              }
-            }}
-          >
-            <div ref={searchWrapRef} className={s.searchHead}>
-              <div className={s.searchInputWrap}>
-                <TextField
-                  type="search"
-                  label="Search cards"
-                  placeholder="Search cards…"
-                  value={search.query}
-                  onValueChange={search.setQuery}
-                  hideLabel
-                  treatment="compact-form"
-                />
-                {search.query.length === 0 && (
-                  <kbd className={s.searchKbd} aria-hidden="true">
-                    /
-                  </kbd>
-                )}
-              </div>
-              <div className={s.filters}>
-                <span className={s.filterBox}>
-                  <ColorSelector
-                    value={search.color}
-                    onValueChange={search.setColor}
-                  />
-                </span>
-                <span className={s.filterBox}>
-                  <SelectMenu
-                    label="Type"
-                    leadingIcon={<MagicCard />}
-                    value={search.type}
-                    options={TYPES.map((value) => ({ value, label: value }))}
-                    onValueChange={search.setType}
-                  />
-                </span>
-              </div>
-            </div>
-
-            <div
-              ref={searchListRef}
-              className={s.searchScroll}
-              role="region"
-              aria-label="Search results"
-              tabIndex={0}
-            >
-              {search.state === "idle" ? (
-                <div className={s.quiet}>
-                  <EmptyState
-                    illustration="search"
-                    title="Search by card name"
-                  />
-                </div>
-              ) : search.state === "loading" ? (
-                <div className={s.quiet}>
-                  <EmblemLoader label="Searching cards" size="sm" />
-                </div>
-              ) : search.results.length === 0 ? (
-                <div className={s.quiet}>
-                  <EmptyState title="No cards found" />
-                </div>
-              ) : (
-                search.results.map((card, index) => (
-                  <div
-                    key={`${card.definitionId ?? card.name}-${index}`}
-                    className={s.result}
-                    data-highlighted={
-                      index === highlightedSearchIdx || undefined
-                    }
-                    onMouseEnter={() => {
-                      setHighlightedSearchIdx(index);
-                      setPreviewSearchCard(card);
-                    }}
-                  >
-                    {card.faceUrl && (
-                      <img
-                        className={s.resultArt}
-                        src={toArtCropUrl(card.faceUrl) ?? card.faceUrl}
-                        alt=""
-                        loading="lazy"
-                      />
-                    )}
-                    <div className={s.resultMeta}>
-                      <span className={s.resultName}>{card.name}</span>
-                      <span className={s.resultType}>{card.type}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className={s.add}
-                      aria-label={`Add ${card.name} to cube`}
-                      onClick={() => addCardToCube(card)}
-                    >
-                      <Plus size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </aside>
+          {/* Right pane: Shared Card Search */}
+          <CardSearchPane
+            active={pane === "search"}
+            query={search.query}
+            onQueryChange={search.setQuery}
+            color={search.color}
+            onColorChange={search.setColor}
+            type={search.type}
+            onTypeChange={search.setType}
+            state={search.state}
+            results={search.results.map((card) => ({
+              ...card,
+              id: card.definitionId,
+            }))}
+            searchWrapRef={searchWrapRef}
+            searchListRef={searchListRef}
+            addLabel={(card) => `Add ${card.name} to cube`}
+            onPreview={setPreviewSearchCard}
+            onAdd={addCardToCube}
+          />
         </div>
       </div>
 
@@ -1461,63 +1386,13 @@ function ReadyCubeBuilder({
         </div>
       </Dialog>
 
-      {/* Import List Modal */}
-      <Dialog
-        open={dialog === "import"}
-        title="Import cube list"
-        subtitle="Replaces current entries with a CubeCobra or plain-text list."
-        onClose={() => {
-          if (!isImporting) setDialog(null);
-        }}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              disabled={isImporting}
-              onClick={() => setDialog(null)}
-            >
-              Cancel
-            </ActionButton>
-            <ActionButton
-              emphasis="primary"
-              treatment="compact-form"
-              pending={isImporting}
-              disabled={!importText.trim() || isImporting}
-              onClick={() => void handleImport()}
-            >
-              Import
-            </ActionButton>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <textarea
-            aria-label="Cube list"
-            placeholder={"1 Black Lotus\n1 Ancestral Recall\n1 Lightning Bolt"}
-            value={importText}
-            onChange={(event) => setImportText(event.target.value)}
-            rows={10}
-            style={{
-              width: "100%",
-              padding: "10px 12px",
-              borderRadius: "8px",
-              border: "1px solid rgba(205, 196, 176, 0.28)",
-              background: "rgba(12, 16, 23, 0.72)",
-              color: "#eee7db",
-              fontFamily: "inherit",
-              fontSize: "14px",
-              lineHeight: 1.45,
-              resize: "vertical",
-            }}
-          />
-          {parsedImportPreview && (
-            <p style={{ margin: 0, fontSize: "13px", opacity: 0.78 }}>
-              {parsedImportPreview.totalCount}{" "}
-              {parsedImportPreview.totalCount === 1 ? "card" : "cards"} detected
-            </p>
-          )}
-        </div>
-      </Dialog>
+      {/* Import List Modal (shared ImportCubeDialog matching ImportDeckDialog) */}
+      {dialog === "import" && (
+        <ImportCubeDialog
+          onImport={handleImport}
+          onClose={() => setDialog(null)}
+        />
+      )}
 
       {/* Export List Modal */}
       <Dialog

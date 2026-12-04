@@ -11,7 +11,9 @@ import { motion } from "motion/react";
 import { SealedProduct3D } from "@spellwake/sealed-products";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
+import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   ActionButton,
   CoinAmount,
@@ -25,11 +27,15 @@ import {
 } from "@spellwake/ui";
 import {
   AVAILABILITY_LABELS,
+  BALLOT_LIMIT,
   MAX_QUANTITY,
   PRODUCT_CATEGORY_LABELS,
   SUPPLY_SORT_LABELS,
+  ballotDates,
   boughtMessage,
+  dropQuarterLabel,
   matchTiles,
+  shortDate,
   sortTiles,
   tileAvailability,
   type Availability,
@@ -46,7 +52,7 @@ import {
   buildSealedProductSkin,
   SealedProductStill,
 } from "../packs/SealedProductStill";
-import { useSetSymbol } from "../packs/pack-assets";
+import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
 import { COIN } from "./ListingDialogs";
 import { VoteDialog } from "./VoteDialog";
 import { useArrival } from "../../lib/arrival";
@@ -234,10 +240,7 @@ function Tile({
           <span className={s.footerRow}>
             <span className={s.price}>
               {!isSoldOut && priceValue !== null ? (
-                <>
-                  <CoinAmount amount={priceValue} iconSrc={COIN} />
-                  <span className={m.productPriceUnit}>/ ea</span>
-                </>
+                <CoinAmount amount={priceValue} iconSrc={COIN} unit="/ ea" />
               ) : (
                 "—"
               )}
@@ -273,6 +276,7 @@ function SupplyInspector({
   }, [product.id, purchase?.quantity]);
 
   const symbol = useSetSymbol(product.setCode ?? null, product.setName);
+  const showcase = useSetShowcaseArt(product.setCode ?? null, true);
   const canDirectPackBuy = Boolean(product.recipeId);
   const { quoteFor } = source;
 
@@ -339,12 +343,14 @@ function SupplyInspector({
       ? Math.round(terms.total / activeQty)
       : (product.quote?.total ?? null);
 
-  const availabilityLabel =
+  const remainingLabel =
     remaining === null
       ? "Checking availability…"
-      : totalCapacity !== null && totalCapacity > 0
-        ? `${remaining.toLocaleString("en-US")} of ${totalCapacity.toLocaleString("en-US")}`
-        : `${remaining.toLocaleString("en-US")} available`;
+      : `${remaining.toLocaleString()} remaining`;
+  const totalLabel =
+    remaining !== null && totalCapacity !== null && totalCapacity > 0
+      ? `/ ${totalCapacity.toLocaleString()} total`
+      : null;
 
   const reason = isUnconfirmed
     ? "Purchase not confirmed."
@@ -383,7 +389,10 @@ function SupplyInspector({
               title: product.fullName,
               productLine: product.productLine ?? "play_booster",
               symbolUrl: symbol.url,
-              artUrl: product.keyArtUrl ?? null,
+              artUrl: product.keyArtUrl ?? showcase.artUrl,
+              secondaryArtUrl: showcase.secondaryArtUrl,
+              commanderCardUrl: showcase.commanderCardUrl,
+              dropCardUrls: showcase.dropCardUrls,
             })}
             size={240}
             interactive
@@ -393,9 +402,12 @@ function SupplyInspector({
 
       <div className={m.inspectorHeader}>
         <p className={m.inspectorEyebrow}>
-          {product.setCode
-            ? `${product.setCode} · ${product.setName}`
-            : product.setName}
+          <SetBadge
+            setCode={product.setCode}
+            setName={product.setName}
+            variant="full"
+            size="sm"
+          />
         </p>
         <h2 className={m.inspectorTitle}>{product.fullName}</h2>
       </div>
@@ -404,16 +416,14 @@ function SupplyInspector({
         <div className={m.bidAskHead}>
           <span className={m.bidAskLabel}>Buy now</span>
           <span className={m.bidAskSubStack}>
-            <span className={m.bidAskSub}>{availabilityLabel}</span>
+            <span className={m.bidAskSub}>{remainingLabel}</span>
+            {totalLabel && <span className={m.bidAskMore}>{totalLabel}</span>}
           </span>
         </div>
 
         <div className={m.bidAskPrice}>
           {unitPrice !== null ? (
-            <>
-              <CoinAmount amount={unitPrice} iconSrc={COIN} />
-              <span className={m.productPriceUnit}>/ ea</span>
-            </>
+            <CoinAmount amount={unitPrice} iconSrc={COIN} unit="/ ea" />
           ) : (
             <span>—</span>
           )}
@@ -436,7 +446,7 @@ function SupplyInspector({
               >
                 −
               </button>
-              <span className={m.qtyValue}>{activeQty}</span>
+              <span className={m.qtyValue}>{activeQty.toLocaleString()}</span>
               <button
                 type="button"
                 className={m.qtyBtn}
@@ -483,7 +493,7 @@ function SupplyInspector({
             "Sold out"
           ) : terms?.total != null ? (
             <>
-              {`Buy ${activeQty} for ${terms.total.toLocaleString("en-US")}`}
+              {`Buy ${activeQty.toLocaleString()} for ${terms.total.toLocaleString()}`}
               <img className={m.inlineCoinBtn} src={COIN} alt="" />
             </>
           ) : (
@@ -612,41 +622,94 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     ballot?.status === "ready" && ballot.saved.length > 0 && ballot.isOpen;
   const showDesktopInspector =
     !isCompact && ready !== null && selectedProduct !== null;
+  const selectedShowcase = useSetShowcaseArt(
+    selectedProduct?.setCode ?? null,
+    showDesktopInspector,
+  );
+  const showBanner = ready !== null;
+  const fallbackDates = useMemo(() => {
+    const dates = ballotDates(new Date());
+    return {
+      closes: shortDate(dates.closes),
+      nextDrop: shortDate(dates.nextDrop),
+    };
+  }, []);
+  const liveBallot = ballot?.status === "ready" ? ballot : null;
+  const bannerCandidateCode =
+    liveBallot?.candidates.find((c) => Boolean(c.code))?.code ?? null;
+  const bannerShowcase = useSetShowcaseArt(
+    bannerCandidateCode ?? selectedProduct?.setCode ?? "FDN",
+    showBanner,
+  );
+  const bannerArtUrl =
+    bannerShowcase.artUrl ??
+    selectedProduct?.keyArtUrl ??
+    selectedShowcase.artUrl ??
+    null;
+  const bannerNextDrop = liveBallot?.nextDrop ?? fallbackDates.nextDrop;
+  const bannerCloses = liveBallot?.closes ?? fallbackDates.closes;
+  const bannerQuarter = dropQuarterLabel(bannerNextDrop);
+  const bannerBadgeText = liveBallot
+    ? liveBallot.isOpen
+      ? `Closes ${bannerCloses}`
+      : liveBallot.results
+        ? "Results published"
+        : "Voting closed"
+    : `Closes ${bannerCloses}`;
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
-      {ballot && (
+      {showBanner && (
         <div className={s.banner}>
-          <SupplyIcon className={s.bannerIcon} aria-hidden="true" />
-          <div className={s.bannerCopy}>
-            <h2 className={s.bannerTitle}>
-              Quarterly Archive Supply Ballot (3 + 2 + 2)
-            </h2>
-            {ballot.status === "ready" && (
-              <p className={s.bannerDetail}>
-                {ballot.isOpen
-                  ? `Voting closes ${ballot.closes}`
-                  : ballot.results
-                    ? "Results published"
-                    : "Voting closed"}
-                {"  ·  "}Next drop {ballot.nextDrop}
-              </p>
-            )}
+          {bannerArtUrl && (
+            <img
+              className={s.bannerBackdropArt}
+              src={bannerArtUrl}
+              alt=""
+              aria-hidden="true"
+            />
+          )}
+          <div className={s.bannerIconWrap} aria-hidden="true">
+            <span className={s.bannerIconBadge}>
+              <SupplyIcon className={s.bannerIcon} />
+            </span>
           </div>
-          <ActionButton
+          <div className={s.bannerCopy}>
+            <div className={s.bannerTitleRow}>
+              <h2 className={s.bannerTitle}>
+                {bannerQuarter
+                  ? `${bannerQuarter} Supply Drop Vote`
+                  : "Supply Drop Vote"}
+              </h2>
+              <span className={s.bannerBadge}>{bannerBadgeText}</span>
+            </div>
+            <p className={s.bannerDetail}>
+              {hasVote && liveBallot
+                ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} selected`
+                : `Vote for ${BALLOT_LIMIT} historical sets`}
+              {" · "}Drops on {bannerNextDrop}
+            </p>
+          </div>
+          <button
             ref={voteButton}
-            className={s.bannerAction}
+            type="button"
+            className={`${m.primaryPill} ${s.bannerAction}`}
             aria-haspopup="dialog"
-            onClick={() => setIsVoting(true)}
+            disabled={!liveBallot}
+            onClick={() => {
+              if (liveBallot) setIsVoting(true);
+            }}
           >
-            {ballot.status === "ready" && !ballot.isOpen
-              ? ballot.results
-                ? "See results"
-                : "See your vote"
-              : hasVote
-                ? "Edit vote"
-                : "Vote for next drop"}
-          </ActionButton>
+            {!liveBallot
+              ? "Voting opens soon"
+              : !liveBallot.isOpen
+                ? liveBallot.results
+                  ? "See results"
+                  : "See your vote"
+                : hasVote
+                  ? "Edit vote"
+                  : "Vote for next drop"}
+          </button>
         </div>
       )}
 
@@ -692,7 +755,9 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           <div className={s.filterSelect}>
             <SelectMenu
               label="Availability"
-              valuePrefix="Availability: "
+              {...(params.availability === "all"
+                ? { valuePrefix: "Availability: " }
+                : {})}
               value={params.availability}
               options={AVAILABILITIES.map((value) => ({
                 value,
@@ -746,7 +811,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               )}
             </>
           ) : (
-            <div className={s.quiet}>
+            <StageEmpty>
               {source.status === "loading" ||
               (ready?.isAppending && ready.tiles.length === 0) ? (
                 <EmblemLoader label="Loading supply" />
@@ -775,13 +840,15 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                   }
                 />
               )}
-            </div>
+            </StageEmpty>
           )}
         </div>
 
         {showDesktopInspector && selectedProduct && ready && (
           <aside className={m.inspectorCard} aria-label="Selected product">
-            <SplitStageBackdrop artUrl={selectedProduct.keyArtUrl ?? null} />
+            <SplitStageBackdrop
+              artUrl={selectedProduct.keyArtUrl ?? selectedShowcase.artUrl}
+            />
             <motion.div
               key={selectedProduct.id}
               className={m.inspectorSettle}

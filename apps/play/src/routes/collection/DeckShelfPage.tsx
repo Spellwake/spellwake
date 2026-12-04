@@ -18,6 +18,7 @@ import {
   ALL_FORMATS_LABEL,
   FormatSelector,
 } from "../../components/FormatSelector";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   failed,
   succeeded,
@@ -29,9 +30,7 @@ import {
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
-import type { WelcomeMilestones } from "@spellwake/application-contracts";
 import { QuestStrip } from "./QuestStrip";
-import { WelcomeMilestoneBar } from "./WelcomeMilestoneBar";
 import * as s from "./deck-shelf.css";
 
 const ALL_FORMATS = ALL_FORMATS_LABEL;
@@ -74,7 +73,6 @@ export function DeckShelfPage({
   source,
   play,
   quests,
-  welcomeMilestones,
 }: {
   mode: PlayMode;
   source: DeckShelfSource;
@@ -82,8 +80,6 @@ export function DeckShelfPage({
   play: (props: PlayProps) => ReactElement;
   /** Today's quests, shown along the bottom edge. Absent where there are none to read. */
   quests?: QuestsSource;
-  /** Progressive Welcome Milestone tracker for new Collection Play accounts. */
-  welcomeMilestones?: WelcomeMilestones | null;
 }): ReactElement {
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
@@ -126,9 +122,12 @@ export function DeckShelfPage({
       `/decks/new?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(formatId)}`,
     );
   }
-  /** The format a new deck starts in: the shelf's filter, then the last used, then the first. */
+  const standardFormatId = formats.find(
+    (choice) => choice.name.toLowerCase() === "standard",
+  )?.id;
+  /** The format a new deck starts in: the shelf's filter, then the last used, then Standard. */
   const newDeckFormat = (): string | undefined =>
-    format?.id ?? shelf?.lastFormatId ?? formats[0]?.id;
+    format?.id ?? shelf?.lastFormatId ?? standardFormatId ?? formats[0]?.id;
   async function importList(text: string, name?: string): Promise<Outcome> {
     const formatId = newDeckFormat();
     if (!shelf || formatId === undefined)
@@ -273,20 +272,15 @@ export function DeckShelfPage({
               </motion.article>
             ))}
           </div>
-          {/* Where the dock floats over the page, milestones & quests end the list. */}
-          {welcomeMilestones && (
-            <WelcomeMilestoneBar milestones={welcomeMilestones} place="list" />
-          )}
           {quests && <QuestStrip source={quests} place="list" />}
         </div>
       ) : (
-        <div className={s.center}>
+        <StageEmpty>
           {source.status === "loading" ? null : source.status !== "ready" ? (
             <EmptyState {...GAP_COPY[source.status]} />
           ) : isFiltered ? (
             <EmptyState
               title="No matching decks"
-              description="Try another name or format."
               action={
                 <ActionButton treatment="compact-form" onClick={clearFilters}>
                   Clear filters
@@ -306,7 +300,7 @@ export function DeckShelfPage({
               }
             />
           )}
-        </div>
+        </StageEmpty>
       )}
 
       <FeedbackMessages
@@ -324,10 +318,6 @@ export function DeckShelfPage({
               ]
         }
       />
-      {/* On a wide screen milestones & quests stay along the bottom edge, under the decks. */}
-      {welcomeMilestones && (
-        <WelcomeMilestoneBar milestones={welcomeMilestones} place="edge" />
-      )}
       {quests && <QuestStrip source={quests} place="edge" />}
       {playing &&
         play({

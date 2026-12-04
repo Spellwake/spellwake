@@ -38,6 +38,7 @@ import type { FrameHandle } from "./frame-mode";
 import { PatreonReturnRoute } from "./patreon/PatreonReturnRoute";
 import { CustomCardsStudioRoute } from "./custom-cards/CustomCardsStudioRoute";
 import { CubeBuilderRoute } from "./cubes/CubeBuilderRoute";
+import { CubeShelfRoute } from "./cubes/CubeShelfRoute";
 import { UnifiedEventLobbyRoute } from "./events/UnifiedEventLobbyRoute";
 import { EventDraftPage } from "./events/EventDraftPage";
 import { EventDeckbuildPage } from "./events/EventDeckbuildPage";
@@ -98,7 +99,7 @@ const router = createBrowserRouter(
         },
         {
           path: "open-play/cubes",
-          element: gated(<CubeBuilderRoute defaultMode="open" />),
+          element: gated(<CubeShelfRoute mode="open" />),
         },
         {
           path: "open-play/custom-cards",
@@ -110,7 +111,7 @@ const router = createBrowserRouter(
         },
         {
           path: "collection/cubes",
-          element: gated(<CubeBuilderRoute defaultMode="collection" />),
+          element: gated(<CubeShelfRoute mode="collection" />),
         },
         {
           path: "collection/tables",
@@ -118,8 +119,7 @@ const router = createBrowserRouter(
         },
         {
           path: "cubes",
-          handle: entry,
-          element: gated(<CubeBuilderRoute />),
+          element: <Navigate to="/collection/cubes" replace />,
         },
         {
           path: "cubes/:cubeId",

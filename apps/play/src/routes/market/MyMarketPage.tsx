@@ -11,6 +11,7 @@ import {
   questionOf,
   type PredictionsSource,
 } from "../../market/prediction-sources";
+import { SetBadge } from "../../components/SetBadge";
 import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
 import { CreateListingDialog } from "./CreateListingDialog";
 import { CancelDialog, COIN, ListingArt } from "./ListingDialogs";
@@ -86,6 +87,15 @@ export function MyMarketPage({
         byId.set(asset.id, {
           assetId: asset.id,
           item: asset.item,
+          referenceUnitPrice: null,
+        });
+      }
+    }
+    for (const pack of ready.catalogPacks ?? []) {
+      if (!byId.has(pack.assetId)) {
+        byId.set(pack.assetId, {
+          assetId: pack.assetId,
+          item: pack.item,
           referenceUnitPrice: null,
         });
       }
@@ -191,9 +201,14 @@ export function MyMarketPage({
                           )}
                         </div>
                         <span className={s.myMarketRowMeta}>
+                          <SetBadge
+                            setCode={listing.item.setCode}
+                            setName={listing.item.setName}
+                            size="sm"
+                          />
                           {listing.item.kind === "card"
-                            ? `${listing.item.setCode ?? listing.item.setName} · ${listing.quantity} ${listing.quantity === 1 ? "copy" : "copies"}`
-                            : `${listing.quantity} ${listing.quantity === 1 ? "pack" : "packs"}`}
+                            ? ` · ${listing.quantity} ${listing.quantity === 1 ? "copy" : "copies"}`
+                            : ` · ${listing.quantity} ${listing.quantity === 1 ? "pack" : "packs"}`}
                         </span>
                       </div>
                       <div className={s.myMarketRowEnd}>
@@ -201,10 +216,8 @@ export function MyMarketPage({
                           <CoinAmount
                             amount={unitPrice ?? listing.total}
                             iconSrc={COIN}
+                            unit={unitPrice !== null ? "/ ea" : undefined}
                           />
-                          {unitPrice !== null && (
-                            <span className={s.productPriceUnit}>/ ea</span>
-                          )}
                         </span>
                         <button
                           type="button"
@@ -257,9 +270,12 @@ export function MyMarketPage({
                           )}
                         </div>
                         <span className={s.myMarketRowMeta}>
-                          {order.item.kind === "card"
-                            ? `${order.item.setCode ?? order.item.setName} · Wants ${order.quantity} · ${order.totalCoins.toLocaleString("en-US")} escrowed`
-                            : `Wants ${order.quantity} · ${order.totalCoins.toLocaleString("en-US")} escrowed`}
+                          <SetBadge
+                            setCode={order.item.setCode}
+                            setName={order.item.setName}
+                            size="sm"
+                          />
+                          {` · Wants ${order.quantity} · ${order.totalCoins.toLocaleString("en-US")} escrowed`}
                         </span>
                       </div>
                       <div className={s.myMarketRowEnd}>
@@ -267,8 +283,8 @@ export function MyMarketPage({
                           <CoinAmount
                             amount={order.unitPriceCoins}
                             iconSrc={COIN}
+                            unit="/ ea"
                           />
-                          <span className={s.productPriceUnit}>/ ea</span>
                         </span>
                         <button
                           type="button"

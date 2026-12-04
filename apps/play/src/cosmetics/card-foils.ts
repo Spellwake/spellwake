@@ -289,6 +289,76 @@ export function isFoilFinish(
   return parseFoilFinish(finish, promoTypes, serialNumber) !== "nonfoil";
 }
 
+/** Normalize an arbitrary Scryfall/Postgres border_color string into CardBorderColor. */
+export function parseBorderColor(
+  value: string | null | undefined,
+): CardBorderColor | null {
+  const norm = value?.trim().toLowerCase();
+  if (
+    norm === "black" ||
+    norm === "white" ||
+    norm === "silver" ||
+    norm === "gold" ||
+    norm === "borderless"
+  ) {
+    return norm;
+  }
+  return null;
+}
+
+/**
+ * Canonical human-readable printing treatment label shared across Collection Cards,
+ * Market Listings/Buy Orders, Predictions, Pack Opening, Decks, and Cubes.
+ * Examples: "Borderless · Galaxy Foil", "Extended Art · Surge Foil", "Mana Foil",
+ * "Prerelease · Foil", "Extended Art · Nonfoil", "Nonfoil".
+ */
+export function formatPrintingTreatment(options: {
+  finish: string | null | undefined;
+  promoTypes?: readonly string[] | null | undefined;
+  frameEffects?: readonly string[] | null | undefined;
+  borderColor?: string | null | undefined;
+  fullArt?: boolean | null | undefined;
+}): string {
+  const normFinish = options.finish?.trim().toLowerCase() || "nonfoil";
+  const promos = new Set(
+    (options.promoTypes ?? []).map((p) => p.trim().toLowerCase()),
+  );
+  const effects = new Set(
+    (options.frameEffects ?? []).map((e) => e.trim().toLowerCase()),
+  );
+
+  const qualifiers: string[] = [];
+  if (effects.has("extendedart")) qualifiers.push("Extended Art");
+  else if (options.borderColor?.trim().toLowerCase() === "borderless")
+    qualifiers.push("Borderless");
+  else if (effects.has("showcase")) qualifiers.push("Showcase");
+  else if (options.fullArt) qualifiers.push("Full Art");
+
+  if (promos.has("serialized")) qualifiers.push("Serialized");
+  if (promos.has("prerelease")) qualifiers.push("Prerelease");
+  else if (promos.has("promopack")) qualifiers.push("Promo Pack");
+  else if (promos.has("buyabox")) qualifiers.push("Buy-a-Box");
+
+  let baseLabel: string;
+  if (normFinish === "nonfoil" || normFinish === "non-foil") {
+    baseLabel = "Nonfoil";
+  } else if (promos.has("manafoil")) {
+    baseLabel = "Mana Foil";
+  } else if (promos.has("stepandcompleat")) {
+    baseLabel = "Step-and-Compleat Foil";
+  } else {
+    const parsed = parseCardTreatment(normFinish, options.promoTypes);
+    baseLabel =
+      parsed.finish === "traditional"
+        ? "Foil"
+        : FOIL_FINISH_SPECS[parsed.finish].label;
+  }
+
+  return qualifiers.length > 0
+    ? [...qualifiers, baseLabel].join(" · ")
+    : baseLabel;
+}
+
 /** Return the natural inspection rotation angle supported for an MTG card layout. */
 export function layoutRotationStep(
   layout: string | null | undefined,

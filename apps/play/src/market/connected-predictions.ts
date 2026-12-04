@@ -15,7 +15,7 @@ import { ownerBearer, useAccountSummary } from "../data/account";
 import { usePredictionCommand } from "../data/prediction-commands";
 import type { PredictionJournal } from "../data/prediction-commands";
 import { scryfallImage } from "../data/scryfall-images";
-import { finishLabel } from "../collection/card-sources";
+import { formatPrintingTreatment } from "../cosmetics/card-foils";
 import { usePageLabels } from "../collection/connected-cards";
 import {
   READ_ATTEMPTS,
@@ -34,7 +34,10 @@ import {
   type PriceCheck,
   type ReadyPredictions,
 } from "./prediction-sources";
-import { quotePredictionBetFromBook } from "./prediction-book-quote";
+import {
+  quotePredictionBetFromBook,
+  summarizePredictionBook,
+} from "./prediction-book-quote";
 
 const LOAD_FAILED = "Could not load predictions";
 const UPDATE_FAILED = "Could not update predictions";
@@ -173,13 +176,29 @@ function useCardSearch(query: string | null) {
         );
         if (result.status !== "success")
           throw new Error("Couldn’t load cards.");
-        return result.data.items.map((printing): PrintingLabel => ({
-          printingId: printing.id,
-          name: card.name,
-          setCode: printing.set.code?.toUpperCase() ?? null,
-          finish: finishLabel(printing.finish),
-          faceUrl: scryfallImage(printing.externalPrintingRef, "art_crop"),
-        }));
+        return result.data.items.map((printing): PrintingLabel => {
+          const isRawNonfoil =
+            printing.finish.trim().toLowerCase() === "nonfoil" ||
+            printing.finish.trim().toLowerCase() === "non-foil";
+          const promoTypes =
+            !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
+              ? printing.promoTypes
+              : null;
+          return {
+            printingId: printing.id,
+            name: card.name,
+            setCode: printing.set.code?.toUpperCase() ?? null,
+            collectorNumber: printing.collectorNumber,
+            finish: formatPrintingTreatment({
+              finish: printing.finish,
+              promoTypes,
+              frameEffects: printing.frameEffects ?? null,
+              borderColor: printing.borderColor ?? null,
+            }),
+            ...(promoTypes ? { promoTypes } : {}),
+            faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+          };
+        });
       },
     })),
     combine: (results) => ({
@@ -215,9 +234,13 @@ function usePriceCheck(printingId: string | null) {
         );
       let result = await read();
       if (result.status === "success")
-        return { state: "ready" as const, probeId: result.data.source.probeId };
+        return {
+          state: "ready" as const,
+          probeId: result.data.source.probeId,
+          currentUsd: result.data.source.currentUsd,
+        };
       if (result.status === "fail" && "printing" in result.data)
-        return { state: "unavailable" as const, probeId: null };
+        return { state: "unavailable" as const, probeId: null, currentUsd: null };
       if (result.status !== "fail" || !("price" in result.data))
         throw new Error("Couldn’t check the price.");
       for (let poll = 0; poll < PREPARE_POLLS; poll += 1) {
@@ -228,9 +251,9 @@ function usePriceCheck(printingId: string | null) {
           signal,
         );
         if (prepared.status !== "success")
-          return { state: "unavailable" as const, probeId: null };
+          return { state: "unavailable" as const, probeId: null, currentUsd: null };
         if (prepared.data.state === "unavailable")
-          return { state: "unavailable" as const, probeId: null };
+          return { state: "unavailable" as const, probeId: null, currentUsd: null };
         if (prepared.data.state === "completed") break;
         await new Promise((resolve) =>
           window.setTimeout(resolve, PREPARE_PAUSE_MS),
@@ -238,9 +261,13 @@ function usePriceCheck(printingId: string | null) {
       }
       result = await read();
       if (result.status === "success")
-        return { state: "ready" as const, probeId: result.data.source.probeId };
+        return {
+          state: "ready" as const,
+          probeId: result.data.source.probeId,
+          currentUsd: result.data.source.currentUsd,
+        };
       if (result.status === "fail")
-        return { state: "unavailable" as const, probeId: null };
+        return { state: "unavailable" as const, probeId: null, currentUsd: null };
       throw new Error("Couldn’t check the price.");
     },
   });
@@ -351,16 +378,31 @@ export function useConnectedPredictions(): PredictionsSource {
       const own = positionList.filter(
         (position) => position.marketId === terms.id,
       );
+      const isRawNonfoil =
+        printing.finish.trim().toLowerCase() === "nonfoil" ||
+        printing.finish.trim().toLowerCase() === "non-foil";
+      const promoTypes =
+        !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
+          ? printing.promoTypes
+          : null;
       return {
         id: terms.id,
         card: {
           printingId: terms.printingId,
           name,
           setCode: printing.set.code?.toUpperCase() ?? null,
-          finish: finishLabel(printing.finish),
-          faceUrl: scryfallImage(printing.externalPrintingRef, "art_crop"),
+          collectorNumber: printing.collectorNumber,
+          finish: formatPrintingTreatment({
+            finish: printing.finish,
+            promoTypes,
+            frameEffects: printing.frameEffects ?? null,
+            borderColor: printing.borderColor ?? null,
+          }),
+          ...(promoTypes ? { promoTypes } : {}),
+          faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
         },
         targetUsd: terms.targetUsd,
+        currentUsd: null,
         condition: terms.condition,
         deadline: utcDay(terms.deadline),
         closesAt: terms.tradingClosesAt,
@@ -482,10 +524,11 @@ export function useConnectedPredictions(): PredictionsSource {
   const [betTarget, setBetTarget] = useState<{
     predictionId: string;
     amount: number;
+    limitCostCoins?: number | null;
   } | null>(null);
   const [betPending, setBetPending] = useState(false);
 
-  // Live orderbook depth for the active bet modal so quotes reflect real resting orders.
+  // Live orderbook depth for the active prediction inspector so quotes & odds reflect real resting orders.
   const activeBook = useQuery({
     queryKey: [
       "predictions",
@@ -510,11 +553,19 @@ export function useConnectedPredictions(): PredictionsSource {
   });
 
   const quoteFor = useCallback(
-    (predictionId: string | null, amount: number | null) => {
+    (
+      predictionId: string | null,
+      amount: number | null,
+      limitCostCoins?: number | null,
+    ) => {
       if (!predictionId || amount === null || amount <= 0) {
         setBetTarget(null);
       } else {
-        setBetTarget({ predictionId, amount });
+        setBetTarget({
+          predictionId,
+          amount,
+          limitCostCoins: limitCostCoins ?? null,
+        });
       }
     },
     [],
@@ -527,6 +578,8 @@ export function useConnectedPredictions(): PredictionsSource {
       return {
         predictionId: betTarget.predictionId,
         amount: betTarget.amount,
+        limitCostCoins: betTarget.limitCostCoins ?? null,
+        book: null,
         yes: { kind: "unavailable" },
         no: { kind: "unavailable" },
       };
@@ -535,37 +588,76 @@ export function useConnectedPredictions(): PredictionsSource {
       return {
         predictionId: betTarget.predictionId,
         amount: betTarget.amount,
+        limitCostCoins: betTarget.limitCostCoins ?? null,
+        book: null,
         yes: { kind: "checking" },
         no: { kind: "checking" },
       };
     }
     const book = activeBook.data ?? [];
-    const yesQuote = quotePredictionBetFromBook(book, "yes", betTarget.amount);
-    const noQuote = quotePredictionBetFromBook(book, "no", betTarget.amount);
+    const summary = summarizePredictionBook(book);
+    const customLimit =
+      betTarget.limitCostCoins != null ? betTarget.limitCostCoins : undefined;
+    const yesQuote = quotePredictionBetFromBook(
+      book,
+      "yes",
+      betTarget.amount,
+      customLimit,
+    );
+    const noQuote = quotePredictionBetFromBook(
+      book,
+      "no",
+      betTarget.amount,
+      customLimit,
+    );
     const revision = `${betTarget.predictionId}:${betTarget.amount}:${yesQuote.contracts}@${yesQuote.limitCostCoins}:${noQuote.contracts}@${noQuote.limitCostCoins}`;
     return {
       predictionId: betTarget.predictionId,
       amount: betTarget.amount,
+      limitCostCoins: betTarget.limitCostCoins ?? null,
+      book: summary,
       yes:
         yesQuote.contracts > 0
-          ? { kind: "ready", win: yesQuote.win, revision }
+          ? {
+              kind: "ready",
+              win: yesQuote.win,
+              revision,
+              limitCostCoins: yesQuote.limitCostCoins,
+              matchedContracts: yesQuote.matchedContracts,
+            }
           : { kind: "unavailable" },
       no:
         noQuote.contracts > 0
-          ? { kind: "ready", win: noQuote.win, revision }
+          ? {
+              kind: "ready",
+              win: noQuote.win,
+              revision,
+              limitCostCoins: noQuote.limitCostCoins,
+              matchedContracts: noQuote.matchedContracts,
+            }
           : { kind: "unavailable" },
     };
   }, [betTarget, allTerms, activeBook.isPending, activeBook.data]);
 
   const placeBet = useCallback(
-    async (predictionId: string, side: "yes" | "no", amount: number) => {
+    async (
+      predictionId: string,
+      side: "yes" | "no",
+      amount: number,
+      limitCostCoins?: number | null,
+    ) => {
       if (!owner || !services || betPending) return;
       setBetPending(true);
       setCommandFailure(null);
       try {
         const bearer = await ownerBearer(services, owner);
         const book = activeBook.data ?? [];
-        const sideQuote = quotePredictionBetFromBook(book, side, amount);
+        const sideQuote = quotePredictionBetFromBook(
+          book,
+          side,
+          amount,
+          limitCostCoins ?? undefined,
+        );
         if (sideQuote.contracts <= 0) {
           setCommandFailure("Couldn’t place bet.");
           return;
@@ -606,7 +698,13 @@ export function useConnectedPredictions(): PredictionsSource {
   const balance = Number(summary.data?.wallet.available);
   const price: PriceCheck | null = pricePrinting
     ? priceRead.data
-      ? { printingId: pricePrinting, state: priceRead.data.state }
+      ? priceRead.data.state === "ready"
+        ? {
+            printingId: pricePrinting,
+            state: "ready",
+            currentUsd: priceRead.data.currentUsd,
+          }
+        : { printingId: pricePrinting, state: priceRead.data.state }
       : priceRead.isError
         ? { printingId: pricePrinting, state: "failed" }
         : { printingId: pricePrinting, state: "checking" }
@@ -650,8 +748,8 @@ export function useConnectedPredictions(): PredictionsSource {
     quoteFor,
     quote,
     betBlock: owner?.state === "active" ? null : "account",
-    placeBet: (predictionId, side, amount) => {
-      void placeBet(predictionId, side, amount);
+    placeBet: (predictionId, side, amount, _revision, limitCostCoins) => {
+      void placeBet(predictionId, side, amount, limitCostCoins);
     },
     betPending,
     searchCards,

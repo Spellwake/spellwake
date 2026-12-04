@@ -652,7 +652,7 @@ pub(super) async fn buy_listing_partial(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PlaceBuyOrderBody {
+struct PlaceBuyOrderByAssetBody {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     asset_id: Uuid,
     quantity: String,
@@ -661,15 +661,94 @@ struct PlaceBuyOrderBody {
     request_id: Uuid,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlaceBuyOrderByPrintingBody {
+    external_printing_ref: String,
+    finish: String,
+    quantity: String,
+    unit_price_coins: String,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    request_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PlaceBuyOrderBody {
+    ByAsset(PlaceBuyOrderByAssetBody),
+    ByPrinting(PlaceBuyOrderByPrintingBody),
+}
+
+pub(super) async fn list_buy_orders(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let actor = match resolve_actor(config, &token) {
+                Ok(a) => a,
+                Err(resp) => return resp,
+            };
+            let Some(account_id) = actor.account() else {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            };
+            call_service_rpc(
+                config,
+                "read_market_buy_orders",
+                &json!({ "p_actor": account_id }),
+                &[],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
 pub(super) async fn place_buy_order(State(state): State<ApiState>, request: Request) -> Response {
     let (token, input) = match parse_json_body::<PlaceBuyOrderBody>(request, 1024).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if input.asset_id.is_nil()
-        || input.request_id.is_nil()
-        || !is_positive_integer_string(&input.quantity)
-        || !is_positive_integer_string(&input.unit_price_coins)
+    let (asset_id, external_printing_ref, finish, quantity, unit_price_coins, request_id) =
+        match input {
+            PlaceBuyOrderBody::ByAsset(body) => (
+                Some(body.asset_id),
+                None,
+                None,
+                body.quantity,
+                body.unit_price_coins,
+                body.request_id,
+            ),
+            PlaceBuyOrderBody::ByPrinting(body) => (
+                None,
+                Some(body.external_printing_ref),
+                Some(body.finish),
+                body.quantity,
+                body.unit_price_coins,
+                body.request_id,
+            ),
+        };
+    let valid_target = match (
+        asset_id,
+        external_printing_ref.as_deref(),
+        finish.as_deref(),
+    ) {
+        (Some(id), None, None) => !id.is_nil(),
+        (None, Some(r), Some(f)) => {
+            !r.is_empty()
+                && r.len() <= 128
+                && r.bytes().all(|b| b.is_ascii_graphic())
+                && matches!(f, "nonfoil" | "foil" | "etched")
+        }
+        _ => false,
+    };
+    if !valid_target
+        || request_id.is_nil()
+        || !is_positive_integer_string(&quantity)
+        || !is_positive_integer_string(&unit_price_coins)
     {
         return fail(StatusCode::BAD_REQUEST, "order", "invalid");
     }
@@ -682,15 +761,50 @@ pub(super) async fn place_buy_order(State(state): State<ApiState>, request: Requ
             let Some(account_id) = actor.account() else {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             };
+            let resolved_asset_id = if let Some(id) = asset_id {
+                id
+            } else {
+                let backend = match service_backend(config) {
+                    Ok(b) => b,
+                    Err(resp) => return resp,
+                };
+                let outcome: Result<ApiResponse<Value>, _> = backend.rpc(
+                    "resolve_or_ensure_card_asset",
+                    &json!({
+                        "p_external_printing_ref": external_printing_ref,
+                        "p_finish": finish,
+                    }),
+                );
+                match outcome {
+                    Ok(ApiResponse::Success { data }) => {
+                        match data
+                            .get("assetId")
+                            .and_then(Value::as_str)
+                            .and_then(|s| Uuid::parse_str(s).ok())
+                        {
+                            Some(id) if !id.is_nil() => id,
+                            _ => return unavailable(),
+                        }
+                    }
+                    Ok(ApiResponse::Fail { data }) => {
+                        return relay_rpc_value(
+                            Ok(ApiResponse::Fail { data }),
+                            &["asset"],
+                            StatusCode::OK,
+                        );
+                    }
+                    Ok(ApiResponse::Error { .. }) | Err(_) => return unavailable(),
+                }
+            };
             call_service_rpc(
                 config,
                 "place_buy_order",
                 &json!({
                     "p_actor": account_id,
-                    "p_asset": input.asset_id,
-                    "p_quantity": input.quantity,
-                    "p_unit_price": input.unit_price_coins,
-                    "p_request": input.request_id,
+                    "p_asset": resolved_asset_id,
+                    "p_quantity": quantity,
+                    "p_unit_price": unit_price_coins,
+                    "p_request": request_id,
                 }),
                 &[],
                 StatusCode::CREATED,

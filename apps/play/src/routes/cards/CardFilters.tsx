@@ -19,6 +19,7 @@ import {
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
+import { SetBadge } from "../../components/SetBadge";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import * as s from "./cards.css";
@@ -56,24 +57,6 @@ const readBound = (text: string): number | null | "invalid" => {
   if (trimmed === "") return null;
   return /^\d{1,2}$/.test(trimmed) ? Number(trimmed) : "invalid";
 };
-
-function SetRowBadge({ code }: { code: string }): ReactElement {
-  const [iconFailed, setIconFailed] = useState(false);
-  if (iconFailed) {
-    return <span className={s.setCode}>{code}</span>;
-  }
-  return (
-    <img
-      className={s.setIcon}
-      src={`https://svgs.scryfall.io/sets/${encodeURIComponent(code.toLowerCase())}.svg`}
-      alt=""
-      aria-hidden="true"
-      loading="lazy"
-      decoding="async"
-      onError={() => setIconFailed(true)}
-    />
-  );
-}
 
 /**
  * The six facets, applied as they change. Facets the source cannot honour are
@@ -229,7 +212,7 @@ export function CardFilters({
                   }
                 />
                 {set.code && set.code !== set.name && (
-                  <SetRowBadge code={set.code} />
+                  <SetBadge setCode={set.code} setName={set.name} size="md" />
                 )}
               </span>
             ))}

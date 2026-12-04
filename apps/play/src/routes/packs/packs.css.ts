@@ -47,21 +47,42 @@ export const main = style({
 });
 export const toolbar = style({
   flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: "minmax(0,432px) minmax(0,268px) auto",
+  display: "flex",
   alignItems: "center",
-  gap: "36px",
+  flexWrap: "wrap",
+  gap: "12px 16px",
+});
+globalStyle(`${toolbar} > *`, { minWidth: 0 });
+export const search = style({
+  flex: "1 1 260px",
+  maxWidth: "432px",
   "@container": {
     [TOOLBAR_STACKED]: {
-      gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-      gap: "14px",
+      flex: "1 1 100%",
+      maxWidth: "none",
     },
   },
 });
-globalStyle(`${toolbar} > *`, { minWidth: 0 });
-globalStyle(`${toolbar} > button`, { width: "100%" });
-export const search = style({
-  "@container": { [TOOLBAR_STACKED]: { gridColumn: "1 / -1" } },
+export const filterControls = style({
+  marginLeft: "auto",
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "10px",
+  "@container": {
+    [TOOLBAR_STACKED]: {
+      marginLeft: 0,
+      width: "100%",
+    },
+  },
+});
+export const filterSelect = style({
+  minWidth: "168px",
+  "@container": {
+    [TOOLBAR_STACKED]: {
+      flex: "1 1 140px",
+    },
+  },
 });
 
 export const scroll = style({

@@ -27,6 +27,7 @@ import {
 } from "../collection/connected-inventory";
 import {
   ballotDates,
+  isCollectibleSupplySet,
   shortDate,
   type Ballot,
   type BallotSave,
@@ -283,7 +284,11 @@ export function useConnectedSupply(): SupplySource {
     }
 
     const bare = setList
-      .filter((set) => !set.code || !offeredCodes.has(set.code.toUpperCase()))
+      .filter(
+        (set) =>
+          isCollectibleSupplySet(set) &&
+          (!set.code || !offeredCodes.has(set.code.toUpperCase())),
+      )
       .map((set): SupplyTile => ({
         kind: "set",
         id: set.id,
@@ -428,19 +433,58 @@ export function useConnectedSupply(): SupplySource {
       const rawItems = Array.isArray(seasonsRes.data["items"])
         ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
         : [];
-      const active =
-        rawItems.find((s) => s["state"] === "active") ?? rawItems[0];
-      const seasonId =
-        active && typeof active["id"] === "string" ? active["id"] : null;
-      if (!seasonId) return null;
-      const ballotRes = await services.api.seasonBallot(
-        bearer,
-        seasonId,
-        signal,
-      );
-      if (ballotRes.status !== "success") return null;
-      const parsed = ballotPageSchema.safeParse(ballotRes.data);
-      return parsed.success ? { seasonId, page: parsed.data } : null;
+      // Quarterly ballots belong to the upcoming quarter's season (scheduled),
+      // so check scheduled/future seasons first before falling back to active.
+      const candidates = [...rawItems]
+        .filter((s) => typeof s["id"] === "string")
+        .sort((a, b) => {
+          const rank = (entry: Record<string, unknown>): number =>
+            entry["state"] === "scheduled"
+              ? 0
+              : entry["state"] === "active"
+                ? 1
+                : 2;
+          const byState = rank(a) - rank(b);
+          if (byState !== 0) return byState;
+          const aStart = typeof a["startAt"] === "string" ? a["startAt"] : "";
+          const bStart = typeof b["startAt"] === "string" ? b["startAt"] : "";
+          return bStart.localeCompare(aStart);
+        });
+
+      for (const entry of candidates) {
+        const seasonId = entry["id"] as string;
+        const firstRes = await services.api.seasonBallot(
+          bearer,
+          seasonId,
+          signal,
+          null,
+          100,
+        );
+        if (firstRes.status !== "success") continue;
+        const firstParsed = ballotPageSchema.safeParse(firstRes.data);
+        if (!firstParsed.success) continue;
+        const allItems = [...firstParsed.data.items];
+        let cursor = firstParsed.data.nextCursor;
+        while (cursor) {
+          const nextRes = await services.api.seasonBallot(
+            bearer,
+            seasonId,
+            signal,
+            cursor,
+            100,
+          );
+          if (nextRes.status !== "success") break;
+          const nextParsed = ballotPageSchema.safeParse(nextRes.data);
+          if (!nextParsed.success) break;
+          allItems.push(...nextParsed.data.items);
+          cursor = nextParsed.data.nextCursor;
+        }
+        return {
+          seasonId,
+          page: { ...firstParsed.data, items: allItems, nextCursor: null },
+        };
+      }
+      return null;
     },
   });
 

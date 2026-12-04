@@ -1,10 +1,12 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
 } from "react";
-import { parseAsString, useQueryState } from "nuqs";
+import { useNavigate } from "react-router-dom";
+import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
 import { motion, useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
 import { SealedProduct3D } from "@spellwake/sealed-products";
@@ -17,6 +19,13 @@ import {
   SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
+import {
+  PRODUCT_CATEGORIES,
+  ProductTypeSelector,
+} from "../../components/ProductTypeSelector";
+import { SortSelector } from "../../components/SortSelector";
+import { StageEmpty } from "../../components/StageEmpty";
+import type { ProductCategory } from "../../market/supply-sources";
 import { packsLabel, type PacksSource } from "../../collection/pack-sources";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -25,7 +34,7 @@ import {
   buildSealedProductSkin,
   SealedProductStill,
 } from "./SealedProductStill";
-import { useSetSymbol } from "./pack-assets";
+import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
 
@@ -43,41 +52,126 @@ const GAP_COPY = {
   },
 } as const;
 
+const PACK_SORTS = ["name-asc", "name-desc", "owned-desc", "set-asc"] as const;
+type PackSort = (typeof PACK_SORTS)[number];
+
+const PACK_SORT_LABELS: Record<PackSort, string> = {
+  "name-asc": "Name (A–Z)",
+  "name-desc": "Name (Z–A)",
+  "owned-desc": "Most owned",
+  "set-asc": "Set (A–Z)",
+};
+
+function classifyOwnedPack(product: string): Exclude<ProductCategory, "all"> {
+  const lower = product.toLowerCase();
+  if (
+    lower.includes("box") ||
+    lower.includes("display") ||
+    lower.includes("carton") ||
+    lower.includes("case")
+  ) {
+    if (lower.includes("box set")) return "special";
+    return "boxes";
+  }
+  if (
+    lower.includes("bundle") ||
+    lower.includes("prerelease") ||
+    lower.includes("fat pack") ||
+    lower.includes("gift edition")
+  ) {
+    return "bundles";
+  }
+  if (
+    lower.includes("commander") ||
+    lower.includes("precon") ||
+    lower.includes("starter") ||
+    lower.includes("challenger") ||
+    lower.includes("deck")
+  ) {
+    return "precons";
+  }
+  if (
+    lower.includes("secret lair") ||
+    lower.includes("from the vault") ||
+    lower.includes("spellbook") ||
+    lower.includes("anthology") ||
+    lower.includes("collector's edition")
+  ) {
+    return "special";
+  }
+  return "boosters";
+}
+
 /**
- * Collection Packs: the owned packs, searched and narrowed by set, each with
- * Open pack. Opening starts at once, one pack at a time, on a stage over the
- * library that stays until the opening is resolved.
+ * Collection Packs: all owned sealed products, searched and narrowed by
+ * product type and set, with sorting and borderless pack opening.
  */
 export function PacksPage({ source }: { source: PacksSource }): ReactElement {
+  const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   const [setName, setSetName] = useQueryState("set", parseAsString);
+  const [category, setCategory] = useQueryState(
+    "category",
+    parseAsStringLiteral(PRODUCT_CATEGORIES).withDefault("all"),
+  );
+  const [sort, setSort] = useQueryState(
+    "sort",
+    parseAsStringLiteral(PACK_SORTS).withDefault("name-asc"),
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const isCompact = useShellLayout() === "compact";
   const searchRegion = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  useScrollTopOnChange(scrollRef, `${query}|${setName ?? ""}`);
+  useScrollTopOnChange(
+    scrollRef,
+    `${query}|${setName ?? ""}|${category}|${sort}`,
+  );
   const ready = source.status === "ready" ? source : null;
   // Only packs that can be opened now: those in a trade or listed are not counted.
-  const packs = (ready?.packs ?? []).filter((pack) => pack.available > 0);
+  const packs = useMemo(
+    () => (ready?.packs ?? []).filter((pack) => pack.available > 0),
+    [ready?.packs],
+  );
   // The set menu lists the sets owned, and stays the same while searching.
-  const sets = [...new Set(packs.map((pack) => pack.setName))];
+  const sets = useMemo(
+    () => [...new Set(packs.map((pack) => pack.setName))],
+    [packs],
+  );
   const chosenSet = setName && sets.includes(setName) ? setName : null;
   const needle = query.trim().toLowerCase();
-  const visible = packs.filter(
-    (pack) =>
-      (chosenSet === null || pack.setName === chosenSet) &&
-      [pack.setName, pack.product, pack.setCode ?? ""].some((text) =>
-        text.toLowerCase().includes(needle),
-      ),
-  );
+  const visible = useMemo(() => {
+    const filtered = packs.filter(
+      (pack) =>
+        (chosenSet === null || pack.setName === chosenSet) &&
+        (category === "all" || classifyOwnedPack(pack.product) === category) &&
+        [pack.setName, pack.product, pack.setCode ?? ""].some((text) =>
+          text.toLowerCase().includes(needle),
+        ),
+    );
+    return [...filtered].sort((a, b) => {
+      if (sort === "name-desc") return b.product.localeCompare(a.product);
+      if (sort === "owned-desc")
+        return b.available - a.available || a.product.localeCompare(b.product);
+      if (sort === "set-asc")
+        return (
+          a.setName.localeCompare(b.setName) ||
+          a.product.localeCompare(b.product)
+        );
+      return a.product.localeCompare(b.product);
+    });
+  }, [packs, chosenSet, category, needle, sort]);
   const selected =
     visible.find((pack) => pack.id === selectedId) ?? visible[0] ?? null;
   const selectedSymbol = useSetSymbol(
     selected?.setCode ?? null,
     selected?.setName ?? "",
   );
-  const isFiltered = needle !== "" || chosenSet !== null;
+  const selectedShowcase = useSetShowcaseArt(
+    selected?.setCode ?? null,
+    Boolean(selected),
+  );
+  const isFiltered = needle !== "" || chosenSet !== null || category !== "all";
   const opening = ready?.opening ?? null;
   // Fetch the 3D opening once the library has settled, so Open pack starts at once.
   const reduce = useReducedMotion() ?? false;
@@ -92,6 +186,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   function clearFilters(): void {
     void setQuery(null);
     void setSetName(null);
+    void setCategory(null);
     searchRegion.current?.querySelector("input")?.focus();
   }
 
@@ -110,26 +205,52 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           <div className={s.search} ref={searchRegion}>
             <TextField
               type="search"
-              label="Search packs"
-              placeholder="Search packs…"
+              label="Search sets and products"
+              placeholder="Search sets and products…"
               value={query}
               onValueChange={(value) => void setQuery(value || null)}
               hideLabel
               treatment="compact-form"
             />
           </div>
-          <SelectMenu
-            label="Set"
-            value={chosenSet ?? ALL_SETS}
-            options={[ALL_SETS, ...sets].map((value) => ({
-              value,
-              label: value,
-            }))}
-            onValueChange={(value) =>
-              void setSetName(value === ALL_SETS ? null : value)
-            }
-            disabled={!ready}
-          />
+          <div className={s.filterControls}>
+            <div className={s.filterSelect}>
+              <ProductTypeSelector
+                value={category}
+                onValueChange={(value) =>
+                  void setCategory(value === "all" ? null : value)
+                }
+                disabled={!ready}
+              />
+            </div>
+            <div className={s.filterSelect}>
+              <SelectMenu
+                label="Set"
+                value={chosenSet ?? ALL_SETS}
+                options={[ALL_SETS, ...sets].map((value) => ({
+                  value,
+                  label: value,
+                }))}
+                onValueChange={(value) =>
+                  void setSetName(value === ALL_SETS ? null : value)
+                }
+                disabled={!ready}
+              />
+            </div>
+            <div className={s.filterSelect}>
+              <SortSelector
+                value={sort}
+                options={PACK_SORTS.map((value) => ({
+                  value,
+                  label: PACK_SORT_LABELS[value],
+                }))}
+                onValueChange={(value) =>
+                  void setSort(value === "name-asc" ? null : value)
+                }
+                disabled={!ready}
+              />
+            </div>
+          </div>
         </div>
 
         {source.status === "loading" ? (
@@ -237,35 +358,45 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             </ul>
           </div>
         ) : (
-          <div className={s.center}>
+          <StageEmpty>
             {source.status === "signed-out" ||
             source.status === "unregistered" ? (
               <EmptyState {...GAP_COPY[source.status]} />
             ) : source.status === "unavailable" ||
               ready?.isUnread ? null : isFiltered && packs.length > 0 ? (
-              <div>
-                <p className={s.quietTitle}>No matching packs</p>
-                <button
-                  type="button"
-                  className={s.textLink}
-                  onClick={clearFilters}
-                >
-                  Clear filters
-                </button>
-              </div>
+              <EmptyState
+                title="No matching packs"
+                action={
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </ActionButton>
+                }
+              />
             ) : (
               <EmptyState
                 title="No packs yet"
-                description="Packs you own will appear here."
+                action={
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={() => void navigate("/market/supply")}
+                  >
+                    Go to Supply
+                  </ActionButton>
+                }
               />
             )}
-          </div>
+          </StageEmpty>
         )}
       </div>
 
       {!isCompact && selected && (
         <aside className={cards.inspector} aria-label="Pack details">
-          <SplitStageBackdrop artUrl={selected.keyArtUrl ?? null} />
+          <SplitStageBackdrop
+            artUrl={selected.keyArtUrl ?? selectedShowcase.artUrl}
+          />
           <div className={cards.inspectorBody}>
             <div className={s.inspectorStage}>
               <SealedProduct3D
@@ -276,7 +407,10 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                   title: selected.product,
                   productLine: "play_booster",
                   symbolUrl: selectedSymbol.url,
-                  artUrl: selected.keyArtUrl ?? null,
+                  artUrl: selected.keyArtUrl ?? selectedShowcase.artUrl,
+                  secondaryArtUrl: selectedShowcase.secondaryArtUrl,
+                  commanderCardUrl: selectedShowcase.commanderCardUrl,
+                  dropCardUrls: selectedShowcase.dropCardUrls,
                 })}
                 size={248}
                 interactive

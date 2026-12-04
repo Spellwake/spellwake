@@ -86,21 +86,31 @@ export const scroll = style({
     },
   },
 });
-/** Generous collector showcase tiles so the 3D leather deck boxes command the shelf. */
+/**
+ * Generous collector showcase tiles so 3D deck and cube boxes scale smoothly
+ * from 1..6 columns as the shelf widens, maxing out at 6 per row and staying
+ * centered whether partially filled or full.
+ * 6 * 410px + 5 * 52px = 2720px (< 7 * 360px + 6 * 52px = 2832px).
+ */
 export const grid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(360px, 410px))",
+  gridTemplateColumns: "repeat(auto-fit, minmax(360px, 410px))",
   justifyContent: "center",
+  width: "100%",
+  maxWidth: "2720px",
+  marginInline: "auto",
   gap: "24px 52px",
   padding: "24px 0 52px",
   selectors: {
     [phone]: {
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+      maxWidth: "none",
       gap: "24px 16px",
       padding: "24px 0 150px",
     },
     [phoneLandscape]: {
-      gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 320px))",
+      maxWidth: "none",
       padding: "20px 0 40px",
     },
   },

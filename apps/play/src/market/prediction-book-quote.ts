@@ -21,20 +21,42 @@ export interface BookSideQuote {
   readonly limitCostCoins: number;
 }
 
-export function quotePredictionBetFromBook(
+export interface BookSummary {
+  /** Best taker price in 1..=99¢ for buying Yes (50¢ when opposing book is empty). */
+  readonly yesPriceCents: number;
+  /** Best taker price in 1..=99¢ for buying No (50¢ when opposing book is empty). */
+  readonly noPriceCents: number;
+  /** Implied payout multiplier string for Yes (e.g. "1.56"). */
+  readonly yesMultiplier: string;
+  /** Implied payout multiplier string for No (e.g. "2.78"). */
+  readonly noMultiplier: string;
+  /** Total resting contracts on the Yes side of the orderbook. */
+  readonly yesDepth: number;
+  /** Total resting contracts on the No side of the orderbook. */
+  readonly noDepth: number;
+  /** Whether resting opposing liquidity exists for an instant Yes fill. */
+  readonly hasYesLiquidity: boolean;
+  /** Whether resting opposing liquidity exists for an instant No fill. */
+  readonly hasNoLiquidity: boolean;
+}
+
+export function formatMultiplier(priceCents: number): string {
+  const safe = Math.max(1, Math.min(99, Math.round(priceCents)));
+  return (100 / safe).toFixed(2);
+}
+
+interface ParsedLevel {
+  readonly oppBid: number;
+  readonly takerPrice: number;
+  readonly qty: number;
+}
+
+function opposingLevelsFor(
   book: readonly BookDepthLevel[],
   side: "yes" | "no",
-  amountCoins: number,
-): BookSideQuote {
-  const safeBudget = Number.isFinite(amountCoins)
-    ? Math.max(0, Math.floor(amountCoins))
-    : 0;
-  if (safeBudget <= 0) {
-    return { contracts: 0, win: 0, matchedContracts: 0, limitCostCoins: 50 };
-  }
-
+): ParsedLevel[] {
   const opposingSide: "yes" | "no" = side === "yes" ? "no" : "yes";
-  const opposingLevels = book
+  return book
     .filter((level) => level.side === opposingSide)
     .map((level) => {
       const oppBid = Number(level.limitCost);
@@ -54,6 +76,88 @@ export function quotePredictionBetFromBook(
         level.qty > 0,
     )
     .sort((a, b) => a.takerPrice - b.takerPrice);
+}
+
+export function summarizePredictionBook(
+  book: readonly BookDepthLevel[],
+): BookSummary {
+  const yesOpposing = opposingLevelsFor(book, "yes");
+  const noOpposing = opposingLevelsFor(book, "no");
+
+  const hasYesLiquidity = yesOpposing.length > 0;
+  const hasNoLiquidity = noOpposing.length > 0;
+  const yesPriceCents = yesOpposing[0]?.takerPrice ?? 50;
+  const noPriceCents = noOpposing[0]?.takerPrice ?? 50;
+
+  let yesDepth = 0;
+  let noDepth = 0;
+  for (const level of book) {
+    const qty = Number(level.quantity);
+    const limit = Number(level.limitCost);
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 99 ||
+      !Number.isInteger(qty) ||
+      qty <= 0
+    ) {
+      continue;
+    }
+    if (level.side === "yes") yesDepth += qty;
+    else noDepth += qty;
+  }
+
+  return {
+    yesPriceCents,
+    noPriceCents,
+    yesMultiplier: formatMultiplier(yesPriceCents),
+    noMultiplier: formatMultiplier(noPriceCents),
+    yesDepth,
+    noDepth,
+    hasYesLiquidity,
+    hasNoLiquidity,
+  };
+}
+
+export function quotePredictionBetFromBook(
+  book: readonly BookDepthLevel[],
+  side: "yes" | "no",
+  amountCoins: number,
+  customLimitCostCoins?: number,
+): BookSideQuote {
+  const safeBudget = Number.isFinite(amountCoins)
+    ? Math.max(0, Math.floor(amountCoins))
+    : 0;
+  const opposingLevels = opposingLevelsFor(book, side);
+
+  if (
+    customLimitCostCoins !== undefined &&
+    Number.isFinite(customLimitCostCoins)
+  ) {
+    const limitCost = Math.max(1, Math.min(99, Math.round(customLimitCostCoins)));
+    if (safeBudget <= 0) {
+      return {
+        contracts: 0,
+        win: 0,
+        matchedContracts: 0,
+        limitCostCoins: limitCost,
+      };
+    }
+    const contracts = Math.floor(safeBudget / limitCost);
+    const availableAtOrBelow = opposingLevels
+      .filter((level) => level.takerPrice <= limitCost)
+      .reduce((sum, level) => sum + level.qty, 0);
+    return {
+      contracts,
+      win: contracts * 100,
+      matchedContracts: Math.min(contracts, availableAtOrBelow),
+      limitCostCoins: limitCost,
+    };
+  }
+
+  if (safeBudget <= 0) {
+    return { contracts: 0, win: 0, matchedContracts: 0, limitCostCoins: 50 };
+  }
 
   // Pick the highest affordable taker clearing price `P` (1..=99) whose upfront
   // reservation `P * contracts` fits within `safeBudget`.

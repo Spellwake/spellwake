@@ -30,6 +30,7 @@ import {
   printingLine,
   scheduleFrom,
   targetProblem,
+  usd,
   utcDay,
   type Condition,
   type PrintingLabel,
@@ -439,9 +440,16 @@ export function CreatePredictionDialog({
           )}
           <div className={s.pair}>
             <div>
-              <label className={s.fieldLabel} htmlFor={targetId}>
-                Target price
-              </label>
+              <div className={s.fieldLabelRow}>
+                <label className={s.fieldLabel} htmlFor={targetId}>
+                  Target price
+                </label>
+                {price?.state === "ready" && price.currentUsd && (
+                  <span className={s.currentPriceHint}>
+                    {`Now ${usd(price.currentUsd)}`}
+                  </span>
+                )}
+              </div>
               <div
                 className={s.inputBox}
                 data-invalid={touched.target && targetError !== null}

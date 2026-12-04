@@ -1,182 +1,439 @@
-import { useMemo, type ReactElement } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useCallback, useMemo, useState, type ReactElement } from "react";
+import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  CardMetadata,
+  CubeMode,
+  CubeRules,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer, useOwnProfile } from "../../data/account";
-import type { CubeMode } from "@spellwake/application-contracts";
-import { CubeBuilderPage } from "./CubeBuilderPage";
+import { ownerBearer } from "../../data/account";
+import { builderCardFromMetadata } from "../../data/card-metadata-adapter";
+import { useDebouncedValue } from "../../lib/use-debounced-value";
 import {
-  DEFAULT_COMMANDER_RULES,
-  DEFAULT_STANDARD_RULES,
-  DEMO_CUBES,
-  type CubeWorkspaceItem,
-} from "./cube-demo-data";
+  CubeBuilderPage,
+  type CubeBuilderData,
+  type CubeBuilderSource,
+  type CubeCard,
+  type CubeEntry,
+} from "./CubeBuilderPage";
 
-const CUSTOM_CARD_TIERS = new Set(["adept", "mage", "archmage", "benefactor"]);
-
-function toWorkspaceItem(raw: Record<string, unknown>): CubeWorkspaceItem {
-  const mode: CubeMode = raw.mode === "collection" ? "collection" : "open";
-  const isCommanderCube = Boolean(
-    raw.isCommanderCube ?? raw.is_commander_cube ?? false,
-  );
-  const baseRules = isCommanderCube
-    ? DEFAULT_COMMANDER_RULES
-    : DEFAULT_STANDARD_RULES;
+function cubeCardFromMetadata(meta: CardMetadata): CubeCard {
+  const facts = builderCardFromMetadata(meta);
   return {
-    id: String(raw.id ?? raw.cubeId ?? "cube-live"),
-    mode,
-    name: String(raw.name ?? "Untitled Cube"),
-    description:
-      typeof raw.description === "string" ? raw.description : null,
-    faceCardId:
-      typeof raw.faceDefinitionId === "string"
-        ? raw.faceDefinitionId
-        : typeof raw.face_definition_id === "string"
-          ? raw.face_definition_id
-          : null,
-    rules: {
-      ...baseRules,
-      isCommanderCube,
-      packCount: Number(
-        raw.defaultPackCount ?? raw.default_pack_count ?? baseRules.packCount,
-      ),
-      packSize: Number(
-        raw.defaultPackSize ?? raw.default_pack_size ?? baseRules.packSize,
-      ),
-      picksPerPass: Number(
-        raw.defaultPicksPerPass ??
-          raw.default_picks_per_pass ??
-          baseRules.picksPerPass,
-      ),
-      burnsPerPass: Number(
-        raw.defaultBurnsPerPass ??
-          raw.default_burns_per_pass ??
-          baseRules.burnsPerPass,
-      ),
-      unlimitedBasicLands: Boolean(
-        raw.unlimitedBasicLands ??
-          raw.unlimited_basic_lands ??
-          baseRules.unlimitedBasicLands,
-      ),
-    },
-    entries: [],
-    updatedAt:
-      typeof raw.updatedAt === "string"
-        ? raw.updatedAt
-        : typeof raw.updated_at === "string"
-          ? raw.updated_at
-          : new Date().toISOString(),
+    definitionId: meta.definitionId,
+    printingId: meta.printingId,
+    name: facts.name,
+    type: facts.type,
+    manaValue: facts.manaValue,
+    colors: facts.colors,
+    cost: facts.cost,
+    faceUrl: facts.faceUrl || null,
   };
 }
 
-export function CubeBuilderRoute({
-  defaultMode,
-}: {
-  defaultMode?: CubeMode;
-}): ReactElement {
+const DEFAULT_STANDARD_RULES: CubeRules = {
+  draftMethod: "booster_draft",
+  packCount: 3,
+  packSize: 15,
+  picksPerPass: 1,
+  burnsPerPass: 0,
+  collationMode: "random",
+  collationSlots: null,
+  isCommanderCube: false,
+  minDeckSize: 40,
+  startingLife: 20,
+  unlimitedBasicLands: true,
+};
+
+const DEFAULT_COMMANDER_RULES: CubeRules = {
+  draftMethod: "booster_draft",
+  packCount: 3,
+  packSize: 20,
+  picksPerPass: 2,
+  burnsPerPass: 0,
+  collationMode: "random",
+  collationSlots: null,
+  isCommanderCube: true,
+  minDeckSize: 60,
+  startingLife: 40,
+  unlimitedBasicLands: true,
+};
+
+function parseDetail(
+  raw: {
+    cube: Record<string, unknown>;
+    revision: Record<string, unknown> | null;
+    entries: Array<Record<string, unknown>>;
+  },
+  fallbackId: string,
+): CubeBuilderData {
+  const c = raw.cube;
+  const r = raw.revision ?? {};
+  const mode: CubeMode = c.mode === "collection" ? "collection" : "open";
+  const isCommanderCube = Boolean(
+    r.isCommanderCube ??
+      r.is_commander_cube ??
+      c.isCommanderCube ??
+      c.is_commander_cube ??
+      false,
+  );
+  const base = isCommanderCube
+    ? DEFAULT_COMMANDER_RULES
+    : DEFAULT_STANDARD_RULES;
+
+  const rules: CubeRules = {
+    draftMethod:
+      (r.draftMethod ?? r.draft_method ?? c.defaultDraftMethod) === "sealed"
+        ? "sealed"
+        : "booster_draft",
+    packCount: Number(
+      r.packCount ??
+        r.pack_count ??
+        c.defaultPackCount ??
+        base.packCount,
+    ),
+    packSize: Number(
+      r.packSize ?? r.pack_size ?? c.defaultPackSize ?? base.packSize,
+    ),
+    picksPerPass: Number(
+      r.picksPerPass ?? r.picks_per_pass ?? base.picksPerPass,
+    ),
+    burnsPerPass: Number(
+      r.burnsPerPass ?? r.burns_per_pass ?? base.burnsPerPass,
+    ),
+    collationMode:
+      (r.collationMode ?? r.collation_mode) === "tagged_slots"
+        ? "tagged_slots"
+        : "random",
+    collationSlots: Array.isArray(r.collationSlots ?? r.collation_slots)
+      ? ((r.collationSlots ?? r.collation_slots) as CubeRules["collationSlots"])
+      : null,
+    isCommanderCube,
+    minDeckSize: Number(r.minDeckSize ?? r.min_deck_size ?? base.minDeckSize),
+    startingLife: Number(
+      r.startingLife ?? r.starting_life ?? base.startingLife,
+    ),
+    unlimitedBasicLands: Boolean(
+      r.unlimitedBasicLands ??
+        r.unlimited_basic_lands ??
+        base.unlimitedBasicLands,
+    ),
+  };
+
+  const entries: CubeEntry[] = raw.entries.map((item, idx) => {
+    const definitionId = String(
+      item.definitionId ?? item.definition_id ?? `entry-${idx}`,
+    );
+    const name = String(item.cardName ?? item.card_name ?? item.name ?? definitionId);
+    const quantity = Math.max(1, Number(item.quantity ?? 1));
+    const tags = Array.isArray(item.tags)
+      ? item.tags.filter((t): t is string => typeof t === "string")
+      : [];
+    const printingId =
+      typeof item.printingId === "string"
+        ? item.printingId
+        : typeof item.printing_id === "string"
+          ? item.printing_id
+          : null;
+    return {
+      id: definitionId,
+      definitionId,
+      printingId,
+      name,
+      quantity,
+      tags,
+    };
+  });
+
+  return {
+    id: String(c.id ?? fallbackId),
+    mode,
+    name: String(c.name ?? "Untitled Cube"),
+    description: typeof c.description === "string" ? c.description : null,
+    faceDefinitionId:
+      typeof c.faceDefinitionId === "string"
+        ? c.faceDefinitionId
+        : typeof c.face_definition_id === "string"
+          ? c.face_definition_id
+          : null,
+    rules,
+    entries,
+  };
+}
+
+/** Connected Cube Builder route backed by `/v1/cubes/:cubeId` and real card search. */
+export function CubeBuilderRoute(): ReactElement {
   const { cubeId } = useParams();
-  const [searchParams] = useSearchParams();
   const { state, services } = useAccount();
-  const profile = useOwnProfile();
   const queryClient = useQueryClient();
 
-  const isDemo =
-    (import.meta.env.DEV && searchParams.get("preview") === "demo") ||
-    !services;
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
-  const tier = profile.data?.supporterTier?.trim().toLowerCase() ?? "";
-  const hasCustomCardsTier = isDemo || CUSTOM_CARD_TIERS.has(tier);
 
-  const cubesQuery = useQuery({
-    queryKey: ["cubes", owner?.accountId ?? "anon"],
-    enabled: Boolean(owner && services && !isDemo),
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return [] as CubeWorkspaceItem[];
-      const token = await ownerBearer(services, owner);
-      const res = await services.api.listCubes(token, defaultMode, signal);
-      if (res.status !== "success") return [] as CubeWorkspaceItem[];
-      return res.data.cubes.map((c) =>
-        toWorkspaceItem(c as Record<string, unknown>),
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchColor, setSearchColor] = useState("all");
+  const [searchType, setSearchType] = useState("All types");
+  const debouncedQuery = useDebouncedValue(searchQuery.trim(), 220);
+
+  const richSearch = useQuery({
+    queryKey: [
+      "cube-builder-rich-search",
+      owner?.accountId,
+      owner?.sessionId,
+      debouncedQuery,
+    ],
+    enabled: Boolean(owner && services && debouncedQuery.length > 0),
+    staleTime: 60_000,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<CardMetadata[]> => {
+      if (!owner || !services) return [];
+      const res = await services.api.searchCardsRich(
+        await ownerBearer(services, owner),
+        { query: debouncedQuery, limit: 60 },
+        signal,
       );
+      if (res.status !== "success") {
+        throw new Error("Couldn’t search card metadata.");
+      }
+      return res.data.items;
     },
   });
 
-  const initialCubes = useMemo(() => {
-    if (isDemo) return DEMO_CUBES;
-    if (cubesQuery.data && cubesQuery.data.length > 0) return cubesQuery.data;
-    return DEMO_CUBES;
-  }, [isDemo, cubesQuery.data]);
+  const searchResults = useMemo((): CubeCard[] => {
+    const seenDefinitions = new Set<string>();
+    const mapped: CubeCard[] = [];
+    for (const meta of richSearch.data ?? []) {
+      if (seenDefinitions.has(meta.definitionId)) continue;
+      seenDefinitions.add(meta.definitionId);
+      mapped.push(cubeCardFromMetadata(meta));
+    }
+    return mapped.filter((card) => {
+      if (searchColor !== "all") {
+        if (searchColor === "C") {
+          if (card.colors.length !== 0) return false;
+        } else if (
+          !card.colors.includes(searchColor as "W" | "U" | "B" | "R" | "G")
+        ) {
+          return false;
+        }
+      }
+      if (
+        searchType !== "All types" &&
+        !card.type.toLowerCase().includes(searchType.toLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [richSearch.data, searchColor, searchType]);
 
-  const resolvedInitialCubeId =
-    cubeId ??
-    (defaultMode
-      ? initialCubes.find((c) => c.mode === defaultMode)?.id
-      : undefined);
+  const detailQuery = useQuery({
+    queryKey: ["cube-detail", cubeId, owner?.accountId, owner?.sessionId],
+    enabled: Boolean(owner && services && cubeId),
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !cubeId) {
+        throw new Error("Sign in to load this cube.");
+      }
+      const token = await ownerBearer(services, owner);
+      const res = await services.api.readCubeDetail(token, cubeId, signal);
+      if (res.status !== "success") {
+        throw new Error("Couldn’t load this cube.");
+      }
+      return parseDetail(res.data, cubeId);
+    },
+  });
 
-  return (
-    <CubeBuilderPage
-      key={
-        !isDemo && cubesQuery.data && cubesQuery.data.length > 0
-          ? `live-${cubesQuery.data.length}`
-          : "demo"
+  const entryDefinitionIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entry of detailQuery.data?.entries ?? []) {
+      ids.add(entry.definitionId);
+    }
+    return [...ids].sort();
+  }, [detailQuery.data?.entries]);
+
+  const entryMetadataQuery = useQuery({
+    queryKey: [
+      "cube-entry-metadata",
+      owner?.accountId,
+      owner?.sessionId,
+      entryDefinitionIds.join(","),
+    ],
+    enabled: Boolean(owner && services && entryDefinitionIds.length > 0),
+    staleTime: 5 * 60_000,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<ReadonlyMap<string, CubeCard>> => {
+      if (!owner || !services || entryDefinitionIds.length === 0) {
+        return new Map();
       }
-      initialCubes={initialCubes}
-      initialCubeId={resolvedInitialCubeId}
-      hasCustomCardsTier={hasCustomCardsTier}
-      onCreateCube={
-        owner && services && !isDemo
-          ? async (input) => {
-              const token = await ownerBearer(services, owner);
-              const res = await services.api.createCube(token, input);
-              if (res.status === "success") {
-                void queryClient.invalidateQueries({
-                  queryKey: ["cubes", owner.accountId],
-                });
-                return { ok: true, cubeId: res.data.cubeId };
-              }
-              return { ok: false, message: "Could not create cube." };
-            }
-          : undefined
+      const token = await ownerBearer(services, owner);
+      const byDefId = new Map<string, CubeCard>();
+      for (let at = 0; at < entryDefinitionIds.length; at += 100) {
+        const res = await services.api.cardMetadata(
+          token,
+          { definitionIds: entryDefinitionIds.slice(at, at + 100) },
+          signal,
+        );
+        if (res.status !== "success") continue;
+        for (const meta of res.data.definitions) {
+          byDefId.set(meta.definitionId, cubeCardFromMetadata(meta));
+        }
       }
-      onSaveRevision={
-        owner && services && !isDemo
-          ? async (cube) => {
-              const token = await ownerBearer(services, owner);
-              const entries = cube.entries
-                .filter((e) => e.definitionId !== null)
-                .map((e) => ({
-                  definitionId: e.definitionId!,
-                  quantity: e.quantity,
-                  tags: e.tags,
-                }));
-              const customEntries = cube.entries
-                .filter((e) => e.customCardRevisionId !== null)
-                .map((e) => ({
-                  customCardRevisionId: e.customCardRevisionId!,
-                  quantity: e.quantity,
-                  tags: e.tags,
-                }));
-              const faceEntry = cube.entries.find((e) => e.id === cube.faceCardId);
-              const res = await services.api.saveCubeRevision(token, cube.id, {
-                entries,
-                customEntries,
-                rules: cube.rules,
-                faceDefinitionId: faceEntry?.definitionId ?? null,
-                faceCustomCardRevisionId: faceEntry?.customCardRevisionId ?? null,
-                name: cube.name,
-                description: cube.description,
-              });
-              if (res.status === "success") {
-                void queryClient.invalidateQueries({
-                  queryKey: ["cubes", owner.accountId],
-                });
-                return { ok: true };
-              }
-              return { ok: false, message: "Could not save cube revision." };
-            }
-          : undefined
+      return byDefId;
+    },
+  });
+
+  const hydratedCube = useMemo((): CubeBuilderData | null => {
+    const base = detailQuery.data;
+    if (!base) return null;
+    const metaByDefId = entryMetadataQuery.data;
+    if (!metaByDefId || metaByDefId.size === 0) return base;
+    return {
+      ...base,
+      entries: base.entries.map((entry) => {
+        const card = metaByDefId.get(entry.definitionId);
+        return card ? { ...entry, card } : entry;
+      }),
+    };
+  }, [detailQuery.data, entryMetadataQuery.data]);
+
+  const save = useCallback(
+    async (draft: {
+      name: string;
+      description: string | null;
+      faceDefinitionId: string | null;
+      rules: CubeRules;
+      entries: readonly CubeEntry[];
+    }) => {
+      if (!owner || !services || !cubeId) {
+        return { ok: false as const, message: "Sign in to save this cube." };
       }
-    />
+      const token = await ownerBearer(services, owner);
+      const res = await services.api.saveCubeRevision(token, cubeId, {
+        name: draft.name,
+        description: draft.description,
+        faceDefinitionId: draft.faceDefinitionId,
+        rules: draft.rules,
+        entries: draft.entries.map((entry) => ({
+          definitionId: entry.definitionId,
+          printingId: entry.printingId,
+          quantity: entry.quantity,
+          tags: entry.tags,
+        })),
+      });
+      if (res.status !== "success") {
+        return {
+          ok: false as const,
+          message:
+            res.status === "error"
+              ? res.message
+              : "Couldn’t save this cube revision.",
+        };
+      }
+      await queryClient.invalidateQueries({ queryKey: ["cubes"] });
+      await queryClient.invalidateQueries({ queryKey: ["cube-detail", cubeId] });
+      return { ok: true as const };
+    },
+    [owner, services, cubeId, queryClient],
   );
+
+  const archive = useCallback(async () => {
+    if (!owner || !services || !cubeId) {
+      return { ok: false as const, message: "Sign in to archive this cube." };
+    }
+    const token = await ownerBearer(services, owner);
+    const res = await services.api.archiveCube(token, cubeId);
+    if (res.status !== "success") {
+      return {
+        ok: false as const,
+        message:
+          res.status === "error"
+            ? res.message
+            : "Couldn’t archive this cube.",
+      };
+    }
+    await queryClient.invalidateQueries({ queryKey: ["cubes"] });
+    return { ok: true as const };
+  }, [owner, services, cubeId, queryClient]);
+
+  const importText = useCallback(
+    async (text: string) => {
+      if (!owner || !services) {
+        return { ok: false as const, message: "Sign in to import a cube list." };
+      }
+      const token = await ownerBearer(services, owner);
+      const res = await services.api.importCubeCobra(token, { text });
+      if (res.status !== "success") {
+        return {
+          ok: false as const,
+          message:
+            res.status === "error"
+              ? res.message
+              : "Couldn’t parse that cube list.",
+        };
+      }
+      const entries: CubeEntry[] = res.data.entries.map((item) => ({
+        id: item.cardId,
+        definitionId: item.cardId,
+        printingId: null,
+        name: item.name,
+        quantity: item.quantity,
+        tags: item.tags,
+      }));
+      return { ok: true as const, entries };
+    },
+    [owner, services],
+  );
+
+  const source: CubeBuilderSource = useMemo(() => {
+    if (!cubeId) return { status: "missing" };
+    if (state.status === "loading" || detailQuery.isPending) {
+      return { status: "loading" };
+    }
+    if (detailQuery.isError || !hydratedCube) {
+      return { status: "unavailable" };
+    }
+    return {
+      status: "ready",
+      cube: hydratedCube,
+      search: {
+        query: searchQuery,
+        setQuery: setSearchQuery,
+        color: searchColor,
+        setColor: setSearchColor,
+        type: searchType,
+        setType: setSearchType,
+        state:
+          debouncedQuery.length === 0
+            ? "idle"
+            : richSearch.isPending
+              ? "loading"
+              : richSearch.isError
+                ? "failed"
+                : "ready",
+        results: searchResults,
+      },
+      save,
+      archive,
+      importText,
+    };
+  }, [
+    cubeId,
+    state.status,
+    detailQuery.isPending,
+    detailQuery.isError,
+    hydratedCube,
+    searchQuery,
+    searchColor,
+    searchType,
+    debouncedQuery,
+    richSearch.isPending,
+    richSearch.isError,
+    searchResults,
+    save,
+    archive,
+    importText,
+  ]);
+
+  return <CubeBuilderPage source={source} />;
 }

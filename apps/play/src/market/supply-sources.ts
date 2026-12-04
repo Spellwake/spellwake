@@ -85,7 +85,17 @@ export function sortTiles(
   tiles: readonly SupplyTile[],
   sort: SupplySort,
 ): SupplyTile[] {
-  if (sort === "default") return [...tiles];
+  if (sort === "default") {
+    return [...tiles].sort((a, b) => {
+      const rank = (tile: SupplyTile): number => {
+        if (tile.kind !== "product") return 2;
+        return (tile.physicalModelKind ?? "booster_pack") === "booster_pack"
+          ? 0
+          : 1;
+      };
+      return rank(a) - rank(b);
+    });
+  }
   return [...tiles].sort((a, b) => {
     if (sort === "name") {
       return a.setName.localeCompare(b.setName);
@@ -158,6 +168,25 @@ export type SupplyTile =
       setCode: string | null;
       keyArtUrl?: string | null;
     };
+
+const EXCLUDED_SUPPLY_SET_TYPES = new Set(["token", "memorabilia", "minigame"]);
+const NON_COLLECTIBLE_SET_NAME =
+  /\b(tokens?|art series|minigames?|front cards|substitute cards)\b/i;
+
+/**
+ * Whether a catalogue set represents collectible Magic cards rather than
+ * game tokens, art cards, or memorabilia that players do not collect in Supply.
+ */
+export function isCollectibleSupplySet(set: {
+  name: string;
+  setType?: string | null | undefined;
+}): boolean {
+  const normalizedType = set.setType?.trim().toLowerCase();
+  if (normalizedType && EXCLUDED_SUPPLY_SET_TYPES.has(normalizedType)) {
+    return false;
+  }
+  return !NON_COLLECTIBLE_SET_NAME.test(set.name);
+}
 
 /** A tile's availability: unstocked sets and depleted products share one unified `sold-out` status. */
 export function tileAvailability(
@@ -349,3 +378,24 @@ export const shortDate = (date: Date): string =>
     day: "numeric",
     timeZone: "UTC",
   });
+
+const QUARTER_BY_MONTH: Readonly<Record<string, string>> = {
+  Jan: "Q1",
+  Feb: "Q1",
+  Mar: "Q1",
+  Apr: "Q2",
+  May: "Q2",
+  Jun: "Q2",
+  Jul: "Q3",
+  Aug: "Q3",
+  Sep: "Q3",
+  Oct: "Q4",
+  Nov: "Q4",
+  Dec: "Q4",
+};
+
+/** Quarter label derived from a `shortDate` drop string (e.g. `"Jan 1"` -> `"Q1"`). */
+export function dropQuarterLabel(nextDrop: string): string | null {
+  const month = nextDrop.trim().split(/\s+/)[0] ?? "";
+  return QUARTER_BY_MONTH[month] ?? null;
+}

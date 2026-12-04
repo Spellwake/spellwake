@@ -19,6 +19,10 @@ import {
   matchesBuilderTypeFilter,
   parseCardCharacteristics,
 } from "../data/card-metadata-adapter";
+import {
+  acquireCustomArtUrl,
+  releaseCustomArtUrl,
+} from "../data/custom-art-cache";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { isCommanderFormatLabel } from "../data/commander-brackets";
 import { formatRulesFor, isCardLegalInFormat } from "../data/deck-rules";
@@ -746,23 +750,6 @@ export function useConnectedDeckBuilder(
     },
   });
 
-  // Accumulate seen card metadata across searches so cards added to the deck retain art/cost/legality.
-  const seenFactsRef = useRef<Map<string, BuilderCard>>(new Map());
-  const richFactsByName = useMemo(() => {
-    const map = new Map(seenFactsRef.current);
-    for (const meta of deckMetadata.data ?? []) {
-      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
-    }
-    for (const meta of richSearch.data ?? []) {
-      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
-    }
-    for (const item of scryfallFallback.data ?? []) {
-      map.set(cardKey(item.name), item.facts);
-    }
-    seenFactsRef.current = map;
-    return map;
-  }, [deckMetadata.data, richSearch.data, scryfallFallback.data]);
-
   const customVault = useQuery({
     queryKey: ["open-play-builder-custom-cards", owner?.accountId, owner?.sessionId],
     enabled: Boolean(isOpenPlayDeck && owner && services),
@@ -776,6 +763,131 @@ export function useConnectedDeckBuilder(
       return res.status === "success" ? res.data.items : [];
     },
   });
+
+  // Resolve authenticated custom card front-face art into ref-counted blob URLs.
+  const [customArtUrls, setCustomArtUrls] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  useEffect(() => {
+    const cards = customVault.data ?? [];
+    if (!isOpenPlayDeck || !owner || !services || cards.length === 0) {
+      setCustomArtUrls(new Map());
+      return;
+    }
+    const apiOrigin = services.api.origin;
+    const targets: Array<{ revisionId: string; path: string }> = [];
+    for (const card of cards) {
+      const rev = card.currentRevision;
+      const frontArt = rev.art.find((a) => a.faceIndex === 0);
+      if (frontArt?.hasArt) {
+        targets.push({
+          revisionId: rev.revisionId,
+          path: `/v1/custom-cards/revisions/${rev.revisionId}/art/0`,
+        });
+      }
+    }
+    if (targets.length === 0) {
+      setCustomArtUrls(new Map());
+      return;
+    }
+    let active = true;
+    const acquiredPaths: string[] = [];
+    void ownerBearer(services, owner).then(async (bearer) => {
+      if (!active) return;
+      const resolvedEntries = await Promise.all(
+        targets.map(async ({ revisionId, path }) => {
+          const url = await acquireCustomArtUrl(apiOrigin, path, bearer);
+          if (url) acquiredPaths.push(path);
+          return [revisionId, url] as const;
+        }),
+      );
+      if (!active) {
+        for (const path of acquiredPaths) {
+          releaseCustomArtUrl(apiOrigin, path);
+        }
+        return;
+      }
+      const next = new Map<string, string>();
+      for (const [revisionId, url] of resolvedEntries) {
+        if (url) next.set(revisionId, url);
+      }
+      setCustomArtUrls(next);
+    });
+    return () => {
+      active = false;
+      for (const path of acquiredPaths) {
+        releaseCustomArtUrl(apiOrigin, path);
+      }
+    };
+  }, [isOpenPlayDeck, owner, services, customVault.data]);
+
+  const customFactsByRevisionId = useMemo(() => {
+    const map = new Map<string, BuilderCard>();
+    if (!isOpenPlayDeck) return map;
+    for (const card of customVault.data ?? []) {
+      const rev = card.currentRevision;
+      const frontFace = rev.faces[0];
+      const frontArt = rev.art.find((a) => a.faceIndex === 0);
+      const artUrl = customArtUrls.get(rev.revisionId) ?? "";
+      const manaRaw = frontFace?.manaCost ?? "";
+      const cost = [...manaRaw.matchAll(/\{([^}]+)\}/g)]
+        .map((match) => match[1] ?? "")
+        .filter(Boolean);
+      let manaValue = 0;
+      const derivedColors = new Set<string>(frontFace?.colorIndicator ?? []);
+      for (const symbol of cost) {
+        const upper = symbol.toUpperCase();
+        if (/^\d+$/.test(upper)) {
+          manaValue += Number(upper);
+        } else if (upper !== "X" && upper !== "Y" && upper !== "Z") {
+          manaValue += 1;
+        }
+        for (const color of WUBRG_ORDER) {
+          if (upper.includes(color)) derivedColors.add(color);
+        }
+      }
+      map.set(rev.revisionId, {
+        name: rev.name,
+        faceUrl: artUrl,
+        artUrl,
+        cost,
+        manaValue,
+        type: frontFace?.typeLine ?? "Custom Card",
+        rules: frontFace?.oracleText ?? "",
+        artist: frontArt?.artist ?? null,
+        colors: WUBRG_ORDER.filter((color) => derivedColors.has(color)),
+        legality: null,
+        printing: null,
+      });
+    }
+    return map;
+  }, [isOpenPlayDeck, customVault.data, customArtUrls]);
+
+  // Accumulate seen card metadata across searches so cards added to the deck retain art/cost/legality.
+  const seenFactsRef = useRef<Map<string, BuilderCard>>(new Map());
+  const richFactsByName = useMemo(() => {
+    const map = new Map(seenFactsRef.current);
+    for (const meta of deckMetadata.data ?? []) {
+      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
+    }
+    for (const meta of richSearch.data ?? []) {
+      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
+    }
+    for (const item of scryfallFallback.data ?? []) {
+      map.set(cardKey(item.name), item.facts);
+    }
+    for (const facts of customFactsByRevisionId.values()) {
+      map.set(cardKey(facts.name), facts);
+    }
+    seenFactsRef.current = map;
+    return map;
+  }, [
+    deckMetadata.data,
+    richSearch.data,
+    scryfallFallback.data,
+    customFactsByRevisionId,
+  ]);
+
   const customNames = useMemo(
     () =>
       new Map(
@@ -799,10 +911,16 @@ export function useConnectedDeckBuilder(
               card.currentRevision.stage2Playable &&
               (!q || card.currentRevision.name.toLowerCase().includes(q)),
           )
-          .map((card) => ({
-            name: card.currentRevision.name,
-            customCardRevisionId: card.currentRevision.revisionId,
-          }))
+          .map((card) => {
+            const facts = customFactsByRevisionId.get(
+              card.currentRevision.revisionId,
+            );
+            return {
+              name: card.currentRevision.name,
+              customCardRevisionId: card.currentRevision.revisionId,
+              ...(facts ? { facts } : {}),
+            };
+          })
       : [];
     const richItems = richSearch.data ?? [];
     const seenDefinitions = new Set<string>();
@@ -870,6 +988,7 @@ export function useConnectedDeckBuilder(
     typeFilter,
     isOpenPlayDeck,
     customVault.data,
+    customFactsByRevisionId,
     sent,
   ]);
   const lines = useMemo(
@@ -920,8 +1039,12 @@ export function useConnectedDeckBuilder(
   if (accountGap) return { status: accountGap };
   if (isNewDraft) {
     if (formatGap) return { status: formatGap };
+    const standardFormatId = formats.find(
+      (choice) => choice.name.toLowerCase() === "standard",
+    )?.id;
     const initialFormatId =
       formats.find((choice) => choice.id === requestedFormatId)?.id ??
+      standardFormatId ??
       formats[0]?.id;
     if (!initialFormatId) return { status: "loading" };
     return {

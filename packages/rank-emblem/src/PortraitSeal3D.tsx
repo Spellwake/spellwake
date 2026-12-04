@@ -33,6 +33,8 @@ export interface PortraitSeal3DProps {
   interactive?: boolean | undefined;
   /** Enable gentle showcase sway animation (default true, disabled under reduced motion). */
   sway?: boolean | undefined;
+  /** Optional normalized cursor hover vector `(-1..1)` from a parent card for crisp 3D tilt without CSS scaling. */
+  hoverTilt?: { readonly x: number; readonly y: number } | null | undefined;
   className?: string | undefined;
   ariaLabel?: string | undefined;
 }
@@ -40,7 +42,8 @@ export interface PortraitSeal3DProps {
 const MAX_ROT_Y = 0.52;
 const MAX_ROT_X = 0.36;
 const REST_ROT_X = 0.03;
-const CAMERA_Z = 3.96;
+const CAMERA_Z = 4.24;
+const HOVER_CAMERA_Z = 4.02;
 
 const gltfLoader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Group>>();
@@ -416,6 +419,7 @@ export function PortraitSeal3D({
   fitContainer = false,
   interactive = true,
   sway = true,
+  hoverTilt = null,
   className,
   ariaLabel,
 }: PortraitSeal3DProps) {
@@ -429,6 +433,14 @@ export function PortraitSeal3D({
   const gemRef = useRef<DisposableGemAttachment | null>(null);
   const loadedRef = useRef(false);
   const dirtyRef = useRef(true);
+  const externalHoverRef = useRef<{ readonly x: number; readonly y: number } | null>(hoverTilt);
+  if (
+    externalHoverRef.current?.x !== hoverTilt?.x ||
+    externalHoverRef.current?.y !== hoverTilt?.y
+  ) {
+    externalHoverRef.current = hoverTilt;
+    dirtyRef.current = true;
+  }
   const sizeRef = useRef(size);
   if (sizeRef.current !== size) {
     sizeRef.current = size;
@@ -545,15 +557,18 @@ export function PortraitSeal3D({
       isLoaded: () => loadedRef.current,
       isDragging: () => dragging,
       isAnimating: () => {
+        const ext = externalHoverRef.current;
         if (reducedMotion) {
           return Math.abs(rotY) > 0.001 || Math.abs(rotX - REST_ROT_X) > 0.001;
         }
         return (
           sway ||
           hovering ||
+          ext !== null ||
           gemRef.current !== null ||
           Math.abs(rotY - hoverTargetY) > 0.001 ||
-          Math.abs(rotX - hoverTargetX) > 0.001
+          Math.abs(rotX - hoverTargetX) > 0.001 ||
+          Math.abs(camera.position.z - CAMERA_Z) > 0.002
         );
       },
       consumeDirty: () => {
@@ -563,14 +578,25 @@ export function PortraitSeal3D({
       },
       tick: (dt: number) => {
         elapsed += dt;
+        const ext = !reducedMotion ? externalHoverRef.current : null;
+        const isPointerHover = hovering || ext !== null;
+        const targetY = ext
+          ? Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, ext.x * 0.34))
+          : hoverTargetY;
+        const targetX = ext
+          ? Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, REST_ROT_X + ext.y * 0.24))
+          : hoverTargetX;
+        const targetZ = isPointerHover && !reducedMotion ? HOVER_CAMERA_Z : CAMERA_Z;
         if (!dragging) {
-          const ease = 1 - Math.exp(-dt * (hovering ? 10 : 6));
-          rotY += (hoverTargetY - rotY) * ease;
-          rotX += (hoverTargetX - rotX) * ease;
+          const ease = 1 - Math.exp(-dt * (isPointerHover ? 11 : 6));
+          rotY += (targetY - rotY) * ease;
+          rotX += (targetX - rotX) * ease;
         }
-        const allowSway = sway && !reducedMotion && !dragging && !hovering;
-        const swayY = allowSway ? Math.sin(elapsed * 0.72) * 0.2 : 0;
-        const swayX = allowSway ? Math.sin(elapsed * 0.45) * 0.04 : 0;
+        const zEase = 1 - Math.exp(-dt * 9);
+        camera.position.z += (targetZ - camera.position.z) * zEase;
+        const allowSway = sway && !reducedMotion && !dragging && !isPointerHover;
+        const swayY = allowSway ? Math.sin(elapsed * 0.72) * 0.16 : 0;
+        const swayX = allowSway ? Math.sin(elapsed * 0.45) * 0.035 : 0;
         pivot.rotation.y = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + swayY));
         pivot.rotation.x = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, rotX + swayX));
         if (!reducedMotion) {

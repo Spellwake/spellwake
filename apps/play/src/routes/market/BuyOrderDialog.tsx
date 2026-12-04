@@ -14,6 +14,7 @@ import {
   readWhole,
   type ListingItem,
 } from "../../market/listing-sources";
+import { SetBadge } from "../../components/SetBadge";
 import { COIN, isSpecialFinish, ListingArt, SplitShowcase } from "./ListingDialogs";
 import * as s from "./market.css";
 
@@ -151,13 +152,18 @@ export function BuyOrderDialog({
     }
   };
 
-  const subtitle = chosen
-    ? `${listingName(chosen.item)} · ${
-        chosen.item.kind === "card"
-          ? (chosen.item.setCode ?? chosen.item.setName)
-          : chosen.item.setName
-      }`
-    : "";
+  const subtitle = chosen ? (
+    <>
+      <span>{listingName(chosen.item)}</span>
+      <span>·</span>
+      <SetBadge
+        setCode={chosen.item.setCode}
+        setName={chosen.item.setName}
+        variant="full"
+        size="sm"
+      />
+    </>
+  ) : null;
 
   return (
     <Dialog
@@ -240,9 +246,11 @@ export function BuyOrderDialog({
                           )}
                         </span>
                         <span className={s.myMarketRowMeta}>
-                          {target.item.kind === "card"
-                            ? (target.item.setCode ?? target.item.setName)
-                            : target.item.setName}
+                          <SetBadge
+                            setCode={target.item.setCode}
+                            setName={target.item.setName}
+                            size="sm"
+                          />
                         </span>
                       </span>
                       <span className={s.modalPickerEnd}>

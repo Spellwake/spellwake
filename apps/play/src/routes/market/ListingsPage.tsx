@@ -53,12 +53,15 @@ import {
   type ListingSort,
   type ListingsSource,
 } from "../../market/listing-sources";
+import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
+import { StageEmpty } from "../../components/StageEmpty";
 import { useArrival } from "../../lib/arrival";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { useSetShowcaseArt } from "../packs/pack-assets";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cards from "../cards/cards.css";
@@ -113,8 +116,8 @@ const isSpecialFinish = (finish: string): boolean =>
 
 const formatQuantity = (kind: "card" | "pack", qty: number): string =>
   kind === "pack"
-    ? `${qty} ${qty === 1 ? "pack" : "packs"}`
-    : `${qty} ${qty === 1 ? "copy" : "copies"}`;
+    ? `${qty.toLocaleString()} ${qty === 1 ? "pack" : "packs"}`
+    : `${qty.toLocaleString()} ${qty === 1 ? "copy" : "copies"}`;
 
 /**
  * Unified Market screen: clean product grid + frosted Bid/Ask inspector.
@@ -485,6 +488,15 @@ export function ListingsPage({
         });
       }
     }
+    for (const pack of ready.catalogPacks ?? []) {
+      if (!byId.has(pack.assetId)) {
+        byId.set(pack.assetId, {
+          assetId: pack.assetId,
+          item: pack.item,
+          referenceUnitPrice: null,
+        });
+      }
+    }
     return [...byId.values()].sort((a, b) =>
       listingName(a.item).localeCompare(listingName(b.item)),
     );
@@ -590,10 +602,14 @@ export function ListingsPage({
 
   const selectedUnitPrice = selected ? listingUnitPrice(selected) : null;
 
+  const selectedPackShowcase = useSetShowcaseArt(
+    selected?.item.kind === "pack" ? (selected.item.setCode ?? null) : null,
+    selected?.item.kind === "pack",
+  );
   const selectedArtUrl = selected
     ? selected.item.kind === "card"
       ? toArtCropUrl(selected.item.artUrl ?? selected.item.faceUrl)
-      : (selected.item.keyArtUrl ?? null)
+      : (selected.item.keyArtUrl ?? selectedPackShowcase.artUrl)
     : null;
 
   const inspector = selected ? (
@@ -626,11 +642,16 @@ export function ListingsPage({
       <div className={s.inspectorHeader}>
         <h3 className={s.inspectorTitle}>{listingName(selected.item)}</h3>
         <p className={s.inspectorEyebrow}>
-          {selected.item.kind === "card"
-            ? isSpecialFinish(selected.item.finish)
-              ? `${selected.item.setCode ?? selected.item.setName} · ${selected.item.finish}`
-              : (selected.item.setCode ?? selected.item.setName)
-            : selected.item.setName}
+          <SetBadge
+            setCode={selected.item.setCode}
+            setName={selected.item.setName}
+            variant="full"
+            size="sm"
+          />
+          {selected.item.kind === "card" &&
+            isSpecialFinish(selected.item.finish) && (
+              <span>{` · ${selected.item.finish}`}</span>
+            )}
         </p>
       </div>
 
@@ -645,7 +666,7 @@ export function ListingsPage({
             </span>
             {otherCopiesOf(selected) > 0 && (
               <span className={s.bidAskMore}>
-                {`+ ${otherCopiesOf(selected).toLocaleString("en-US")} more`}
+                {`+ ${otherCopiesOf(selected).toLocaleString()} more`}
               </span>
             )}
           </span>
@@ -654,10 +675,8 @@ export function ListingsPage({
           <CoinAmount
             amount={selectedUnitPrice ?? selected.total}
             iconSrc={COIN}
+            unit={selectedUnitPrice !== null ? "/ ea" : undefined}
           />
-          {selectedUnitPrice !== null && (
-            <span className={s.productPriceUnit}>/ ea</span>
-          )}
         </div>
 
         {!selected.isMine && (
@@ -799,8 +818,11 @@ export function ListingsPage({
 
           {highestBid && (
             <div className={s.bidAskPrice}>
-              <CoinAmount amount={highestBid.unitPriceCoins} iconSrc={COIN} />
-              <span className={s.productPriceUnit}>/ ea</span>
+              <CoinAmount
+                amount={highestBid.unitPriceCoins}
+                iconSrc={COIN}
+                unit="/ ea"
+              />
             </div>
           )}
 
@@ -1034,10 +1056,8 @@ export function ListingsPage({
                             <CoinAmount
                               amount={showPerEach ? unitPrice : listing.total}
                               iconSrc={COIN}
+                              unit={showPerEach ? "/ ea" : undefined}
                             />
-                            {showPerEach && (
-                              <span className={s.productPriceUnit}>/ ea</span>
-                            )}
                           </span>
                           {topBid && (
                             <span className={s.productBidHint}>
@@ -1052,15 +1072,20 @@ export function ListingsPage({
                         </span>
                         <span className={s.productTitle}>{name}</span>
                         <span className={s.productMeta}>
+                          <SetBadge
+                            setCode={listing.item.setCode}
+                            setName={listing.item.setName}
+                            size="sm"
+                          />
                           {(() => {
                             const others = otherCopiesOf(listing);
                             const moreSuffix =
                               others > 0
-                                ? ` + ${others.toLocaleString("en-US")} more`
+                                ? ` + ${others.toLocaleString()} more`
                                 : "";
                             return listing.item.kind === "card"
-                              ? `${listing.item.setCode ?? listing.item.setName} · ${listing.quantity} listed${moreSuffix}`
-                              : `${formatQuantity("pack", listing.quantity)} listed${moreSuffix}`;
+                              ? `· ${listing.quantity.toLocaleString()} listed${moreSuffix}`
+                              : `· ${formatQuantity("pack", listing.quantity)} listed${moreSuffix}`;
                           })()}
                         </span>
                       </span>
@@ -1073,7 +1098,7 @@ export function ListingsPage({
               )}
             </div>
           ) : (
-            <div className={`${cards.center} ${s.quiet}`}>
+            <StageEmpty>
               {source.status === "loading" ||
               (ready?.isAppending && ready.listings.length === 0) ? (
                 <EmblemLoader label="Loading listings" />
@@ -1083,7 +1108,7 @@ export function ListingsPage({
               ) : source.status === "unavailable" ||
                 ready?.isUnread ? null : query.mine &&
                 !ready?.listings.some((listing) => listing.isMine) ? (
-                <EmptyState title="No active listings." />
+                <EmptyState title="No active listings" />
               ) : isEmptyMarket ? (
                 <EmptyState
                   title="No listings yet"
@@ -1102,7 +1127,7 @@ export function ListingsPage({
                 />
               ) : (
                 <EmptyState
-                  title="No matching listings."
+                  title="No matching listings"
                   {...(count > 0
                     ? {
                         action: (
@@ -1117,7 +1142,7 @@ export function ListingsPage({
                     : {})}
                 />
               )}
-            </div>
+            </StageEmpty>
           )}
         </div>
 

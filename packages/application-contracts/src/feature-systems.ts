@@ -207,12 +207,21 @@ export type BuyListingPartialRequest = z.infer<
   typeof buyListingPartialRequestSchema
 >;
 
-export const placeBuyOrderRequestSchema = z.strictObject({
-  assetId: identifierSchema,
-  quantity: positiveAmountSchema,
-  unitPriceCoins: positiveAmountSchema,
-  requestId: identifierSchema,
-});
+export const placeBuyOrderRequestSchema = z.union([
+  z.strictObject({
+    assetId: identifierSchema,
+    quantity: positiveAmountSchema,
+    unitPriceCoins: positiveAmountSchema,
+    requestId: identifierSchema,
+  }),
+  z.strictObject({
+    externalPrintingRef: z.string().regex(/^[\x21-\x7e]{1,128}$/),
+    finish: z.enum(["nonfoil", "foil", "etched"]),
+    quantity: positiveAmountSchema,
+    unitPriceCoins: positiveAmountSchema,
+    requestId: identifierSchema,
+  }),
+]);
 export type PlaceBuyOrderRequest = z.infer<typeof placeBuyOrderRequestSchema>;
 
 export const fillBuyOrderRequestSchema = z.strictObject({

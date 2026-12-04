@@ -81,6 +81,7 @@ export function Portrait({
   sealId = DEFAULT_UNBADGED_SEAL_ID,
   diameter,
   interactive3D = false,
+  hoverTilt = null,
   label,
 }: {
   portrait: PortraitData | null;
@@ -93,6 +94,8 @@ export function Portrait({
    * `"preview"` renders the live 3D swaying model without capturing pointer clicks.
    */
   interactive3D?: boolean | "preview" | undefined;
+  /** Optional normalized cursor hover vector `(-1..1)` from a parent card for crisp 3D tilt. */
+  hoverTilt?: { readonly x: number; readonly y: number } | null | undefined;
   label?: string | undefined;
 }): ReactElement {
   const defaultPortrait = useDefaultPortraitArt(!portrait?.artUrl);
@@ -138,6 +141,7 @@ export function Portrait({
               portrait={resolvedPortrait}
               size={Math.round(diameter)}
               interactive={allowDrag}
+              hoverTilt={hoverTilt}
               label={label}
             />
           </span>

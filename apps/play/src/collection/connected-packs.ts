@@ -3,7 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { scryfallImage } from "../data/scryfall-images";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
-import { finishLabel } from "./card-sources";
+import {
+  formatPrintingTreatment,
+  parseBorderColor,
+} from "../cosmetics/card-foils";
 import type { SealedRevealTree } from "@spellwake/application-contracts";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
@@ -87,6 +90,11 @@ function useOpeningCards(
           finish: string;
           externalPrintingRef: string | null;
           setCode: string | null;
+          promoTypes: readonly string[] | null;
+          frameEffects: readonly string[] | null;
+          borderColor: string | null;
+          layout: string | null;
+          squareCorners: boolean;
         }
       >();
       for (let at = 0; at < printingIds.length; at += 100)
@@ -97,6 +105,17 @@ function useOpeningCards(
             finish: printing.finish,
             externalPrintingRef: printing.externalPrintingRef,
             setCode: printing.set.code?.toUpperCase() ?? null,
+            promoTypes:
+              printing.promoTypes && printing.promoTypes.length > 0
+                ? printing.promoTypes
+                : null,
+            frameEffects:
+              printing.frameEffects && printing.frameEffects.length > 0
+                ? printing.frameEffects
+                : null,
+            borderColor: printing.borderColor ?? null,
+            layout: printing.layout ?? null,
+            squareCorners: Boolean(printing.squareCorners),
           });
       const definitionIds = [
         ...new Set([...printings.values()].map((p) => p.definitionId)),
@@ -117,20 +136,40 @@ function useOpeningCards(
               ? names.get(printing.definitionId)
               : undefined;
             const setCode = printing?.setCode ?? pack.setCode.toUpperCase();
-            const squareCorners = setCode === "CED" || setCode === "CEI";
+            const squareCorners =
+              Boolean(printing?.squareCorners) ||
+              setCode === "CED" ||
+              setCode === "CEI";
+            const borderColor =
+              parseBorderColor(printing?.borderColor) ??
+              (squareCorners ? ("gold" as const) : null);
+            const rawSlotFinish = (
+              slot.finishKind ??
+              printing?.finish ??
+              "nonfoil"
+            )
+              .trim()
+              .toLowerCase();
+            const isRawNonfoil =
+              rawSlotFinish === "nonfoil" || rawSlotFinish === "non-foil";
+            const promoTypes = !isRawNonfoil ? (printing?.promoTypes ?? null) : null;
             ordered.push({
               key: `${pack.packCode}-${packIdx}-${cardIdx}-${slot.printingId}`,
               name: name ?? "Unknown card",
               faceUrl: printing?.externalPrintingRef
                 ? scryfallImage(printing.externalPrintingRef, "normal")
                 : null,
-              finish: finishLabel(
-                slot.finishKind ?? printing?.finish ?? "nonfoil",
-              ),
+              finish: formatPrintingTreatment({
+                finish: slot.finishKind ?? printing?.finish ?? "nonfoil",
+                promoTypes: printing?.promoTypes ?? null,
+                frameEffects: printing?.frameEffects ?? null,
+                borderColor: printing?.borderColor ?? null,
+              }),
+              ...(promoTypes ? { promoTypes } : {}),
+              ...(printing?.layout ? { layout: printing.layout } : {}),
               ...(slot.serialNumber ? { serialNumber: slot.serialNumber } : {}),
-              ...(squareCorners
-                ? { squareCorners: true, borderColor: "gold" as const }
-                : {}),
+              ...(squareCorners ? { squareCorners: true } : {}),
+              ...(borderColor ? { borderColor } : {}),
             });
           }
         }
@@ -142,17 +181,32 @@ function useOpeningCards(
         const printing = printings.get(card.printingId);
         const name = printing ? names.get(printing.definitionId) : undefined;
         const squareCorners =
-          printing?.setCode === "CED" || printing?.setCode === "CEI";
+          Boolean(printing?.squareCorners) ||
+          printing?.setCode === "CED" ||
+          printing?.setCode === "CEI";
+        const borderColor =
+          parseBorderColor(printing?.borderColor) ??
+          (squareCorners ? ("gold" as const) : null);
+        const rawFinish = (printing?.finish ?? "nonfoil").trim().toLowerCase();
+        const isRawNonfoil =
+          rawFinish === "nonfoil" || rawFinish === "non-foil";
+        const promoTypes = !isRawNonfoil ? (printing?.promoTypes ?? null) : null;
         return Array.from({ length: Number(card.quantity) }, (_, copy) => ({
           key: `${card.printingId}-${copy}`,
           name: name ?? "Unknown card",
           faceUrl: printing?.externalPrintingRef
             ? scryfallImage(printing.externalPrintingRef, "normal")
             : null,
-          finish: finishLabel(printing?.finish ?? "nonfoil"),
-          ...(squareCorners
-            ? { squareCorners: true, borderColor: "gold" as const }
-            : {}),
+          finish: formatPrintingTreatment({
+            finish: printing?.finish ?? "nonfoil",
+            promoTypes: printing?.promoTypes ?? null,
+            frameEffects: printing?.frameEffects ?? null,
+            borderColor: printing?.borderColor ?? null,
+          }),
+          ...(promoTypes ? { promoTypes } : {}),
+          ...(printing?.layout ? { layout: printing.layout } : {}),
+          ...(squareCorners ? { squareCorners: true } : {}),
+          ...(borderColor ? { borderColor } : {}),
         }));
       });
     },

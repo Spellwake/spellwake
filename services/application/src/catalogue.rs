@@ -35,6 +35,20 @@ pub struct PrintingSummary {
     pub collector_number: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promo_types: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_effects: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub square_corners: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_image_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_universes_beyond: Option<bool>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub set: SetSummary,
 }
@@ -98,6 +112,23 @@ impl PrintingSummary {
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
             })
+            || self
+                .promo_types
+                .as_ref()
+                .is_some_and(|tags| tags.iter().any(|tag| !text(tag, 64)))
+            || self
+                .frame_effects
+                .as_ref()
+                .is_some_and(|tags| tags.iter().any(|tag| !text(tag, 64)))
+            || self
+                .border_color
+                .as_ref()
+                .is_some_and(|value| !text(value, 32))
+            || self.layout.as_ref().is_some_and(|value| !text(value, 64))
+            || self
+                .back_image_ref
+                .as_ref()
+                .is_some_and(|value| !reference(value, 128))
         {
             return Err("invalid printing metadata");
         }
@@ -267,6 +298,13 @@ mod tests {
                 finish: "\\".repeat(64),
                 collector_number: Some("💠".repeat(128)),
                 language: Some("a".repeat(16)),
+                promo_types: Some(vec!["galaxyfoil".to_owned()]),
+                frame_effects: Some(vec!["extendedart".to_owned()]),
+                border_color: Some("borderless".to_owned()),
+                layout: Some("normal".to_owned()),
+                square_corners: Some(false),
+                back_image_ref: None,
+                is_universes_beyond: Some(false),
                 set: SetSummary {
                     id: Uuid::new_v4(),
                     name: "💠".repeat(1024),

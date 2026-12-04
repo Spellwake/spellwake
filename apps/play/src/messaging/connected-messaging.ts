@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SocialPersonSummary } from "@spellwake/application-contracts";
 import { usePublicPlayerIdentity } from "../account/player-portrait";
 import { useAccount } from "../auth/AccountProvider";
+import { useDebouncedValue } from "../lib/use-debounced-value";
 import { failed, succeeded, type Outcome } from "../decks/deck-sources";
 import {
   useDirectMessages,

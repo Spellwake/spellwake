@@ -50,52 +50,144 @@ export const galleryScroll = style({
 });
 
 export const banner = style({
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
+  flexShrink: 0,
   display: "grid",
   gridTemplateColumns: "auto minmax(0,1fr) auto",
   alignItems: "center",
-  gap: "8px 30px",
-  padding: "20px 26px",
+  gap: "12px 22px",
+  minHeight: "88px",
+  padding: "16px 24px",
   border: `1px solid ${edge}`,
   borderRadius: "16px",
-  background: "rgba(17, 21, 29, 0.80)",
+  background:
+    "linear-gradient(100deg, rgba(22, 24, 32, 0.90) 0%, rgba(16, 19, 27, 0.84) 52%, rgba(13, 16, 23, 0.88) 100%)",
   backdropFilter: "blur(18px) saturate(135%)",
   WebkitBackdropFilter: "blur(18px) saturate(135%)",
-  boxShadow: "0 18px 46px rgba(0, 0, 0, 0.44)",
+  boxShadow:
+    "inset 0 1px 0 rgba(226, 196, 137, 0.24), 0 16px 40px rgba(0, 0, 0, 0.44)",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background:
+        "radial-gradient(300px 140px at 48px 50%, rgba(226, 196, 137, 0.24) 0%, rgba(226, 196, 137, 0.08) 44%, transparent 74%)",
+      pointerEvents: "none",
+      zIndex: 0,
+    },
+  },
   "@container": {
     [ONE]: {
       gridTemplateColumns: "auto minmax(0,1fr)",
-      gap: "12px 18px",
+      gap: "12px 16px",
       padding: "16px",
     },
   },
 });
-export const bannerIcon = style({
-  width: "44px",
-  height: "44px",
-  color: champagne,
-  paddingRight: "30px",
-  borderRight: `1px solid ${rule}`,
-  boxSizing: "content-box",
-  "@container": { [ONE]: { paddingRight: 0, borderRight: 0 } },
+export const bannerBackdropArt = style({
+  position: "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  width: "62%",
+  objectFit: "cover",
+  objectPosition: "center 28%",
+  opacity: 0.54,
+  filter: "saturate(0.92) contrast(1.04)",
+  maskImage:
+    "linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.58) 34%, rgba(0, 0, 0, 0.96) 72%, rgba(0, 0, 0, 0.55) 100%)",
+  WebkitMaskImage:
+    "linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.58) 34%, rgba(0, 0, 0, 0.96) 72%, rgba(0, 0, 0, 0.55) 100%)",
+  pointerEvents: "none",
+  userSelect: "none",
+  zIndex: 0,
+  "@container": {
+    [ONE]: { width: "100%", opacity: 0.28 },
+  },
 });
-export const bannerCopy = style({ minWidth: 0 });
+export const bannerIconWrap = style({
+  position: "relative",
+  zIndex: 2,
+  display: "flex",
+  alignItems: "center",
+  paddingRight: "22px",
+  borderRight: `1px solid ${rule}`,
+  "@container": {
+    [ONE]: { paddingRight: 0, borderRight: 0 },
+  },
+});
+export const bannerIconBadge = style({
+  position: "relative",
+  display: "grid",
+  placeItems: "center",
+  width: "50px",
+  height: "50px",
+  borderRadius: "999px",
+  border: "1px solid rgba(226, 196, 137, 0.34)",
+  background:
+    "radial-gradient(circle at 50% 45%, rgba(226, 196, 137, 0.16) 0%, rgba(16, 19, 27, 0.90) 72%)",
+  boxShadow:
+    "0 0 24px rgba(226, 196, 137, 0.28), inset 0 1px 0 rgba(255, 244, 218, 0.20)",
+  color: champagne,
+});
+export const bannerIcon = style({
+  width: "24px",
+  height: "24px",
+  color: champagne,
+});
+export const bannerCopy = style({
+  position: "relative",
+  zIndex: 2,
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "5px",
+});
+export const bannerTitleRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "8px 12px",
+  minWidth: 0,
+});
 export const bannerTitle = style({
   margin: 0,
-  font: `32px/1.15 ${shellTokens.serif}`,
-  fontWeight: 400,
+  font: `24px/1.15 ${shellTokens.serif}`,
+  fontWeight: 500,
   color: shellTokens.ink,
-  "@container": { [ONE]: { fontSize: "26px" } },
+  "@container": { [ONE]: { fontSize: "21px" } },
+});
+export const bannerBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "4px 11px",
+  borderRadius: "999px",
+  border: "1px solid rgba(226, 196, 137, 0.34)",
+  backgroundColor: "rgba(226, 196, 137, 0.12)",
+  color: "#ead2a0",
+  fontFamily: t.font.face,
+  fontSize: "13px",
+  fontWeight: 600,
+  lineHeight: 1.1,
+  whiteSpace: "nowrap",
 });
 export const bannerDetail = style({
-  margin: "6px 0 0",
-  font: `22px/1.25 ${shellTokens.serif}`,
-  color: champagne,
-  whiteSpace: "pre",
-  "@container": { [ONE]: { whiteSpace: "normal", fontSize: "20px" } },
+  margin: 0,
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  fontWeight: 400,
+  lineHeight: 1.25,
+  color: "#b8b3a6",
+  "@container": { [ONE]: { fontSize: "14px" } },
 });
 export const bannerAction = style({
+  position: "relative",
+  zIndex: 2,
   whiteSpace: "nowrap",
-  "@container": { [ONE]: { gridColumn: "1 / -1" } },
+  "@container": { [ONE]: { gridColumn: "1 / -1", width: "100%" } },
 });
 
 export const toolbar = style({
@@ -180,9 +272,10 @@ export const tile = style({
     },
     "&:focus-visible": focus,
     '&[data-selected="true"]': {
-      borderColor: "rgba(226, 196, 137, 0.65)",
+      borderColor: "rgba(239, 233, 216, 0.45)",
+      backgroundColor: "rgba(24, 24, 30, 0.86)",
       boxShadow:
-        "0 0 0 1px rgba(226, 196, 137, 0.32), 0 20px 48px rgba(0, 0, 0, 0.56)",
+        "0 18px 42px rgba(0, 0, 0, 0.54), inset 0 0 0 1px rgba(239, 233, 216, 0.16)",
     },
     '&[data-sold-out="true"]': {
       background: "rgba(14, 17, 24, 0.72)",
@@ -289,11 +382,10 @@ export const price = style({
   margin: 0,
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
-  fontFamily: t.font.mono,
-  fontSize: "22px",
+  fontFamily: t.font.face,
+  fontSize: "21px",
   fontWeight: 600,
-  lineHeight: 1.1,
+  lineHeight: 1,
   fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
   selectors: {

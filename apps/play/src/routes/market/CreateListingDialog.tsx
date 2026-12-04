@@ -17,6 +17,7 @@ import {
   type Operation,
 } from "../../market/listing-sources";
 import { useScryfallCatalogSearch } from "../../market/scryfall-catalog-search";
+import { SetBadge } from "../../components/SetBadge";
 import type { BuyOrderTarget } from "./BuyOrderDialog";
 import {
   COIN,
@@ -169,7 +170,7 @@ export function CreateListingDialog({
     for (const target of localMatches) {
       const key =
         target.item.kind === "card"
-          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${target.item.finish.toLowerCase()}`
+          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
           : target.assetId;
       seenKeys.add(key);
       combined.push(target);
@@ -177,7 +178,7 @@ export function CreateListingDialog({
     for (const target of catalogSearch.results) {
       const key =
         target.item.kind === "card"
-          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${target.item.finish.toLowerCase()}`
+          ? `${target.item.name.toLowerCase()}::${(target.item.setCode ?? target.item.setName).toLowerCase()}::${(target.item.number ?? "").toLowerCase()}::${target.item.finish.toLowerCase()}`
           : target.assetId;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
@@ -507,9 +508,11 @@ export function CreateListingDialog({
                             )}
                           </span>
                           <span className={s.myMarketRowMeta}>
-                            {asset.item.kind === "card"
-                              ? (asset.item.setCode ?? asset.item.setName)
-                              : asset.item.setName}
+                            <SetBadge
+                              setCode={asset.item.setCode}
+                              setName={asset.item.setName}
+                              size="sm"
+                            />
                           </span>
                         </span>
                         <span className={s.modalPickerEnd}>
@@ -573,9 +576,11 @@ export function CreateListingDialog({
                           )}
                         </span>
                         <span className={s.myMarketRowMeta}>
-                          {target.item.kind === "card"
-                            ? (target.item.setCode ?? target.item.setName)
-                            : target.item.setName}
+                          <SetBadge
+                            setCode={target.item.setCode}
+                            setName={target.item.setName}
+                            size="sm"
+                          />
                         </span>
                       </span>
                       <span className={s.modalPickerEnd}>
@@ -640,26 +645,23 @@ export function CreateListingDialog({
             <div className={s.splitHeader}>
               <h3 className={s.splitTitle}>{listingName(activeItem)}</h3>
               <p className={s.splitSubtitle}>
+                <SetBadge
+                  setCode={activeItem.setCode}
+                  setName={activeItem.setName}
+                  variant="full"
+                  size="sm"
+                />
                 {effectiveMode === "sell" ? (
-                  activeItem.kind === "card" ? (
-                    `${activeItem.setCode ?? activeItem.setName} · ${formatQuantity("card", available)} owned`
-                  ) : (
-                    `${activeItem.setName} · ${formatQuantity("pack", available)} owned`
-                  )
+                  <span>
+                    {`· ${formatQuantity(activeItem.kind, available)} owned`}
+                  </span>
                 ) : (
-                  <>
-                    <span>
-                      {activeItem.kind === "card"
-                        ? (activeItem.setCode ?? activeItem.setName)
-                        : activeItem.setName}
-                    </span>
-                    {balance !== null && (
-                      <>
-                        <span>{`· Balance ${balance.toLocaleString("en-US")}`}</span>
-                        <img className={s.inlineCoin} src={COIN} alt="" />
-                      </>
-                    )}
-                  </>
+                  balance !== null && (
+                    <>
+                      <span>{`· Balance ${balance.toLocaleString("en-US")}`}</span>
+                      <img className={s.inlineCoin} src={COIN} alt="" />
+                    </>
+                  )
                 )}
               </p>
             </div>

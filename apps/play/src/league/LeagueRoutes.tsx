@@ -3,6 +3,7 @@ import { useAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { parseAsString, useQueryState } from "nuqs";
 import { useNavigate, useParams } from "react-router-dom";
+import { useConnectedIdentity } from "../account/connected-account";
 import { useConnectedReplay } from "../match/connected-replay";
 import { ReplayPage } from "../routes/match/ReplayPage";
 import { EventsPage } from "../routes/league/EventsPage";
@@ -15,7 +16,8 @@ import type { LeagueSource } from "./league-sources";
 
 /** League · This season, backed by the application API. */
 export function SeasonRoute(): ReactElement {
-  return <SeasonPage source={useConnectedLeague(null)} />;
+  const { portrait } = useConnectedIdentity();
+  return <SeasonPage source={useConnectedLeague(null)} portrait={portrait} />;
 }
 
 /** League · Scheduled Collection Play Events & Trophies. */

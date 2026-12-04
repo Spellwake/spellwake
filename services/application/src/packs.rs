@@ -29,7 +29,7 @@ pub struct OpenedCard {
     pub quantity: Amount,
 }
 
-/// Supported foil/finish treatment shader identifiers on revealed printings.
+/// Supported foil/finish treatment shader identifiers on revealed printings (18 v3 treatments).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SealedFinishKind {
@@ -45,6 +45,13 @@ pub enum SealedFinishKind {
     NeonInk,
     PatternFoil,
     DoubleRainbow,
+    Confetti,
+    OilSlick,
+    Textured,
+    RaisedFoil,
+    Ripple,
+    FirstPlace,
+    SilverScroll,
 }
 
 /// One card slot inside a structured sealed container reveal tree.
@@ -302,5 +309,36 @@ mod tests {
         let mut zero = value;
         zero["requestId"] = json!(Uuid::nil());
         assert!(serde_json::from_value::<OpenPack>(zero).is_err());
+    }
+
+    #[test]
+    fn all_eighteen_sealed_finish_kinds_round_trip_and_validate() {
+        let all = [
+            ("nonfoil", SealedFinishKind::Nonfoil),
+            ("traditional", SealedFinishKind::Traditional),
+            ("etched", SealedFinishKind::Etched),
+            ("galaxy", SealedFinishKind::Galaxy),
+            ("surge", SealedFinishKind::Surge),
+            ("fractured", SealedFinishKind::Fractured),
+            ("halo", SealedFinishKind::Halo),
+            ("gilded", SealedFinishKind::Gilded),
+            ("neon_ink", SealedFinishKind::NeonInk),
+            ("pattern_foil", SealedFinishKind::PatternFoil),
+            ("double_rainbow", SealedFinishKind::DoubleRainbow),
+            ("confetti", SealedFinishKind::Confetti),
+            ("oil_slick", SealedFinishKind::OilSlick),
+            ("textured", SealedFinishKind::Textured),
+            ("raised_foil", SealedFinishKind::RaisedFoil),
+            ("ripple", SealedFinishKind::Ripple),
+            ("first_place", SealedFinishKind::FirstPlace),
+            ("silver_scroll", SealedFinishKind::SilverScroll),
+        ];
+        assert_eq!(all.len(), 18);
+        for (wire, expected) in all {
+            let decoded: SealedFinishKind =
+                serde_json::from_value(json!(wire)).expect("valid finish kind");
+            assert_eq!(decoded, expected);
+            assert_eq!(serde_json::to_value(decoded).unwrap(), json!(wire));
+        }
     }
 }

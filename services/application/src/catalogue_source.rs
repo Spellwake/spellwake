@@ -103,6 +103,14 @@ pub(crate) struct MetadataRecord {
     pub game_changer: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub is_universes_beyond: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub promo_types: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frame_effects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_color: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub square_corners: bool,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
@@ -183,6 +191,27 @@ fn project(id: Uuid, value: &Value) -> Result<MetadataRecord, &'static str> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let is_universes_beyond = is_universes_beyond_json(value);
+    let string_tags = |field: &str| -> Vec<String> {
+        let mut tags = value
+            .get(field)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty() && s.len() <= 64 && !s.contains('\0'))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        tags.sort();
+        tags.dedup();
+        tags
+    };
+    let promo_types = string_tags("promo_types");
+    let frame_effects = string_tags("frame_effects");
+    let border_color = label(value, "border_color", 32).map(|s| s.to_ascii_lowercase());
+    let square_corners = matches!(set_code.to_ascii_lowercase().as_str(), "ced" | "cei");
     Ok(MetadataRecord {
         external_printing_ref: id,
         oracle_ref,
@@ -200,6 +229,10 @@ fn project(id: Uuid, value: &Value) -> Result<MetadataRecord, &'static str> {
         face_names,
         game_changer,
         is_universes_beyond,
+        promo_types,
+        frame_effects,
+        border_color,
+        square_corners,
     })
 }
 

@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./box-motion": "./src/box-motion.ts",
+    "./cube-box-motion": "./src/cube-box-motion.ts",
+    "./cube-art-palette": "./src/cube-art-palette.ts",
     "./box-textures": "./src/box-textures.ts",
     "./box-appearance": "./src/box-appearance.ts",
     "./box-view": "./src/box-view.ts",

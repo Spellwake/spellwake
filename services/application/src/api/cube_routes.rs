@@ -454,10 +454,9 @@ pub(super) async fn revision_custom_cards(
                 Ok(a) => a,
                 Err(e) => return actor_error(e),
             };
-            let Some(account) = actor.account() else {
+            let Some(account_id) = actor.account() else {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             };
-            let account_id = account.id;
 
             // Verify caller is either the cube owner (RLS returns the revision) or a seated
             // participant / host of an event referencing this exact sealed cube_revision_id.

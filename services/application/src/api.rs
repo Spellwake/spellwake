@@ -1143,7 +1143,7 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route(
             "/v1/market/buy-orders",
-            post(feature_routes::place_buy_order),
+            get(feature_routes::list_buy_orders).post(feature_routes::place_buy_order),
         )
         .route(
             "/v1/market/buy-orders/{order}/cancel",

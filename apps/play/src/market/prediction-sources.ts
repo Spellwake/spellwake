@@ -5,6 +5,8 @@
  * date. Bets are whole coins on Yes or No; one accepted bet per prediction.
  */
 
+import type { BookSummary } from "./prediction-book-quote";
+
 export type Side = "yes" | "no";
 export type Condition = "reached_by" | "at_deadline";
 export type Outcome = "yes" | "no" | "void";
@@ -14,7 +16,9 @@ export interface PrintingLabel {
   printingId: string;
   name: string;
   setCode: string | null;
+  collectorNumber?: string | null;
   finish: string;
+  promoTypes?: readonly string[] | null;
   faceUrl: string | null;
 }
 
@@ -33,6 +37,10 @@ export interface Prediction {
   id: string;
   card: PrintingLabel;
   targetUsd: string;
+  /** Current / reference USD market price when known. */
+  currentUsd?: string | null;
+  /** Live or cached orderbook odds & depth summary when available. */
+  bookSummary?: BookSummary | null;
   condition: Condition;
   /** The end date, a UTC calendar date (YYYY-MM-DD). */
   deadline: string;
@@ -123,9 +131,17 @@ export function questionOf(prediction: {
     : `Will ${prediction.card.name} be at least ${price} on ${day}?`;
 }
 
-/** "M11 · Nonfoil". */
-export const printingLine = (card: PrintingLabel): string =>
-  [card.setCode, card.finish].filter(Boolean).join(" · ");
+/** "DMU #369 · Borderless · Textured Foil" or "M11 · Nonfoil". */
+export const printingLine = (card: PrintingLabel): string => {
+  const setPart = card.setCode
+    ? card.collectorNumber
+      ? `${card.setCode} #${card.collectorNumber}`
+      : card.setCode
+    : card.collectorNumber
+      ? `#${card.collectorNumber}`
+      : null;
+  return [setPart, card.finish].filter(Boolean).join(" · ");
+};
 
 /** Coins a resolved bet returned: the fixed win, nothing, or its cost back on a void. */
 export function returnedOf(
@@ -257,7 +273,13 @@ export function publicationTimes(ymd: string, schedule: Schedule) {
 /** What one side's fresh terms say for the entered amount. */
 export type SideQuote =
   | { kind: "checking" }
-  | { kind: "ready"; win: number; revision: string }
+  | {
+      kind: "ready";
+      win: number;
+      revision: string;
+      limitCostCoins?: number;
+      matchedContracts?: number;
+    }
   | { kind: "expired" }
   | { kind: "failed" }
   | { kind: "unavailable" }
@@ -265,6 +287,8 @@ export type SideQuote =
 export interface Quote {
   predictionId: string;
   amount: number;
+  limitCostCoins?: number | null;
+  book?: BookSummary | null;
   yes: SideQuote;
   no: SideQuote;
 }
@@ -290,7 +314,7 @@ export interface CardResults {
 }
 export type PriceCheck =
   | { printingId: string; state: "checking" }
-  | { printingId: string; state: "ready" }
+  | { printingId: string; state: "ready"; currentUsd?: string | null }
   | { printingId: string; state: "unavailable" }
   | { printingId: string; state: "failed" };
 export interface PredictionDraft {
@@ -318,7 +342,11 @@ export interface ReadyPredictions {
   failure: string | null;
   dismissFailure: () => void;
   /** Ask for fresh terms on both sides for an amount; null stops asking. */
-  quoteFor: (predictionId: string | null, amount: number) => void;
+  quoteFor: (
+    predictionId: string | null,
+    amount: number,
+    limitCostCoins?: number | null,
+  ) => void;
   quote: Quote | null;
   /** Why no bet can start here, whatever the prediction. */
   betBlock: BetBlock | null;
@@ -327,6 +355,7 @@ export interface ReadyPredictions {
     side: Side,
     amount: number,
     revision: string,
+    limitCostCoins?: number | null,
   ) => void;
   betPending: boolean;
   searchCards: (query: string | null) => void;

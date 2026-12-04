@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   ballotDates,
   boughtMessage,
+  dropQuarterLabel,
+  isCollectibleSupplySet,
   matchTiles,
   quantityProblem,
   shortDate,
@@ -66,6 +68,15 @@ describe("the supply gallery", () => {
       "fdn",
     ]);
   });
+
+  test("excludes non-collectible token, art series, and memorabilia sets from supply", () => {
+    expect(isCollectibleSupplySet({ name: "Fallout", setType: "commander" })).toBe(true);
+    expect(isCollectibleSupplySet({ name: "Foundations", setType: null })).toBe(true);
+    expect(isCollectibleSupplySet({ name: "Fallout Tokens", setType: "token" })).toBe(false);
+    expect(isCollectibleSupplySet({ name: "Fallout Tokens", setType: null })).toBe(false);
+    expect(isCollectibleSupplySet({ name: "Foundations Art Series", setType: null })).toBe(false);
+    expect(isCollectibleSupplySet({ name: "Jumpstart Front Cards", setType: "memorabilia" })).toBe(false);
+  });
 });
 
 describe("buying packs", () => {
@@ -93,5 +104,9 @@ describe("the vote's dates", () => {
     expect(
       shortDate(ballotDates(new Date("2027-02-10T00:00:00Z")).closes),
     ).toBe("Mar 25");
+    expect(dropQuarterLabel("Jan 1")).toBe("Q1");
+    expect(dropQuarterLabel("Apr 1")).toBe("Q2");
+    expect(dropQuarterLabel("Jul 1")).toBe("Q3");
+    expect(dropQuarterLabel("Oct 1")).toBe("Q4");
   });
 });

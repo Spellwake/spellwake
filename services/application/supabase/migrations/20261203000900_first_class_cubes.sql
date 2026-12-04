@@ -759,9 +759,13 @@ DECLARE
   rev_sealed timestamptz;
   items jsonb;
 BEGIN
-  SELECT c.*, r.sealed_at INTO cube_row, rev_sealed
+  SELECT c.* INTO cube_row
   FROM app.cube_revision r
   JOIN app.cube c ON c.id = r.cube_id
+  WHERE r.id = p_cube_revision_id;
+
+  SELECT r.sealed_at INTO rev_sealed
+  FROM app.cube_revision r
   WHERE r.id = p_cube_revision_id;
 
   IF cube_row.id IS NULL OR rev_sealed IS NULL OR cube_row.mode <> 'open' THEN

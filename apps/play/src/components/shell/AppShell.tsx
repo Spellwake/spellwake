@@ -16,7 +16,11 @@ import {
   useIsAccountRestricted,
   useIsEnteringAccount,
 } from "../../routes/entry/EntryRoutes";
-import { destinationFor, travelDirection } from "../../routes/navigation";
+import {
+  destinationFor,
+  pageTitleFor,
+  travelDirection,
+} from "../../routes/navigation";
 import {
   AccountOverlays,
   useOpenAccountSettings,
@@ -71,6 +75,17 @@ export function AppShell(): ReactElement {
     !isEntering && !isRestricted,
   );
   const destination = destinationFor(location.pathname);
+  useEffect(() => {
+    const isEntryRoute =
+      location.pathname.startsWith("/sign-in") ||
+      location.pathname.startsWith("/sign-up") ||
+      location.pathname.startsWith("/onboarding") ||
+      location.pathname.startsWith("/username");
+    document.title =
+      isEntering && !isEntryRoute
+        ? "Spellwake \u2013 Sign In"
+        : pageTitleFor(location.pathname);
+  }, [location.pathname, isEntering]);
   const previous = useRef(location.pathname);
   const direction = travelDirection(previous.current, location.pathname);
   previous.current = location.pathname;

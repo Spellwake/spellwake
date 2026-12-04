@@ -223,12 +223,18 @@ async function image(url: string): Promise<HTMLImageElement> {
         },
       );
     }
-    console.warn(`Retrying box texture after decode failure: ${url}`, cause);
-    const retryUrl = new URL(url);
-    retryUrl.searchParams.set("retry", "1");
-    result.src = retryUrl.href;
+    console.warn(`Retrying box texture via CORS fetch after decode failure: ${url}`, cause);
     try {
-      await result.decode();
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blobUrl = URL.createObjectURL(await response.blob());
+      try {
+        result.removeAttribute("crossorigin");
+        result.src = blobUrl;
+        await result.decode();
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
     } catch (retryCause) {
       throw new Error(`Unable to decode box texture: ${url}`, {
         cause: retryCause,

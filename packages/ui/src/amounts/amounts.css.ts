@@ -124,11 +124,25 @@ export const coin = style({
   color: t.color.gold,
   fontVariantNumeric: "lining-nums tabular-nums",
 });
+export const coinText = style({
+  display: "inline-flex",
+  alignItems: "baseline",
+  gap: "0.28em",
+  lineHeight: 1,
+});
 export const coinValue = style({
   display: "inline-flex",
   alignItems: "center",
   lineHeight: 1,
-  transform: "translateY(0.03em)",
+});
+export const coinUnit = style({
+  fontFamily: t.font.face,
+  fontSize: "0.62em",
+  fontWeight: 500,
+  lineHeight: 1,
+  letterSpacing: "0",
+  color: t.color.muted,
+  whiteSpace: "nowrap",
 });
 export const icon = style({
   width: "1.55em",

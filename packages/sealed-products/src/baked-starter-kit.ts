@@ -627,7 +627,10 @@ export async function createBakedStarterKitInstance(
   const isFoil = skin.finish === "collector_foil";
   const uniformScale = TARGET_SK_W / NATIVE_SK_W;
   const card1Url = skin.commanderCardUrl ?? skin.artUrl ?? null;
-  const card2Url = skin.secondaryArtUrl ?? skin.artUrl ?? null;
+  const secondDropCard =
+    skin.dropCardUrls?.find((url): url is string => Boolean(url) && url !== card1Url) ??
+    null;
+  const card2Url = secondDropCard ?? skin.secondaryArtUrl ?? skin.artUrl ?? null;
 
   const [template, artImg, symbolImg, card1Img, card2Img] = await Promise.all([
     loadBakedStarterKitTemplate(),

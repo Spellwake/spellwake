@@ -185,6 +185,10 @@ function ResultAmounts() {
           Returned
           <CoinAmount amount={500} iconSrc={coin} />
         </div>
+        <div>
+          Unit price
+          <CoinAmount amount={1000} iconSrc={coin} unit="/ ea" />
+        </div>
       </div>
     </div>
   );

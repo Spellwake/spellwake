@@ -12,7 +12,10 @@ import {
   parseCardCharacteristics,
 } from "../data/card-metadata-adapter";
 import {
-  finishLabel,
+  formatPrintingTreatment,
+  parseBorderColor,
+} from "../cosmetics/card-foils";
+import {
   orderPrintings,
   RARITIES,
   type CardsSource,
@@ -184,7 +187,20 @@ export function useConnectedCards(): CardsSource {
         if (!copies) continue;
         const list = printingsByCard.get(printing.definitionId) ?? [];
         const setCode = printing.set.code?.toUpperCase() ?? null;
-        const squareCorners = setCode === "CED" || setCode === "CEI";
+        const squareCorners =
+          Boolean(printing.squareCorners) ||
+          setCode === "CED" ||
+          setCode === "CEI";
+        const borderColor =
+          parseBorderColor(printing.borderColor) ??
+          (squareCorners ? ("gold" as const) : null);
+        const isRawNonfoil =
+          printing.finish.trim().toLowerCase() === "nonfoil" ||
+          printing.finish.trim().toLowerCase() === "non-foil";
+        const promoTypes =
+          !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
+            ? printing.promoTypes
+            : null;
         const meta = metaByPrinting.get(printing.id);
         const normalizedLayout = printing.layout?.trim().toLowerCase() ?? "";
         const hasBackFace =
@@ -211,16 +227,22 @@ export function useConnectedCards(): CardsSource {
           setCode,
           setName: printing.set.name,
           number: printing.collectorNumber,
-          finish: finishLabel(printing.finish),
+          finish: formatPrintingTreatment({
+            finish: printing.finish,
+            promoTypes,
+            frameEffects: printing.frameEffects ?? null,
+            borderColor: printing.borderColor ?? null,
+          }),
           rarity: rarityOf(printing.rarity),
           copies,
           faceUrl:
             meta?.imageUrl ??
             scryfallImage(printing.externalPrintingRef, "normal"),
           backUrl: resolveBackUrl(),
-          ...(squareCorners
-            ? { squareCorners: true, borderColor: "gold" as const }
-            : {}),
+          ...(promoTypes ? { promoTypes } : {}),
+          ...(printing.layout ? { layout: printing.layout } : {}),
+          ...(squareCorners ? { squareCorners: true } : {}),
+          ...(borderColor ? { borderColor } : {}),
           ...(printing.isUniversesBeyond != null
             ? { isUniversesBeyond: printing.isUniversesBeyond }
             : {}),

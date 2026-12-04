@@ -45,6 +45,8 @@ export function SealedProduct3D({
     finish,
     artUrl = null,
     secondaryArtUrl = null,
+    commanderCardUrl = null,
+    dropCardUrls,
     symbolUrl = null,
     packTier,
     packThickness,
@@ -53,6 +55,7 @@ export function SealedProduct3D({
     contentsLineOverride = null,
     legalityScope,
   } = skin;
+  const dropCardUrlsKey = dropCardUrls?.filter(Boolean).join("|") ?? "";
 
   useEffect(() => {
     const container = hostRef.current;
@@ -86,7 +89,12 @@ export function SealedProduct3D({
     const environment = configureProductStudioLights(scene, renderer);
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
-    camera.position.set(0.55, 0.45, 4.3);
+    const isBoosterPack = kind === "booster_pack";
+    camera.position.set(
+      isBoosterPack ? 0.48 : 0.55,
+      isBoosterPack ? 0.39 : 0.45,
+      isBoosterPack ? 3.85 : 4.3,
+    );
     camera.lookAt(0, 0, 0);
 
     const model = buildSealedProductModel(kind, {
@@ -98,6 +106,8 @@ export function SealedProduct3D({
       finish,
       artUrl,
       secondaryArtUrl,
+      commanderCardUrl,
+      ...(dropCardUrls && dropCardUrls.length > 0 ? { dropCardUrls } : {}),
       symbolUrl,
       ...(packTier ? { packTier } : {}),
       ...(packThickness ? { packThickness } : {}),
@@ -192,6 +202,8 @@ export function SealedProduct3D({
     finish,
     artUrl,
     secondaryArtUrl,
+    commanderCardUrl,
+    dropCardUrlsKey,
     symbolUrl,
     packTier,
     packThickness,

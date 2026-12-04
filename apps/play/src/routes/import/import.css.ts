@@ -107,7 +107,8 @@ export const panel = style({
 export const linkForm = style({
   display: "flex",
   flexDirection: "column",
-  justifyContent: "center",
+  justifyContent: "flex-start",
+  paddingTop: "8px",
   flex: 1,
 });
 

@@ -516,18 +516,11 @@ export const productPriceRow = style({
 export const productPrice = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
   fontSize: "21px",
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   color: "#f7f3e8",
-  lineHeight: 1.1,
-});
-
-export const productPriceUnit = style({
-  fontSize: "13px",
-  fontWeight: 500,
-  color: eyebrowInk,
+  lineHeight: 1,
 });
 
 export const productTitle = style({
@@ -738,6 +731,9 @@ export const inspectorHeader = style({
 
 export const inspectorEyebrow = style({
   margin: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
   fontFamily: t.font.face,
   fontSize: "12px",
   fontWeight: 600,
@@ -1196,12 +1192,11 @@ export const bidAskMore = style({
 export const bidAskPrice = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
-  fontSize: "24px",
+  fontSize: "21px",
   fontWeight: 600,
   color: "#f7f3e8",
   fontVariantNumeric: "tabular-nums",
-  lineHeight: 1.1,
+  lineHeight: 1,
 });
 
 export const buyAlert = style({
@@ -1435,6 +1430,9 @@ export const myMarketRowName = style({
 });
 
 export const myMarketRowMeta = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
   fontFamily: t.font.face,
   fontSize: "13px",
   color: eyebrowInk,
@@ -1453,13 +1451,13 @@ export const myMarketRowEnd = style({
 
 export const myMarketRowPrice = style({
   display: "inline-flex",
-  alignItems: "baseline",
-  gap: "5px",
+  alignItems: "center",
   fontFamily: t.font.face,
-  fontSize: "17px",
+  fontSize: "21px",
   fontWeight: 600,
   color: "#f6f2e8",
   fontVariantNumeric: "tabular-nums",
+  lineHeight: 1,
 });
 
 export const myMarketEmpty = style({

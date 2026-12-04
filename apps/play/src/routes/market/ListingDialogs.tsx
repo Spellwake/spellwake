@@ -4,6 +4,7 @@ import {
   useState,
   type PointerEvent,
   type ReactElement,
+  type ReactNode,
   type RefObject,
 } from "react";
 import {
@@ -23,9 +24,10 @@ import {
   SealedProduct3D,
   type SealedProductLine,
 } from "@spellwake/sealed-products";
+import { SetBadge } from "../../components/SetBadge";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
-import { useSetSymbol } from "../packs/pack-assets";
+import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
 import {
   buildSealedProductSkin,
   SealedProductStill,
@@ -34,8 +36,10 @@ import * as s from "./market.css";
 
 export const COIN = `${import.meta.env.BASE_URL}coin.svg`;
 
-export const isSpecialFinish = (finish: string): boolean =>
-  finish.trim().length > 0 && finish.toLowerCase() !== "nonfoil";
+export const isSpecialFinish = (finish: string): boolean => {
+  const lower = finish.trim().toLowerCase();
+  return lower.length > 0 && !lower.includes("nonfoil") && !lower.includes("non-foil");
+};
 
 export const formatQuantity = (kind: "card" | "pack", qty: number): string =>
   kind === "pack"
@@ -60,6 +64,7 @@ function PackListingArt({
   interactiveFoil: boolean;
 }): ReactElement {
   const symbol = useSetSymbol(item.setCode ?? null, item.setName);
+  const showcase = useSetShowcaseArt(item.setCode ?? null, interactiveFoil);
   const productLine = inferBoosterProductLine(item.product);
   if (interactiveFoil) {
     return (
@@ -72,7 +77,10 @@ function PackListingArt({
             title: item.product,
             productLine,
             symbolUrl: symbol.url,
-            artUrl: item.keyArtUrl ?? null,
+            artUrl: item.keyArtUrl ?? showcase.artUrl,
+            secondaryArtUrl: showcase.secondaryArtUrl,
+            commanderCardUrl: showcase.commanderCardUrl,
+            dropCardUrls: showcase.dropCardUrls,
           })}
           size={240}
           interactive
@@ -108,6 +116,7 @@ export function ListingArt({
       url={item.faceUrl}
       name={item.name}
       finish={item.finish}
+      promoTypes={item.promoTypes ?? null}
       interactiveFoil={interactiveFoil}
       hideFinishTag={hideFinishTag}
     />
@@ -197,7 +206,7 @@ function ModalItemPreview({
   meta,
 }: {
   item: ListingItem;
-  meta: string;
+  meta: ReactNode;
 }): ReactElement {
   const special = item.kind === "card" && isSpecialFinish(item.finish);
   return (
@@ -281,10 +290,17 @@ export function SellToBuyOrderDialog({
   const gross = activeQty * shown.unitPriceCoins;
   const fee = marketplaceFeeCoins(activeQty, gross);
   const netPayout = gross - fee;
-  const meta =
-    shown.item.kind === "card"
-      ? `${shown.item.setCode ?? shown.item.setName} · ${shown.quantity} requested`
-      : `${shown.item.setName} · ${shown.quantity} requested`;
+  const meta = (
+    <>
+      <SetBadge
+        setCode={shown.item.setCode}
+        setName={shown.item.setName}
+        variant="full"
+        size="sm"
+      />
+      <span>{` · ${shown.quantity} requested`}</span>
+    </>
+  );
 
   const submit = async () => {
     setPending(true);
@@ -445,10 +461,17 @@ export function CancelDialog({
   const isUnconfirmed = stage?.kind === "unconfirmed";
   const isPending =
     stage?.kind === "pending" || (isUnconfirmed && stage.isChecking);
-  const meta =
-    shown.item.kind === "card"
-      ? `${shown.item.setCode ?? shown.item.setName} · ${formatQuantity("card", shown.quantity)}`
-      : `${shown.item.setName} · ${formatQuantity("pack", shown.quantity)}`;
+  const meta = (
+    <>
+      <SetBadge
+        setCode={shown.item.setCode}
+        setName={shown.item.setName}
+        variant="full"
+        size="sm"
+      />
+      <span>{` · ${formatQuantity(shown.item.kind, shown.quantity)}`}</span>
+    </>
+  );
 
   return (
     <Dialog

@@ -97,10 +97,12 @@ describe("ranks (hybrid-ladder-v1)", () => {
     expect(seasonOf(new Date("2026-11-22T12:00:00Z"))).toEqual({
       label: "Oct–Dec 2026",
       ends: "Jan 1",
+      endAt: "2027-01-01T00:00:00.000Z",
     });
     expect(seasonOf(new Date("2027-02-28T23:59:59Z"))).toEqual({
       label: "Jan–Mar 2027",
       ends: "Apr 1",
+      endAt: "2027-04-01T00:00:00.000Z",
     });
   });
 });

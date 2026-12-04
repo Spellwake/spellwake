@@ -2,8 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   DEFAULT_CATALOG_FILTER,
+  EXCLUDED_NON_PRODUCT_SCRYFALL_FILTER,
   resolveReleasedSetCodes,
 } from "../data/scryfall-default-order";
+import {
+  formatPrintingTreatment,
+  parseCardTreatment,
+  type FoilFinishId,
+} from "../cosmetics/card-foils";
 import type { BuyOrderTarget } from "../routes/market/BuyOrderDialog";
 
 const DEBOUNCE_MS = 250;
@@ -22,6 +28,11 @@ type ScryfallCard = {
   readonly set?: string;
   readonly set_name?: string;
   readonly collector_number?: string;
+  readonly finishes?: readonly string[];
+  readonly promo_types?: readonly string[];
+  readonly frame_effects?: readonly string[];
+  readonly border_color?: string;
+  readonly full_art?: boolean;
   readonly type_line?: string;
   readonly oracle_text?: string;
   readonly cmc?: number;
@@ -48,7 +59,87 @@ type CatalogPage = {
   readonly nextParam: CatalogPageParam | null;
 };
 
-function toBuyOrderTargets(cards: readonly ScryfallCard[]): BuyOrderTarget[] {
+type FinishMatchKind = "any" | "nonfoil" | "foil-any" | FoilFinishId;
+
+type TreatmentRule = {
+  readonly pattern: RegExp;
+  readonly scryfallClause: string;
+  readonly finishMatch?: FinishMatchKind;
+};
+
+/**
+ * Natural treatment and foil phrases users type in Market Buy search,
+ * translated into Scryfall print filters and Spellwake finish matchers.
+ * Ordered longest-phrase first so "galaxy foil" matches before "foil".
+ */
+const TREATMENT_RULES: readonly TreatmentRule[] = [
+  { pattern: /\bdouble\s+rainbow(?:\s+foil)?\b/i, scryfallClause: "is:serialized", finishMatch: "double_rainbow" },
+  { pattern: /\boil\s+slick(?:\s+raised)?(?:\s+foil)?\b/i, scryfallClause: "is:oilslick", finishMatch: "oil_slick" },
+  { pattern: /\bfirst[- ]place(?:\s+gold)?(?:\s+foil)?\b/i, scryfallClause: "is:firstplacefoil", finishMatch: "first_place" },
+  { pattern: /\bsilver\s+scroll(?:\s+foil)?\b/i, scryfallClause: "is:silverfoil", finishMatch: "silver_scroll" },
+  { pattern: /\bneon\s+ink(?:\s+foil)?\b/i, scryfallClause: "is:neonink", finishMatch: "neon_ink" },
+  { pattern: /\bfractured?\s+foil\b/i, scryfallClause: "is:fracturefoil", finishMatch: "fractured" },
+  { pattern: /\bgalaxy\s+foil\b/i, scryfallClause: "is:galaxyfoil", finishMatch: "galaxy" },
+  { pattern: /\bsurge\s+foil\b/i, scryfallClause: "is:surgefoil", finishMatch: "surge" },
+  { pattern: /\bhalo\s+foil\b/i, scryfallClause: "is:halofoil", finishMatch: "halo" },
+  { pattern: /\bgilded\s+foil\b/i, scryfallClause: "is:gilded", finishMatch: "gilded" },
+  { pattern: /\bconfetti\s+foil\b/i, scryfallClause: "is:confetti", finishMatch: "confetti" },
+  { pattern: /\btextured\s+foil\b/i, scryfallClause: "is:textured", finishMatch: "textured" },
+  { pattern: /\braised\s+foil\b/i, scryfallClause: "is:raisedfoil", finishMatch: "raised_foil" },
+  { pattern: /\bripple\s+foil\b/i, scryfallClause: "is:ripplefoil", finishMatch: "ripple" },
+  { pattern: /\bmana\s+foil\b/i, scryfallClause: "is:manafoil", finishMatch: "pattern_foil" },
+  { pattern: /\bstep\s+and\s+compleat(?:\s+foil)?\b/i, scryfallClause: "is:stepandcompleat", finishMatch: "pattern_foil" },
+  { pattern: /\betched(?:\s+foil)?\b/i, scryfallClause: "is:etched", finishMatch: "etched" },
+  { pattern: /\bserialized\b/i, scryfallClause: "is:serialized", finishMatch: "double_rainbow" },
+  { pattern: /\bextended\s+art\b/i, scryfallClause: "is:extendedart" },
+  { pattern: /\bfull\s+art\b/i, scryfallClause: "is:fullart" },
+  { pattern: /\bborderless\b/i, scryfallClause: "is:borderless" },
+  { pattern: /\bshowcase\b/i, scryfallClause: "is:showcase" },
+  { pattern: /\bprerelease\b/i, scryfallClause: "is:prerelease" },
+  { pattern: /\bpromo\s+pack\b/i, scryfallClause: "is:promopack" },
+  { pattern: /\bbuy[- ]a[- ]box\b/i, scryfallClause: "is:buyabox" },
+  { pattern: /\bnon[- ]?foil\b/i, scryfallClause: "is:nonfoil", finishMatch: "nonfoil" },
+  { pattern: /\bfoil\b/i, scryfallClause: "is:foil", finishMatch: "foil-any" },
+];
+
+function splitTreatmentQuery(rawQuery: string): {
+  searchText: string;
+  clauses: string[];
+  finishMatch: FinishMatchKind;
+} {
+  let working = rawQuery.trim();
+  const clauses: string[] = [];
+  let finishMatch: FinishMatchKind = "any";
+
+  for (const rule of TREATMENT_RULES) {
+    if (rule.pattern.test(working)) {
+      working = working.replace(rule.pattern, " ").replace(/\s+/g, " ").trim();
+      if (!clauses.includes(rule.scryfallClause)) {
+        clauses.push(rule.scryfallClause);
+      }
+      if (rule.finishMatch && finishMatch === "any") {
+        finishMatch = rule.finishMatch;
+      }
+    }
+  }
+
+  return { searchText: working, clauses, finishMatch };
+}
+
+function matchesFinishFilter(
+  finishId: FoilFinishId,
+  filter: FinishMatchKind,
+): boolean {
+  if (filter === "any") return true;
+  if (filter === "nonfoil") return finishId === "nonfoil";
+  if (filter === "foil-any") return finishId !== "nonfoil";
+  return finishId === filter;
+}
+
+function toBuyOrderTargets(
+  cards: readonly ScryfallCard[],
+  finishMatch: FinishMatchKind = "any",
+): BuyOrderTarget[] {
   const results: BuyOrderTarget[] = [];
   for (const card of cards) {
     const faceUrl =
@@ -60,29 +151,54 @@ function toBuyOrderTargets(cards: readonly ScryfallCard[]): BuyOrderTarget[] {
       card.card_faces?.find((f) => f.image_uris?.small)?.image_uris?.small ??
       faceUrl;
     if (!faceUrl) continue;
-    results.push({
-      assetId: `scryfall:${card.id}:nonfoil`,
-      thumbUrl,
-      item: {
-        kind: "card",
-        cardId: card.id,
-        name: card.name,
-        setName: card.set_name ?? (card.set?.toUpperCase() ?? "MTG"),
-        setCode: card.set ? card.set.toUpperCase() : null,
-        number: card.collector_number ?? null,
-        finish: "Nonfoil",
-        rarity: null,
-        faceUrl,
-        artUrl: card.image_uris?.art_crop ?? null,
-        type: card.type_line ?? null,
-        rules: card.oracle_text ?? null,
-        manaValue: typeof card.cmc === "number" ? card.cmc : null,
-        colors: null,
-        identity: null,
-        legality: null,
-      },
-      referenceUnitPrice: null,
-    });
+
+    const rawFinishes =
+      card.finishes && card.finishes.length > 0 ? card.finishes : ["nonfoil"];
+
+    for (const rawFinish of rawFinishes) {
+      const finishKey = rawFinish.toLowerCase();
+      const finishId: FoilFinishId =
+        finishKey === "nonfoil"
+          ? "nonfoil"
+          : parseCardTreatment(finishKey, card.promo_types).finish;
+      if (!matchesFinishFilter(finishId, finishMatch)) continue;
+
+      const fullFinishLabel = formatPrintingTreatment({
+        finish: finishKey,
+        promoTypes: card.promo_types ?? null,
+        frameEffects: card.frame_effects ?? null,
+        borderColor: card.border_color ?? null,
+        fullArt: card.full_art ?? null,
+      });
+
+      results.push({
+        assetId: `scryfall:${card.id}:${finishKey}`,
+        thumbUrl,
+        item: {
+          kind: "card",
+          cardId: card.id,
+          name: card.name,
+          setName: card.set_name ?? (card.set?.toUpperCase() ?? "MTG"),
+          setCode: card.set ? card.set.toUpperCase() : null,
+          number: card.collector_number ?? null,
+          finish: fullFinishLabel,
+          promoTypes:
+            finishId !== "nonfoil" && card.promo_types?.length
+              ? card.promo_types
+              : null,
+          rarity: null,
+          faceUrl,
+          artUrl: card.image_uris?.art_crop ?? null,
+          type: card.type_line ?? null,
+          rules: card.oracle_text ?? null,
+          manaValue: typeof card.cmc === "number" ? card.cmc : null,
+          colors: null,
+          identity: null,
+          legality: null,
+        },
+        referenceUnitPrice: null,
+      });
+    }
   }
   return results;
 }
@@ -92,14 +208,16 @@ async function fetchCatalogPage(
   pageParam: CatalogPageParam,
   signal: AbortSignal,
 ): Promise<CatalogPage> {
+  const { searchText, clauses, finishMatch } = splitTreatmentQuery(query);
   if (query.length > 0 || pageParam.kind === "search") {
+    const extraClauses = clauses.length > 0 ? ` ${clauses.join(" ")}` : "";
     const q =
-      query.length > 0
-        ? `${query} game:paper -is:digital`
-        : DEFAULT_CATALOG_FILTER;
+      searchText.length > 0
+        ? `${searchText}${extraClauses} game:paper -is:digital ${EXCLUDED_NON_PRODUCT_SCRYFALL_FILTER}`
+        : `${DEFAULT_CATALOG_FILTER}${extraClauses}`;
     const url =
       pageParam.nextUrl ??
-      `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=${query.length > 0 ? "edhrec" : "released&dir=desc"}`;
+      `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&unique=prints&order=released&dir=desc`;
     const response = await fetch(url, {
       signal,
       headers: { Accept: "application/json" },
@@ -110,7 +228,7 @@ async function fetchCatalogPage(
     }
     const payload = (await response.json()) as ScryfallSearchPayload;
     return {
-      items: toBuyOrderTargets(payload.data ?? []),
+      items: toBuyOrderTargets(payload.data ?? [], finishMatch),
       nextParam:
         payload.has_more && payload.next_page
           ? { kind: "search", nextUrl: payload.next_page }
@@ -130,7 +248,7 @@ async function fetchCatalogPage(
 
   const url =
     nextUrl ??
-    `https://api.scryfall.com/cards/search?q=${encodeURIComponent(`set:${setCode} ${DEFAULT_CATALOG_FILTER}`)}&order=usd&dir=desc`;
+    `https://api.scryfall.com/cards/search?q=${encodeURIComponent(`set:${setCode} ${DEFAULT_CATALOG_FILTER}`)}&unique=prints&order=usd&dir=desc`;
 
   const response = await fetch(url, {
     signal,
@@ -165,7 +283,7 @@ async function fetchCatalogPage(
 /**
  * Infinite-scroll Magic: The Gathering catalog search walking chronologically
  * through released paper sets (newest first, price descending within each set),
- * and sorting typed queries by EDHREC popularity.
+ * expanding every printing and exact Spellwake foil/treatment variant.
  */
 export function useScryfallCatalogSearch(
   query: string,
@@ -180,66 +298,66 @@ export function useScryfallCatalogSearch(
   const [debounced, setDebounced] = useState(trimmed);
 
   useEffect(() => {
+    if (!enabled) return;
+    if (trimmed.length === 0) {
+      setDebounced("");
+      return;
+    }
     const timer = window.setTimeout(() => setDebounced(trimmed), DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [trimmed]);
+  }, [trimmed, enabled]);
 
   const initialPageParam: CatalogPageParam =
-    debounced.length > 0
-      ? { kind: "search" }
-      : { kind: "set", setIndex: 0 };
+    debounced.length > 0 ? { kind: "search" } : { kind: "set", setIndex: 0 };
 
-  const search = useInfiniteQuery({
-    queryKey: ["scryfall-market-catalog-by-set-price", debounced],
+  const infinite = useInfiniteQuery({
+    queryKey: ["scryfall-market-catalog-v3", debounced],
     enabled,
+    staleTime: 1000 * 60 * 10,
+    gcTime: 1000 * 60 * 30,
+    retry: false,
     initialPageParam,
     queryFn: ({ pageParam, signal }) =>
       fetchCatalogPage(debounced, pageParam, signal),
-    getNextPageParam: (lastPage) => lastPage.nextParam,
-    staleTime: 1000 * 60 * 30,
-    retry: false,
+    getNextPageParam: (lastPage) => lastPage.nextParam ?? undefined,
   });
 
   const results = useMemo(() => {
-    const pages = search.data?.pages;
-    if (!pages || pages.length === 0) return [];
+    const pages = infinite.data?.pages ?? [];
+    if (pages.length === 0) return [];
+    const merged: BuyOrderTarget[] = [];
     const seen = new Set<string>();
-    const combined: BuyOrderTarget[] = [];
     for (const page of pages) {
       for (const item of page.items) {
         if (seen.has(item.assetId)) continue;
         seen.add(item.assetId);
-        combined.push(item);
+        merged.push(item);
       }
     }
-    return combined;
-  }, [search.data]);
+    return merged;
+  }, [infinite.data]);
 
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = search;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = infinite;
   const loadMore = useCallback(() => {
-    if (!hasNextPage || isFetchingNextPage) return;
-    void fetchNextPage();
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   if (!enabled) {
-    return {
-      state: "idle",
-      results: [],
-      loadMore: null,
-      isLoadingMore: false,
-    };
+    return { state: "idle", results: [], loadMore: null, isLoadingMore: false };
   }
-  if (search.isError && results.length === 0) {
-    return {
-      state: "failed",
-      results: [],
-      loadMore: null,
-      isLoadingMore: false,
-    };
-  }
-  if (search.isPending) {
+  if (infinite.isPending && results.length === 0) {
     return {
       state: "loading",
+      results: [],
+      loadMore: null,
+      isLoadingMore: false,
+    };
+  }
+  if (infinite.isError && results.length === 0) {
+    return {
+      state: "failed",
       results: [],
       loadMore: null,
       isLoadingMore: false,
