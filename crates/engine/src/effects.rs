@@ -1819,6 +1819,7 @@ struct InstructionPayload {
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
     /// All objects exiled to pay this spell or ability's exile cost (e.g. Coin of Fate, Primordial Mist).
     exiled_cost_objects: Vec<ObjectId>,
+    exiled_source_object: Option<ObjectId>,
     /// Cards spliced onto this spell on the stack (CR 702.47), with their last-known names.
     spliced_cards: Vec<(ObjectId, spellwake_contracts::names::ObjectNames)>,
     /// Last-known mana value captured when exiling a creature as an activation cost (e.g. Food Chain).
@@ -1949,6 +1950,7 @@ impl StackPayload {
             sacrificed_creature_toughness: None,
             exiled_cost_creature: None,
             exiled_cost_objects: Vec::new(),
+            exiled_source_object: None,
             spliced_cards: Vec::new(),
             exiled_cost_mana_value: None,
             exiled_activation_copy: None,
@@ -2108,6 +2110,8 @@ struct ResolutionResults {
     chosen_card_name: Option<String>,
     last_moved_controllers: Vec<SeatId>,
     last_moved_objects: Vec<ObjectId>,
+    moved_from_id: BTreeMap<ObjectId, ObjectId>,
+    as_enters_target: Option<ObjectId>,
     chosen_number: Option<RulesInteger>,
     chosen_option_index: Option<u8>,
     vote_counts: Vec<u16>,
@@ -2193,6 +2197,8 @@ impl Default for ResolutionResults {
             chosen_card_name: None,
             last_moved_controllers: Vec::new(),
             last_moved_objects: Vec::new(),
+            moved_from_id: BTreeMap::new(),
+            as_enters_target: None,
             chosen_number: None,
             chosen_option_index: None,
             vote_counts: Vec::new(),
@@ -3498,6 +3504,14 @@ impl EffectWindow {
 
     /// Resolve a card type chosen as `source` entered the battlefield via `ChooseCardType`.
     pub(super) fn entry_chosen_card_type(&self, source: ObjectId) -> Option<CardType> {
+        if let Some(ty) = self
+            .characteristics
+            .entry_chosen_card_types
+            .get(&source)
+            .copied()
+        {
+            return Some(ty);
+        }
         if let Some(entry_tap) = self
             .copiable_program(source)
             .and_then(Program::permanent)
@@ -4186,6 +4200,7 @@ impl EffectWindow {
                     sacrificed_creature_toughness: None,
                     exiled_cost_creature: None,
                     exiled_cost_objects: Vec::new(),
+                    exiled_source_object: None,
                     spliced_cards: Vec::new(),
                     exiled_cost_mana_value: None,
                     exiled_activation_copy: None,

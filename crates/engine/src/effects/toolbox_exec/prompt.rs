@@ -629,8 +629,11 @@ impl EffectWindow {
             PromptDomain::Color { allowed } => ResolvedPromptDomain::Color {
                 allowed: color_mask_to_mana_set(*allowed),
             },
-            PromptDomain::CardType { allowed } => {
-                let types = if allowed.is_empty() {
+            PromptDomain::CardType {
+                allowed,
+                shared_among_linked_min,
+            } => {
+                let base_types = if allowed.is_empty() {
                     vec![
                         CardType::Artifact,
                         CardType::Battle,
@@ -644,6 +647,47 @@ impl EffectWindow {
                     ]
                 } else {
                     allowed.clone()
+                };
+                let types = if let Some(min_cards) = shared_among_linked_min {
+                    let target_obj = cursor
+                        .and_then(|c| c.results.as_enters_target)
+                        .or(source_id);
+                    let mut exiled_ids: Vec<ObjectId> = target_obj
+                        .and_then(|src| {
+                            self.independent_exile_links
+                                .get(&(src, crate::program::LinkedExileGroup::SourceLinked))
+                        })
+                        .map(|ids| ids.iter().copied().collect())
+                        .unwrap_or_default();
+                    if exiled_ids.is_empty()
+                        && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                            self.payloads.get(&entry.id())
+                    {
+                        exiled_ids.extend(payload.exiled_cost_objects.iter().copied());
+                    }
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut counts: BTreeMap<CardType, usize> = BTreeMap::new();
+                    for id in exiled_ids {
+                        let card_types: BTreeSet<CardType> = evaluated
+                            .get(id)
+                            .map(|v| v.current_types.iter().copied().collect())
+                            .or_else(|| {
+                                self.copiable_program(id)
+                                    .map(|p| p.card_types.iter().copied().collect())
+                            })
+                            .unwrap_or_default();
+                        for ct in card_types {
+                            *counts.entry(ct).or_default() += 1;
+                        }
+                    }
+                    base_types
+                        .into_iter()
+                        .filter(|ct| {
+                            counts.get(ct).copied().unwrap_or(0) >= usize::from(*min_cards)
+                        })
+                        .collect()
+                } else {
+                    base_types
                 };
                 ResolvedPromptDomain::CardType { allowed: types }
             }
@@ -957,10 +1001,16 @@ impl EffectWindow {
             }
             PromptChoiceReply::CardType(ty) => {
                 chosen_count = 1;
+                let as_enters_obj = self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.as_enters_target);
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.chosen_card_type = Some(ty);
                     cur.env
                         .bind(spec.bind_to, ExecValue::CardTypes(BTreeSet::from([ty])));
+                }
+                if let Some(obj) = as_enters_obj {
+                    self.characteristics.entry_chosen_card_types.insert(obj, ty);
                 }
             }
             PromptChoiceReply::CreatureType(sub) => {

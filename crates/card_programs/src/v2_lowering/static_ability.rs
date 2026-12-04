@@ -4025,6 +4025,7 @@ pub(crate) fn lower_static_into_program(
                         count: Some(n),
                         exclude_source: false,
                         count_expr: None,
+                        share_card_type: false,
                     }
                 }
                 _ => {

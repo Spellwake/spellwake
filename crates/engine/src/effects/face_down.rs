@@ -851,6 +851,7 @@ impl EffectWindow {
                     count: Some(nz),
                     exclude_source: _,
                     count_expr: None,
+                    ..
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;

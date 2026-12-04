@@ -94,7 +94,12 @@ pub enum PromptDomain {
     /// Choose one color from `allowed` (or all five WUBRG colors when empty).
     Color { allowed: ColorMask },
     /// Choose one card type from `allowed` (or the 7 standard types when empty).
-    CardType { allowed: Vec<CardType> },
+    /// When `shared_among_linked_min` is `Some(k)`, restrict to card types shared by at least `k`
+    /// exiled cards linked to the source (e.g. Apex Observatory).
+    CardType {
+        allowed: Vec<CardType>,
+        shared_among_linked_min: Option<u8>,
+    },
     /// Choose a subtype from a typed family.
     Subtype {
         kind: SubtypeChoiceKind,
@@ -173,7 +178,10 @@ impl PromptDomain {
     /// Choose one card type from `allowed` (or the 7 standard types when empty).
     #[must_use]
     pub const fn card_type(allowed: Vec<CardType>) -> Self {
-        Self::CardType { allowed }
+        Self::CardType {
+            allowed,
+            shared_among_linked_min: None,
+        }
     }
 
     /// Choose one of the five basic land types.

@@ -2788,6 +2788,18 @@ fn lower_as_enters(
             }
             v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. },
+            } => {
+                if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                    i += 1;
+                    continue;
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-as-enters-choice",
+                ));
+            }
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
                 kind,
             } => {
                 let tap = match kind {

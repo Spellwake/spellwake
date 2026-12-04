@@ -1007,6 +1007,13 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             collect_object_filter_bindings(source_filter, out);
             collect_player_selector_bindings(recipient, out);
         }
+        PlayerSelector::LastBlockedByAttackerController {
+            attackers,
+            blockers,
+        } => {
+            collect_object_query_bindings(attackers, out);
+            collect_object_query_bindings(blockers, out);
+        }
         PlayerSelector::Union(sels) => {
             for sel in sels {
                 collect_player_selector_bindings(sel, out);

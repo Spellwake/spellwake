@@ -1753,6 +1753,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 1z. Fuse `[CopyObject(ExiledObject), Optional(GrantPlayPermission(cast_only: true, Counted(AmongPriorCards), free))]`
+        //     into PromptChoice (up to N nonland exiled cards) + ForEach ImmediateCast(copy_card: true) (e.g. Baron Helmut Zemo).
+        if let Some(next_i) = try_lower_copy_exiled_and_cast_up_to(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2. Fuse `[Destroy { can_regenerate: true }, (mid)?, MutateObject(Anaphora|DestroyedThisWay, CantBeRegenerated)]`.
         if let Some((fused_list, next_i)) = mutation::try_fuse_destroy_no_regen(effects, i) {
             for fused in &fused_list {
@@ -4913,6 +4920,23 @@ pub(crate) fn register_filter_player_targets(
             | v2::FilterPredicate::LeastStat { scope, .. }
             | v2::FilterPredicate::FromSource(scope) => {
                 register_filter_player_targets(scope, acc, ctx)?;
+            }
+            v2::FilterPredicate::BlockedByTarget(subj) => {
+                if !acc.target_set
+                    && let v2::SubjectRef::TargetObject {
+                        filter: target_flt,
+                        count: v2::TargetCount::Exact(1),
+                        another: false,
+                    } = subj.as_ref()
+                {
+                    let ef = filter::lower_object_filter(target_flt, ctx)?;
+                    acc.target = BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        filter: ef,
+                    };
+                    acc.target_set = true;
+                    ctx.has_object_target = true;
+                }
             }
             _ => {}
         }
@@ -16426,9 +16450,23 @@ fn lower_prompt_choice(
         v2::ChoiceKind::ChooseNumberWithMin(_) => {
             Err(LoweringError::Unsupported("v2:choice-number-with-min"))
         }
-        v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. } => Err(
-            LoweringError::Unsupported("v2:choice-shared-card-type-among-craft-cards"),
-        ),
+        v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { min_cards } => {
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser_sel,
+                domain: PromptDomain::CardType {
+                    allowed: Vec::new(),
+                    shared_among_linked_min: Some(*min_cards),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
         v2::ChoiceKind::ChooseNamedOptions(labels) => {
             if labels.is_empty() || labels.len() > usize::from(u8::MAX) {
                 return Err(LoweringError::Unsupported("v2:choice-named-options-count"));
@@ -22106,6 +22144,275 @@ fn lower_for_each_over_query(
     Ok(())
 }
 
+/// Lower "Copy those exiled cards. You may cast up to N of the copies without paying their mana costs"
+/// (CR 707.12, e.g. Baron Helmut Zemo).
+fn try_lower_copy_exiled_and_cast_up_to(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::CopyObject {
+        actor: v2::PlayerRef::You,
+        subject:
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard),
+        count: v2::ValueExpr::Const(1),
+        modifiers,
+        exceptions,
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    if !is_empty_entry_modifiers(modifiers) || !exceptions.is_empty() {
+        return Ok(None);
+    }
+    let Some(next) = effects.get(i + 1) else {
+        return Ok(None);
+    };
+    let (optional_outer, inner) = match next {
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body,
+        } if body.len() == 1 => (true, &body[0]),
+        other => (false, other),
+    };
+    let v2::Effect::MutatePlayer {
+        player: v2::PlayerRef::You,
+        mutation:
+            v2::PlayerMutation::GrantPlayPermission {
+                cast_only: true,
+                subject,
+                free,
+            },
+        ..
+    } = inner
+    else {
+        return Ok(None);
+    };
+    let v2::SubjectRef::Counted { filter, count } = subject.as_ref() else {
+        return Ok(None);
+    };
+    if count.any_number
+        || !filter.any_spell
+        || !filter
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+    {
+        return Ok(None);
+    }
+    let mut cleaned = filter.clone();
+    cleaned
+        .predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+    let mut ef = filter::lower_object_filter(&cleaned, ctx)?;
+    if let EngineObjectFilter::Clause(ref mut clause) = ef {
+        clause.forbidden_types = clause.forbidden_types.with(CardType::Land);
+    }
+    let max_expr = value::lower_value_expr(&count.count, ctx)?;
+    let min_expr = if count.up_to || optional_outer {
+        EngineValueExpr::literal(0)
+    } else {
+        max_expr.clone()
+    };
+    let base_query = match ctx.last_moved_binding {
+        Some(slot) => ObjectQuery::Bound(slot),
+        None => ObjectQuery::LastMoved,
+    };
+    let chosen_slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::Objects {
+            query: ObjectQuery::filtered(base_query, ef),
+            min: Box::new(min_expr),
+            max: Box::new(max_expr),
+            constraint: None,
+            max_total_power: None,
+            min_total_power: None,
+            hidden: false,
+            append_bindings: false,
+        },
+        bind_to: chosen_slot,
+        bind_unchosen: None,
+        category: ChoiceCategory::Generic,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+    let bind_item = if ctx.in_loop_object.is_none() {
+        BindingId::LOOP_OBJECT
+    } else {
+        ctx.alloc_binding()?
+    };
+    acc.push(Instruction::ForEach {
+        query: Box::new(ObjectQuery::Bound(chosen_slot)),
+        bind_item,
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+                ImmediateCastSpec {
+                    query: ObjectQuery::Bound(bind_item),
+                    caster: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    optional: false,
+                    without_paying_mana_cost: *free,
+                    allow_lands: false,
+                    extra_mana_cost: None,
+                    cost_reduction: None,
+                    copy_card: true,
+                    pay_life_equal_to_mv: false,
+                    pay_suspend_cost: false,
+                    exile_if_would_go_to_graveyard: false,
+                    bind_succeeded: None,
+                },
+            )))],
+        )),
+    });
+    ctx.cast_spell_in_body = true;
+    Ok(Some(i + 2))
+}
+
+/// Lower "For each [creature] that died this way, put a [creature card] from the graveyard of the
+/// player who controlled that creature the last time it became blocked by that [Wall] onto the
+/// battlefield under its owner's control" (e.g. Glyph of Reincarnation).
+fn try_lower_for_each_historical_blocker_graveyard_reanimate(
+    obj_filter: &v2::ObjectFilter,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let Some(died_slot) = ctx.last_moved_binding else {
+        return Ok(false);
+    };
+    if !ctx.has_object_target
+        || obj_filter.flags != v2::FilterFlags::DIED_THIS_TURN
+        || !obj_filter.zones.is_empty()
+        || !obj_filter.predicates.is_empty()
+    {
+        return Ok(false);
+    }
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op: v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Group(gy_flt),
+            from,
+            to: Some(dest),
+            modifiers,
+            except: None,
+            count: Some(count_spec),
+        },
+    ] = body
+    else {
+        return Ok(false);
+    };
+    if !from.is_empty()
+        || !is_empty_entry_modifiers(modifiers)
+        || dest.zone != v2::ZoneKind::Battlefield
+        || count_spec.any_number
+        || gy_flt.zones.len() != 1
+        || gy_flt.zones[0].zone != v2::ZoneKind::Graveyard
+        || gy_flt.zones[0].owner != v2::ZoneOwner::ThatPlayer
+    {
+        return Ok(false);
+    }
+    let has_hist_pred = gy_flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::HistoricalBlockerZoneOwner {
+                controlled,
+                blocker,
+            } if matches!(
+                controlled.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::It
+                )
+            ) && matches!(
+                blocker.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::It
+                )
+            )
+        )
+    });
+    if !has_hist_pred {
+        return Ok(false);
+    }
+    let dest_ctrl = match dest.under_control {
+        Some(v2::ZoneOwner::ItsOwner) => ZoneController::Owner,
+        None | Some(v2::ZoneOwner::You) => ZoneController::Player(Box::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        )),
+        _ => return Ok(false),
+    };
+    let mut loop_clean = obj_filter.clone();
+    loop_clean.flags = v2::FilterFlags::EMPTY;
+    let loop_ef = filter::lower_object_filter(&loop_clean, ctx)?;
+
+    let mut gy_clean = gy_flt.clone();
+    gy_clean.zones.clear();
+    gy_clean
+        .predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::HistoricalBlockerZoneOwner { .. }));
+    let gy_ef = filter::lower_object_filter(&gy_clean, ctx)?;
+
+    let max_expr = value::lower_value_expr(&count_spec.count, ctx)?;
+    let min_expr = if count_spec.up_to {
+        EngineValueExpr::literal(0)
+    } else {
+        max_expr.clone()
+    };
+
+    let bind_item = if ctx.in_loop_object.is_none() {
+        BindingId::LOOP_OBJECT
+    } else {
+        ctx.alloc_binding()?
+    };
+    let hist_ctrl = PlayerSelector::LastBlockedByAttackerController {
+        attackers: Box::new(ObjectQuery::Bound(bind_item)),
+        blockers: Box::new(ObjectQuery::Targets),
+    };
+    let mut move_spec = ZoneOpSpec::move_all(
+        ObjectQuery::zone(QueryZone::Graveyard(Box::new(hist_ctrl)), gy_ef),
+        EngineZoneDest::Battlefield {
+            controller: dest_ctrl,
+            tapped: false,
+            attacking: false,
+            transformed: false,
+            face_down: None,
+            entering_counters: Vec::new(),
+            attach_to: None,
+        },
+    );
+    move_spec.selection = ZoneSelection::Prompt {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        min: Box::new(min_expr),
+        max: Box::new(max_expr),
+        constraint: None,
+        category: ChoiceCategory::Generic,
+        hidden: false,
+    };
+    let loop_query = ObjectQuery::Intersect(
+        Box::new(ObjectQuery::Bound(died_slot)),
+        Box::new(ObjectQuery::zone(
+            QueryZone::Graveyard(Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer))),
+            loop_ef,
+        )),
+    );
+    acc.push(Instruction::ForEach {
+        query: Box::new(loop_query),
+        bind_item,
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::ZoneOp(Box::new(move_spec))],
+        )),
+    });
+    Ok(true)
+}
+
 fn lower_for_each(
     over: &v2::ForEachDomain,
     body: &[v2::Effect],
@@ -22211,6 +22518,11 @@ fn lower_for_each(
                 return Ok(());
             }
             if try_lower_for_each_moved_controller_tokens(obj_filter, body, acc, ctx)? {
+                return Ok(());
+            }
+            if try_lower_for_each_historical_blocker_graveyard_reanimate(
+                obj_filter, body, acc, ctx,
+            )? {
                 return Ok(());
             }
             let has_bindable_prior = ctx.last_moved_binding.is_some()
@@ -35041,6 +35353,13 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::VotersFor(_) => {}
         PlayerSelector::LastDamageSourceController { recipient, .. } => {
             rewrite_player_selector_target_refs(recipient, slot, is_player_slot);
+        }
+        PlayerSelector::LastBlockedByAttackerController {
+            attackers,
+            blockers,
+        } => {
+            rewrite_object_query_target_refs(attackers, slot, is_player_slot);
+            rewrite_object_query_target_refs(blockers, slot, is_player_slot);
         }
     }
 }

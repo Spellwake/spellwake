@@ -77,6 +77,12 @@ pub enum PlayerSelector {
         recipient: Box<PlayerSelector>,
         combat_only: bool,
     },
+    /// Controller of each attacker in `attackers` the last time it became blocked by any
+    /// blocker in `blockers` this turn (from `turn_block_records`, e.g. Glyph of Reincarnation).
+    LastBlockedByAttackerController {
+        attackers: Box<ObjectQuery>,
+        blockers: Box<ObjectQuery>,
+    },
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -146,6 +152,10 @@ impl PlayerSelector {
                     || source_filter.uses_target_permanent()
                     || recipient.uses_target()
             }
+            Self::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => attackers.uses_target() || blockers.uses_target(),
         }
     }
 
@@ -196,6 +206,13 @@ impl PlayerSelector {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 recipient.validate_vocabulary(vocabulary)
+            }
+            Self::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => {
+                attackers.validate_vocabulary(vocabulary)?;
+                blockers.validate_vocabulary(vocabulary)
             }
         }
     }

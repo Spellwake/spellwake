@@ -119,6 +119,7 @@ pub(crate) struct CastSpellTurnRecord {
 pub(crate) struct TurnBlockRecord {
     pub blocker: ObjectId,
     pub attacker: ObjectId,
+    pub attacker_controller: Option<SeatId>,
     pub blocker_supertypes: crate::program::SupertypeMask,
     pub blocker_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
     pub attacker_supertypes: crate::program::SupertypeMask,
@@ -539,6 +540,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
     pub(crate) entry_color_masks: BTreeMap<ObjectId, crate::program::ColorMask>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
+    pub(crate) entry_chosen_card_types: BTreeMap<ObjectId, CardType>,
     pub(crate) entry_player_option_choices: BTreeMap<(ObjectId, SeatId), u8>,
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
     pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
@@ -838,6 +840,7 @@ impl Default for CharacteristicState {
             entry_color_choices: BTreeMap::new(),
             entry_color_masks: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
+            entry_chosen_card_types: BTreeMap::new(),
             entry_player_option_choices: BTreeMap::new(),
             entry_player_choices: BTreeMap::new(),
             name_stickers: BTreeMap::new(),
@@ -2333,6 +2336,8 @@ impl CharacteristicState {
         self.entry_color_masks
             .retain(|source, _| live.contains(source));
         self.entry_option_choices
+            .retain(|source, _| live.contains(source));
+        self.entry_chosen_card_types
             .retain(|source, _| live.contains(source));
         self.entry_player_option_choices
             .retain(|(source, _), _| live.contains(source));

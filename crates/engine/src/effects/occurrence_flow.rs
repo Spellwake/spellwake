@@ -3993,6 +3993,7 @@ impl EffectWindow {
                             crate::characteristics::TurnBlockRecord {
                                 blocker: pair.blocker,
                                 attacker: pair.attacker,
+                                attacker_controller: attacker_obj.and_then(|o| o.controller),
                                 blocker_supertypes: supertypes_of(blocker_obj),
                                 blocker_subtypes: blocker_obj
                                     .map(|o| o.current_creature_subtypes.clone())

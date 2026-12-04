@@ -114460,3 +114460,783 @@ fn qa_wave16_desperate_gambit_includes_controlled_stack_spells_as_damage_sources
         "CR 115.5: Desperate Gambit must also include controlled permanents in source candidates; got {candidates:?}"
     );
 }
+
+#[test]
+fn wave_a53_glyph_of_reincarnation_postcombat_destroys_historical_blockers_and_reanimates() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration};
+    use spellwake_engine::mana::ManaAbilityRef;
+    use spellwake_engine::program::{BodyTarget, CastTimingRestriction};
+
+    let vocab = test_vocab();
+    let glyph = compile_card(
+        &vocab,
+        "Glyph of Reincarnation",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Cast this spell only after combat.\nDestroy all creatures that were blocked by target Wall this turn. They can't be regenerated. For each creature that died this way, put a creature card from the graveyard of the player who controlled that creature the last time it became blocked by that Wall onto the battlefield under its owner's control.",
+    );
+    // Program sanity audit: postcombat cast timing, Wall target, no-regen destroy, historical blocker loop.
+    assert_eq!(
+        glyph.cast_timing,
+        Some(CastTimingRestriction::DuringStep(Step::PostcombatMain)),
+        "Glyph of Reincarnation must enforce postcombat cast timing: {:?}",
+        glyph.cast_timing
+    );
+    let spell_body = match &glyph.kind {
+        spellwake_engine::program::ProgramKind::Spell(body) => body,
+        other => panic!("Glyph must be a spell: {other:?}"),
+    };
+    assert!(
+        matches!(spell_body.body.target, BodyTarget::Object { .. }),
+        "Glyph must target a Wall: {:?}",
+        spell_body.body.target
+    );
+
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let wall = compile_card(
+        &vocab,
+        "Wall of Stone",
+        "Creature — Wall",
+        Some("{1}{R}{R}"),
+        Some(("0", "8")),
+        "Defender",
+    );
+    let angel = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature — Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wall,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: glyph,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: wurm,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+    );
+
+    // PrecombatMain: casting Glyph of Reincarnation must be rejected.
+    let wall_id = object(&g, 3).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&g, 4).id(),
+                target: Some(TargetRef::Object(wall_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Glyph of Reincarnation must not be castable before combat"
+    );
+
+    // Advance to DeclareAttackers combat prompt and attack with Grizzly Bears and Hill Giant.
+    while !matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        g = pass(&g);
+    }
+    let bears_id = object(&g, 1).id();
+    let giant_id = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            AttackDeclaration {
+                attacker: bears_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            AttackDeclaration {
+                attacker: giant_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+
+    // Advance to DeclareBlockers combat prompt and block Grizzly Bears with Wall of Stone.
+    while !matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+            blocker: object(&g, 3).id(),
+            attacker: bears_id,
+        }]),
+    );
+
+    // Advance to PostcombatMain.
+    while g.turn().map(|t| t.position().step) != Some(Step::PostcombatMain) {
+        g = pass(&g);
+    }
+
+    // Tap Forest for {G}, then cast Glyph of Reincarnation targeting Bob's Wall of Stone.
+    let forest_mana_id = wave_a21_first_mana_id(&g, 7);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 7).id(),
+            ability: ManaAbilityRef::Printed(forest_mana_id),
+        },
+    )
+    .into_state();
+
+    let wall_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(wall_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Pass priority until resolution prompts Alice to choose a creature card from her graveyard.
+    while g.pending_decision().is_none() && !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    // Grizzly Bears (blocked by Wall of Stone) must have died; Hill Giant must survive.
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Grizzly Bears (blocked by Wall of Stone this turn) must be destroyed"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Hill Giant (not blocked by Wall of Stone) must remain on the battlefield"
+    );
+
+    // Choose Serra Angel from Alice's graveyard to return onto the battlefield under its owner's control.
+    let angel_id = object(&g, 5).id();
+    let decision = g.pending_decision().expect(
+        "Glyph must prompt for creature card from historical attacker controller's graveyard",
+    );
+    assert_eq!(decision.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![angel_id])),
+    );
+
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Serra Angel from Alice's graveyard must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g, 5).controller(),
+        Some(ALICE),
+        "Serra Angel must enter under its owner's control"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's Craw Wurm must remain untouched in Bob's graveyard"
+    );
+}
+
+#[test]
+fn wave_a53_baron_helmut_zemo_boast_exile_devotion_threshold_and_copy_cast() {
+    use spellwake_engine::combat::AttackDeclaration;
+
+    let vocab = test_vocab();
+    let zemo = compile_card(
+        &vocab,
+        "Baron Helmut Zemo",
+        "Legendary Creature — Human Villain",
+        Some("{2}{B}{B}"),
+        Some(("3", "4")),
+        "Whenever you cast a black spell from your hand, Baron Helmut Zemo connives.\nBoast — Exile any number of black cards from your graveyard with fifteen or more black mana symbols among their mana costs: Copy those exiled cards. You may cast up to three of the copies without paying their mana costs. (Activate only if this creature attacked this turn and only once each turn.)",
+    );
+    // Program sanity audit: triggered connive ability + 1 Boast activated ability with FilteredWithMinColorSymbols(15).
+    assert_eq!(
+        zemo.triggered.len(),
+        1,
+        "Baron Helmut Zemo must have 1 triggered ability"
+    );
+    assert_eq!(
+        zemo.activated.len(),
+        1,
+        "Baron Helmut Zemo must have 1 Boast activated ability"
+    );
+    assert!(
+        matches!(
+            zemo.activated[0].source_cost,
+            spellwake_engine::activated::SourceCost::ExileGraveyard {
+                filter:
+                    spellwake_engine::activated::GraveyardExileCost::FilteredWithMinColorSymbols {
+                        min_symbols: 15,
+                        ..
+                    },
+                tap_source: false,
+            }
+        ),
+        "Baron Helmut Zemo Boast cost must be FilteredWithMinColorSymbols(15): {:?}",
+        zemo.activated[0].source_cost
+    );
+
+    let five_b_1 = compile_card(
+        &vocab,
+        "Phyrexian Obliterator",
+        "Creature — Phyrexian Horror",
+        Some("{B}{B}{B}{B}{B}"),
+        Some(("5", "5")),
+        "",
+    );
+    let five_b_2 = compile_card(
+        &vocab,
+        "Invoke Despair",
+        "Creature — Horror",
+        Some("{B}{B}{B}{B}{B}"),
+        Some(("4", "4")),
+        "",
+    );
+    let five_b_3 = compile_card(
+        &vocab,
+        "Dread Shade",
+        "Creature — Horror",
+        Some("{B}{B}{B}{B}{B}"),
+        Some(("3", "3")),
+        "",
+    );
+    let zemo_ability_id = zemo.activated[0].id;
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: zemo,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: five_b_1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: five_b_2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: five_b_3,
+            },
+        ],
+        &[],
+    );
+
+    // Attack with Baron Helmut Zemo so Boast can be activated.
+    while !matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        g = pass(&g);
+    }
+    let zemo_id = object(&g, 1).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: zemo_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Trying to activate Boast with only 2 cards (10 black mana symbols < 15) must fail!
+    let c2 = object(&g, 2).id();
+    let c3 = object(&g, 3).id();
+    let c4 = object(&g, 4).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateWithCostObjects {
+                source: zemo_id,
+                ability: zemo_ability_id,
+                granting_effect: None,
+                target: None,
+                objects: vec![c2, c3],
+                payment: None,
+            },
+        })
+        .is_err(),
+        "Exiling only 10 black mana symbols (< 15) must be rejected"
+    );
+
+    // Exiling all 3 cards (15 black mana symbols >= 15) must succeed!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: zemo_id,
+            ability: zemo_ability_id,
+            granting_effect: None,
+            target: None,
+            objects: vec![c2, c3, c4],
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // All three cards must now be in Exile.
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+
+    // Pass priority to resolve the Boast ability; Alice is prompted to choose up to 3 exiled cards to copy-cast.
+    while g.pending_decision().is_none() && !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    let e2 = object(&g, 2).id();
+    let e3 = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![e2, e3])),
+    );
+
+    // Confirm casting each of the two copies without paying mana costs (if prompted) and resolve stack.
+    for _ in 0..30 {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                _ => break,
+            }
+        } else if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+
+    // Original cards stay in Exile, and 2 copied permanent tokens entered the battlefield under Alice's control!
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+    let bf_creatures = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.controller() == Some(ALICE))
+        .count();
+    assert_eq!(
+        bf_creatures, 3,
+        "Alice should control Baron Helmut Zemo plus the 2 cast creature copies"
+    );
+}
+
+#[test]
+fn wave_a53_eye_of_ojer_taq_craft_shared_type_and_apex_observatory_free_cast() {
+    use spellwake_engine::program::CardType;
+
+    let vocab = test_vocab();
+    let eye_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000a533".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000a533".to_string()),
+        name: "Eye of Ojer Taq // Apex Observatory".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Eye of Ojer Taq".to_string(),
+                mana_cost: Some("{3}".to_string()),
+                type_line: Some("Artifact".to_string()),
+                oracle_text: Some(
+                    "{T}: Add one mana of any color.\nCraft with two that share a card type {6} ({6}, Exile this artifact, Exile the two from among other permanents you control and/or cards from your graveyard: Return this card transformed under its owner's control. Craft only as a sorcery.)"
+                        .to_string(),
+                ),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "Apex Observatory".to_string(),
+                mana_cost: None,
+                type_line: Some("Artifact".to_string()),
+                oracle_text: Some(
+                    "This artifact enters tapped. As it enters, choose a card type shared among two exiled cards used to craft it.\n{T}: The next spell you cast this turn of the chosen type can be cast without paying its mana cost."
+                        .to_string(),
+                ),
+                power: None,
+                toughness: None,
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let eye = compile_v2_with_reason(&eye_card, &vocab).expect("compile Eye of Ojer Taq");
+    eye.validate(&vocab).expect("validate Eye of Ojer Taq");
+
+    // Program sanity audit:
+    // Front face: 1 mana ability ({T}: Add any color) + 1 Craft activated ability with share_card_type: true.
+    assert_eq!(
+        eye.mana.len(),
+        1,
+        "Eye of Ojer Taq must have 1 mana ability"
+    );
+    assert_eq!(
+        eye.activated.len(),
+        1,
+        "Eye of Ojer Taq must have 1 Craft activated ability"
+    );
+    let craft_id = eye.activated[0].id;
+    let craft_extras = eye
+        .activation_tables
+        .extra_costs
+        .get(&craft_id)
+        .expect("Craft extra costs");
+    assert!(
+        craft_extras.iter().any(|c| matches!(
+            c,
+            spellwake_engine::activated::ExtraActivationCost::ExileObjects {
+                zone: spellwake_engine::activated::CostExileZone::BattlefieldOrGraveyard,
+                share_card_type: true,
+                ..
+            }
+        )),
+        "Craft must require share_card_type: true: {craft_extras:?}"
+    );
+    // Back face: enters tapped + as_enters_body PromptDomain::CardType(shared_among_linked_min: Some(2)) + 1 activated ability.
+    let back = eye
+        .transform_back
+        .as_deref()
+        .expect("Apex Observatory back face");
+    assert_eq!(
+        back.permanent().and_then(|p| p.entry_tap),
+        Some(spellwake_engine::land::EntryTap::Always),
+        "Apex Observatory must enter tapped"
+    );
+    assert!(
+        back.permanent()
+            .and_then(|p| p.as_enters_body.as_deref())
+            .is_some(),
+        "Apex Observatory must have as_enters_body for shared craft card type choice"
+    );
+    assert_eq!(
+        back.activated.len(),
+        1,
+        "Apex Observatory must have 1 activated ability"
+    );
+    let obs_ability_id = back.activated[0].id;
+
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let angel = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature — Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: eye,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: divination,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6)],
+    );
+
+    let eye_id = object(&g, 1).id();
+    let bears_id = object(&g, 2).id();
+    let ring_id = object(&g, 3).id();
+    let giant_id = object(&g, 4).id();
+
+    // Crafting with Grizzly Bears (Creature) + Sol Ring (Artifact) — no shared card type — must FAIL!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateWithCostObjects {
+                source: eye_id,
+                ability: craft_id,
+                granting_effect: None,
+                target: None,
+                objects: vec![bears_id, ring_id],
+                payment: pay_mana(&[(ManaType::Colourless, 6)]),
+            },
+        })
+        .is_err(),
+        "Craft with two objects that do not share a card type must be rejected"
+    );
+
+    // Crafting with Grizzly Bears (Creature, battlefield) + Hill Giant (Creature, graveyard) must SUCCEED!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: eye_id,
+            ability: craft_id,
+            granting_effect: None,
+            target: None,
+            objects: vec![bears_id, giant_id],
+            payment: pay_mana(&[(ManaType::Colourless, 6)]),
+        },
+    )
+    .into_state();
+
+    // Pass priority to resolve Craft -> Apex Observatory enters transformed and tapped, prompting for shared card type!
+    while g.pending_decision().is_none() && !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    // Verify Apex Observatory is on the battlefield, tapped, and prompts ONLY for CardType::Creature!
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "pending={:?} entries={:?}",
+        g.pending_decision(),
+        g.execution().window().entries().len()
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Apex Observatory must enter tapped"
+    );
+    let dec = g
+        .pending_decision()
+        .expect("Apex Observatory must prompt to choose a shared card type");
+    assert_eq!(dec.chooser(), ALICE);
+
+    // Choosing Artifact (not shared) must be rejected; choosing Creature must succeed!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: dec.id(),
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::CardType(
+                    CardType::Artifact
+                )),
+            },
+        })
+        .is_err(),
+        "Choosing a card type not shared among the two craft cards must be rejected"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::CardType(CardType::Creature)),
+    );
+
+    // Advance to Alice's next PrecombatMain so Apex Observatory untaps.
+    g = advance_to_next_alice_main(g);
+
+    // Activate Apex Observatory ({T}: next Creature spell can be cast without paying its mana cost).
+    let obs_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: obs_id,
+            ability: obs_ability_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    // Divination (Sorcery != chosen type Creature) cannot be cast for 0 mana!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastUntargeted {
+                spell: object(&g, 6).id(),
+                payment: None,
+            },
+        })
+        .is_err(),
+        "Sorcery spell does not match chosen card type Creature and must not be castable for free"
+    );
+
+    // Serra Angel (Creature == chosen type Creature) CAN be cast for 0 mana!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 5).id(),
+            payment: None,
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Serra Angel cast for free via Apex Observatory must resolve onto the battlefield"
+    );
+}

@@ -1040,6 +1040,13 @@ impl EffectWindow {
                     let movements = self.move_zone_op_batch(&to_move)?;
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        for mv in &movements {
+                            cur.results
+                                .moved_from_id
+                                .insert(mv.after.id(), mv.before.id());
+                        }
+                    }
                     if matches!(semantics, GraveyardSemantics::Destroy { .. }) {
                         destroyed_pre_ids = moved_pre_ids.clone();
                         let destroyed_cards: Vec<ObjectId> = movements
@@ -1777,6 +1784,20 @@ impl EffectWindow {
                             entered_bf_ids.push(new_id);
                         }
                     }
+                    if *transformed
+                        && !entered_bf_ids.is_empty()
+                        && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                            self.payloads.get(&entry.id())
+                        && !payload.exiled_cost_objects.is_empty()
+                    {
+                        let exiled_cost_ids = payload.exiled_cost_objects.clone();
+                        for &new_id in &entered_bf_ids {
+                            self.independent_exile_links
+                                .entry((new_id, crate::program::LinkedExileGroup::SourceLinked))
+                                .or_default()
+                                .extend(exiled_cost_ids.iter().copied());
+                        }
+                    }
                     if !entered_bf_ids.is_empty() {
                         self.apply_battlefield_entry_replacements(&entered_bf_ids)?;
                         for &new_id in &entered_bf_ids {
@@ -2241,6 +2262,38 @@ impl EffectWindow {
                 self.begin_library_shuffles(seats)?;
                 return Ok(StepOutcome::Continue);
             }
+        }
+
+        if matches!(spec.destination, ZoneDest::Battlefield { .. })
+            && let Some(first_moved) = self
+                .resolution_cursor()
+                .and_then(|c| c.results.last_moved_objects.first().copied())
+            && let Some(as_enters_ops) = self
+                .copiable_program(first_moved)
+                .and_then(crate::program::Program::permanent)
+                .and_then(|perm| perm.as_enters_body.as_deref())
+                .filter(|ae| {
+                    ae.body.instructions.iter().any(|op| {
+                        matches!(
+                            op,
+                            crate::program::Instruction::PromptChoice(ps)
+                                if matches!(
+                                    ps.domain,
+                                    crate::toolbox::PromptDomain::CardType {
+                                        shared_among_linked_min: Some(_),
+                                        ..
+                                    }
+                                )
+                        )
+                    })
+                })
+                .map(|ae| ae.body.instructions.to_vec())
+        {
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.as_enters_target = Some(first_moved);
+            }
+            self.splice_replacing_current(entry.id(), index, &as_enters_ops)?;
+            return Ok(StepOutcome::Continue);
         }
 
         self.advance_instruction()?;
