@@ -20,7 +20,6 @@ import {
 import {
   destinationFor,
   pageTitleFor,
-  travelDirection,
 } from "../../routes/navigation";
 import {
   AccountOverlays,
@@ -101,12 +100,6 @@ export function AppShell(): ReactElement {
       () => undefined,
     );
   }, []);
-  const previous = useRef(location.pathname);
-  const previousFrame = useRef(frame);
-  const direction = travelDirection(previous.current, location.pathname);
-  const frameChanged = previousFrame.current !== frame;
-  previous.current = location.pathname;
-  previousFrame.current = frame;
   const isCompact = useShellLayout() === "compact";
   // On a phone every dialog rises from the bottom edge as a drawer.
   const overlays = useDeviceClass() === "phone" ? "drawer" : "dialog";
@@ -143,15 +136,7 @@ export function AppShell(): ReactElement {
           <NativeAuthReturn />
           {frame !== "immersive" && <Backdrop art={activeBackdrop} />}
           {hasChrome && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.24,
-                ease: m.ease.arrive,
-              }}
-              style={{ position: "relative", zIndex: 2 }}
-            >
+            <div style={{ position: "relative", zIndex: 2 }}>
               <AppHeader
                 current={destination}
                 coins={account.coins}
@@ -199,7 +184,7 @@ export function AppShell(): ReactElement {
                 />
               )}
               <ActiveSessionBar />
-            </motion.div>
+            </div>
           )}
           <div className={s.workspace}>
             {/*
@@ -233,18 +218,16 @@ export function AppShell(): ReactElement {
             <main
               className={hasDock ? `${s.stage} ${s.stageBesideDock}` : s.stage}
             >
-              <motion.div
-                key={location.pathname}
-                className={s.page}
-                initial={{ opacity: 0, x: frameChanged ? 0 : direction * 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{
-                  duration: 0.18,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-              >
+              {/*
+                Avoid ancestor opacity/transform animations on s.page: any
+                ancestor with opacity < 1 or transform creates a CSS Backdrop
+                Root that blocks child backdrop-filter: blur(...) from sampling
+                <Backdrop /> until the transition finishes (causing glass panes
+                to flash transparent and then snap into blur).
+              */}
+              <div key={location.pathname} className={s.page}>
                 {outlet}
-              </motion.div>
+              </div>
             </main>
           </div>
           {hasDock && (
