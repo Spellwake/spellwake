@@ -365,6 +365,8 @@ pub struct ZoneOpSpec {
     /// Conditional entering counters placed on each object entering the battlefield whose
     /// characteristics match the paired [`ObjectFilter`] (CR 614.1c, e.g. Semester's End).
     pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
+    /// Optional elementbending keyword action emitted when at least one object is moved.
+    pub emit_elementbend: Option<crate::program::ElementbendKind>,
 }
 
 impl ZoneOpSpec {
@@ -385,6 +387,7 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
         }
     }
 
@@ -462,6 +465,7 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
         }
     }
 
@@ -495,6 +499,7 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
         }
     }
 
@@ -633,6 +638,7 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
         }
     }
 
@@ -653,6 +659,7 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
         }
     }
 

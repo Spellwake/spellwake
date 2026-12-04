@@ -281,6 +281,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) players_entered_face_down_this_turn: BTreeSet<SeatId>,
     /// Players who turned a permanent face up this turn.
     pub(crate) players_turned_face_up_this_turn: BTreeSet<SeatId>,
+    pub(crate) players_bent_elements_this_turn: BTreeMap<SeatId, u8>,
     /// Total number of times each player has cast a commander from the command zone this game.
     pub(crate) commander_casts_by_seat: BTreeMap<SeatId, RulesInteger>,
     pub(crate) players_dealt_noncombat_damage_this_turn: BTreeSet<SeatId>,
@@ -717,6 +718,7 @@ impl Default for CharacteristicState {
             max_damage_dealt_by_single_source_this_turn: 0.into(),
             players_entered_face_down_this_turn: BTreeSet::new(),
             players_turned_face_up_this_turn: BTreeSet::new(),
+            players_bent_elements_this_turn: BTreeMap::new(),
             commander_casts_by_seat: BTreeMap::new(),
             cast_spells_this_turn: BTreeMap::new(),
             activated_graveyard_ability_this_turn: BTreeSet::new(),
@@ -1774,6 +1776,7 @@ impl CharacteristicState {
         self.max_damage_dealt_by_single_source_this_turn = 0.into();
         self.players_entered_face_down_this_turn.clear();
         self.players_turned_face_up_this_turn.clear();
+        self.players_bent_elements_this_turn.clear();
         self.fought_this_turn.clear();
         self.milled_this_turn.clear();
         self.surveilled_this_turn.clear();

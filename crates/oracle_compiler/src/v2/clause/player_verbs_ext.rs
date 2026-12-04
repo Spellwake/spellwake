@@ -793,13 +793,14 @@ pub(super) fn try_parse_player_verb_ext(
     {
         let cp = ts.checkpoint();
         if ts.eat_any_word(&["reselect", "reselects"]) {
-            let retarget = |subj| {
+            let retarget = |subj, at_random| {
                 Some(Ok((
                     vec![mutate_player(
                         actor,
                         PlayerMutation::Retarget {
                             subject: Box::new(subj),
                             new_target: None,
+                            at_random,
                         },
                         Duration::Instant,
                     )],
@@ -812,7 +813,7 @@ pub(super) fn try_parse_player_verb_ext(
             ]) && let Ok(subj) = try_parse(ts, parse_subject_ref)
                 && ts.eat_phrase(&["is", "attacking"])
             {
-                return retarget(subj);
+                return retarget(subj, false);
             }
             ts.restore(cp);
             if ts.eat_any_word(&["reselect", "reselects"])
@@ -836,7 +837,7 @@ pub(super) fn try_parse_player_verb_ext(
                 } else {
                     SubjectRef::Anaphora(AnaphoraRef::ThatSpell)
                 };
-                return retarget(subj);
+                return retarget(subj, true);
             }
         }
         ts.restore(cp);

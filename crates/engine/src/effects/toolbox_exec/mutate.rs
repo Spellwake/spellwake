@@ -394,6 +394,24 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?;
                     self.triggers
                         .delay_earthbend_return(target, source_appearance, controller);
+                    let before_bend = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_bend,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                player: controller,
+                                action: crate::program::PlayerTriggerAction::Elementbended(
+                                    crate::program::ElementbendKind::Earth,
+                                ),
+                            }])
+                        },
+                    )?;
                 }
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);

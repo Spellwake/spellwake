@@ -131781,3 +131781,604 @@ fn wave_b79_reflecting_mirror_scaled_x_conditional_player_retarget() {
         "Bob took 3 damage from redirected Bolt"
     );
 }
+
+// =========================================================================
+// Wave B80: Four-element bending tracking & triggers (Avatar Aang),
+// stack-entry single-target random retargeting (Grip of Chaos),
+// and chosen-opponent graveyard count X (Spoils of War).
+// =========================================================================
+
+#[test]
+fn wave_b80_four_element_bending_triggers_and_transform_avatar_aang() {
+    let vocab = test_vocab();
+    let aang_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000b801".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000b801".to_string()),
+        name: "Avatar Aang // Aang, Master of Elements".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Avatar Aang".to_string(),
+                type_line: Some("Legendary Creature — Avatar Ally".to_string()),
+                oracle_text: Some(
+                    "Flying, firebending 2\nWhenever you waterbend, earthbend, firebend, or airbend, draw a card. Then if you've done all four this turn, transform Avatar Aang."
+                        .to_string(),
+                ),
+                mana_cost: Some("{R}{G}{W}{U}".to_string()),
+                power: Some("4".to_string()),
+                toughness: Some("4".to_string()),
+            },
+            CatalogFace {
+                name: "Aang, Master of Elements".to_string(),
+                type_line: Some("Legendary Creature — Avatar Ally".to_string()),
+                oracle_text: Some(
+                    "Flying\nSpells you cast cost {W}{U}{B}{R}{G} less to cast.\nAt the beginning of each upkeep, you may transform Aang, Master of Elements. If you do, you gain 4 life, draw four cards, put four +1/+1 counters on him, and he deals 4 damage to each opponent."
+                        .to_string(),
+                ),
+                mana_cost: Some(String::new()),
+                power: Some("6".to_string()),
+                toughness: Some("6".to_string()),
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let aang = compile_v2_with_reason(&aang_card, &vocab)
+        .unwrap_or_else(|e| panic!("Avatar Aang should lower cleanly: {e:?}"));
+    aang.validate(&vocab)
+        .expect("Avatar Aang program validates");
+
+    let fervor = compile_card(
+        &vocab,
+        "Fervor",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures you control have haste.",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let earthbend_spell = compile_card(
+        &vocab,
+        "Earthbend Test",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Earthbend 2.",
+    );
+    let airbend_spell = compile_card(
+        &vocab,
+        "Airbend Test",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Airbend target creature.",
+    );
+    let waterbend_perm = compile_card(
+        &vocab,
+        "Waterbend Test",
+        "Artifact",
+        Some("{1}{U}"),
+        None,
+        "Waterbend {1}: You gain 1 life.",
+    );
+    let wb_act_id = waterbend_perm.activated[0].id;
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: aang,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: earthbend_spell,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: airbend_spell,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: waterbend_perm,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        10,
+    );
+    let aang_id = object(&g, 1).id();
+    let forest_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+    let wb_id = object(&g, 6).id();
+
+    let initial_hand = hand_count(&g, ALICE);
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(aang_id)
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Aang starts front-face (4/4)"
+    );
+
+    // 1) Earthbend 2 on Forest -> triggers Aang -> draws 1 card, NOT transformed yet (1/4)
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(forest_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        initial_hand,
+        "cast 1, drew 1 from earthbend"
+    );
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(aang_id)
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Aang must NOT transform after 1 element"
+    );
+
+    // 2) Airbend Bob's Grizzly Bears -> exiles Bears, triggers Aang -> draws 1 card, NOT transformed (2/4)
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Airbend exiled Bears"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        initial_hand,
+        "cast 1, drew 1 from airbend"
+    );
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(aang_id)
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Aang must NOT transform after 2 elements"
+    );
+
+    // 3) Waterbend {1} -> triggers Aang -> draws 1 card, NOT transformed (3/4)
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: wb_id,
+            ability: wb_act_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: None,
+            payment: None,
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::SelectResolution(vec![]));
+    }
+    g = b78_drain_stack(g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        initial_hand + 1,
+        "drew 1 from waterbend"
+    );
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(aang_id)
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Aang must NOT transform after 3 elements"
+    );
+
+    // 4) Move to combat and attack with Avatar Aang -> Firebending 2 triggers -> adds {R}{R} ->
+    //    triggers Aang -> draws 1 card AND transforms into Aang, Master of Elements (6/6)!
+    g = pass(&g);
+    g = pass(&g); // Beginning of Combat
+    g = pass(&g);
+    g = pass(&g); // Declare Attackers
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: aang_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    g = b78_drain_stack(g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        initial_hand + 2,
+        "drew 1 from firebend"
+    );
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(aang_id)
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        6.into(),
+        "Avatar Aang MUST transform into 6/6 Aang, Master of Elements after bending all four elements this turn"
+    );
+}
+
+#[test]
+fn wave_b80_stack_entry_single_target_random_retarget_grip_of_chaos() {
+    let vocab = test_vocab();
+    let grip = compile_card(
+        &vocab,
+        "Grip of Chaos",
+        "Enchantment",
+        Some("{4}{R}{R}"),
+        None,
+        "Whenever a spell or ability is put onto the stack, if it has a single target, reselect its target at random.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let tim = compile_card(
+        &vocab,
+        "Rod of Ruin",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{T}: This artifact deals 1 damage to any target.",
+    );
+    let tim_act = tim.activated[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: grip,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tim,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2), (ALICE, ManaType::Red, 1)],
+    );
+
+    // Negative check: casting a 0-target creature spell must NOT trigger Grip of Chaos!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "0-target spell must NOT trigger Grip of Chaos"
+    );
+    g = b78_drain_stack(g);
+
+    // Positive check 1: casting single-target Lightning Bolt triggers Grip of Chaos!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Single-target Lightning Bolt must put Grip of Chaos trigger on the stack (without triggering on itself)"
+    );
+    g = b78_drain_stack(g);
+    let player_hit = life(&g, ALICE) == 17.into() || life(&g, BOB) == 17.into();
+    let any_creature_died = matches!(object(&g, 2).zone(), ObjectZone::Graveyard(_))
+        || matches!(object(&g, 3).zone(), ObjectZone::Graveyard(_))
+        || matches!(object(&g, 4).zone(), ObjectZone::Graveyard(_))
+        || matches!(object(&g, 6).zone(), ObjectZone::Graveyard(_));
+    assert!(
+        player_hit || any_creature_died,
+        "Lightning Bolt must resolve onto a legal target after random retargeting"
+    );
+
+    // Positive check 2: activating a single-target activated ability (Prodigal Sorcerer) also triggers Grip of Chaos!
+    if object(&g, 6).zone() == ObjectZone::Battlefield {
+        let tim_id = object(&g, 6).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateWithRestrictedMana {
+                source: tim_id,
+                ability: tim_act,
+                granting_effect: None,
+                origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Player(
+                    BOB,
+                )),
+                chosen_x: None,
+                payment: None,
+                restricted_mana: Vec::new(),
+            },
+        )
+        .into_state();
+        assert_eq!(
+            g.execution().window().entries().len(),
+            2,
+            "Single-target activated ability must trigger Grip of Chaos"
+        );
+        let _ = b78_drain_stack(g);
+    }
+}
+
+#[test]
+fn wave_b80_chosen_opponent_graveyard_count_x_spoils_of_war() {
+    let vocab = test_vocab();
+    let spoils = compile_card(
+        &vocab,
+        "Spoils of War",
+        "Sorcery",
+        Some("{X}{B}"),
+        None,
+        "X is the number of artifact and/or creature cards in an opponent's graveyard as you cast this spell.\nDistribute X +1/+1 counters among any number of target creatures.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let artifact = compile_card(&vocab, "Ornithopter", "Artifact", Some("{0}"), None, "");
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spoils,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            // Bob's graveyard: 1 artifact + 2 creatures = 3 matching; plus 1 land + 1 instant (must NOT count)
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    let bear1_id = object(&g, 2).id();
+    let bear2_id = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+                chosen_x: Some(3.into()),
+                permanent_targets: vec![TargetRef::Object(bear1_id), TargetRef::Object(bear2_id)],
+                target_division: vec![2, 1],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Spoils of War: chooses Bob (sole opponent), binds X = 3, distributes 3 +1/+1 counters
+    g = pass(&g);
+    g = pass(&g);
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![BOB])),
+        );
+    }
+    g = b78_drain_stack(g);
+    let chars = g.execution().evaluated_characteristics().unwrap();
+    let c1 = chars.get(bear1_id).unwrap().plus_one_counters.clone();
+    let c2 = chars.get(bear2_id).unwrap().plus_one_counters.clone();
+    assert_eq!(
+        c1.plus(&c2),
+        3.into(),
+        "Spoils of War must distribute exactly 3 +1/+1 counters (1 artifact + 2 creatures in Bob's graveyard; land and instant excluded), got {c1:?} + {c2:?}"
+    );
+}

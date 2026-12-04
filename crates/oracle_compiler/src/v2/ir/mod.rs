@@ -771,6 +771,8 @@ pub enum PlayerMutation {
     Retarget {
         subject: Box<SubjectRef>,
         new_target: Option<Box<SubjectRef>>,
+        #[serde(default)]
+        at_random: bool,
     },
     RollDie {
         sides: u8,

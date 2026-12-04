@@ -400,6 +400,8 @@ pub enum TrackedPlayerStat {
     DealtCombatDamageSinceLastTurn,
     PermanentEnteredFaceDownThisTurn,
     TurnedPermanentFaceUpThisTurn,
+    /// Count of distinct elements (water, earth, fire, air) bent by this player this turn (0..=4).
+    DistinctElementsBentThisTurn,
     DealtNoncombatDamageThisTurn,
     UnlockedDoors,
     /// Number of distinct sources that dealt damage this turn matching the given source/recipient constraints.

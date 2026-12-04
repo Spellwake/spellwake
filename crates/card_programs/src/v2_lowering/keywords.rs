@@ -3140,6 +3140,7 @@ pub(crate) fn apply_face_keyword(
                             attacking: true,
                             face_down: false,
                             cloak: false,
+                            airbend: false,
                             transformed: false,
                             with_counter: None,
                             attached_to: None,

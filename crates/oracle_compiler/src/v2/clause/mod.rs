@@ -994,6 +994,7 @@ fn try_fold_retarget_new_target_constraint(
             mutation: PlayerMutation::Retarget {
                 subject,
                 new_target: Some(_),
+                ..
             },
             ..
         }] if matches!(

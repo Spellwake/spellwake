@@ -2300,6 +2300,31 @@ impl EffectWindow {
             return Ok(StepOutcome::Continue);
         }
 
+        if let Some(bend_kind) = spec.emit_elementbend
+            && self
+                .resolution_cursor()
+                .is_some_and(|c| !c.results.last_moved_objects.is_empty())
+        {
+            let before_bend = self.rules_snapshot(None)?;
+            self.emit_from(
+                crate::occurrence::EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before_bend,
+                None,
+                ctx.append,
+                |_, _, _| {
+                    Ok(vec![
+                        crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                            player: entry.controller(),
+                            action: crate::program::PlayerTriggerAction::Elementbended(bend_kind),
+                        },
+                    ])
+                },
+            )?;
+        }
+
         self.advance_instruction()?;
         Ok(StepOutcome::Continue)
     }

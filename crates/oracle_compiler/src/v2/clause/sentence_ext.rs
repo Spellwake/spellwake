@@ -1196,6 +1196,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 PlayerMutation::Retarget {
                     subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSpell)),
                     new_target: Some(Box::new(new_tgt)),
+                    at_random: false,
                 },
                 Duration::Instant,
             )]);
@@ -2732,6 +2733,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     PlayerMutation::Retarget {
                         subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::TheCopy)),
                         new_target: None,
+                        at_random: false,
                     },
                     Duration::Instant,
                 )])

@@ -3147,6 +3147,7 @@ pub(crate) fn lower_effects_into(
                 v2::PlayerMutation::Retarget {
                     subject: retarget_subj,
                     new_target: None,
+                    ..
                 },
             duration: v2::Duration::Instant,
         } = &effects[i]
@@ -3169,6 +3170,7 @@ pub(crate) fn lower_effects_into(
                     op: spellwake_engine::toolbox::StackOpKind::RetargetAtRandom {
                         exclude_controller_and_controlled: true,
                         include_recent_copies: true,
+                        single_target_only: false,
                     },
                 },
             )));
@@ -3326,6 +3328,7 @@ pub(crate) fn lower_effects_into(
                     v2::PlayerMutation::Retarget {
                         subject: retarget_subj,
                         new_target: None,
+                        ..
                     },
                 duration: v2::Duration::Instant,
             } = &opt_body[0]
@@ -7198,6 +7201,7 @@ fn extract_copy_retarget_player(eff: &v2::Effect) -> Option<v2::PlayerRef> {
                     v2::PlayerMutation::Retarget {
                         subject,
                         new_target: None,
+                        ..
                     },
                 ..
             } if matches!(
@@ -23064,7 +23068,7 @@ fn lower_for_each(
             let idx = ctx
                 .lookup_vote_option_label(label)
                 .ok_or(LoweringError::Unsupported("v2:for-each-vote-for"))?;
-            let uses_voter = body.iter().any(effect_mentions_the_voter);
+            let uses_voter = body.iter().any(mutation::effect_mentions_the_voter);
             let inherit_outer_target = acc.target_set
                 && atoms::target_is_object_like(&acc.target)
                 && ctx.last_moved_binding.is_none()
@@ -24781,12 +24785,15 @@ fn lower_bind_variable(
             {
                 ctx.last_antecedent_is_source = true;
             }
-            let val_res = value::lower_value_expr(expr, ctx);
-            ctx.last_antecedent_is_source = prev_self_ant;
-            let val = val_res?;
-            acc.push(Instruction::MutatePlayer(Box::new(
-                MutatePlayerSpec::bind_resolution_x(val),
-            )));
+            if !mutation::try_lower_chosen_opponent_graveyard_bind_x(expr, acc, ctx)? {
+                let val_res = value::lower_value_expr(expr, ctx);
+                ctx.last_antecedent_is_source = prev_self_ant;
+                acc.push(Instruction::MutatePlayer(Box::new(
+                    MutatePlayerSpec::bind_resolution_x(val_res?),
+                )));
+            } else {
+                ctx.last_antecedent_is_source = prev_self_ant;
+            }
             lower_effects_into(body, acc, ctx)
         }
         v2::VarName::Y => Err(LoweringError::Unsupported("v2:bind-variable-y")),
@@ -41422,33 +41429,6 @@ fn try_fuse_ignore_effect_exclusion(
         ));
     lower_one_effect(&fused, acc, ctx)?;
     Ok(Some(i + 2))
-}
-
-fn effect_mentions_the_voter(eff: &v2::Effect) -> bool {
-    match eff {
-        v2::Effect::PromptChoice { chooser, .. } => *chooser == v2::PlayerRef::TheVoter,
-        v2::Effect::ZoneOp { actor, .. } => *actor == v2::PlayerRef::TheVoter,
-        v2::Effect::MutatePlayer { player, .. } | v2::Effect::AdjustLife { player, .. } => {
-            *player == v2::PlayerRef::TheVoter
-        }
-        v2::Effect::CreateToken { controller, .. } => *controller == v2::PlayerRef::TheVoter,
-        v2::Effect::Optional { actor, body } => {
-            *actor == v2::PlayerRef::TheVoter || body.iter().any(effect_mentions_the_voter)
-        }
-        v2::Effect::ScopedDuration { body, .. }
-        | v2::Effect::IfPrevious { body, .. }
-        | v2::Effect::BindVariable { body, .. }
-        | v2::Effect::ForEach { body, .. } => body.iter().any(effect_mentions_the_voter),
-        v2::Effect::BranchCondition {
-            then_body,
-            else_body,
-            ..
-        } => {
-            then_body.iter().any(effect_mentions_the_voter)
-                || else_body.iter().any(effect_mentions_the_voter)
-        }
-        _ => false,
-    }
 }
 
 #[inline(never)]

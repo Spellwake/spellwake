@@ -3006,7 +3006,9 @@ impl EffectWindow {
                     {
                         derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
                             player: cast.controller(),
-                            action: crate::program::PlayerTriggerAction::Waterbended,
+                            action: crate::program::PlayerTriggerAction::Elementbended(
+                                crate::program::ElementbendKind::Water,
+                            ),
                         });
                     }
                 }
@@ -3037,7 +3039,9 @@ impl EffectWindow {
                         }) {
                             derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
                                 player: actor,
-                                action: crate::program::PlayerTriggerAction::Waterbended,
+                                action: crate::program::PlayerTriggerAction::Elementbended(
+                                    crate::program::ElementbendKind::Water,
+                                ),
                             });
                         }
                         if extras.iter().any(|c| {
@@ -3061,6 +3065,24 @@ impl EffectWindow {
         }
         values.extend(derived_keyword_actions);
         let mut target_events = Vec::new();
+        if let EventCause::TriggerTargetsBound { entry } = cause
+            && !values.iter().any(|occ| {
+                matches!(
+                    occ,
+                    RulesOccurrence::TriggeredAbilityPlaced { entry: seen, .. } if *seen == entry
+                )
+            })
+            && let Some(stack_entry) = self.window.entries().iter().find(|s| s.id() == entry)
+            && let StackKind::TriggeredAbility { source: trig_src } = stack_entry.kind()
+        {
+            values.push(RulesOccurrence::TriggeredAbilityPlaced {
+                entry,
+                ability_source: trig_src.id(),
+                ability_controller: stack_entry.controller(),
+                cause: crate::program::TriggeredAbilityCause::Other,
+                causing_permanent: trig_src.id(),
+            });
+        }
         if let EventCause::CastAnnouncement { entry }
         | EventCause::ActivatedAbilityCompleted { entry, .. }
         | EventCause::TriggerTargetsBound { entry } = cause
@@ -4897,6 +4919,16 @@ impl EffectWindow {
                             .players_turned_face_up_this_turn
                             .insert(ctrl);
                     }
+                }
+                RulesOccurrence::KeywordActionPerformed {
+                    player,
+                    action: crate::program::PlayerTriggerAction::Elementbended(kind),
+                } => {
+                    *self
+                        .characteristics
+                        .players_bent_elements_this_turn
+                        .entry(*player)
+                        .or_insert(0) |= kind.bit();
                 }
                 RulesOccurrence::PlayerLost { player, .. } => {
                     self.characteristics.players_who_lost_game.insert(*player);

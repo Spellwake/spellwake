@@ -424,7 +424,8 @@ fn activated_ability_matches_kind(
                     })
                 })
         }),
-        ActivatedAbilityKindFilter::ManaAbility => false,
+        ActivatedAbilityKindFilter::ManaAbility
+        | ActivatedAbilityKindFilter::AnyStackEntry { .. } => false,
         ActivatedAbilityKindFilter::HasXInCost => {
             tables.is_some_and(|t| {
                 t.x_mana_symbols.get(&ability).is_some_and(|&n| n > 0)
@@ -5319,7 +5320,60 @@ pub(super) fn match_trigger_event(
             source_filter,
             kind,
         } => {
-            if let RulesOccurrence::ActivatedAbility {
+            if let ActivatedAbilityKindFilter::AnyStackEntry { single_target_only } = *kind {
+                let maybe_entry = match value {
+                    RulesOccurrence::CastCompleted(cast) => Some((cast.entry(), cast.controller())),
+                    RulesOccurrence::CopyCreated {
+                        entry,
+                        controller: actor,
+                        ..
+                    }
+                    | RulesOccurrence::AbilityCopied {
+                        entry,
+                        controller: actor,
+                        ..
+                    } => Some((*entry, *actor)),
+                    RulesOccurrence::ActivatedAbility {
+                        entry,
+                        source: act_src,
+                        ..
+                    } => {
+                        let actor = after
+                            .window
+                            .entries()
+                            .iter()
+                            .chain(after.window.resolving())
+                            .find(|item| item.id() == *entry)
+                            .map(crate::stack_window::StackEntry::controller)
+                            .unwrap_or_else(|| {
+                                act_src.controller().unwrap_or_else(|| act_src.owner())
+                            });
+                        Some((*entry, actor))
+                    }
+                    RulesOccurrence::TriggeredAbilityPlaced {
+                        entry,
+                        ability_controller,
+                        ..
+                    } => Some((*entry, *ability_controller)),
+                    _ => None,
+                };
+                if let Some((entry_id, actor)) = maybe_entry
+                    && player_matches(*relation, controller, actor, after)
+                    && let Some(stack_entry) = after
+                        .window
+                        .entries()
+                        .iter()
+                        .chain(after.window.resolving())
+                        .find(|item| item.id() == entry_id)
+                    && (!single_target_only || stack_entry.targets().targets().len() == 1)
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(actor),
+                        related: TriggerRelated::TargetingEntry(entry_id),
+                    });
+                }
+            } else if let RulesOccurrence::ActivatedAbility {
                 entry,
                 source: act_src,
                 ability,
@@ -6812,8 +6866,7 @@ pub(super) fn match_trigger_event(
                 | PlayerTriggerAction::Trained
                 | PlayerTriggerAction::KickedSpell
                 | PlayerTriggerAction::ScryToBottom
-                | PlayerTriggerAction::Waterbended
-                | PlayerTriggerAction::Earthbent) => {
+                | PlayerTriggerAction::Elementbended(_)) => {
                     if let RulesOccurrence::KeywordActionPerformed {
                         player: actor,
                         action: seen,

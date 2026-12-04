@@ -2769,6 +2769,7 @@ pub(super) fn parse_exotic_clause(
                         PlayerMutation::Retarget {
                             subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSpell)),
                             new_target: None,
+                            at_random: false,
                         },
                         Duration::Instant,
                     )])

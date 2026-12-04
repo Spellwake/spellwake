@@ -5151,6 +5151,11 @@ impl EffectWindow {
             .keys()
             .map(|kind| (*kind, self.mana(player, *kind)))
             .collect();
+        let is_firebending = matches!(
+            inner_yield,
+            EffectManaYield::RetainedUntilEndOfCombat { .. }
+        );
+        let firebend_actor = entry.controller();
         self.emit_from(
             crate::occurrence::EventCause::Instruction {
                 entry: entry.id(),
@@ -5160,15 +5165,22 @@ impl EffectWindow {
             None,
             ctx.append,
             |_, _, _| {
-                Ok(vec![
-                    crate::occurrence::RulesOccurrence::ManaAddedByEffect {
-                        entry: entry.id(),
-                        player,
-                        produced,
-                        before,
-                        after,
-                    },
-                ])
+                let mut out = vec![crate::occurrence::RulesOccurrence::ManaAddedByEffect {
+                    entry: entry.id(),
+                    player,
+                    produced,
+                    before,
+                    after,
+                }];
+                if is_firebending {
+                    out.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                        player: firebend_actor,
+                        action: crate::program::PlayerTriggerAction::Elementbended(
+                            crate::program::ElementbendKind::Fire,
+                        ),
+                    });
+                }
+                Ok(out)
             },
         )?;
         self.advance_instruction()?;

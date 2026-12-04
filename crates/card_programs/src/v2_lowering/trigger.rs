@@ -440,6 +440,31 @@ fn lower_triggered_ability_with_engine_guards(
         effective_spec
     };
 
+    let stripped_stack_entry_spec;
+    let effective_spec = if matches!(
+        effective_spec.events.as_slice(),
+        [v2::TriggerEvent::ZoneChange {
+            from: None,
+            exclude_from: None,
+            to: Some(v2::ZoneKind::Stack),
+            subject: v2::SubjectRef::Group(f),
+            by_controller_spell_or_ability: false,
+        }] if f.any_spell && f.is_ability
+    ) && matches!(
+        effective_spec.intervening_if.as_ref(),
+        Some(v2::ConditionExpr::SubjectMatches { subject, filter })
+            if matches!(subject.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+                && filter.flags == v2::FilterFlags::SINGLE_TARGET
+    ) {
+        stripped_stack_entry_spec = v2::TriggerSpec {
+            events: effective_spec.events.clone(),
+            intervening_if: None,
+        };
+        &stripped_stack_entry_spec
+    } else {
+        effective_spec
+    };
+
     let (specs, mut grouping, _world_cond) =
         match lower_trigger_events_inner(effective_spec, true, is_attachment, ctx) {
             Ok(ok) => ok,
@@ -4688,6 +4713,21 @@ fn lower_zone_change_trigger(
                 .collect();
             Ok((specs, grouping))
         }
+        (None, Some(v2::ZoneKind::Stack)) if matches!(subject, v2::SubjectRef::Group(f) if f.any_spell && f.is_ability) => {
+            Ok((
+                vec![EngineTriggerSpec::new(
+                    EngineTriggerEvent::AbilityActivated {
+                        player: PlayerRelation::AnyParticipant,
+                        source_filter: ObjectFilter::any(),
+                        kind:
+                            spellwake_engine::program::ActivatedAbilityKindFilter::AnyStackEntry {
+                                single_target_only: true,
+                            },
+                    },
+                )],
+                grouping,
+            ))
+        }
         _ => Err(LoweringError::Unsupported("v2:trigger-zone-change")),
     }
 }
@@ -6320,12 +6360,14 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::LoseCoinFlip => {
             player_action_spec(scope, PlayerTriggerAction::FlippedCoin { won: Some(false) })
         }
-        v2::PlayerTriggerKind::Waterbend => {
-            player_action_spec(scope, PlayerTriggerAction::Waterbended)
-        }
-        v2::PlayerTriggerKind::Earthbend => {
-            return Err(LoweringError::Unsupported("v2:trigger-player-earthbend"));
-        }
+        v2::PlayerTriggerKind::Waterbend => player_action_spec(
+            scope,
+            PlayerTriggerAction::Elementbended(spellwake_engine::program::ElementbendKind::Water),
+        ),
+        v2::PlayerTriggerKind::Earthbend => player_action_spec(
+            scope,
+            PlayerTriggerAction::Elementbended(spellwake_engine::program::ElementbendKind::Earth),
+        ),
         v2::PlayerTriggerKind::ChooseRingBearer => {
             let filter = match player {
                 v2::PlayerRef::You => ObjectFilter::any().controlled(),
@@ -6354,12 +6396,14 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::ChooseTargets => {
             return Err(LoweringError::Unsupported("v2:trigger-choose-targets"));
         }
-        v2::PlayerTriggerKind::Firebend => {
-            return Err(LoweringError::Unsupported("v2:trigger-firebend"));
-        }
-        v2::PlayerTriggerKind::Airbend => {
-            return Err(LoweringError::Unsupported("v2:trigger-airbend"));
-        }
+        v2::PlayerTriggerKind::Firebend => player_action_spec(
+            scope,
+            PlayerTriggerAction::Elementbended(spellwake_engine::program::ElementbendKind::Fire),
+        ),
+        v2::PlayerTriggerKind::Airbend => player_action_spec(
+            scope,
+            PlayerTriggerAction::Elementbended(spellwake_engine::program::ElementbendKind::Air),
+        ),
         v2::PlayerTriggerKind::OpenAttraction => {
             return Err(LoweringError::Unsupported(
                 "v2:stage4c:trigger-open-attraction",

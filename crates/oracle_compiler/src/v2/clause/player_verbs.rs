@@ -1864,6 +1864,7 @@ pub(super) fn parse_player_verb_frame(
                             PlayerMutation::Retarget {
                                 subject: Box::new(SubjectRef::Anaphora(anaph)),
                                 new_target: None,
+                                at_random: false,
                             },
                             Duration::Instant,
                         )],
@@ -1961,6 +1962,7 @@ pub(super) fn parse_player_verb_frame(
                 PlayerMutation::Retarget {
                     subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)),
                     new_target,
+                    at_random: false,
                 },
                 Duration::Instant,
             )],
@@ -1979,6 +1981,7 @@ pub(super) fn parse_player_verb_frame(
                 PlayerMutation::Retarget {
                     subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)),
                     new_target: Some(Box::new(new_target)),
+                    at_random: false,
                 },
                 Duration::Instant,
             )],
@@ -2004,6 +2007,7 @@ pub(super) fn parse_player_verb_frame(
                 PlayerMutation::Retarget {
                     subject: Box::new(subject),
                     new_target,
+                    at_random: false,
                 },
                 Duration::Instant,
             )],
@@ -3000,6 +3004,7 @@ pub(super) fn parse_player_verb_frame(
                     PlayerMutation::Retarget {
                         subject: Box::new(subj),
                         new_target: None,
+                        at_random: false,
                     },
                     Duration::Instant,
                 )],

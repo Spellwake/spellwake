@@ -297,14 +297,29 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
-                StackTargetSelector::Targeted,
+                StackTargetSelector::Targeted | StackTargetSelector::Triggering,
                 StackOpKind::RetargetAtRandom {
                     exclude_controller_and_controlled,
                     include_recent_copies,
+                    single_target_only,
                 },
             ) => {
                 let mut entry_ids: Vec<StackEntryId> = Vec::new();
-                if let Ok(bound) = self.instruction_target(entry)
+                if matches!(spec.target, StackTargetSelector::Triggering) {
+                    if let Some(orig_id) = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|m| match &m.related {
+                            TriggerRelated::TargetingEntry(id) => Some(*id),
+                            TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                            TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                            _ => None,
+                        })
+                    {
+                        entry_ids.push(orig_id);
+                    }
+                } else if let Ok(bound) = self.instruction_target(entry)
                     && let TargetRef::Stack(orig_id) = bound.choice().target
                 {
                     entry_ids.push(orig_id);
@@ -328,7 +343,8 @@ impl EffectWindow {
                         continue;
                     };
                     let bound_targets = target_entry.targets().targets();
-                    if bound_targets.is_empty() {
+                    if bound_targets.is_empty() || (*single_target_only && bound_targets.len() != 1)
+                    {
                         continue;
                     }
                     let evaluated = self.evaluated_characteristics()?;

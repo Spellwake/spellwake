@@ -8747,6 +8747,14 @@ pub(crate) fn eval_tracked_player_stat(
         TrackedPlayerStat::TurnedPermanentFaceUpThisTurn => {
             i64::from(state.players_turned_face_up_this_turn.contains(&seat)).into()
         }
+        TrackedPlayerStat::DistinctElementsBentThisTurn => {
+            let mask = state
+                .players_bent_elements_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0);
+            RulesInteger::from_usize(mask.count_ones() as usize)
+        }
         TrackedPlayerStat::DealtNoncombatDamageThisTurn => i64::from(
             state
                 .players_dealt_noncombat_damage_this_turn
