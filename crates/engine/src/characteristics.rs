@@ -307,6 +307,10 @@ pub(crate) struct CharacteristicState {
     pub(crate) turn_damage_records: Vec<TurnDamageRecord>,
     /// Players dealt any positive damage by each source object this turn.
     pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
+    /// Players dealt any positive damage by each source object while on the battlefield (CR 400.7).
+    pub(crate) players_damaged_by_source: BTreeMap<ObjectId, BTreeSet<SeatId>>,
+    /// Players dealt positive combat damage by each source object while on the battlefield (CR 400.7).
+    pub(crate) combat_players_damaged_by_source: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt combat damage to a player this turn.
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
     /// Total excess damage received by each permanent object this turn (CR 120.4a).
@@ -717,6 +721,8 @@ impl Default for CharacteristicState {
             objects_that_dealt_damage_this_turn: BTreeSet::new(),
             turn_damage_records: Vec::new(),
             damage_dealt_to_players_this_turn: BTreeMap::new(),
+            players_damaged_by_source: BTreeMap::new(),
+            combat_players_damaged_by_source: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeMap::new(),
             excess_damage_received_by_controller_this_turn: BTreeMap::new(),
@@ -2299,6 +2305,10 @@ impl CharacteristicState {
     ) {
         self.source_returned_permanent
             .retain(|src, _| live.contains(src));
+        self.players_damaged_by_source
+            .retain(|src, _| live.contains(src));
+        self.combat_players_damaged_by_source
+            .retain(|src, _| live.contains(src));
         self.entry_copies.retain(|id, _| live.contains(id));
         self.until_turned_face_down_entry_copies
             .retain(|id| live.contains(id));
@@ -2777,6 +2787,42 @@ impl CharacteristicState {
                 .creature_damage_pairs
                 .as_ref()
                 .is_some_and(|pairs| pairs.contains(&(source, target)))
+    }
+
+    /// Record that `source` dealt positive damage to `player` while on the battlefield.
+    pub(crate) fn record_player_damaged_by_source(
+        &mut self,
+        source: ObjectId,
+        player: SeatId,
+        combat: bool,
+    ) {
+        self.players_damaged_by_source
+            .entry(source)
+            .or_default()
+            .insert(player);
+        if combat {
+            self.combat_players_damaged_by_source
+                .entry(source)
+                .or_default()
+                .insert(player);
+        }
+    }
+
+    /// Return whether `source` previously dealt positive damage to `player` (CR 400.7).
+    #[must_use]
+    pub(crate) fn player_damaged_by_source_previously(
+        &self,
+        source: ObjectId,
+        player: SeatId,
+        combat_only: bool,
+    ) -> bool {
+        let map = if combat_only {
+            &self.combat_players_damaged_by_source
+        } else {
+            &self.players_damaged_by_source
+        };
+        map.get(&source)
+            .is_some_and(|players| players.contains(&player))
     }
 
     #[allow(dead_code)]

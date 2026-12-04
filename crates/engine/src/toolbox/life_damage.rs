@@ -274,10 +274,12 @@ pub enum DamageTargetQuery {
     },
     /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
     BoundTargets(BindingId),
-    /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a).
+    /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a),
+    /// optionally executing `excess_rider` when positive excess damage is dealt.
     ExcessToController {
         inner: Box<DamageTargetQuery>,
         require_trample: bool,
+        excess_rider: Option<Box<crate::program::ExecutableBody>>,
     },
 }
 
@@ -422,10 +424,21 @@ impl DealDamageSpec {
 
     /// Wrap this spec's recipients so excess damage to a creature overflows to its controller (CR 120.4a).
     pub fn wrap_excess_to_controller(&mut self, require_trample: bool) {
+        self.wrap_excess_to_controller_with_rider(require_trample, None);
+    }
+
+    /// Wrap this spec's recipients so excess damage to a creature overflows to its controller (CR 120.4a),
+    /// optionally running `excess_rider` when positive excess damage is dealt.
+    pub fn wrap_excess_to_controller_with_rider(
+        &mut self,
+        require_trample: bool,
+        excess_rider: Option<crate::program::ExecutableBody>,
+    ) {
         let inner = std::mem::replace(&mut self.recipients, DamageTargetQuery::Targets);
         self.recipients = DamageTargetQuery::ExcessToController {
             inner: Box::new(inner),
             require_trample,
+            excess_rider: excess_rider.map(Box::new),
         };
     }
 

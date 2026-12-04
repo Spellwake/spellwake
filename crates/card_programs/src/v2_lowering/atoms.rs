@@ -4168,7 +4168,7 @@ pub(crate) fn lower_subject_to_player_selector(
                 player,
                 v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
             ) && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
-                && let Some(ptf) = extract_oath_player_target_filter(condition)
+                && let Some(ptf) = extract_player_target_filter_for_ref(*player, condition)
             {
                 let slot = ctx.alloc_binding()?;
                 acc.register_multi_slot(TargetSlotSpec::single(
@@ -6885,6 +6885,49 @@ fn lower_duration_player_selector_simple(
 
         _ => None,
     }
+}
+
+/// Recognize a filtered player target predicate from a `PlayerWithCondition` condition,
+/// including Oath-style relative player filters and `PreviouslyDealtDamageBy` source history.
+#[must_use]
+pub(crate) fn extract_player_target_filter_for_ref(
+    player: v2::PlayerRef,
+    cond: &v2::ConditionExpr,
+) -> Option<spellwake_engine::program::PlayerTargetFilter> {
+    if let Some(oath) = extract_oath_player_target_filter(cond) {
+        return Some(oath);
+    }
+    if let v2::ConditionExpr::And(a, b) = cond {
+        return extract_player_target_filter_for_ref(player, a)
+            .or_else(|| extract_player_target_filter_for_ref(player, b));
+    }
+    if let v2::ConditionExpr::SubjectMatches { filter: cond_f, .. } = cond {
+        for pred in &cond_f.predicates {
+            if let v2::FilterPredicate::PreviouslyDealtDamageBy {
+                source,
+                combat_only,
+            } = pred
+                && matches!(
+                    source.as_ref(),
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatSource
+                        )
+                )
+            {
+                return Some(
+                    spellwake_engine::program::PlayerTargetFilter::DealtDamageBySourcePreviously {
+                        combat_only: *combat_only,
+                        opponents_only: matches!(player, v2::PlayerRef::TargetOpponent),
+                    },
+                );
+            }
+        }
+    }
+    None
 }
 
 /// Recognize the five Oath-style relative player target predicates (`MoreLifeThanRelated`,

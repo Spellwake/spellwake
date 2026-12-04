@@ -117484,3 +117484,747 @@ fn wave_b66_volraths_shapeshifter_graveyard_top_full_text_copy() {
         "Volrath's Shapeshifter must lose Flying when top of graveyard is a noncreature card"
     );
 }
+
+#[test]
+fn wave_c57_diseased_vermin_damage_history_and_upkeep_infection_counters() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c57-vermin".to_string(),
+            [0u8; 32],
+            ["Rat"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let vermin = compile_card(
+        &vocab,
+        "Diseased Vermin",
+        "Creature \u{2014} Rat",
+        Some("{2}{B}"),
+        Some(("1", "1")),
+        "Whenever this creature deals combat damage to a player, put an infection counter on it.\nAt the beginning of your upkeep, this creature deals X damage to target opponent previously dealt damage by it, where X is the number of infection counters on it.",
+    );
+    assert_eq!(
+        vermin.triggered.len(),
+        2,
+        "Diseased Vermin must lower both its combat-damage and upkeep triggers"
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: vermin,
+        }],
+        &[],
+        12,
+    );
+    let vermin_id = object(&gc, 1).id();
+
+    // Advance to Alice's Declare Attackers and attack Bob unblocked with Diseased Vermin.
+    while !matches!(
+        gc.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        gc = pass(&gc);
+    }
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: vermin_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Let combat damage resolve (1 damage to Bob, 20 -> 19) and the combat-damage trigger
+    // put 1 infection counter on Diseased Vermin.
+    while !gc
+        .turn()
+        .is_some_and(|t| t.position().step == Step::PostcombatMain)
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame during Diseased Vermin combat: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        gc.execution().life_total(BOB),
+        Some(&19.into()),
+        "Diseased Vermin must deal 1 combat damage to Bob"
+    );
+    let infection =
+        spellwake_engine::effects::CounterKind::from_oracle_label("infection").expect("infection");
+    assert_eq!(
+        gc.execution().counters_of_kind(vermin_id, infection),
+        1.into(),
+        "Diseased Vermin must have 1 infection counter on itself after dealing combat damage"
+    );
+
+    // Advance through Bob's turn to Alice's next turn upkeep, where Diseased Vermin's upkeep
+    // trigger targets Bob (who was previously dealt damage by it) and deals X = 1 damage.
+    let mut upkeep_targeted_bob = false;
+    let mut reached_alice_turn_2 = false;
+    for _ in 0..400 {
+        if gc.execution().window().active_player() == ALICE
+            && gc.turn().is_some_and(|t| {
+                t.position().number >= 3 && t.position().step == Step::PrecombatMain
+            })
+        {
+            reached_alice_turn_2 = true;
+            break;
+        }
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    upkeep_targeted_bob = true;
+                    gc = reply(
+                        &gc,
+                        DecisionReply::TriggerSlotTargets {
+                            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                            target_division: Vec::new(),
+                        },
+                    );
+                }
+                other => panic!("unexpected frame advancing to Alice turn 2: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert!(reached_alice_turn_2, "must reach Alice's next turn");
+    assert!(
+        upkeep_targeted_bob,
+        "Diseased Vermin upkeep trigger must target Bob on Alice's next upkeep"
+    );
+    assert_eq!(
+        gc.execution().life_total(BOB),
+        Some(&18.into()),
+        "Diseased Vermin upkeep trigger must deal X = 1 damage to Bob (19 -> 18)"
+    );
+}
+
+#[test]
+fn wave_c57_glyph_of_delusion_blocked_by_wall_target_relation_and_glyph_counters() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c57-glyph".to_string(),
+            [0u8; 32],
+            ["Beast", "Wall"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let glyph = compile_card(
+        &vocab,
+        "Glyph of Delusion",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Put X glyph counters on target creature that target Wall blocked this turn, where X is the power of that blocked creature. The creature gains \"This creature doesn't untap during your untap step if it has a glyph counter on it\" and \"At the beginning of your upkeep, remove a glyph counter from this creature.\"",
+    );
+    let wall = compile_card(
+        &vocab,
+        "Wall of Stone",
+        "Creature \u{2014} Wall",
+        Some("{1}{R}{R}"),
+        Some(("0", "8")),
+        "Defender",
+    );
+    let beast_blocked = compile_card(
+        &vocab,
+        "Blocked Beast",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let beast_unblocked = compile_card(
+        &vocab,
+        "Unblocked Beast",
+        "Creature \u{2014} Beast",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wall,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: glyph,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast_blocked,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast_unblocked,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+        12,
+    );
+    let wall_id = object(&gc, 1).id();
+    let glyph_id = object(&gc, 2).id();
+    let blocked_id = object(&gc, 3).id();
+    let unblocked_id = object(&gc, 4).id();
+    let island_id = object(&gc, 5).id();
+
+    // Advance to Bob's Declare Attackers.
+    while !(gc.execution().window().active_player() == BOB
+        && matches!(
+            gc.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected frame advancing to Bob attackers: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    // Bob attacks Alice with both Beasts; Alice blocks only Blocked Beast with Wall.
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: blocked_id,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: unblocked_id,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    while !matches!(
+        gc.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        gc = pass(&gc);
+    }
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: wall_id,
+            attacker: blocked_id,
+        }]),
+    );
+
+    // Pass priority from Bob (active player) to Alice in Declare Blockers step and tap Island for {U}.
+    gc = pass(&gc);
+    let island_ab = gc
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(5))
+        .expect("island program")
+        .1
+        .mana
+        .first()
+        .expect("island mana ability")
+        .id;
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: island_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(island_ab),
+        },
+    )
+    .into_state();
+
+    // Negative check: targeting (Wall, Unblocked Beast) must be rejected by BlockedBySlotThisTurn.
+    let bad = gc.advance(GameInput {
+        basis: gc.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: glyph_id,
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![
+                    vec![TargetRef::Object(wall_id)],
+                    vec![TargetRef::Object(unblocked_id)],
+                ],
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bad.is_err(),
+        "Glyph of Delusion must reject targeting a creature not blocked by the target Wall"
+    );
+
+    // Positive check: targeting (Wall, Blocked Beast) succeeds and puts 3 glyph counters on Blocked Beast.
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: glyph_id,
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![
+                    vec![TargetRef::Object(wall_id)],
+                    vec![TargetRef::Object(blocked_id)],
+                ],
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    gc = resolve_top(&gc);
+
+    let glyph_counter =
+        spellwake_engine::effects::CounterKind::from_oracle_label("glyph").expect("glyph");
+    assert_eq!(
+        gc.execution().counters_of_kind(blocked_id, glyph_counter),
+        3.into(),
+        "Glyph of Delusion must put X = 3 glyph counters on the 3/3 blocked creature"
+    );
+
+    // Advance to Bob's next turn PrecombatMain: Blocked Beast must NOT untap during Bob's untap
+    // step, and its granted upkeep trigger must remove 1 glyph counter (3 -> 2).
+    let mut reached_bob_next_main = false;
+    for _ in 0..500 {
+        if gc.execution().window().active_player() == BOB
+            && gc.turn().is_some_and(|t| {
+                t.position().number >= 4 && t.position().step == Step::PrecombatMain
+            })
+        {
+            reached_bob_next_main = true;
+            break;
+        }
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame advancing to Bob next turn: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert!(
+        reached_bob_next_main,
+        "must reach Bob's next precombat main"
+    );
+    assert_eq!(
+        object(&gc, 3).tapped(),
+        Some(true),
+        "Blocked Beast must remain tapped during Bob's untap step while it has glyph counters"
+    );
+    assert_eq!(
+        gc.execution().counters_of_kind(blocked_id, glyph_counter),
+        2.into(),
+        "Granted upkeep trigger must remove 1 glyph counter from Blocked Beast (3 -> 2)"
+    );
+}
+
+#[test]
+fn wave_c57_megatron_destructive_force_excess_damage_overflow_and_convert_rider() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c57-megatron".to_string(),
+            [0u8; 32],
+            ["Bear", "Robot"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+
+    // Compile and validate the full 2-face transform card (Megatron, Tyrant // Megatron, Destructive Force).
+    let megatron_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+        name: "Megatron, Tyrant // Megatron, Destructive Force".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Megatron, Tyrant".to_string(),
+                type_line: Some("Legendary Artifact Creature \u{2014} Robot".to_string()),
+                oracle_text: Some(
+                    "More Than Meets the Eye {1}{R}{W}{B}\nYour opponents can't cast spells during combat.\nAt the beginning of each of your postcombat main phases, you may convert Megatron. If you do, add {C} for each 1 life your opponents have lost this turn."
+                        .to_string(),
+                ),
+                mana_cost: Some("{3}{R}{W}{B}".to_string()),
+                power: Some("7".to_string()),
+                toughness: Some("5".to_string()),
+            },
+            CatalogFace {
+                name: "Megatron, Destructive Force".to_string(),
+                type_line: Some("Legendary Artifact \u{2014} Vehicle".to_string()),
+                oracle_text: Some(
+                    "Living metal\nWhenever Megatron attacks, you may sacrifice another artifact. When you do, Megatron deals damage equal to the sacrificed artifact's mana value to target creature. If excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you convert Megatron."
+                        .to_string(),
+                ),
+                mana_cost: None,
+                power: Some("4".to_string()),
+                toughness: Some("5".to_string()),
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let megatron_full = compile_v2_with_reason(&megatron_card, &vocab)
+        .expect("Megatron 2-face card must lower cleanly");
+    megatron_full
+        .validate(&vocab)
+        .expect("Megatron 2-face card must validate cleanly");
+    let megatron = megatron_full;
+
+    let lotus = compile_card(&vocab, "Gilded Lotus", "Artifact", Some("{5}"), None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: megatron,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lotus,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        12,
+    );
+    let megatron_id = object(&gc, 1).id();
+    let lotus_id = object(&gc, 2).id();
+    let bear_id = object(&gc, 3).id();
+
+    // Advance to Alice's turn 1 Postcombat Main: accept Megatron, Tyrant's trigger to convert to
+    // Megatron, Destructive Force, then advance to Alice's next turn Declare Attackers.
+    while !(gc.execution().window().active_player() == ALICE
+        && gc.turn().is_some_and(|t| t.position().number >= 3)
+        && matches!(
+            gc.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                other => panic!(
+                    "unexpected frame converting Megatron and advancing to turn 3: {other:?}"
+                ),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert!(
+        object(&gc, 1).transformed(),
+        "Megatron must be converted to Megatron, Destructive Force before attacking"
+    );
+
+    // Attack Bob with Megatron, Destructive Force (Living Metal makes it a 4/5 creature on Alice's turn).
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: megatron_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Resolve attack trigger: accept optional sacrifice of Gilded Lotus (MV 5), target Bob's 2/2 Bear
+    // in the reflexive trigger, and verify 2 lethal damage kills Bear, 3 excess overflows to Bob
+    // (20 -> 17), and the excess rider converts Megatron BACK to Megatron, Tyrant (transformed == false)!
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => break,
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                RuleFrame::ResolutionSelect(_) => {
+                    gc = reply(&gc, DecisionReply::SelectResolution(vec![lotus_id]));
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear_id)),
+                    );
+                }
+                other => panic!("unexpected frame resolving Megatron attack trigger: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        object(&gc, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Gilded Lotus must be sacrificed to Megatron's attack trigger"
+    );
+    assert_eq!(
+        object(&gc, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Bear must die to 2 lethal damage from Megatron"
+    );
+    assert_eq!(
+        gc.execution().life_total(BOB),
+        Some(&17.into()),
+        "3 excess damage (5 - 2) must overflow to Bob (20 -> 17)"
+    );
+    assert!(
+        !object(&gc, 1).transformed(),
+        "Excess damage rider must convert Megatron back to Megatron, Tyrant"
+    );
+
+    // Negative check: when sacrificing a MV 2 artifact targeting a 2/2 creature, 0 excess damage
+    // is dealt -> Bob takes 0 overflow damage and Megatron stays on Megatron, Destructive Force.
+    let signet = compile_card(&vocab, "Arcane Signet", "Artifact", Some("{2}"), None, "");
+    let bear2 = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let megatron2 = compile_v2_with_reason(&megatron_card, &vocab).expect("Megatron");
+    let mut gc2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: megatron2,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: signet,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear2,
+            },
+        ],
+        &[],
+        12,
+    );
+    let meg2_id = object(&gc2, 1).id();
+    let signet_id = object(&gc2, 2).id();
+    let bear2_id = object(&gc2, 3).id();
+
+    while !(gc2.execution().window().active_player() == ALICE
+        && gc2.turn().is_some_and(|t| t.position().number >= 3)
+        && matches!(
+            gc2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ))
+    {
+        if let Some(pending) = gc2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc2 = reply(&gc2, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    gc2 = reply(&gc2, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc2 = reply(&gc2, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    gc2 = reply(
+                        &gc2,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                other => panic!("unexpected frame in Megatron no-excess test: {other:?}"),
+            }
+        } else {
+            gc2 = pass(&gc2);
+        }
+    }
+    assert!(object(&gc2, 1).transformed());
+    gc2 = reply(
+        &gc2,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: meg2_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while !gc2.execution().window().entries().is_empty() || gc2.pending_decision().is_some() {
+        if let Some(pending) = gc2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => break,
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc2 = reply(&gc2, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    gc2 = reply(
+                        &gc2,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                RuleFrame::ResolutionSelect(_) => {
+                    gc2 = reply(&gc2, DecisionReply::SelectResolution(vec![signet_id]));
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    gc2 = reply(
+                        &gc2,
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear2_id)),
+                    );
+                }
+                other => panic!("unexpected frame resolving Megatron no-excess trigger: {other:?}"),
+            }
+        } else {
+            gc2 = pass(&gc2);
+        }
+    }
+    assert_eq!(
+        object(&gc2, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Bear must die to exact lethal damage (2)"
+    );
+    assert_eq!(
+        gc2.execution().life_total(BOB),
+        Some(&20.into()),
+        "No excess damage (2 - 2 = 0) must overflow to Bob"
+    );
+    assert!(
+        object(&gc2, 1).transformed(),
+        "Without excess damage, Megatron must NOT convert back to Megatron, Tyrant"
+    );
+}
