@@ -3309,6 +3309,114 @@ impl EffectWindow {
         out
     }
 
+    /// Evaluate active `ReplaceableEvent::AssembleContraption` replacements (CR 701.40 / 614.1a,
+    /// e.g. Steamflogger Boss). When `base_count == 0`, returns `0` without applying any bonus.
+    pub fn assemble_contraption_count(
+        &self,
+        assembler: ObjectId,
+        base_count: usize,
+    ) -> Result<usize, EffectError> {
+        if base_count == 0 {
+            return Ok(0);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(assembler_obj) = evaluated.objects.get(&assembler) else {
+            return Ok(base_count);
+        };
+        let excluded = BTreeSet::new();
+        let mut total = base_count;
+        let mut skipped = false;
+        let mut check_rule =
+            |ctrl: SeatId,
+             src_obj: Option<ObjectId>,
+             ab: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::AssembleContraption { filter },
+                    condition,
+                    action,
+                    ..
+                } = ab
+                else {
+                    return;
+                };
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(&evaluated, cond, src_obj, ctrl, None)
+                {
+                    return;
+                }
+                if !self.matches_object_filter(
+                    *filter,
+                    assembler_obj,
+                    ctrl,
+                    src_obj,
+                    &excluded,
+                    &evaluated,
+                ) {
+                    return;
+                }
+                match action {
+                    crate::characteristics::StaticReplacementAction::Skip => {
+                        skipped = true;
+                    }
+                    crate::characteristics::StaticReplacementAction::ModifyAmount {
+                        add,
+                        multiply,
+                    } => {
+                        if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                            && let Some(u) = v.to_usize()
+                        {
+                            total = total.saturating_add(u);
+                        }
+                        if *multiply > 1 {
+                            total = total.saturating_mul(usize::from(*multiply));
+                        }
+                    }
+                    _ => {}
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|v| v.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let ab_active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if ab_active {
+                    check_rule(ctrl, Some(perm.object), ab);
+                }
+            }
+        }
+        for emblem in self.emblems() {
+            if let crate::emblem::EmblemDefinition::Authored { continuous, .. } = &emblem.definition
+            {
+                for ab in continuous {
+                    check_rule(emblem.controller, None, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                check_rule(active.controller, active.source_object, ab);
+            }
+        }
+        Ok(if skipped { 0 } else { total.min(64) })
+    }
+
     /// Evaluate active `ReplaceableEvent::CopySpell` replacements (CR 614.1 / 707.10, e.g. Twinning Staff).
     /// When `base_copies == 0`, returns `0` without applying any bonus.
     pub(super) fn copy_spell_count(

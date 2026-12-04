@@ -919,6 +919,11 @@ pub enum ReplaceableEvent {
     Planeswalk {
         player: crate::program::AffectedPlayers,
     },
+    /// Contraption assembly replacement when a permanent matching `filter` would assemble a
+    /// Contraption (CR 701.40 / 614.1a, e.g. Steamflogger Boss).
+    AssembleContraption {
+        filter: crate::program::ObjectFilter,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -2487,7 +2492,8 @@ impl StaticContinuousAbility {
                 | ReplaceableEvent::Connive { filter }
                 | ReplaceableEvent::Untap { filter, .. }
                 | ReplaceableEvent::Destroy { filter }
-                | ReplaceableEvent::CyclingDraw { filter, .. } = event
+                | ReplaceableEvent::CyclingDraw { filter, .. }
+                | ReplaceableEvent::AssembleContraption { filter } = event
                 {
                     filter.rewrite_creature_type(change.from, change.to);
                 }

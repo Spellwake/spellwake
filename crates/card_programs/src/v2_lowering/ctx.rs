@@ -111,6 +111,11 @@ pub(crate) struct LowerCtx<'a> {
     pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
     /// Battlefield object filter introduced by an enclosing trigger's intervening-if (e.g. Haphazard Bombardment, Quicksilver Fountain).
     pub intervening_if_object_filter: Option<spellwake_engine::program::ObjectFilter>,
+    /// Listed `AnyOf` branches from an enclosing trigger's `Controls` intervening-if (e.g. Done for the Day).
+    pub intervening_if_all_listed: Option<(
+        spellwake_oracle_compiler::v2::ir::PlayerRef,
+        Vec<spellwake_oracle_compiler::v2::ir::ObjectFilter>,
+    )>,
     /// True when an enclosing trigger's intervening-if counts cards exiled with this source (e.g. Colfenor's Urn).
     pub intervening_if_linked_exile: bool,
     pub is_spell_body: bool,
@@ -330,6 +335,7 @@ impl<'a> LowerCtx<'a> {
             delayed_tag_key: None,
             extremum_player_stat: None,
             intervening_if_object_filter: None,
+            intervening_if_all_listed: None,
             intervening_if_linked_exile: false,
             is_spell_body: false,
             last_damage_was_self: false,

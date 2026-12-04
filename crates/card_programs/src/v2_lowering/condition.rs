@@ -3726,6 +3726,29 @@ pub(crate) fn lower_resolution_condition(
             };
             Ok(iter.fold(first, rc_or))
         }
+        v2::ConditionExpr::Flag(v2::ConditionFlag::YouControlAllListed) => {
+            let Some((player, branches)) = ctx.intervening_if_all_listed.clone() else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:flag:unsupported-pillar5",
+                ));
+            };
+            let mut lowered = Vec::with_capacity(branches.len());
+            for branch in branches {
+                lowered.push(lower_resolution_condition(
+                    &v2::ConditionExpr::Controls {
+                        player,
+                        filter: Box::new(branch),
+                        min_count: 1,
+                    },
+                    ctx,
+                )?);
+            }
+            let mut iter = lowered.into_iter();
+            let first = iter.next().ok_or(LoweringError::Unsupported(
+                "v2:cond:flag:unsupported-pillar5",
+            ))?;
+            Ok(iter.fold(first, rc_and))
+        }
         v2::ConditionExpr::Flag(flag) => lower_condition_flag(*flag, ctx),
         v2::ConditionExpr::PlayerCheck { player, kind } => {
             lower_player_check_condition(*player, *kind, ctx)

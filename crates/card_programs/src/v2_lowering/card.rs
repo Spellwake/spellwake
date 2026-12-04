@@ -4135,9 +4135,7 @@ fn lower_face_v2_inner(
                         if !granted.zone_replacements.is_empty() {
                             return Err(LoweringError::Unsupported("v2:granted:replacements"));
                         }
-                        if !granted.mana.is_empty() {
-                            return Err(LoweringError::Unsupported("v2:sticker:mana-ability"));
-                        }
+
                         if !activated_restricted.is_empty() {
                             let parts = activated_restricted
                                 .into_iter()
@@ -4165,6 +4163,7 @@ fn lower_face_v2_inner(
                             ticket_cost: *ticket_cost,
                             keywords: granted.keywords,
                             activated: granted.activated,
+                            mana: granted.mana,
                             triggered: granted.triggered,
                             continuous: granted.statics,
                             graveyard_self_cast: granted.graveyard_self_cast,

@@ -5092,9 +5092,53 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::HasStatsAndTypesOf { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-has-stats-and-types-of",
         )),
-        v2::StaticAbility::HasAbilitiesOfStickers { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-has-abilities-of-stickers",
-        )),
+        v2::StaticAbility::HasAbilitiesOfStickers { subject, filter } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let mut parts = Vec::new();
+            match filter {
+                None => {
+                    parts.push(StaticPart::InheritZoneAbilities {
+                        zone: StaticZone::SourceObject,
+                        filter: Box::new(ObjectFilter::default()),
+                        scope: spellwake_engine::characteristics::InheritAbilityScope::AbilityStickers,
+                    });
+                }
+                Some(flt) => {
+                    let any_of_branches = match flt.predicates.as_slice() {
+                        [v2::FilterPredicate::AnyOf(branches)] if !branches.is_empty() => {
+                            Some(branches.as_slice())
+                        }
+                        _ => None,
+                    };
+                    if let Some(branches) = any_of_branches {
+                        for branch in branches {
+                            let (zone, ef) = lower_static_zone_and_filter(branch, ctx)?;
+                            parts.push(StaticPart::InheritZoneAbilities {
+                                zone,
+                                filter: Box::new(ef),
+                                scope: spellwake_engine::characteristics::InheritAbilityScope::AbilityStickers,
+                            });
+                        }
+                    } else {
+                        let (zone, ef) = lower_static_zone_and_filter(flt, ctx)?;
+                        parts.push(StaticPart::InheritZoneAbilities {
+                            zone,
+                            filter: Box::new(ef),
+                            scope: spellwake_engine::characteristics::InheritAbilityScope::AbilityStickers,
+                        });
+                    }
+                }
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(parts),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::LandsOfFirstChosenTypeAreSecond => {
             let mut selector = PermanentSelector::default();
             selector.required_supertypes.insert(Supertype::Basic);

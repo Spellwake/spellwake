@@ -1798,6 +1798,8 @@ pub enum InheritAbilityScope {
     ProtectionKeywords,
     /// All landwalk keyword abilities (CR 702.14) from matching donors.
     LandwalkKeywords,
+    /// All abilities of ability stickers placed on matching donors (CR 123.5 / 613.1f).
+    AbilityStickers,
 }
 
 /// Player-level scalar statistic evaluated by [`NumericExpression::PlayerStat`].

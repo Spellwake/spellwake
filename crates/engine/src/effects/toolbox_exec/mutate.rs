@@ -2243,6 +2243,21 @@ impl EffectWindow {
                                 .or_default()
                                 .push(name.clone());
                         }
+                        if matches!(
+                            kind,
+                            crate::toolbox::StickerKind::Ability | crate::toolbox::StickerKind::Any
+                        ) && let Some(row) = sheet_card
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|prog| prog.sticker_sheet.as_deref())
+                            .and_then(|sheet| sheet.ability_rows.first())
+                            .cloned()
+                        {
+                            self.characteristics
+                                .ability_stickers
+                                .entry(id)
+                                .or_default()
+                                .push(row);
+                        }
                         self.object_tags.set(
                             id,
                             crate::toolbox::TagKey::Label(format!("sticker:{kind_str}")),

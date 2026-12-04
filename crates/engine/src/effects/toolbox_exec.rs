@@ -46,6 +46,18 @@ impl EffectWindow {
         &mut self.side_decks
     }
 
+    pub(crate) fn put_ability_sticker_row(
+        &mut self,
+        object: ObjectId,
+        row: crate::program::StickerAbilityRow,
+    ) {
+        self.characteristics
+            .ability_stickers
+            .entry(object)
+            .or_default()
+            .push(row);
+    }
+
     /// Read-only access to the recorded interactive choice history.
     #[must_use]
     pub fn choice_history(&self) -> &[ChoiceRecord] {
