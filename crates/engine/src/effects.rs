@@ -15554,6 +15554,7 @@ impl EffectWindow {
                         if o.zone != ObjectZone::Battlefield || o.controller != Some(controller) {
                             continue;
                         }
+                        total = total.saturating_add(o.devotion_bonus());
                         if let Some(prog) = self.copiable_program(*oid) {
                             total = total.saturating_add(program_color_mana_symbols(prog, colors));
                         }

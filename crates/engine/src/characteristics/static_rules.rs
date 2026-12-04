@@ -1205,6 +1205,15 @@ pub enum SbaExemptionKind {
     ZeroLoyalty,
 }
 
+/// Source object copied by [`StaticModifierRule::EnterControlledCreaturesAsCopy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EntryCopySource {
+    /// Entering creatures copy the permanent with this static ability (e.g. Essence of the Wild).
+    Source,
+    /// Entering creatures copy the permanent enchanted by this Aura (e.g. Infinite Reflection).
+    Enchanted,
+}
+
 /// Activation-limit modification applied by [`StaticModifierRule::ActivationLimitModifier`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivationLimitRule {
@@ -1406,7 +1415,10 @@ pub enum PowerAbilityContribution {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticModifierRule {
-    DoubleCreatedTokens,
+    /// When this permanent leaves the battlefield while it has this ability, its active
+    /// `StaticContinuousAbility::Battlefield` effects continue until end of turn
+    /// (CR 611.2a / 611.3b; Titania's Song).
+    LingerStaticAbilitiesUntilEot,
     DoublePlacedCounters,
     AdditionalSelfPlusOneCounter,
     OtherCreaturesEnterWithSourceCounters(SourceCounterCopyMode),
@@ -1479,8 +1491,10 @@ pub enum StaticModifierRule {
     AdditionalCreatureDeathTrigger,
     /// Generalized CR 603.2d trigger multiplier (Panharmonicon, Teysa, Isshin, Yarok, Roaming Throne, etc.).
     AdditionalTrigger(Box<TriggerMultiplierRule>),
-    EnterControlledCreaturesAsEnchantedCopy,
-    EnterControlledCreaturesAsSourceCopy,
+    /// Creatures entering under controller's control enter as a copy of the given source.
+    EnterControlledCreaturesAsCopy(EntryCopySource),
+    /// Controller's devotion to each color and each combination of colors is increased by `amount` (CR 700.5; Altar of the Pantheon).
+    DevotionBonus(u8),
     /// Exempt matching permanents (or all permanents when `selector` is `None`) from the given SBA.
     SbaExemption {
         kind: SbaExemptionKind,
@@ -1906,6 +1920,9 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         cost: crate::mana::ManaCost,
         body: Box<crate::program::ExecutableBody>,
+        /// When true, this special action is active while this card is in its owner's hand
+        /// (CR 116.2; e.g. Circling Vultures). When false, it is installed via `TemporaryStatic`.
+        from_hand: bool,
     },
 }
 
@@ -2278,7 +2295,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
-                        | StaticModifierRule::DoubleCreatedTokens
+                        | StaticModifierRule::LingerStaticAbilitiesUntilEot
                         | StaticModifierRule::AdditionalSelfPlusOneCounter
                         | StaticModifierRule::OtherCreaturesEnterWithSourceCounters(_)
                         | StaticModifierRule::OthersEnterWithCounters { .. }
@@ -2301,7 +2318,8 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::ExtraEntryLoyalty
                         | StaticModifierRule::AdditionalCreatureDeathTrigger
                         | StaticModifierRule::AdditionalTrigger(_)
-                        | StaticModifierRule::SpendManaAsAnyColor { .. },
+                        | StaticModifierRule::SpendManaAsAnyColor { .. }
+                        | StaticModifierRule::DevotionBonus(_),
                     ..
                 }
         )

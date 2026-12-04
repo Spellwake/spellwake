@@ -868,7 +868,10 @@ pub(crate) fn evaluate(
     for instance in instances.values() {
         if matches!(
             instance.origin,
-            InstanceOrigin::Static { .. } | InstanceOrigin::Emblem(_)
+            InstanceOrigin::Static { .. }
+                | InstanceOrigin::Emblem(_)
+                | InstanceOrigin::EmblemStatic { .. }
+                | InstanceOrigin::TemporaryStatic(_)
         ) {
             trace
                 .bindings
@@ -2710,6 +2713,24 @@ fn static_source_condition_met(
     super::eval_world_condition_expr(&ctx, condition)
 }
 
+fn all_nonlegendary_creature_card_names(
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+) -> spellwake_contracts::names::ObjectNames {
+    let mut names = spellwake_contracts::names::ObjectNames::nameless();
+    for object in objects.values() {
+        if !object.is_token
+            && object.defined.types.contains(&CardType::Creature)
+            && !object
+                .defined
+                .supertypes
+                .contains(&crate::program::Supertype::Legendary)
+        {
+            names.add(&object.defined.names);
+        }
+    }
+    names
+}
+
 fn devotion(
     color: Color,
     controller: SeatId,
@@ -2720,8 +2741,16 @@ fn devotion(
         .iter()
         .filter_map(|id| objects.get(id))
         .filter(|view| view.controller == Some(controller))
-        .filter_map(|view| view.defined.colored_mana_symbols.get(&color))
-        .fold(RulesInteger::from(0), |total, n| total.plus(n))
+        .fold(RulesInteger::from(0), |total, view| {
+            let symbols = view
+                .defined
+                .colored_mana_symbols
+                .get(&color)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0));
+            let bonus = RulesInteger::from_usize(view.devotion_bonus());
+            total.plus(&symbols).plus(&bonus)
+        })
 }
 fn numeric(
     world: CharacteristicWorld<'_>,
@@ -3723,6 +3752,9 @@ fn generate(
                                 StaticNameOperand::SourceCurrentNames => {
                                     spellwake_contracts::names::ObjectNames::nameless()
                                 }
+                                StaticNameOperand::AllNonlegendaryCreatureNames => {
+                                    all_nonlegendary_creature_card_names(objects)
+                                }
                             };
                             ResolvedPart::Names(match change {
                                 NameOperation::Set(names) => NameOperation::Set(resolve(names)),
@@ -4412,6 +4444,9 @@ fn generate(
                                 StaticNameOperand::Literal(names) => names.clone(),
                                 StaticNameOperand::SourceCurrentNames => {
                                     objects[&source].current_names.clone()
+                                }
+                                StaticNameOperand::AllNonlegendaryCreatureNames => {
+                                    all_nonlegendary_creature_card_names(objects)
                                 }
                             };
                             ResolvedPart::Names(match change {

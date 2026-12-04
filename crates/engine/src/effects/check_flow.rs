@@ -746,7 +746,12 @@ impl EffectWindow {
         let expiring = self
             .characteristics
             .effects()
-            .any(|effect| effect.duration.expires_at_cleanup(active, number));
+            .any(|effect| effect.duration.expires_at_cleanup(active, number))
+            || self
+                .characteristics
+                .temporary_statics
+                .values()
+                .any(|temp| temp.duration.expires_at_cleanup(active, number));
         self.floating_mana.end_turn_effects();
         self.state_tracks
             .clear_player_key_prefix("rolled_die_this_turn:");

@@ -3623,6 +3623,7 @@ fn matches_world_clause_with_loop(
                     if o.zone != ObjectZone::Battlefield || o.controller != Some(ctx.controller) {
                         continue;
                     }
+                    total = total.saturating_add(o.devotion_bonus());
                     if let Some(phys) = ctx.cards.get(o.object)
                         && let Some((prog, _)) =
                             ctx.state
@@ -4121,6 +4122,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 if p.zone != ObjectZone::Battlefield || p.controller != Some(ctx.controller) {
                     continue;
                 }
+                total = total.saturating_add(p.devotion_bonus());
                 let Some(physical) = ctx.cards.get(p.object) else {
                     continue;
                 };
