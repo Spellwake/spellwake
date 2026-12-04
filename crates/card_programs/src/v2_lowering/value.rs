@@ -938,9 +938,16 @@ pub(crate) fn lower_value_expr(
                 name: "convoked_count".to_owned(),
             },
         ))),
-        v2::ValueExpr::VisitedAttractionsThisTurn => {
-            Err(LoweringError::Unsupported("v2:value:visited-attractions"))
-        }
+        v2::ValueExpr::VisitedAttractionsThisTurn => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                )),
+                name: "visited_attractions_this_turn".to_owned(),
+            },
+        ))),
         v2::ValueExpr::DifferenceBetween(a, b) => {
             if a == b {
                 if let v2::ValueExpr::ObjectStat { subject, stat } = a.as_ref()

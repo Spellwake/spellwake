@@ -693,6 +693,8 @@ pub enum PlayerDesignationOp {
     ChaosEnsues,
     /// Roll the planar die (CR 901.9; no effect outside a Planechase game).
     RollPlanarDie,
+    /// Roll a six-sided die to visit Attractions controlled by each selected player (CR 701.49 / CR 505.5).
+    RollToVisitAttractions,
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].

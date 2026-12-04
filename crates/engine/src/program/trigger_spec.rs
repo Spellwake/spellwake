@@ -742,9 +742,10 @@ pub enum TriggerEvent {
     },
     /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
     AttractionVisited,
-    /// A sticker is put on a permanent matching `subject` (CR 701.51).
+    /// A sticker matching `kind` is put on a permanent matching `subject` (CR 701.51).
     PutSticker {
         subject: ObjectFilter,
+        kind: super::StickerKindFilter,
     },
     /// Counters of `kind` (or any kind when `None`) are added to (`added = true`) or removed from (`added = false`) a matching player.
     PlayerCountersChanged {
@@ -874,7 +875,7 @@ impl TriggerEvent {
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
-            | Self::PutSticker { subject }
+            | Self::PutSticker { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. } => subject.rewrite_creature_type(from, to),
             Self::Targeted {
                 subject,
@@ -1041,7 +1042,7 @@ impl TriggerEvent {
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
-            | Self::PutSticker { subject }
+            | Self::PutSticker { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. } => subject.validate_vocabulary(vocabulary),
             Self::Targeted {
                 subject,

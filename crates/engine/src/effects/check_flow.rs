@@ -755,6 +755,10 @@ impl EffectWindow {
         self.floating_mana.end_turn_effects();
         self.state_tracks
             .clear_player_key_prefix("rolled_die_this_turn:");
+        self.state_tracks
+            .clear_player_key_prefix("visited_attractions_this_turn");
+        self.characteristics
+            .clear_player_state_track_key("visited_attractions_this_turn");
         self.state_tracks.clear_object_key("noted_number_this_turn");
         self.characteristics
             .clear_object_state_track_key("noted_number_this_turn");

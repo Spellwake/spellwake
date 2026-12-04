@@ -646,6 +646,9 @@ pub(crate) struct CharacteristicState {
     /// Mirror of object-scoped integer `StateTrack` entries for pure world evaluation
     /// (e.g. as-enters sacrificed count or convoked count read by static CDAs).
     pub(crate) object_state_track_ints: BTreeMap<(ObjectId, String), RulesInteger>,
+    /// Mirror of player-scoped integer `StateTrack` entries for pure world evaluation
+    /// (e.g. Attractions visited this turn read by static continuous abilities).
+    pub(crate) player_state_track_ints: BTreeMap<(SeatId, String), RulesInteger>,
 }
 impl Default for CharacteristicState {
     fn default() -> Self {
@@ -940,11 +943,40 @@ impl Default for CharacteristicState {
             next_world_tenure: 1,
             world_tenures: BTreeMap::new(),
             object_state_track_ints: BTreeMap::new(),
+            player_state_track_ints: BTreeMap::new(),
         }
     }
 }
 #[allow(dead_code)]
 impl CharacteristicState {
+    pub(crate) fn player_state_track_int(&self, seat: SeatId, name: &str) -> RulesInteger {
+        self.player_state_track_ints
+            .get(&(seat, name.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    }
+
+    pub(crate) fn add_player_state_track_int(
+        &mut self,
+        seat: SeatId,
+        name: String,
+        delta: &RulesInteger,
+    ) {
+        let key = (seat, name);
+        let next = self
+            .player_state_track_ints
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+            .plus(delta);
+        self.player_state_track_ints.insert(key, next);
+    }
+
+    pub(crate) fn clear_player_state_track_key(&mut self, name: &str) {
+        self.player_state_track_ints
+            .retain(|(_, key_name), _| key_name != name);
+    }
+
     pub(crate) fn object_state_track_int(&self, object: ObjectId, name: &str) -> RulesInteger {
         self.object_state_track_ints
             .get(&(object, name.to_owned()))
