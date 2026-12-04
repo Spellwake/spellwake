@@ -43,6 +43,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Bear".to_string(),
         "Ogre".to_string(),
         "Boar".to_string(),
+        "Scientist".to_string(),
         "Dog".to_string(),
         "Faerie".to_string(),
         "Fish".to_string(),
@@ -128594,5 +128595,262 @@ fn wave_b76_silver_scrutiny_chosen_x_conditional_flash() {
         hand_count(&g, ALICE),
         3,
         "Silver Scrutiny with X = 3 should draw exactly 3 cards"
+    );
+}
+
+#[test]
+fn wave_a60_share_the_spoils_and_ian_malcolm_exile_permissions() {
+    let vocab = test_vocab();
+    let share = compile_card(
+        &vocab,
+        "Share the Spoils",
+        "Enchantment",
+        Some("{1}{R}"),
+        None,
+        "When this enchantment enters and whenever an opponent loses the game, exile the top card of each player's library.\nDuring each player's turn, that player may play a land or cast a spell from among cards exiled with this enchantment, and they may spend mana as though it were mana of any color to cast that spell. When they do, exile the top card of their library.",
+    );
+    let opt = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1. Draw a card.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // Part A: Share the Spoils ETB exiles top of each library (Alice: Opt, Bob: Plains).
+    // Alice casts Opt from exile spending {R} as {U}, and the reflexive trigger exiles Alice's next top card!
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: share,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: opt.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+        5,
+    );
+    let share_hand = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: share_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Share the Spoils and its ETB trigger.
+    for _ in 0..20 {
+        if object(&g, 1).zone() == ObjectZone::Battlefield
+            && object(&g, 3).zone() == ObjectZone::Exile
+            && object(&g, 4).zone() == ObjectZone::Exile
+            && g.execution().window().entries().is_empty()
+            && matches!(g.execution().window().phase(), WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == ALICE)
+        {
+            break;
+        }
+        g = qa_wave16_step_pass(&g);
+    }
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Library(ALICE));
+
+    // Alice casts exiled Opt ({U}) paying {R} (spend mana as any color).
+    let exiled_opt = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiled_opt,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Stack,
+        "Share the Spoils must let Alice cast exiled Opt spending {{R}} as {{U}}"
+    );
+    // Resolve the reflexive "When they do, exile the top card of their library" trigger!
+    for _ in 0..15 {
+        if object(&g, 2).zone() == ObjectZone::Exile {
+            break;
+        }
+        g = qa_wave16_step_pass(&g);
+    }
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Share the Spoils reflexive trigger must exile the top card of Alice's library when she casts a spell from its exile"
+    );
+
+    // Part B: Ian Malcolm, Chaotician allows casting exiled cards you DON'T own with mana of any type.
+    let ian = compile_card(
+        &vocab,
+        "Ian Malcolm, Chaotician",
+        "Legendary Creature — Human Scientist",
+        Some("{1}{U}{R}"),
+        Some(("2", "2")),
+        "Whenever a player draws their second card each turn, that player exiles the top card of their library.\nDuring each player's turn, that player may cast a spell from among the cards they don't own exiled with Ian Malcolm, and mana of any type can be spent to cast it.",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let war_pinger = compile_card(
+        &vocab,
+        "Spatial Contortion",
+        "Instant",
+        Some("{1}{C}"),
+        None,
+        "Target creature gets +3/-3 until end of turn.",
+    );
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ian,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: divination.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: opt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: divination,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: war_pinger,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+        5,
+    );
+
+    // Alice casts Divination on Turn 1 -> draws 2 cards -> Ian Malcolm exiles Alice's Opt (CardId 3).
+    let alice_div = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_div,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    for _ in 0..20 {
+        if object(&g2, 3).zone() == ObjectZone::Exile
+            && g2.execution().window().entries().is_empty()
+            && matches!(g2.execution().window().phase(), WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == ALICE)
+        {
+            break;
+        }
+        g2 = qa_wave16_step_pass(&g2);
+    }
+    assert_eq!(object(&g2, 3).zone(), ObjectZone::Exile);
+
+    // Alice CANNOT cast her OWN exiled Opt via Ian Malcolm ("cards they don't own").
+    let alice_exiled_opt = object(&g2, 3).id();
+    assert!(
+        g2.advance(GameInput {
+            basis: g2.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: alice_exiled_opt,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Ian Malcolm must NOT let Alice cast a card she owns from exile"
     );
 }

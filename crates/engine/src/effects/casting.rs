@@ -932,6 +932,11 @@ impl EffectWindow {
         } else {
             library_access::StaticExileCastGrant::default()
         };
+        let zone_cast_ext_cast_triggers = if turn.is_some() && static_exile_grant.allowed {
+            self.zone_cast_ext_on_cast_triggers(spell, actor, false, &current)
+        } else {
+            Vec::new()
+        };
         let graveyard_permission_candidates = if from_graveyard
             && !cast_graveyard_target
             && !via_escape
@@ -5043,8 +5048,9 @@ impl EffectWindow {
             }
             flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
         }
-        if temp_zone_any_color || static_exile_grant.any_color {
-            flexible_any_type = Some(flexible_any_type.unwrap_or(false));
+        if temp_zone_any_color || static_exile_grant.any_color || static_exile_grant.any_type {
+            flexible_any_type =
+                Some(flexible_any_type.unwrap_or(false) || static_exile_grant.any_type);
         }
         if let Some(any_type) = flexible_any_type {
             // Only mana, after object-based payments and discount calculation, is flexible.
@@ -5745,6 +5751,17 @@ impl EffectWindow {
                         object: addition.card.clone(),
                     }
                 }));
+                for (src_obj, body) in &zone_cast_ext_cast_triggers {
+                    if let Some(appearance) = previous.appearance(*src_obj) {
+                        events.push(crate::occurrence::RulesOccurrence::ReflexiveTrigger {
+                            source: Box::new(appearance),
+                            controller: actor,
+                            body: Box::new(body.clone()),
+                            chosen_x: None,
+                            subject: None,
+                        });
+                    }
+                }
                 Ok(events)
             },
         )?;
