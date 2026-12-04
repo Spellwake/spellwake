@@ -1039,6 +1039,12 @@ fn lower_exile(
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile)
     ) && prev_exile_binding.is_some()
     {
+        if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
+            && prev != curr
+            && ctx.bindings.last_partition.is_none()
+        {
+            ctx.bindings.last_explicit_piles = Some((prev, curr));
+        }
         ctx.last_moved_binding = prev_exile_binding;
     } else if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
         && prev != curr

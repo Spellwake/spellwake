@@ -5523,6 +5523,7 @@ impl EffectWindow {
             }
             None => None,
         };
+        let source_obj = self.entry_source_object(Some(entry));
         let before_snapshot = self.rules_snapshot(None)?;
         let mut total_removed = RulesInteger::from(0);
         let mut occurrences = Vec::new();
@@ -5565,6 +5566,11 @@ impl EffectWindow {
                 };
                 if !to_remove.is_positive() {
                     continue;
+                }
+                if let Some(src) = source_obj {
+                    self.characteristics
+                        .counters_removed_by_source
+                        .insert((src, object, ck));
                 }
                 match ck {
                     CounterKind::PlusOne | CounterKind::MinusOne => {

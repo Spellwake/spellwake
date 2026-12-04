@@ -476,6 +476,7 @@ pub(crate) fn matches_compact_clause(
         || clause.original_expansion.is_some()
         || clause.required_counter_kind.is_some()
         || clause.forbidden_counter_kind.is_some()
+        || clause.counter_put_not_removed_by_source.is_some()
         || clause.attached_host.is_some()
     {
         return false;
@@ -1476,6 +1477,18 @@ fn matches_world_clause_with_loop(
         if ctx.state.permanent_counter_count(id, kind) < min_needed {
             return false;
         }
+    }
+    if let Some(kind) = clause.counter_put_not_removed_by_source
+        && (!ctx
+            .state
+            .counters_put_by_source
+            .contains(&(ctx.source, id, kind))
+            || ctx
+                .state
+                .counters_removed_by_source
+                .contains(&(ctx.source, id, kind)))
+    {
+        return false;
     }
     if let Some(kind) = clause.forbidden_counter_kind
         && ctx.state.permanent_counter_count(id, kind).is_positive()
@@ -8894,6 +8907,9 @@ pub(crate) fn eval_tracked_player_stat(
                 .map_or(0, |d| d.completed_mask.count_ones()),
         )
         .into(),
+        TrackedPlayerStat::SpellsAndAbilitiesCausingGuessOrPileThisTurn => {
+            RulesInteger::from_usize(state.guess_or_pile_entries_this_turn.len())
+        }
     }
 }
 

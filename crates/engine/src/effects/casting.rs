@@ -7069,6 +7069,7 @@ impl EffectWindow {
                 || c.original_expansion.is_some()
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
             {
                 return false;
             }

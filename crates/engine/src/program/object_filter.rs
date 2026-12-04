@@ -2009,6 +2009,9 @@ pub struct ObjectClause {
     pub required_counter_min: u8,
     /// Forbid any counter of this specific permanent counter kind on the object.
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
+    /// Require that the ability source previously put a counter of this kind onto the object
+    /// and has not yet removed a counter of this kind from it (e.g. Cyclopean Tomb).
+    pub counter_put_not_removed_by_source: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
     pub exact_name: Option<ExactNameKey>,
     /// Require the object's current name to have been originally printed in this expansion (CR 206.3c).
@@ -2079,6 +2082,7 @@ impl ObjectClause {
             required_counter_kind: None,
             required_counter_min: 0,
             forbidden_counter_kind: None,
+            counter_put_not_removed_by_source: None,
             exact_name: None,
             original_expansion: None,
             required_keyword_tag: None,
@@ -4466,6 +4470,7 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
                 || c.exact_name.is_some()
                 || c.original_expansion.is_some()
                 || c.min_creature_types.is_some()
@@ -4592,7 +4597,10 @@ impl ObjectFilter {
             {
                 return false;
             }
-            if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
+            if c.required_counter_kind.is_some()
+                || c.forbidden_counter_kind.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
+            {
                 return false;
             }
             if !c.color.matches(&spell.colors) {

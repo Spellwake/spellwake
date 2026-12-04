@@ -43,6 +43,7 @@ impl EffectWindow {
                     || clause.attached_host.is_some()
                     || clause.required_counter_kind.is_some()
                     || clause.forbidden_counter_kind.is_some()
+                    || clause.counter_put_not_removed_by_source.is_some()
                     || clause.exact_name.is_some()
                     || clause.original_expansion.is_some()
                     || clause.power != crate::program::PowerFilter::Any

@@ -1146,6 +1146,11 @@ fn collect_object_mutation_bindings(
                 collect_object_query_bindings(q, out);
             }
         }
+        ObjectMutation::Combat(
+            crate::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender { attacking_player },
+        ) => {
+            collect_player_selector_bindings(attacking_player, out);
+        }
         ObjectMutation::Control(ControlOp::Exchange { other }) => {
             collect_object_query_bindings(other, out);
         }

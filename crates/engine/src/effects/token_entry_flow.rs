@@ -82,7 +82,10 @@ impl EffectWindow {
             {
                 return false;
             }
-            if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
+            if c.required_counter_kind.is_some()
+                || c.forbidden_counter_kind.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
+            {
                 return false;
             }
             let attachment = program.permanent().and_then(|p| p.attachment);

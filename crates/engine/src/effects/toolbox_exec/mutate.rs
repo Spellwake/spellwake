@@ -179,7 +179,10 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
-            ObjectMutation::Combat(ObjectCombatOp::ReselectAttackDefender) => {
+            ObjectMutation::Combat(
+                ObjectCombatOp::ReselectAttackDefender
+                | ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. },
+            ) => {
                 if let Some(domain) = self.attack_defender_frame()? {
                     return Ok(StepOutcome::Pending(
                         EffectDecision::ReselectAttackDefender(domain),
@@ -2640,6 +2643,7 @@ impl EffectWindow {
             | ObjectMutation::Combat(
                 ObjectCombatOp::Enlist
                 | ObjectCombatOp::ReselectAttackDefender
+                | ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. }
                 | ObjectCombatOp::SoulbondPair { .. },
             )
             | ObjectMutation::Attach(AttachOp::ToObject {

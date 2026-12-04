@@ -364,6 +364,16 @@ pub(crate) struct CharacteristicState {
     pub(crate) surveilled_this_turn: BTreeSet<ObjectId>,
     /// Permanents that had one or more counters put on them this turn.
     pub(crate) counters_put_on_objects_this_turn: BTreeSet<ObjectId>,
+    /// `(source_object, target_object, counter_kind)` tuples where `source_object` placed
+    /// at least one counter of `counter_kind` onto `target_object` (CR 400.7; e.g. Cyclopean Tomb).
+    pub(crate) counters_put_by_source: BTreeSet<(ObjectId, ObjectId, crate::effects::CounterKind)>,
+    /// `(source_object, target_object, counter_kind)` tuples where `source_object` removed
+    /// at least one counter of `counter_kind` from `target_object` (e.g. Cyclopean Tomb).
+    pub(crate) counters_removed_by_source:
+        BTreeSet<(ObjectId, ObjectId, crate::effects::CounterKind)>,
+    /// Distinct stack entries (spells or abilities) that caused one or more players to guess
+    /// or to group cards or permanents into a pile this turn (e.g. The Celestial Toymaker).
+    pub(crate) guess_or_pile_entries_this_turn: BTreeSet<crate::stack_window::StackEntryId>,
     /// Map from Vehicle object to creatures that crewed it this turn.
     pub(crate) crewed_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// Map from Mount object to creatures that saddled it this turn.
@@ -780,6 +790,9 @@ impl Default for CharacteristicState {
             milled_this_turn: BTreeSet::new(),
             surveilled_this_turn: BTreeSet::new(),
             counters_put_on_objects_this_turn: BTreeSet::new(),
+            counters_put_by_source: BTreeSet::new(),
+            counters_removed_by_source: BTreeSet::new(),
+            guess_or_pile_entries_this_turn: BTreeSet::new(),
             crewed_by_this_turn: BTreeMap::new(),
             saddled_by_this_turn: BTreeMap::new(),
             tapped_land_for_mana_this_turn: BTreeSet::new(),
@@ -1845,6 +1858,7 @@ impl CharacteristicState {
         self.milled_this_turn.clear();
         self.surveilled_this_turn.clear();
         self.counters_put_on_objects_this_turn.clear();
+        self.guess_or_pile_entries_this_turn.clear();
         self.crewed_by_this_turn.clear();
         self.saddled_by_this_turn.clear();
         self.tapped_land_for_mana_this_turn.clear();
@@ -2575,6 +2589,10 @@ impl CharacteristicState {
             .retain(|(object, _, _, _), _| live.contains(object));
         self.counters
             .retain(|object, _| live.contains(object) || linked_counter_sources.contains(object));
+        self.counters_put_by_source
+            .retain(|(_, target, _)| live.contains(target));
+        self.counters_removed_by_source
+            .retain(|(_, target, _)| live.contains(target));
         self.controlled_continuously_since_turn_start
             .retain(|object| live.contains(object));
         self.object_timestamps

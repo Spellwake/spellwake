@@ -11622,6 +11622,24 @@ fn lower_mutation_source_and_selection(
         )?;
         return Ok((source, selection));
     }
+    if let v2::SubjectRef::Group(flt) = subject
+        && flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::CounterPutNotRemovedWithSelf(_)))
+    {
+        return Ok((
+            lower_mutation_subject_query(subject, acc, ctx)?,
+            ZoneSelection::Prompt {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            },
+        ));
+    }
     Ok((
         lower_mutation_subject_query(subject, acc, ctx)?,
         ZoneSelection::All,
@@ -15360,4 +15378,96 @@ pub(crate) fn effect_mentions_the_voter(eff: &v2::Effect) -> bool {
         }
         _ => false,
     }
+}
+
+/// Fuse `[IfPrevious(true, [PromptChoice(ChooseObject(Compound([.., Group(AttackingSameTargetAsOpponent)]))]), MutateObject(subj, AttackingTarget(_))]`
+/// into a guarded `PutAttackingPlayersCurrentDefender` instruction (CR 508.4; e.g. Tahngarth, First Mate).
+pub(super) fn try_lower_join_opponent_attack(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let (has_leading_optional, ifp_idx) = match effects.get(i) {
+        Some(v2::Effect::Optional { .. }) => (true, i + 1),
+        _ => (false, i),
+    };
+    let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body,
+    }) = effects.get(ifp_idx)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Compound(parts)),
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let has_opp_defender_pred = parts.iter().any(|part| {
+        matches!(
+            part,
+            v2::SubjectRef::Group(flt)
+                if flt
+                    .predicates
+                    .contains(&v2::FilterPredicate::AttackingSameTargetAsOpponent)
+        )
+    });
+    if !has_opp_defender_pred {
+        return Ok(None);
+    }
+    let Some(v2::Effect::MutateObject {
+        subject,
+        mutation: v2::ObjectMutation::AttackingTarget(_),
+        ..
+    }) = effects.get(ifp_idx + 1)
+    else {
+        return Ok(None);
+    };
+    if has_leading_optional {
+        let saved_that = ctx
+            .bindings
+            .that_player_selector
+            .replace(PlayerSelector::Resolving(ResolvingPlayer::ActivePlayer));
+        let res = effect::lower_step_with_target_dispatch(&effects[i], acc, ctx);
+        ctx.bindings.that_player_selector = saved_that;
+        res?;
+    }
+    let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+    let skip_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
+        spellwake_engine::toolbox::ConditionExpr::BoundBool(ok_slot)
+    } else {
+        spellwake_engine::toolbox::ConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::event(
+                spellwake_engine::program::EventValueKind::LastActionSucceeded,
+            )),
+            op: spellwake_engine::program::Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        }
+    };
+    let branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(skip_cond),
+        destination: 0,
+    });
+    acc.push(Instruction::MutateObject(Box::new(
+        MutateObjectSpec::with_selection(
+            source,
+            selection,
+            EngineObjectMutation::Combat(
+                spellwake_engine::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender {
+                    attacking_player: PlayerSelector::Resolving(ResolvingPlayer::ActivePlayer),
+                },
+            ),
+        ),
+    )));
+    let after = acc.instructions.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[branch_idx] {
+        *destination = after;
+    }
+    Ok(Some(ifp_idx + 2))
 }

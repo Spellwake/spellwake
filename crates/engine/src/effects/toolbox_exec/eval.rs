@@ -733,7 +733,10 @@ impl EffectWindow {
         false
     }
 
-    pub(super) fn entry_source_object(&self, entry: Option<&StackEntry>) -> Option<ObjectId> {
+    pub(in crate::effects) fn entry_source_object(
+        &self,
+        entry: Option<&StackEntry>,
+    ) -> Option<ObjectId> {
         let entry = entry.or_else(|| self.window.resolving())?;
         match entry.kind() {
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {

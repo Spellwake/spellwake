@@ -289,6 +289,9 @@ pub enum ObjectCombatOp {
         defender_player: Option<PlayerSelector>,
         defender_object: Option<Box<ObjectQuery>>,
     },
+    /// Choose a player or planeswalker currently being attacked by `attacking_player` and put
+    /// the selected creature into combat attacking that player or planeswalker (CR 508.4).
+    PutAttackingPlayersCurrentDefender { attacking_player: PlayerSelector },
     /// Redirect selected attacking creatures so they are now attacking the resolved player.
     ChangeAttackDefender(PlayerSelector),
     /// Put selected battlefield creatures into combat blocking the resolved attacking creature
@@ -523,6 +526,9 @@ impl ObjectMutation {
                         .as_deref()
                         .is_some_and(ObjectQuery::uses_target)
             }
+            Self::Combat(ObjectCombatOp::PutAttackingPlayersCurrentDefender {
+                attacking_player,
+            }) => attacking_player.uses_target(),
             Self::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => defender.uses_target(),
             Self::Combat(ObjectCombatOp::PutBlockingTarget(attacker)) => attacker.uses_target(),
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,

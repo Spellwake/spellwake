@@ -138360,3 +138360,810 @@ fn c65_draft_removed_cards_and_draft_guess_metadata() {
         "Spire Phantasm must draw a card when controller guessed correctly during draft"
     );
 }
+
+// =========================================================================
+// Wave A66: Tahngarth, First Mate (opponent-attacked combat join),
+// Cyclopean Tomb (per-source counter provenance + rest-of-game upkeep removal),
+// and The Celestial Toymaker (face-down/face-up exile pile split + turn guess/pile count).
+// =========================================================================
+
+#[test]
+fn wave_a66_tahngarth_first_mate_joins_opponent_attack_and_reverts_at_eoc() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocab = test_vocab();
+    let tahngarth_oracle = "Tahngarth can't be blocked by more than one creature.\n\
+        Whenever an opponent attacks with one or more creatures, if Tahngarth is tapped, \
+        you may have that opponent gain control of Tahngarth until end of combat. If you do, \
+        choose a player or planeswalker that opponent is attacking. Tahngarth is attacking \
+        that player or planeswalker.";
+    let tahngarth_prog = compile_card(
+        &vocab,
+        "Tahngarth, First Mate",
+        "Legendary Creature \u{2014} Minotaur Warrior",
+        Some("{2}{R}{G}"),
+        Some(("5", "5")),
+        tahngarth_oracle,
+    );
+    // Program sanity audit
+    assert!(tahngarth_prog.mana.is_empty());
+    assert!(tahngarth_prog.activated.is_empty());
+    assert_eq!(tahngarth_prog.triggered.len(), 1);
+    assert!(tahngarth_prog.continuous.is_some());
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: tahngarth_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bear,
+        },
+    ];
+    for i in 0..6u64 {
+        seeds.push(SeedCard {
+            card: CardId(10 + i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: filler.clone(),
+        });
+        seeds.push(SeedCard {
+            card: CardId(20 + i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: filler.clone(),
+        });
+    }
+
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 4, Step::BeginningCombat);
+    let tahngarth_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+
+    // Advance to Alice's Turn 3 DeclareAttackers (clears summoning sickness).
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE
+            && pos.number >= 3
+            && g.pending_decision().is_some()
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            let r = if pos.step == Step::DeclareAttackers {
+                DecisionReply::DeclareAttackers(vec![])
+            } else {
+                DecisionReply::DeclareBlockers(vec![])
+            };
+            g = reply(&g, r);
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: tahngarth_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Advance to Bob's DeclareAttackers.
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == BOB && pos.step == Step::DeclareAttackers {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Tahngarth is tapped on Bob's turn"
+    );
+    assert_eq!(life(&g, BOB), 15.into(), "Bob took 5 from Tahngarth");
+    let alice_life_before = life(&g, ALICE);
+
+    // Bob attacks Alice with Grizzly Bears -> Tahngarth triggers!
+    g = wave_a65_until_decision(g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: bear_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Pass priority so Tahngarth's triggered ability begins resolving.
+    g = wave_a65_until_decision(g);
+    // Optional: Alice chooses YES ("you may have that opponent gain control of Tahngarth until end of combat").
+    match g.pending_decision().expect("optional control").frame() {
+        RuleFrame::OptionalEffect(_) => {
+            g = reply(
+                &g,
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+            );
+        }
+        RuleFrame::PromptChoice(_) => {
+            g = reply(
+                &g,
+                DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+            );
+        }
+        other => panic!("expected optional choice for Tahngarth, got {other:?}"),
+    }
+    // AttackDefenderFrame opens for Alice to choose a player or planeswalker Bob is attacking!
+    let def_frame = match g.pending_decision().expect("defender choice").frame() {
+        RuleFrame::ReselectAttackDefender(f) => f.clone(),
+        other => panic!("expected ReselectAttackDefender frame for Tahngarth, got {other:?}"),
+    };
+    assert_eq!(def_frame.chooser(), ALICE);
+    assert_eq!(def_frame.attacker(), tahngarth_id);
+    let legal_defenders: Vec<TargetRef> = def_frame.defenders().collect();
+    assert_eq!(
+        legal_defenders,
+        vec![TargetRef::Player(ALICE)],
+        "Only Alice is being attacked by Bob"
+    );
+    g = reply(
+        &g,
+        DecisionReply::ReselectAttackDefender(Some(TargetRef::Player(ALICE))),
+    );
+
+    // Tahngarth should now be controlled by Bob and attacking Alice!
+    assert_eq!(object(&g, 1).controller(), Some(BOB));
+    let combat = g.execution().combat().expect("active combat");
+    let tahngarth_atk = combat
+        .attacker(tahngarth_id)
+        .expect("Tahngarth must be attacking");
+    assert_eq!(tahngarth_atk.defender(), ALICE);
+    assert_eq!(tahngarth_atk.defending_planeswalker(), None);
+
+    // Let combat damage resolve (no blockers) and advance past End of Combat.
+    for _ in 0..40 {
+        let pos = g.turn().expect("turn").position();
+        if pos.step == Step::PostcombatMain {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, ALICE),
+        alice_life_before.minus(&7.into()),
+        "Alice took 2 (Bear) + 5 (Tahngarth) = 7 combat damage"
+    );
+    assert_eq!(
+        object(&g, 1).controller(),
+        Some(ALICE),
+        "Control of Tahngarth must revert to Alice at end of combat"
+    );
+}
+
+#[test]
+fn wave_a66_cyclopean_tomb_counter_provenance_and_upkeep_removal() {
+    use spellwake_engine::effects::CounterKind;
+    use spellwake_engine::land::LandType;
+    use spellwake_engine::toolbox::ResolvedPromptDomain;
+    let vocab = test_vocab();
+    let tomb_oracle = "{2}, {T}: Put a mire counter on target non-Swamp land. \
+        That land is a Swamp for as long as it has a mire counter on it. \
+        Activate only during your upkeep.\n\
+        When this artifact is put into a graveyard from the battlefield, \
+        at the beginning of each of your upkeeps for the rest of the game, \
+        remove all mire counters from a land that a mire counter was put onto \
+        with this artifact but that a mire counter has not been removed from with this artifact.";
+    let tomb_prog = compile_card(
+        &vocab,
+        "Cyclopean Tomb",
+        "Artifact",
+        Some("{4}"),
+        None,
+        tomb_oracle,
+    );
+    // Program sanity audit
+    assert!(tomb_prog.mana.is_empty());
+    assert_eq!(tomb_prog.activated.len(), 1);
+    assert_eq!(tomb_prog.triggered.len(), 1);
+
+    let shatter = compile_card(
+        &vocab,
+        "Shatter",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Destroy target artifact.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: tomb_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: plains.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: plains.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+        SeedCard {
+            card: CardId(6),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: shatter,
+        },
+        SeedCard {
+            card: CardId(7),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+        SeedCard {
+            card: CardId(8),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+    ];
+    for i in 0..10u64 {
+        seeds.push(SeedCard {
+            card: CardId(10 + i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: plains.clone(),
+        });
+        seeds.push(SeedCard {
+            card: CardId(30 + i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: mountain.clone(),
+        });
+    }
+
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 1, Step::Upkeep);
+
+    let advance_to_alice_upkeep = |mut g: GameState, min_turn: u64| -> GameState {
+        for _ in 0..180 {
+            let pos = g.turn().expect("turn").position();
+            if g.execution().window().active_player() == ALICE
+                && pos.number >= min_turn
+                && pos.step == Step::Upkeep
+            {
+                return g;
+            }
+            if matches!(
+                g.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(_))
+            ) {
+                let r = if pos.step == Step::DeclareAttackers {
+                    DecisionReply::DeclareAttackers(vec![])
+                } else {
+                    DecisionReply::DeclareBlockers(vec![])
+                };
+                g = reply(&g, r);
+            } else {
+                g = wave_a65_step_pass(&g);
+            }
+        }
+        panic!("did not reach Alice upkeep turn >= {min_turn}");
+    };
+
+    let tap_two_mountains_for_mana = |mut g: GameState| -> GameState {
+        for card_num in [4u64, 5u64] {
+            let m = object(&g, card_num).id();
+            let mana_id = g
+                .execution()
+                .current_characteristics(m)
+                .expect("eval")
+                .expect("view")
+                .mana_abilities()
+                .into_iter()
+                .next()
+                .expect("mountain mana ability");
+            g = advance(
+                &g,
+                ALICE,
+                GameCommand::ActivateMana {
+                    source: m,
+                    ability: mana_id,
+                },
+            )
+            .into_state();
+        }
+        g
+    };
+
+    let mire = CounterKind::Custom(
+        spellwake_engine::effects::CustomCounterKey::from_label("mire").expect("mire key"),
+    );
+    let land1 = object(&g, 2).id();
+    let land2 = object(&g, 3).id();
+    let tomb = object(&g, 1).id();
+
+    // Turn 1 Upkeep: put a mire counter on land1.
+    g = tap_two_mountains_for_mana(g);
+    let tomb_ab = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: tomb,
+            ability: tomb_ab,
+            target: TargetRef::Object(land1),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    g = wave_a65_step_pass(&g);
+    g = wave_a65_step_pass(&g);
+    assert_eq!(g.execution().counters_of_kind(land1, mire), 1.into());
+    assert!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(land1)
+            .unwrap()
+            .current_land_subtypes
+            .contains(&LandType::Swamp),
+        "land1 must be a Swamp while it has a mire counter"
+    );
+
+    // Turn 3 Upkeep: put a mire counter on land2.
+    g = advance_to_alice_upkeep(g, 3);
+    g = tap_two_mountains_for_mana(g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: tomb,
+            ability: tomb_ab,
+            target: TargetRef::Object(land2),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    g = wave_a65_step_pass(&g);
+    g = wave_a65_step_pass(&g);
+    assert_eq!(g.execution().counters_of_kind(land2, mire), 1.into());
+
+    // Destroy Cyclopean Tomb with Shatter during Turn 3 PrecombatMain -> dies trigger schedules rest-of-game upkeep trigger.
+    while g.turn().expect("turn").position().step != Step::PrecombatMain {
+        g = wave_a65_step_pass(&g);
+    }
+    for card_num in [7u64, 8u64] {
+        let m = object(&g, card_num).id();
+        let mana_id = g
+            .execution()
+            .current_characteristics(m)
+            .expect("eval")
+            .expect("view")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("mountain mana ability");
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: m,
+                ability: mana_id,
+            },
+        )
+        .into_state();
+    }
+    let shatter_id = object(&g, 6).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shatter_id,
+            target: Some(TargetRef::Object(tomb)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    for _ in 0..6 {
+        if g.execution().window().entries().is_empty() {
+            break;
+        }
+        g = wave_a65_step_pass(&g);
+    }
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Turn 5 Upkeep: delayed trigger fires -> prompts to pick 1 of {land1, land2}!
+    g = advance_to_alice_upkeep(g, 5);
+    g = wave_a65_until_decision(g);
+    match g
+        .pending_decision()
+        .expect("choose land for mire removal")
+        .frame()
+    {
+        RuleFrame::PromptChoice(f) => {
+            if let ResolvedPromptDomain::Objects { candidates, .. } = &f.domain {
+                assert_eq!(
+                    candidates.len(),
+                    2,
+                    "Both land1 and land2 should be eligible"
+                );
+                assert!(candidates.contains(&land1));
+                assert!(candidates.contains(&land2));
+            } else {
+                panic!("expected Objects prompt domain, got {:?}", f.domain);
+            }
+            g = reply(
+                &g,
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![land1])),
+            );
+        }
+        other => panic!("expected PromptChoice for Cyclopean Tomb upkeep trigger, got {other:?}"),
+    }
+    assert_eq!(
+        g.execution().counters_of_kind(land1, mire),
+        0.into(),
+        "land1 mire counter removed"
+    );
+    assert!(
+        !g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(land1)
+            .unwrap()
+            .current_land_subtypes
+            .contains(&LandType::Swamp),
+        "land1 is no longer a Swamp once mire counter is removed"
+    );
+    assert_eq!(
+        g.execution().counters_of_kind(land2, mire),
+        1.into(),
+        "land2 still has its mire counter"
+    );
+
+    // Turn 7 Upkeep: delayed trigger fires again -> ONLY land2 is eligible!
+    g = advance_to_alice_upkeep(g, 7);
+    for _ in 0..6 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            break;
+        }
+        if let Some(p) = g.pending_decision() {
+            if let RuleFrame::PromptChoice(f) = p.frame() {
+                if let ResolvedPromptDomain::Objects { candidates, .. } = &f.domain {
+                    assert_eq!(candidates, &vec![land2], "Only land2 remains eligible");
+                }
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![land2])),
+                );
+            } else {
+                break;
+            }
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    assert_eq!(
+        g.execution().counters_of_kind(land2, mire),
+        0.into(),
+        "land2 mire counter removed on Turn 7"
+    );
+}
+
+#[test]
+fn wave_a66_celestial_toymaker_exile_piles_and_end_step_life_loss() {
+    use spellwake_engine::combat::AttackDeclaration;
+    use spellwake_engine::toolbox::ResolvedPromptDomain;
+    let vocab = test_vocab();
+    let toymaker_oracle = "Whenever The Celestial Toymaker attacks, look at the top three cards \
+        of your library. Exile any number of them in a face-down pile and the rest in a face-up pile. \
+        Defending player chooses one of those piles. Put that pile into your hand.\n\
+        At the beginning of each end step, each opponent loses 2 life for each spell or ability \
+        that caused one or more players to guess or to group cards or permanents into a pile this turn.";
+    let toymaker_prog = compile_card(
+        &vocab,
+        "The Celestial Toymaker",
+        "Legendary Creature \u{2014} Rogue Artificer",
+        Some("{1}{W}{U}{B}"),
+        Some(("3", "3")),
+        toymaker_oracle,
+    );
+    // Program sanity audit
+    assert!(toymaker_prog.mana.is_empty());
+    assert!(toymaker_prog.activated.is_empty());
+    assert_eq!(toymaker_prog.triggered.len(), 2);
+
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land \u{2014} Swamp", None, None, "");
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: toymaker_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: plains.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: island,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: swamp,
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: plains,
+        },
+        SeedCard {
+            card: CardId(6),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: mountain.clone(),
+        },
+        SeedCard {
+            card: CardId(7),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: mountain,
+        },
+    ];
+
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 4, Step::BeginningCombat);
+    let toymaker_id = object(&g, 1).id();
+    let bob_life_start = life(&g, BOB);
+
+    // Advance to Alice's Turn 3 DeclareAttackers (clears summoning sickness).
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE
+            && pos.number >= 3
+            && g.pending_decision().is_some()
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            let r = if pos.step == Step::DeclareAttackers {
+                DecisionReply::DeclareAttackers(vec![])
+            } else {
+                DecisionReply::DeclareBlockers(vec![])
+            };
+            g = reply(&g, r);
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    let alice_hand_before = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.owner() == ALICE && o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: toymaker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Attack trigger resolves: Alice chooses which cards from top 3 go in the face-down exile pile.
+    g = resolve_top(&g);
+    let chosen_face_down = match g.pending_decision().expect("face-down pile choice").frame() {
+        RuleFrame::PromptChoice(f) => {
+            let ResolvedPromptDomain::Objects { candidates, .. } = &f.domain else {
+                panic!(
+                    "expected Objects prompt for face-down pile, got {:?}",
+                    f.domain
+                );
+            };
+            assert_eq!(candidates.len(), 3, "Must look at top 3 cards");
+            candidates[0]
+        }
+        other => panic!("expected PromptChoice for face-down pile, got {other:?}"),
+    };
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![chosen_face_down])),
+    );
+    // Defending player (Bob) chooses Pile 1 (the 1-card face-down pile, index 0).
+    match g
+        .pending_decision()
+        .expect("defending player pile choice")
+        .frame()
+    {
+        RuleFrame::PromptChoice(f) => {
+            assert_eq!(f.chooser, BOB, "Defending player chooses one of the piles");
+        }
+        other => panic!("expected PromptChoice for defending player pile choice, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    // Verify 1 card moved to Alice's hand and the other 2 remain exiled!
+    let alice_hand_count = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.owner() == ALICE && o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let alice_exile_count = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.owner() == ALICE && o.zone() == ObjectZone::Exile)
+        .count();
+    assert_eq!(
+        alice_hand_count,
+        alice_hand_before + 1,
+        "Chosen 1-card pile put into Alice's hand"
+    );
+    assert_eq!(
+        alice_exile_count, 2,
+        "Unchosen 2-card face-up pile remains in exile"
+    );
+
+    // Advance through combat (3 damage) and into Alice's End Step -> end step trigger fires!
+    for _ in 0..40 {
+        let pos = g.turn().expect("turn").position();
+        if pos.step == Step::Cleanup || g.execution().window().active_player() == BOB {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    // Bob took 3 combat damage + 2 life loss (1 ability caused pile grouping this turn) = 5 total.
+    assert_eq!(
+        life(&g, BOB),
+        bob_life_start.minus(&5.into()),
+        "Bob must lose 3 (combat) + 2 (1 pile-grouping ability) = 5 life"
+    );
+
+    // Advance through Bob's turn (no guess/pile spells or abilities) -> Bob loses 0 life at End Step!
+    let bob_life_next_turn = life(&g, BOB);
+    for _ in 0..60 {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE && pos.number >= 5 {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            let r = if pos.step == Step::DeclareAttackers {
+                DecisionReply::DeclareAttackers(vec![])
+            } else {
+                DecisionReply::DeclareBlockers(vec![])
+            };
+            g = reply(&g, r);
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, BOB),
+        bob_life_next_turn,
+        "Bob must lose 0 life at next end step when no guess or pile ability occurred"
+    );
+}
