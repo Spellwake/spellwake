@@ -105,18 +105,29 @@ export function SelectMenu({
                 {option.leading ? (
                   <span
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
+                      display: "flex",
+                      flex: "1 1 auto",
+                      alignItems: isCompact ? "flex-start" : "center",
                       gap: "0.5em",
                       minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
+                      ...(isCompact
+                        ? {
+                            whiteSpace: "normal",
+                            overflowWrap: "break-word",
+                          }
+                        : {
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }),
                     }}
                   >
                     <span
                       aria-hidden="true"
                       className={s.icon}
-                      style={{ flexShrink: 0 }}
+                      style={{
+                        flexShrink: 0,
+                        marginTop: isCompact ? "2px" : undefined,
+                      }}
                     >
                       {option.leading}
                     </span>
