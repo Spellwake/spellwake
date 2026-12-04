@@ -57,6 +57,16 @@ impl GameState {
         facts.draw_journal.append(draws);
         Ok(())
     }
+    fn opening_has_mulligan_exile_hand_draw(&self, player: SeatId) -> bool {
+        self.opening_hand(player).into_iter().any(|id| {
+            self.execution.copiable_program(id).is_some_and(|p| {
+                matches!(
+                    p.opening_hand_action,
+                    crate::program::OpeningHandAction::MulliganExileHandDraw
+                )
+            })
+        })
+    }
     fn opening_pregame_eligible(&self, player: SeatId) -> Vec<ObjectId> {
         let starting_player = self.execution.window().active_player();
         self.opening_hand(player)
@@ -65,7 +75,8 @@ impl GameState {
                 self.execution
                     .copiable_program(id)
                     .is_some_and(|p| match &p.opening_hand_action {
-                        crate::program::OpeningHandAction::None => false,
+                        crate::program::OpeningHandAction::None
+                        | crate::program::OpeningHandAction::MulliganExileHandDraw => false,
                         crate::program::OpeningHandAction::PutOntoBattlefield
                         | crate::program::OpeningHandAction::RevealAndExecute(_) => true,
                         crate::program::OpeningHandAction::PutOntoBattlefieldConditional {
@@ -133,17 +144,39 @@ impl GameState {
                 },
                 DecisionReply::Mulligan(choice),
             ) => {
-                if choice == MulliganChoice::Mulligan && !can_mulligan {
+                if matches!(
+                    choice,
+                    MulliganChoice::Mulligan | MulliganChoice::ExileHandAndDraw
+                ) && !can_mulligan
+                {
+                    return Err(OpeningError::IllegalMulligan.into());
+                }
+                if choice == MulliganChoice::ExileHandAndDraw
+                    && !self.opening_has_mulligan_exile_hand_draw(*player)
+                {
                     return Err(OpeningError::IllegalMulligan.into());
                 }
                 let opening = self.opening.as_mut().ok_or(OpeningError::NotOpening)?;
                 if let OpeningStage::Declare { cursor, requested } = &mut opening.stage {
-                    if choice == MulliganChoice::Mulligan {
-                        requested.push(*player);
-                    } else {
-                        opening.kept.insert(*player);
+                    match choice {
+                        MulliganChoice::Mulligan => {
+                            requested.push(*player);
+                            *cursor += 1;
+                        }
+                        MulliganChoice::Keep => {
+                            opening.kept.insert(*player);
+                            *cursor += 1;
+                        }
+                        MulliganChoice::ExileHandAndDraw => {
+                            let next_cursor = *cursor;
+                            let next_requested = std::mem::take(requested);
+                            opening.stage = OpeningStage::MulliganExileDraw {
+                                cursor: next_cursor,
+                                requested: next_requested,
+                                player: *player,
+                            };
+                        }
                     }
-                    *cursor += 1;
                 } else {
                     return Err(OpeningError::WrongStage.into());
                 }
@@ -277,6 +310,31 @@ impl GameState {
                         cursor: 0,
                         selected: BTreeMap::new(),
                     };
+                }
+                OpeningStage::MulliganExileDraw {
+                    cursor,
+                    requested,
+                    player,
+                } => {
+                    let hand = self.opening_hand(player);
+                    let count = hand.len();
+                    let transition = self.execution.opening_exile_from_hand(
+                        self.execution.revision(),
+                        player,
+                        &hand,
+                    )?;
+                    self.accept_execution(transition, facts);
+                    if count > 0 {
+                        let draw_transition = self.execution.draw_cards(
+                            self.execution.revision(),
+                            player,
+                            spellwake_contracts::RulesInteger::from_usize(count),
+                        )?;
+                        let draws = self.accept_execution(draw_transition, facts);
+                        facts.draw_journal.append(draws);
+                    }
+                    self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                        OpeningStage::Declare { cursor, requested };
                 }
                 OpeningStage::Bottom {
                     cohort,

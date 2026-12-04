@@ -508,6 +508,7 @@ fn reply(fixture: &Fixture, history: &History, value: &DecisionReply) -> Result<
             choice: match v {
                 MulliganChoice::Keep => "keep",
                 MulliganChoice::Mulligan => "mulligan",
+                MulliganChoice::ExileHandAndDraw => "exile_hand_and_draw",
             },
         },
         DecisionReply::DeclareBandedAttackers { .. } => {

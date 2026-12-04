@@ -7,6 +7,8 @@ pub const HAND_SIZE: usize = 7;
 pub enum MulliganChoice {
     Keep,
     Mulligan,
+    /// Exile all cards from hand and draw that many cards instead of mulliganing (Serum Powder, CR 103.5).
+    ExileHandAndDraw,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpeningDecision {
@@ -45,6 +47,11 @@ pub(crate) enum OpeningStage {
     Declare {
         cursor: usize,
         requested: Vec<SeatId>,
+    },
+    MulliganExileDraw {
+        cursor: usize,
+        requested: Vec<SeatId>,
+        player: SeatId,
     },
     Bottom {
         cohort: Vec<SeatId>,
@@ -106,6 +113,26 @@ impl OpeningState {
                     *cursor -= 1;
                 }
                 requested.retain(|seat| *seat != player);
+            }
+            OpeningStage::MulliganExileDraw {
+                cursor,
+                requested,
+                player: seat,
+            } => {
+                if *seat == player {
+                    let next_cursor = *cursor;
+                    let mut next_requested = std::mem::take(requested);
+                    next_requested.retain(|s| *s != player);
+                    self.stage = OpeningStage::Declare {
+                        cursor: next_cursor,
+                        requested: next_requested,
+                    };
+                } else {
+                    if order_index < *cursor {
+                        *cursor -= 1;
+                    }
+                    requested.retain(|s| *s != player);
+                }
             }
             OpeningStage::Bottom {
                 cohort,

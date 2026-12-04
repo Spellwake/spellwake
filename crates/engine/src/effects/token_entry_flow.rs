@@ -1880,6 +1880,55 @@ impl EffectWindow {
             }
         }
         self.characteristics.register_battlefield_entries(&order)?;
+        let resolving_source =
+            self.window
+                .entries()
+                .iter()
+                .find(|e| e.id() == cursor.entry)
+                .and_then(|e| match e.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                });
+        if let Some(src_id) = resolving_source
+            && let Some(src_exiled) = self.characteristics.linked_exiles.get(&src_id).cloned()
+            && !src_exiled.is_empty()
+        {
+            for &id in &order {
+                let inherits_linked = self.copiable_program(id).is_some_and(|p| {
+                    p.continuous
+                        .iter()
+                        .chain(&p.additional_battlefield_abilities)
+                        .any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Battlefield {
+                                    parts,
+                                    ..
+                                } if parts.0.iter().any(|part| matches!(
+                                    part,
+                                    crate::characteristics::StaticPart::InheritZoneAbilities {
+                                        zone: crate::characteristics::StaticZone::LinkedExile,
+                                        ..
+                                    }
+                                ))
+                            )
+                        })
+                });
+                if inherits_linked {
+                    let linked = self.characteristics.linked_exiles.entry(id).or_default();
+                    for &exiled_id in &src_exiled {
+                        if !linked.contains(&exiled_id) {
+                            linked.push(exiled_id);
+                        }
+                        self.characteristics
+                            .linked_exile_no_auto_return
+                            .insert(exiled_id);
+                    }
+                }
+            }
+        }
         for &id in &order {
             if let Some(override_ctrl) = self.entry_controller_override(id)? {
                 self.window.set_entering_controller(id, override_ctrl)?;

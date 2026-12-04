@@ -131048,3 +131048,306 @@ fn wave_a61_mishra_claimed_by_gix_melds_tapped_and_attacking() {
         "Melded Mishra, Lost to Phyrexia must enter attacking"
     );
 }
+
+#[test]
+fn wave_c62_serum_powder_exiles_opening_hand_and_draws_same_count_without_mulligan_penalty() {
+    let vocab = test_vocab();
+    let serum_powder = compile_card(
+        &vocab,
+        "Serum Powder",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "{T}: Add {C}.\nAny time you could mulligan and this card is in your hand, you may exile all the cards from your hand, then draw that many cards. (You can do this in addition to taking mulligans.)",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    // Alice's 15-card deck has 8 Serum Powders + 7 Forests (pigeonhole guarantees >= 1 Serum Powder
+    // in any 7-card opening hand). Bob's 14-card deck has 14 Forests (0 Serum Powders).
+    let mut cards = Vec::new();
+    for i in 1..=8 {
+        cards.push(SeedCard {
+            card: CardId(i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: serum_powder.clone(),
+        });
+    }
+    for i in 9..=15 {
+        cards.push(SeedCard {
+            card: CardId(i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: forest.clone(),
+        });
+    }
+    for i in 16..=29 {
+        cards.push(SeedCard {
+            card: CardId(i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: forest.clone(),
+        });
+    }
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        cards,
+        Vec::new(),
+        Vec::new(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        vocab,
+        names,
+    );
+    let setup = spellwake_engine::game::OpeningSetup {
+        seed,
+        entropy: spellwake_engine::shuffle::EntropyTape::new(vec![0; 10_000]),
+    };
+    let mut g = GameState::initialize_opening(GameId(1), context, setup)
+        .expect("initialize_opening")
+        .into_state();
+
+    // Alice chooses Serum Powder's ExileHandAndDraw replacement.
+    assert_eq!(hand_count(&g, ALICE), 7);
+    g = reply(
+        &g,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::ExileHandAndDraw),
+    );
+
+    // All 7 opening cards are exiled, Alice draws 7 fresh cards, and mulligans_taken stays 0!
+    let exiled_count = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Exile)
+        .count();
+    assert_eq!(
+        exiled_count, 7,
+        "Serum Powder must exile all 7 cards from Alice's opening hand"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        7,
+        "Serum Powder must draw 7 replacement cards for Alice"
+    );
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Opening(
+                spellwake_engine::opening::OpeningDecision::Declare {
+                    player,
+                    taken: 0,
+                    can_mulligan: true,
+                }
+            )) if *player == ALICE
+        ),
+        "Alice must still be at Declare with taken=0 and can_mulligan=true after Serum Powder"
+    );
+
+    // Alice keeps her new 7-card hand.
+    g = reply(
+        &g,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+    );
+
+    // Negative: Bob has no Serum Powder in hand, so ExileHandAndDraw must be rejected!
+    let bob_pending = g.pending_decision().expect("Bob's Declare decision");
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: BOB,
+            command: GameCommand::Reply {
+                decision: bob_pending.id(),
+                choice: DecisionReply::Mulligan(
+                    spellwake_engine::opening::MulliganChoice::ExileHandAndDraw,
+                ),
+            },
+        })
+        .is_err(),
+        "ExileHandAndDraw must be rejected when the player has no Serum Powder in hand"
+    );
+
+    // Bob keeps and opening completes cleanly with Alice holding all 7 cards (no bottoming!).
+    g = reply(
+        &g,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        7,
+        "Alice must keep all 7 cards with zero mulligan penalty"
+    );
+}
+
+#[test]
+fn wave_c62_triggered_only_ability_inheritance_copies_exiled_triggers_not_activated() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c62-vile".to_string(),
+            [0u8; 32],
+            vec!["God".to_string(), "Zombie".to_string()],
+        )
+        .expect("vocab"),
+    );
+
+    // 1. Verify The Book of Vile Darkness itself compiles cleanly through the full v2 pipeline.
+    let _book_of_vile_darkness = compile_card(
+        &vocab,
+        "The Book of Vile Darkness",
+        "Legendary Artifact — Book",
+        Some("{B}{B}{B}"),
+        None,
+        "At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.\n{T}, Exile The Book of Vile Darkness and artifacts you control named Eye of Vecna and Hand of Vecna: Create Vecna, a legendary 8/8 black Zombie God creature token with indestructible and all triggered abilities of the exiled cards.",
+    );
+
+    // 2. Live GameState execution of TriggeredOnly inheritance from an exiled source:
+    //    Source has BOTH a triggered ability (end-step 2/2 Zombie if you lost 2+ life)
+    //    AND an extra activated ability ({T}: Draw a card.), plus the Vecna-creating ability.
+    let vecna_relic = compile_card(
+        &vocab,
+        "Relic of Vecna",
+        "Legendary Artifact",
+        Some("{B}{B}{B}"),
+        None,
+        "At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.\n{T}: Draw a card.\n{T}, Exile this artifact: Create Vecna, a legendary 8/8 black Zombie God creature token with indestructible and all triggered abilities of the exiled cards.",
+    );
+    let lose_two = compile_card(
+        &vocab,
+        "Dark Pact Test",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "You lose 2 life.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vecna_relic,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lose_two,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1)],
+    );
+
+    let relic_id = object(&g, 1).id();
+    // Activate the second activated ability ({T}, Exile this artifact: Create Vecna...)
+    let vecna_ab_id = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(relic_id)
+        .expect("relic")
+        .printed_text
+        .activated[1]
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: relic_id,
+            ability: vecna_ab_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Relic is now in Exile; Vecna token is on the battlefield.
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Exile);
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let vecna_view = eval
+        .objects
+        .values()
+        .find(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
+        .expect("Vecna token must be on the battlefield");
+    assert!(
+        vecna_view.abilities.activated.is_empty(),
+        "TriggeredOnly inheritance must NOT copy activated abilities ({{T}}: Draw a card.) onto Vecna"
+    );
+    assert!(
+        !vecna_view.granted_triggers.is_empty(),
+        "TriggeredOnly inheritance must copy the exiled card's triggered ability onto Vecna"
+    );
+
+    // Alice loses 2 life and advances to her End Step -> Vecna's inherited trigger creates a 2/2 Zombie!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 18.into());
+
+    for _ in 0..25 {
+        if g.turn().expect("turn").position().step == Step::End {
+            break;
+        }
+        if let Some(pending) = g.pending_decision()
+            && matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            )
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(Vec::new()));
+            continue;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(g.turn().expect("turn").position().step, Step::End);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Vecna's inherited end-step trigger must fire at Alice's end step"
+    );
+    g = resolve_top(&g);
+
+    let eval_after = g.execution().evaluated_characteristics().expect("eval");
+    let creatures_on_bf = eval_after
+        .objects
+        .values()
+        .filter(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
+        .count();
+    assert_eq!(
+        creatures_on_bf, 2,
+        "Vecna's inherited end-step trigger must create the 2/2 black Zombie token (Vecna + Zombie = 2 creatures)"
+    );
+}
