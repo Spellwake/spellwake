@@ -24,7 +24,8 @@ pub(crate) mod world_eval;
 
 pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
 pub(crate) use evaluation::{
-    colors_among_permanents, count_permanents, evaluate, selector_matches_permanent,
+    colors_among_permanents, count_permanents, defending_player_for_source, evaluate,
+    selector_matches_permanent,
 };
 pub use static_rules::*;
 pub use types::*;

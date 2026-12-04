@@ -1525,7 +1525,13 @@ impl EffectWindow {
                     name_rules: &self.name_rules,
                     trigger_subject: None,
                     related_player: Some(actor),
-                    defending_player: None,
+                    defending_player: active.source_object.and_then(|src| {
+                        crate::characteristics::defending_player_for_source(
+                            self.combat.as_ref(),
+                            &current.objects,
+                            src,
+                        )
+                    }),
                     mana: Some(&self.mana),
                 };
                 crate::characteristics::eval_world_condition(&ctx, cond)
@@ -1582,7 +1588,11 @@ impl EffectWindow {
                         name_rules: &self.name_rules,
                         trigger_subject: None,
                         related_player: Some(actor),
-                        defending_player: None,
+                        defending_player: crate::characteristics::defending_player_for_source(
+                            self.combat.as_ref(),
+                            &current.objects,
+                            perm.object,
+                        ),
                         mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition(&ctx, cond)
@@ -1993,10 +2003,16 @@ impl EffectWindow {
         if !flash && let Some(self_flash) = &program.conditional_flash {
             match self_flash {
                 crate::program::SelfFlashPermission::Condition(cond) => {
-                    let lhs =
-                        self.resolve_value_expr_with_source(actor, &cond.left, None, Some(spell))?;
-                    let rhs =
-                        self.resolve_value_expr_with_source(actor, &cond.right, None, Some(spell))?;
+                    let resolve_side =
+                        |expr: &crate::program::ValueExpr| -> Result<RulesInteger, EffectError> {
+                            if expr.is_chosen_x() {
+                                Ok(payment.chosen_x.clone().unwrap_or_else(|| 0.into()))
+                            } else {
+                                self.resolve_value_expr_with_source(actor, expr, None, Some(spell))
+                            }
+                        };
+                    let lhs = resolve_side(&cond.left)?;
+                    let rhs = resolve_side(&cond.right)?;
                     if cond.comparison.evaluate(&lhs, &rhs) {
                         flash = true;
                     }

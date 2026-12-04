@@ -103,10 +103,12 @@ fn primary_subject_of_static(st: &StaticAbility) -> Option<&SubjectRef> {
 }
 
 fn rewrite_anaphora_subject_ref(subj: &mut SubjectRef, target: &SubjectRef) {
+    let is_obj_target = !matches!(target, SubjectRef::Player(_));
     if matches!(
         subj,
         SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It | crate::v2::ir::AnaphoraRef::Them)
-    ) {
+    ) || (is_obj_target && matches!(subj, SubjectRef::Player(PlayerRef::ThatPlayer)))
+    {
         *subj = target.clone();
     }
 }
@@ -1346,9 +1348,20 @@ fn parse_static_ability_inner(
         }
         ts.restore(tcp);
         if ts.peek_phrase(&["as", "long", "as"])
-            && let Ok(extra) = try_parse(ts, parse_static_ability)
+            && let Ok(mut extra) = try_parse(ts, parse_static_ability)
         {
             let _ = ts.eat_period();
+            if let Some(subj) = parts.last().and_then(primary_subject_of_static).cloned()
+                && !matches!(
+                    subj,
+                    SubjectRef::Player(_)
+                        | SubjectRef::Anaphora(
+                            crate::v2::ir::AnaphoraRef::It | crate::v2::ir::AnaphoraRef::Them
+                        )
+                )
+            {
+                rewrite_anaphora_subject_in_static(&mut extra, &subj);
+            }
             parts.push(extra);
             continue;
         }

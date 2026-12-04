@@ -3299,7 +3299,7 @@ fn numeric_for_recipient(
     }
 }
 
-fn defending_player_for_source(
+pub(crate) fn defending_player_for_source(
     combat: Option<&crate::combat::CombatState>,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     source: ObjectId,

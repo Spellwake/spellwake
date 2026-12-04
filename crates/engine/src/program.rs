@@ -14346,7 +14346,13 @@ impl Program {
         }
         if let Some(flash) = &self.conditional_flash {
             match flash {
-                SelfFlashPermission::Condition(cond) => cond.validate_world(vocabulary)?,
+                SelfFlashPermission::Condition(cond) => {
+                    for side in [&cond.left, &cond.right] {
+                        if !side.is_chosen_x() {
+                            side.validate_world_condition(vocabulary)?;
+                        }
+                    }
+                }
                 SelfFlashPermission::PayExtraMana(cost) => {
                     if !cost.valid() {
                         return Err(DefinitionError::CastingCost);
