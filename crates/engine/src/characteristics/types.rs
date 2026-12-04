@@ -1792,6 +1792,8 @@ pub enum InheritAbilityScope {
     ActivatedExceptLoyalty,
     /// Both activated and triggered abilities (e.g. Idris, Soul of the TARDIS; Koh, the Face Stealer).
     ActivatedAndTriggered,
+    /// Only triggered abilities (e.g. Vecna token from The Book of Vile Darkness, CR 607.2a / 613.1f).
+    TriggeredOnly,
     /// All protection keyword abilities (CR 702.16) from matching donors.
     ProtectionKeywords,
     /// All landwalk keyword abilities (CR 702.14) from matching donors.

@@ -11946,6 +11946,9 @@ pub enum OpeningHandAction {
     /// Reveal this card from your opening hand to schedule pregame delayed triggers
     /// (e.g. Chancellors, Providence, Sphinx of Foresight, Devourer of Destiny).
     RevealAndExecute(Vec<Instruction>),
+    /// Any time you could mulligan and this card is in your hand, you may exile all cards from
+    /// your hand, then draw that many cards (Serum Powder, CR 103.5).
+    MulliganExileHandDraw,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13730,7 +13733,7 @@ impl Program {
             return Err(DefinitionError::InvalidInstruction);
         }
         match &self.opening_hand_action {
-            OpeningHandAction::None => {}
+            OpeningHandAction::None | OpeningHandAction::MulliganExileHandDraw => {}
             OpeningHandAction::PutOntoBattlefield
             | OpeningHandAction::PutOntoBattlefieldConditional { .. } => {
                 if self.permanent().is_none() {

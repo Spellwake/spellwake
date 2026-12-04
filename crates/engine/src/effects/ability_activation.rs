@@ -3628,6 +3628,22 @@ impl EffectWindow {
                     &pairs,
                 )?;
                 next.window = window;
+                if pz.to_dest == crate::object_identity::ObjectDestination::Exile {
+                    let linked = next
+                        .characteristics
+                        .linked_exiles
+                        .entry(source)
+                        .or_default();
+                    for m in &movements {
+                        let exiled_id = m.after.id();
+                        if !linked.contains(&exiled_id) {
+                            linked.push(exiled_id);
+                        }
+                        next.characteristics
+                            .linked_exile_no_auto_return
+                            .insert(exiled_id);
+                    }
+                }
                 let is_craft_exile = pz.from_zone
                     == crate::activated::CostExileZone::BattlefieldOrGraveyard
                     && pz.to_dest == crate::object_identity::ObjectDestination::Exile;
@@ -4264,6 +4280,20 @@ impl EffectWindow {
                     crate::toolbox::StateTrackValue::Int(count),
                 );
             }
+        }
+        if selected.source_cost.exiles_source() && source_after.zone() == ObjectZone::Exile {
+            let exiled_id = source_after.id();
+            let linked = next
+                .characteristics
+                .linked_exiles
+                .entry(source)
+                .or_default();
+            if !linked.contains(&exiled_id) {
+                linked.push(exiled_id);
+            }
+            next.characteristics
+                .linked_exile_no_auto_return
+                .insert(exiled_id);
         }
         next.emit_from(
             crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },

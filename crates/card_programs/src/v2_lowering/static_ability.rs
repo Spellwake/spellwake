@@ -4412,9 +4412,11 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::CastWhileSearchingLibrary => Err(LoweringError::Unsupported(
             "v2:static-cast-while-searching-library",
         )),
-        v2::StaticAbility::MulliganExileHandDraw => Err(LoweringError::Unsupported(
-            "v2:static-mulligan-exile-hand-draw",
-        )),
+        v2::StaticAbility::MulliganExileHandDraw => {
+            program.opening_hand_action =
+                spellwake_engine::program::OpeningHandAction::MulliganExileHandDraw;
+            Ok(())
+        }
         v2::StaticAbility::LandwalkOfBasicTypesAmong { subject, filter } => {
             let selector = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             for (land_type_label, landwalk_kw) in [
@@ -23385,6 +23387,7 @@ fn lower_has_abilities_of_into_program(
             v2::AbilityCopyScope::ActivatedAndTriggered => {
                 InheritAbilityScope::ActivatedAndTriggered
             }
+            v2::AbilityCopyScope::TriggeredOnly => InheritAbilityScope::TriggeredOnly,
             _ => return Err(LoweringError::Unsupported("v2:static-has-abilities-of")),
         }
     };

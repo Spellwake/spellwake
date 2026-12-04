@@ -4871,6 +4871,22 @@ fn generate(
                                     }
                                     res
                                 }
+                                InheritAbilityScope::TriggeredOnly => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        for trig in &donor.printed_text.triggered {
+                                            if donor.zone != ObjectZone::Battlefield
+                                                || donor.abilities.triggered.contains(&trig.id)
+                                            {
+                                                res.triggered.push(trig.clone());
+                                            }
+                                        }
+                                        for list in donor.granted_triggers.values() {
+                                            res.triggered.extend(list.iter().cloned());
+                                        }
+                                    }
+                                    res
+                                }
                                 _ => super::inheritance::inherit_activated_abilities(
                                     source,
                                     ability.id(),
@@ -4880,7 +4896,8 @@ fn generate(
                             match scope {
                                 InheritAbilityScope::Activated
                                 | InheritAbilityScope::ProtectionKeywords
-                                | InheritAbilityScope::LandwalkKeywords => {}
+                                | InheritAbilityScope::LandwalkKeywords
+                                | InheritAbilityScope::TriggeredOnly => {}
                                 InheritAbilityScope::ActivatedOnceEachTurn => {
                                     for (_, terms) in inherited.activated.values_mut() {
                                         let once =

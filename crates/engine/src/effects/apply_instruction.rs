@@ -671,14 +671,17 @@ impl EffectWindow {
                         let include_activated = !matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::LoyaltyOnly
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         let include_loyalty = !matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::ActivatedExceptLoyalty
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         let include_triggered = matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::ActivatedAndTriggered
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         if include_activated {
                             for mut ab in activated {
