@@ -12540,20 +12540,61 @@ fn lower_rule_restriction_into_program(
                 cond,
             )
         }
-        v2::RuleRestrictionKind::CantCauseSacrificeOrExile { player } => {
-            if *player == v2::PlayerRef::You
-                && matches!(
-                    subject,
-                    Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f))
-                        if is_opponent_spells_or_abilities_filter(f)
-                )
-            {
+        v2::RuleRestrictionKind::CantCauseSacrificeOrExile {
+            player,
+            also_exile,
+            objects,
+            triggered_abilities_only,
+        } => {
+            let source_controller = if *player == v2::PlayerRef::You {
+                match subject {
+                    Some(
+                        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+                    ) if is_opponent_spells_or_abilities_filter(f) => {
+                        Some(PlayerRelation::Opponent)
+                    }
+                    Some(
+                        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+                    ) if f.is_ability
+                        && !f.any_spell
+                        && f.controller == Some(ControllerRelation::You)
+                        && f.predicates.is_empty() =>
+                    {
+                        Some(PlayerRelation::Controller)
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(source_controller) = source_controller {
+                let affected_objects = match objects.as_deref() {
+                    None => None,
+                    Some(obj_flt)
+                        if obj_flt.any_permanent
+                            && obj_flt.all_types.is_empty()
+                            && obj_flt.any_types.is_empty()
+                            && obj_flt.forbidden_types.is_empty()
+                            && obj_flt.subtypes.is_empty()
+                            && obj_flt.token.is_none()
+                            && obj_flt.controller.is_none()
+                            && obj_flt.predicates.is_empty() =>
+                    {
+                        None
+                    }
+                    Some(obj_flt) => Some(Box::new(lower_object_filter(obj_flt, ctx)?)),
+                };
                 let cond = lower_opt_static_cond(condition, ctx)?;
                 push_static_ability(
                     program,
                     StaticContinuousAbility::Restriction {
                         id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::ProhibitOpponentsCausingSacrifice,
+                        rule: StaticRestriction::ProhibitOpponentsCausingSacrifice {
+                            source_controller,
+                            triggered_abilities_only: *triggered_abilities_only,
+                            affected_objects,
+                            prohibit_exile: *also_exile,
+                        },
                     },
                     cond,
                 )
@@ -12665,6 +12706,32 @@ fn lower_rule_restriction_into_program(
                     cond,
                 );
             }
+            if let v2::RuleRestrictionKind::CantAttackTarget(tgt) = combat_rule
+                && matches!(
+                    tgt.as_ref(),
+                    v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer)
+                )
+                && let Some(v2::ConditionExpr::Not(inner)) = condition
+                && let v2::ConditionExpr::CastSpellOrPutPermanentLastTurn {
+                    player: v2::PlayerRef::ThatPlayer,
+                    spell_filter,
+                    permanent_filter,
+                } = inner.as_ref()
+                && spell_filter.any_spell
+                && permanent_filter.any_permanent
+                && permanent_filter.token == Some(false)
+            {
+                ctx.self_antecedent = prev_self;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CombatTargetRule {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        rule: spellwake_engine::characteristics::CombatTargetRule::CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
+                    },
+                    None,
+                );
+            }
             let parts_res = lower_combat_rule_to_static_parts(combat_rule, ctx);
             ctx.self_antecedent = prev_self;
             let parts = parts_res?;
@@ -12724,9 +12791,9 @@ fn lower_combat_rule_to_static_parts(
         v2::RuleRestrictionKind::CantBeBlockedExceptByCount(2) => Ok(vec![StaticPart::Abilities(
             AbilityChange::grant_keywords([KeywordAbility::Menace]),
         )]),
-        v2::RuleRestrictionKind::CantBeBlockedExceptByCount(3) => {
+        v2::RuleRestrictionKind::CantBeBlockedExceptByCount(n) if *n >= 3 => {
             Ok(vec![StaticPart::BlockingRestriction(
-                BlockingRestriction::AtLeastThreeBlockers,
+                BlockingRestriction::AtLeastBlockers(u32::from(*n)),
             )])
         }
         v2::RuleRestrictionKind::CantBeBlockedExceptByCount(_) => Err(LoweringError::Unsupported(
@@ -12826,7 +12893,7 @@ fn lower_combat_rule_to_static_parts(
         }
         v2::RuleRestrictionKind::MustBeBlockedByAtLeast(3) => {
             Ok(vec![StaticPart::BlockingRestriction(
-                BlockingRestriction::AtLeastThreeBlockers,
+                BlockingRestriction::AtLeastBlockers(3),
             )])
         }
         v2::RuleRestrictionKind::MustBeBlockedByAtLeast(_) => Err(LoweringError::Unsupported(
@@ -12857,7 +12924,7 @@ fn lower_combat_rule_to_static_parts(
             StaticPart::BlockingRestriction(BlockingRestriction::CannotBeBlockedByMoreThan(2)),
         ]),
         v2::RuleRestrictionKind::MustBeBlockedByExactly(3) => Ok(vec![
-            StaticPart::BlockingRestriction(BlockingRestriction::AtLeastThreeBlockers),
+            StaticPart::BlockingRestriction(BlockingRestriction::AtLeastBlockers(3)),
             StaticPart::BlockingRestriction(BlockingRestriction::CannotBeBlockedByMoreThan(3)),
         ]),
         v2::RuleRestrictionKind::CantAttackDuringExtraTurns => {
@@ -22079,6 +22146,27 @@ fn lower_cant_be_targeted_by_spec(
         if src_flt.controller.is_none() && flt.controller.is_some() {
             src_flt.controller = flt.controller;
         }
+        let ef = lower_object_filter(&src_flt, ctx)
+            .map_err(|_| LoweringError::Unsupported("v2:static-cant-be-targeted-by"))?;
+        return Ok(CantBeTargetedBySpec {
+            abilities_from_filter: Some(Box::new(ef)),
+            ..Default::default()
+        });
+    }
+    if flt.is_ability
+        && !flt.any_spell
+        && flt.predicates.is_empty()
+        && flt.zones.is_empty()
+        && (!flt.any_colors.is_empty()
+            || !flt.forbidden_colors.is_empty()
+            || !flt.all_types.is_empty()
+            || !flt.any_types.is_empty()
+            || !flt.subtypes.is_empty()
+            || flt.controller.is_some())
+    {
+        let mut src_flt = flt.clone();
+        src_flt.is_ability = false;
+        src_flt.any_permanent = false;
         let ef = lower_object_filter(&src_flt, ctx)
             .map_err(|_| LoweringError::Unsupported("v2:static-cant-be-targeted-by"))?;
         return Ok(CantBeTargetedBySpec {

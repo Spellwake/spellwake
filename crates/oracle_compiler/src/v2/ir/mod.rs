@@ -1637,6 +1637,9 @@ pub enum RuleRestrictionKind {
     CanBeTargetedWithoutHexproof,
     CantCauseSacrificeOrExile {
         player: PlayerRef,
+        also_exile: bool,
+        objects: Option<Box<ObjectFilter>>,
+        triggered_abilities_only: bool,
     },
     // --- Stage 4B Pillar 5 ---
     CantPhaseIn,

@@ -216,6 +216,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) committed_crime_this_turn: BTreeSet<SeatId>,
     pub(crate) entered_types_this_turn: BTreeMap<SeatId, BTreeMap<CardType, u16>>,
     pub(crate) permanents_entered_this_turn: BTreeMap<SeatId, u16>,
+    pub(crate) nontoken_permanents_entered_this_turn: BTreeSet<SeatId>,
     pub(crate) cast_spell_types_this_turn: BTreeMap<SeatId, BTreeMap<CardType, u16>>,
     pub(crate) noncreature_spells_cast_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) spells_cast_from_hand_this_turn: BTreeMap<SeatId, u16>,
@@ -382,6 +383,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) entered_under_control_last_turn: BTreeMap<SeatId, u16>,
     /// Seats that cast a spell or put a permanent onto the battlefield during the previous turn.
     pub(crate) cast_spell_or_put_permanent_last_turn: BTreeSet<SeatId>,
+    pub(crate) cast_spell_or_put_nontoken_during_own_last_turn: BTreeSet<SeatId>,
     /// Colors of the most recently cast spell in the game.
     pub(crate) most_recent_spell_colors: BTreeSet<Color>,
     /// Color mask of the most recently cast spell during the current turn (for Mana Maze).
@@ -668,6 +670,7 @@ impl Default for CharacteristicState {
             committed_crime_this_turn: BTreeSet::new(),
             entered_types_this_turn: BTreeMap::new(),
             permanents_entered_this_turn: BTreeMap::new(),
+            nontoken_permanents_entered_this_turn: BTreeSet::new(),
             cast_spell_types_this_turn: BTreeMap::new(),
             noncreature_spells_cast_this_turn: BTreeMap::new(),
             spells_cast_from_hand_this_turn: BTreeMap::new(),
@@ -760,6 +763,7 @@ impl Default for CharacteristicState {
             returned_to_hand_from_bf_this_turn: BTreeMap::new(),
             entered_under_control_last_turn: BTreeMap::new(),
             cast_spell_or_put_permanent_last_turn: BTreeSet::new(),
+            cast_spell_or_put_nontoken_during_own_last_turn: BTreeSet::new(),
             most_recent_spell_colors: BTreeSet::new(),
             last_cast_spell_colors: crate::program::ColorMask::EMPTY,
             attacked_player_this_turn: BTreeSet::new(),
@@ -1746,6 +1750,7 @@ impl CharacteristicState {
         self.cards_entered_graveyard_this_turn.clear();
         self.counters_placed_on_creatures_this_turn.clear();
         self.lands_entered_this_turn.clear();
+        self.nontoken_permanents_entered_this_turn.clear();
         self.dice_rolled_this_turn.clear();
         self.coin_flips_this_turn.clear();
         self.other_spells_mv_this_turn.clear();
@@ -1838,6 +1843,26 @@ impl CharacteristicState {
                 .collect();
             self.attacked_player_during_own_last_turn
                 .insert(prev_active, players_attacked_by_prev);
+            let prev_acted = self
+                .spells_cast_this_turn
+                .get(&prev_active)
+                .copied()
+                .unwrap_or(0)
+                > 0
+                || self
+                    .cast_spells_this_turn
+                    .get(&prev_active)
+                    .is_some_and(|records| !records.is_empty())
+                || self
+                    .nontoken_permanents_entered_this_turn
+                    .contains(&prev_active);
+            if prev_acted {
+                self.cast_spell_or_put_nontoken_during_own_last_turn
+                    .insert(prev_active);
+            } else {
+                self.cast_spell_or_put_nontoken_during_own_last_turn
+                    .remove(&prev_active);
+            }
         }
         self.current_turn_number = turn.max(1);
         self.active_player_seat = Some(active);

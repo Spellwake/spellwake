@@ -214,6 +214,8 @@ pub(super) fn parse_subject_static_ability(
     // 3. Subject-headed static abilities (`<subj> gets/get +X/+Y [and has/have <kws>]`,
     //    `<subj> can't be the targets of <flt>`, `<subj> can't attack`,
     //    `<flt1> and <flt2> enter tapped`, etc.)
+    let subject_is_triggered_abilities =
+        ts.peek_phrase(&["triggered", "abilities"]) || ts.peek_phrase(&["triggered", "ability"]);
     let mut subject = if ts.eat_any_word(&["he", "she"]) {
         crate::v2::ir::SubjectRef::SelfObject
     } else {
@@ -2914,10 +2916,20 @@ pub(super) fn parse_subject_static_ability(
         };
         let mut parts: Vec<StaticAbility> = first_rules
             .into_iter()
-            .map(|rule| StaticAbility::RuleRestriction {
-                subject: Some(subject.clone()),
-                rule,
-                condition: trailing_cond.clone(),
+            .map(|mut rule| {
+                if subject_is_triggered_abilities
+                    && let RuleRestrictionKind::CantCauseSacrificeOrExile {
+                        ref mut triggered_abilities_only,
+                        ..
+                    } = rule
+                {
+                    *triggered_abilities_only = true;
+                }
+                StaticAbility::RuleRestriction {
+                    subject: Some(subject.clone()),
+                    rule,
+                    condition: trailing_cond.clone(),
+                }
             })
             .collect();
         // `<subj> can't attack <tgt1> or block <tgt2>`

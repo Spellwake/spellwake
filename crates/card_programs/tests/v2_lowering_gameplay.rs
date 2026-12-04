@@ -37,6 +37,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members = vec![
         "Army".to_string(),
         "Azra".to_string(),
+        "Troll".to_string(),
+        "Necron".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
         "Ogre".to_string(),
@@ -119731,5 +119733,876 @@ fn wave_a55_aven_courier_choose_counter_kind_missing_only() {
         giant_view.plus_one_counters,
         1.into(),
         "Hill Giant must still have exactly 1 +1/+1 counter"
+    );
+}
+
+fn wave_b68_try_advance(
+    game: &GameState,
+    actor: SeatId,
+    command: GameCommand,
+) -> Result<NativeCandidate, spellwake_engine::game::GameError> {
+    game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor,
+        command,
+    })
+}
+
+// Lane B Wave B68: Min Blocker Count, Last-Turn Activity Attack Prohibition,
+// Triggered Sacrifice/Exile Protection, and Filtered Ability-Source Targeting
+// =========================================================================
+
+#[test]
+fn wave_b68_min_blocker_count_hexmark_destroyer() {
+    let vocab = test_vocab();
+    let hexmark = compile_card(
+        &vocab,
+        "Hexmark Destroyer",
+        "Artifact Creature \u{2014} Necron",
+        Some("{4}{B}{B}"),
+        Some(("6", "6")),
+        "Multi-threat Eliminator \u{2014} This creature can't be blocked except by six or more creatures.\nUnearth {4}{B}{B}",
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hexmark,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        4,
+        Step::BeginningCombat,
+    );
+
+    let hex_id = object(&game, 1).id();
+    let blockers: Vec<_> = (2..=7).map(|i| object(&game, i).id()).collect();
+
+    // Advance to Alice's next DeclareAttackers (after summoning sickness clears)
+    for _ in 0..120 {
+        if game.execution().window().active_player() == ALICE
+            && matches!(
+                game.pending_decision().map(|d| d.frame()),
+                Some(RuleFrame::Combat(
+                    spellwake_engine::combat::CombatDecision::Attackers(_)
+                ))
+            )
+        {
+            break;
+        }
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+                }
+                _ => panic!("unexpected decision: {:?}", pending.frame()),
+            }
+        } else {
+            game = pass(&game);
+        }
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: hex_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Advance into DeclareBlockers
+    game = pass(&game);
+    game = pass(&game);
+
+    // Blocking with only 5 creatures must be rejected (CR 509.1b)
+    let pending = game.pending_decision().expect("blockers decision");
+    let five_blockers: Vec<_> = blockers[..5]
+        .iter()
+        .map(|&b| spellwake_engine::combat::BlockDeclaration {
+            blocker: b,
+            attacker: hex_id,
+        })
+        .collect();
+    let err = wave_b68_try_advance(
+        &game,
+        pending.chooser(),
+        GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::DeclareBlockers(five_blockers),
+        },
+    );
+    assert!(
+        err.is_err(),
+        "Hexmark Destroyer must reject blocking with only 5 creatures"
+    );
+
+    // Blocking with 6 creatures must succeed
+    let six_blockers: Vec<_> = blockers
+        .iter()
+        .map(|&b| spellwake_engine::combat::BlockDeclaration {
+            blocker: b,
+            attacker: hex_id,
+        })
+        .collect();
+    game = reply(&game, DecisionReply::DeclareBlockers(six_blockers));
+    assert!(
+        !matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Blockers(_)
+            ))
+        ),
+        "Hexmark Destroyer must accept blocking with 6 creatures"
+    );
+}
+
+#[test]
+fn wave_b68_last_turn_activity_attack_prohibition_arboria() {
+    let vocab = test_vocab();
+    let arboria = compile_card(
+        &vocab,
+        "Arboria",
+        "World Enchantment",
+        Some("{2}{G}{G}"),
+        None,
+        "Creatures can't attack a player unless that player cast a spell or put a nontoken permanent onto the battlefield during their last turn.",
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: arboria,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        8,
+        Step::PrecombatMain,
+    );
+
+    let arboria_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let forest_hand_id = object(&game, 3).id();
+
+    // Cast Arboria onto the battlefield on Alice's PrecombatMain
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: arboria_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    let advance_to_attackers_for = |mut g: GameState, target_active: SeatId| -> GameState {
+        for _ in 0..120 {
+            if g.execution().window().active_player() == target_active
+                && matches!(
+                    g.pending_decision().map(|d| d.frame()),
+                    Some(RuleFrame::Combat(
+                        spellwake_engine::combat::CombatDecision::Attackers(_)
+                    ))
+                )
+            {
+                return g;
+            }
+            if let Some(pending) = g.pending_decision() {
+                match pending.frame() {
+                    RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                        g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                    }
+                    RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                        g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+                    }
+                    _ => panic!("unexpected decision: {:?}", pending.frame()),
+                }
+            } else {
+                g = pass(&g);
+            }
+        }
+        panic!("did not reach DeclareAttackers for {target_active:?}");
+    };
+
+    // Case A: Advance through Bob's turn 2 (Bob does NOTHING) to Alice's turn 3.
+    // Because Bob neither cast a spell nor put a nontoken permanent onto the battlefield during their
+    // last turn, Grizzly Bears cannot attack Bob (either DeclareAttackers rejects it or is skipped
+    // because 0 legal attackers exist).
+    for _ in 0..120 {
+        if game.execution().window().active_player() == BOB
+            && game.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        game = pass(&game);
+    }
+    assert_eq!(game.execution().window().active_player(), BOB);
+
+    for _ in 0..120 {
+        if game.execution().window().active_player() == ALICE
+            && game.turn().expect("turn").position().step == Step::PostcombatMain
+        {
+            break;
+        }
+        if let Some(pending) = game.pending_decision() {
+            if matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            ) && game.execution().window().active_player() == ALICE
+            {
+                let res = wave_b68_try_advance(
+                    &game,
+                    pending.chooser(),
+                    GameCommand::Reply {
+                        decision: pending.id(),
+                        choice: DecisionReply::DeclareAttackers(vec![
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: bear_id,
+                                defender: BOB,
+                                defending_planeswalker: None,
+                            },
+                        ]),
+                    },
+                );
+                assert!(
+                    res.is_err(),
+                    "Arboria must reject attacking Bob when Bob did not act during their last turn"
+                );
+                game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+            } else {
+                match pending.frame() {
+                    RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                        game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+                    }
+                    RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                        game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+                    }
+                    _ => panic!("unexpected decision: {:?}", pending.frame()),
+                }
+            }
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(game.execution().window().active_player(), ALICE);
+    assert_eq!(
+        game.turn().expect("turn").position().step,
+        Step::PostcombatMain
+    );
+    for _ in 0..120 {
+        if game.execution().window().active_player() == BOB
+            && game.turn().expect("turn").position().step == Step::PrecombatMain
+            && game.pending_decision().is_none()
+        {
+            break;
+        }
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+                }
+                _ => panic!("unexpected decision: {:?}", pending.frame()),
+            }
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(game.execution().window().active_player(), BOB);
+    assert_eq!(
+        game.turn().expect("turn").position().step,
+        Step::PrecombatMain
+    );
+
+    // Case B: Bob plays a Forest (nontoken permanent) on their turn, then passes to Alice's next combat.
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::PlayLand {
+            land: forest_hand_id,
+        },
+    )
+    .into_state();
+    game = advance_to_attackers_for(game, ALICE);
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert!(
+        !matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ),
+        "Arboria must allow attacking Bob after Bob put a nontoken permanent onto the battlefield during their last turn"
+    );
+}
+
+#[test]
+fn wave_b68_triggered_sacrifice_exile_protection_master_multiplied() {
+    let vocab = test_vocab();
+    let master = compile_card(
+        &vocab,
+        "The Master, Multiplied",
+        "Legendary Creature \u{2014} Time Lord Rogue",
+        Some("{4}{B}{R}"),
+        Some(("4", "3")),
+        "Myriad\nThe \"legend rule\" doesn't apply to creature tokens you control.\nTriggered abilities you control can't cause you to sacrifice or exile creature tokens you control.",
+    );
+
+    let token_maker = compile_card(
+        &vocab,
+        "Raise the Alarm",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Create two 1/1 white Soldier creature tokens.",
+    );
+    let etb_exiler = compile_card(
+        &vocab,
+        "Test Trigger Exiler",
+        "Creature \u{2014} Spirit",
+        Some("{W}"),
+        Some(("1", "1")),
+        "When this creature enters, exile target creature.",
+    );
+    let etb_sacrificer = compile_card(
+        &vocab,
+        "Test Trigger Sacrificer",
+        "Creature \u{2014} Demon",
+        Some("{B}"),
+        Some(("2", "2")),
+        "When this creature enters, sacrifice a creature.",
+    );
+    let exile_spell = compile_card(
+        &vocab,
+        "Swords to Plowshares",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature. Its controller gains life equal to its power.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: master,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: token_maker,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_exiler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_exiler,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_sacrificer,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: exile_spell,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 5),
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+    );
+
+    let bear_id = object(&game, 2).id();
+    let token_maker_id = object(&game, 3).id();
+    let exiler1_id = object(&game, 4).id();
+    let exiler2_id = object(&game, 5).id();
+    let sac_id = object(&game, 6).id();
+    let swords_id = object(&game, 7).id();
+
+    // 1. Cast Raise the Alarm -> Alice gets two 1/1 Soldier creature tokens
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: token_maker_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::TimestampOrder(vec![
+                spellwake_engine::token::TokenBatchMember::new(0),
+                spellwake_engine::token::TokenBatchMember::new(1),
+            ]),
+        );
+    }
+
+    let token_ids: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .map(GameObject::id)
+        .collect();
+    assert_eq!(
+        token_ids.len(),
+        2,
+        "Must have two creature tokens on battlefield; stack={:?}, pending={:?}, bf={:?}",
+        game.execution().window().entries().len(),
+        game.pending_decision(),
+        game.execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|c| c.zone() == ObjectZone::Battlefield)
+            .map(|c| (c.id(), c.is_token()))
+            .collect::<Vec<_>>()
+    );
+    let token_a = token_ids[0];
+    let token_b = token_ids[1];
+
+    // 2. Cast Test Trigger Exiler #1 -> ETB triggered ability targets token_a -> MUST BE PREVENTED!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiler1_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = reply(
+        &game,
+        DecisionReply::TriggerTarget(TargetRef::Object(token_a)),
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution()
+            .window()
+            .cards()
+            .get(token_a)
+            .map(|c| c.zone()),
+        Some(ObjectZone::Battlefield),
+        "Triggered ability you control must NOT exile creature token you control while The Master, Multiplied is out"
+    );
+
+    // 3. Cast Test Trigger Exiler #2 -> ETB triggered ability targets Grizzly Bears (nontoken) -> MUST EXILE!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiler2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = reply(
+        &game,
+        DecisionReply::TriggerTarget(TargetRef::Object(bear_id)),
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Triggered ability you control MUST still exile nontoken creatures"
+    );
+
+    // 4. Cast Test Trigger Sacrificer -> ETB triggered ability asks Alice to sacrifice a creature:
+    //    creature tokens MUST NOT be in the sacrifice domain (only nontoken creatures are eligible)!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sac_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    let pending = game.pending_decision().expect("sacrifice selection");
+    let err = wave_b68_try_advance(
+        &game,
+        pending.chooser(),
+        GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![token_a])),
+        },
+    );
+    assert!(
+        err.is_err(),
+        "Triggered ability you control must NOT allow sacrificing creature token you control"
+    );
+    let sac_perm_id = object(&game, 6).id();
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![sac_perm_id])),
+    );
+    assert_eq!(
+        game.execution()
+            .window()
+            .cards()
+            .get(token_a)
+            .map(|c| c.zone()),
+        Some(ObjectZone::Battlefield)
+    );
+    assert_eq!(
+        game.execution()
+            .window()
+            .cards()
+            .get(token_b)
+            .map(|c| c.zone()),
+        Some(ObjectZone::Battlefield)
+    );
+
+    // 5. Cast Swords to Plowshares (a SPELL, not a triggered ability) targeting token_b -> MUST EXILE!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: swords_id,
+            target: Some(TargetRef::Object(token_b)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_ne!(
+        game.execution()
+            .window()
+            .cards()
+            .get(token_b)
+            .map(|c| c.zone()),
+        Some(ObjectZone::Battlefield),
+        "A spell you control (not a triggered ability) must still be able to exile creature tokens you control"
+    );
+}
+
+#[test]
+fn wave_b68_filtered_ability_source_targeting_thrun() {
+    let vocab = test_vocab();
+    let thrun = compile_card(
+        &vocab,
+        "Thrun, Breaker of Silence",
+        "Legendary Creature \u{2014} Troll Shaman",
+        Some("{3}{G}{G}"),
+        Some(("5", "5")),
+        "This spell can't be countered.\nTrample\nThrun can't be the target of nongreen spells your opponents control or abilities from nongreen sources your opponents control.\nAs long as it's your turn, Thrun has indestructible.",
+    );
+
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let giant_growth = compile_card(
+        &vocab,
+        "Giant Growth",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +3/+3 until end of turn.",
+    );
+    let red_pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "{T}: This creature deals 1 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: thrun,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: giant_growth,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: red_pinger,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (BOB, ManaType::Red, 2),
+            (BOB, ManaType::Green, 2),
+            (ALICE, ManaType::Red, 2),
+        ],
+    );
+
+    let thrun_id = object(&game, 1).id();
+    let bob_bolt_id = object(&game, 2).id();
+    let bob_growth_id = object(&game, 3).id();
+    let bob_pinger_id = object(&game, 4).id();
+    let alice_bolt_id = object(&game, 5).id();
+
+    // Pass priority from Alice (active) to Bob
+    game = pass(&game);
+
+    // 1. Bob (opponent) cannot target Thrun with a nongreen spell (Lightning Bolt)
+    let err_spell = wave_b68_try_advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_bolt_id,
+            target: Some(TargetRef::Object(thrun_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    );
+    assert!(
+        err_spell.is_err(),
+        "Opponent's nongreen spell (Lightning Bolt) must NOT be able to target Thrun"
+    );
+
+    // 2. Bob (opponent) cannot target Thrun with an ability from a nongreen source (Prodigal Pyromancer)
+    let pinger_act_id = first_activated_id(&game, 4);
+    let err_ability = wave_b68_try_advance(
+        &game,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: bob_pinger_id,
+            ability: pinger_act_id,
+            target: TargetRef::Object(thrun_id),
+            payment: None,
+        },
+    );
+    assert!(
+        err_ability.is_err(),
+        "Ability from opponent's nongreen source (Prodigal Pyromancer) must NOT be able to target Thrun"
+    );
+
+    // 3. Bob (opponent) CAN target Thrun with a GREEN spell (Giant Growth)
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_growth_id,
+            target: Some(TargetRef::Object(thrun_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let eval = game.execution().evaluated_characteristics().expect("eval");
+    let pt = eval
+        .objects
+        .get(&thrun_id)
+        .expect("thrun")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (8.into(), 8.into()),
+        "Opponent's green spell (Giant Growth) must resolve on Thrun"
+    );
+
+    // 4. Alice (Thrun's controller) CAN target Thrun with her own nongreen spell (Lightning Bolt)
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_bolt_id,
+            target: Some(TargetRef::Object(thrun_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Controller's own nongreen spell must be able to target and resolve on Thrun"
     );
 }

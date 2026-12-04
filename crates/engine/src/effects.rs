@@ -5389,6 +5389,9 @@ impl EffectWindow {
         next.characteristics.committed_crime_this_turn.clear();
         next.characteristics.entered_types_this_turn.clear();
         next.characteristics.permanents_entered_this_turn.clear();
+        next.characteristics
+            .nontoken_permanents_entered_this_turn
+            .clear();
         next.characteristics.cast_spell_types_this_turn.clear();
         next.characteristics
             .noncreature_spells_cast_this_turn

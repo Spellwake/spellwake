@@ -6103,7 +6103,7 @@ fn lower_apply_rule_mutation(
         }
         v2::RuleRestrictionKind::CantBeBlockedExceptByCount(3) => {
             vec![ResolvedPartSpec::BlockingRestriction(
-                BlockingRestriction::AtLeastThreeBlockers,
+                BlockingRestriction::AtLeastBlockers(3),
             )]
         }
         v2::RuleRestrictionKind::CantBeBlockedExceptByCount(_) => {

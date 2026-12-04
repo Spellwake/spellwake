@@ -787,7 +787,36 @@ impl EffectWindow {
                 ) {
                     continue;
                 }
-                if filter == &crate::program::ObjectFilter::any().opposing() {
+                if let Some(src_id) = source.object_id
+                    && let Some(src_view) = current.get(src_id)
+                {
+                    let excluded = BTreeSet::new();
+                    if src_view.controller == Some(src_ctrl) {
+                        if self.matches_object_filter(
+                            *filter,
+                            src_view,
+                            perm_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            current,
+                        ) {
+                            return true;
+                        }
+                    } else {
+                        let mut adjusted = src_view.clone();
+                        adjusted.controller = Some(src_ctrl);
+                        if self.matches_object_filter(
+                            *filter,
+                            &adjusted,
+                            perm_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            current,
+                        ) {
+                            return true;
+                        }
+                    }
+                } else if filter == &crate::program::ObjectFilter::any().opposing() {
                     if src_ctrl != perm_ctrl {
                         return true;
                     }

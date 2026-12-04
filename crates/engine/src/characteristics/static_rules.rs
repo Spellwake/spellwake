@@ -1171,7 +1171,15 @@ pub enum StaticRestriction {
         during_controller_turn_only: bool,
     },
     ProhibitLifeAndCreatureCosts(ProhibitedCostScope),
-    ProhibitOpponentsCausingSacrifice,
+    /// Spells/abilities matching `source_controller` (optionally only triggered abilities)
+    /// cannot cause the permanent's controller to sacrifice (and optionally exile) matching
+    /// permanents (CR 701.17 / 406 / 101.2; e.g. Sigarda, Tajuru Preserver, The Master, Multiplied).
+    ProhibitOpponentsCausingSacrifice {
+        source_controller: crate::program::PlayerRelation,
+        triggered_abilities_only: bool,
+        affected_objects: Option<Box<crate::program::ObjectFilter>>,
+        prohibit_exile: bool,
+    },
     OpponentsCannotGainLife,
     PlayersCannotGainLife,
     OthersEnterTapped(Box<PermanentSelector>),
@@ -1886,6 +1894,9 @@ pub enum CombatTargetRule {
     /// Matching creatures with negative power assign combat damage as though their power were
     /// positive (CR 510.1a, e.g. Loot, the Anomaly).
     AssignCombatDamageAsPositivePower,
+    /// Matching creatures cannot attack a player unless that player cast a spell or put a
+    /// nontoken permanent onto the battlefield during their last turn (CR 508.1c, e.g. Arboria).
+    CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].
@@ -2047,7 +2058,7 @@ impl StaticContinuousAbility {
             Self::Restriction { rule, .. } => !matches!(
                 rule,
                 StaticRestriction::ProhibitLifeAndCreatureCosts(_)
-                    | StaticRestriction::ProhibitOpponentsCausingSacrifice
+                    | StaticRestriction::ProhibitOpponentsCausingSacrifice { .. }
             ),
             Self::Modifier { rule, .. } => {
                 !matches!(rule, StaticModifierRule::AdditionalBlockWhileMonarch)
@@ -2141,7 +2152,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::PreventArtifactActivations
                         | StaticRestriction::PreventControlledTransform { .. }
                         | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
-                        | StaticRestriction::ProhibitOpponentsCausingSacrifice
+                        | StaticRestriction::ProhibitOpponentsCausingSacrifice { .. }
                         | StaticRestriction::OpponentsCannotGainLife
                         | StaticRestriction::PlayersCannotGainLife
                         | StaticRestriction::OthersEnterTapped(_)

@@ -478,7 +478,9 @@ impl EffectWindow {
                     continue;
                 }
                 if let Some(obj_ctrl) = pre_eval.get(id).and_then(|o| o.controller)
-                    && self.opposing_sacrifice_prohibited(&pre_eval, obj_ctrl, controller)?
+                    && self.effect_prohibits_sacrifice_or_exile(
+                        &pre_eval, obj_ctrl, id, controller, false,
+                    )?
                 {
                     continue;
                 }
@@ -825,8 +827,9 @@ impl EffectWindow {
                             continue;
                         }
                         if let Some(obj_ctrl) = evaluated.get(id).and_then(|o| o.controller)
-                            && self
-                                .opposing_sacrifice_prohibited(&evaluated, obj_ctrl, controller)?
+                            && self.effect_prohibits_sacrifice_or_exile(
+                                &evaluated, obj_ctrl, id, controller, false,
+                            )?
                         {
                             continue;
                         }
@@ -1145,26 +1148,27 @@ impl EffectWindow {
                 let to_move: Vec<(ObjectId, ObjectDestination)> = if skip_until_leaves {
                     Vec::new()
                 } else {
-                    selected
-                        .iter()
-                        .copied()
-                        .filter(|id| {
-                            if Some(*id) == resolving_spell_id {
-                                deferred_self = true;
-                                false
-                            } else if let Some(card) = self.window.cards().get(*id) {
-                                if card.zone() == ObjectZone::Exile {
-                                    already_exiled.push(*id);
-                                    false
-                                } else {
-                                    true
-                                }
+                    let pre_eval = self.evaluated_characteristics()?;
+                    let mut moves = Vec::with_capacity(selected.len());
+                    for id in selected.iter().copied() {
+                        if Some(id) == resolving_spell_id {
+                            deferred_self = true;
+                        } else if let Some(card) = self.window.cards().get(id) {
+                            if card.zone() == ObjectZone::Exile {
+                                already_exiled.push(id);
+                            } else if card.zone() == ObjectZone::Battlefield
+                                && let Some(obj_ctrl) = pre_eval.get(id).and_then(|o| o.controller)
+                                && self.effect_prohibits_sacrifice_or_exile(
+                                    &pre_eval, obj_ctrl, id, controller, true,
+                                )?
+                            {
+                                continue;
                             } else {
-                                false
+                                moves.push((id, ObjectDestination::Exile));
                             }
-                        })
-                        .map(|id| (id, ObjectDestination::Exile))
-                        .collect()
+                        }
+                    }
+                    moves
                 };
                 if deferred_self
                     && let Some(StackPayload::Instructions(payload)) =

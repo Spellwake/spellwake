@@ -245,11 +245,10 @@ impl EffectWindow {
             } else {
                 1
             };
-            if attacker
-                .blocking_restrictions
-                .contains(&BlockingRestriction::AtLeastThreeBlockers)
-            {
-                minimum = 3;
+            for restriction in &attacker.blocking_restrictions {
+                if let BlockingRestriction::AtLeastBlockers(n) = *restriction {
+                    minimum = minimum.max(n as usize);
+                }
             }
             if attacker
                 .blocking_restrictions

@@ -738,6 +738,82 @@ impl EffectWindow {
                 .contains(&effect_controller))
     }
 
+    /// Whether an active static rule prevents the currently resolving effect (controlled by
+    /// `effect_controller`) from causing `player` to sacrifice (or, when `is_exile`, exile)
+    /// `object_id` (CR 701.17 / 406 / 101.2; e.g. Sigarda, Tajuru Preserver, The Master, Multiplied).
+    pub(super) fn effect_prohibits_sacrifice_or_exile(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        object_id: ObjectId,
+        effect_controller: SeatId,
+        is_exile: bool,
+    ) -> Result<bool, EffectError> {
+        if !is_exile && self.opposing_sacrifice_prohibited(evaluated, player, effect_controller)? {
+            return Ok(true);
+        }
+        let is_triggered_ability = self
+            .window
+            .resolving()
+            .is_some_and(|e| matches!(e.kind(), StackKind::TriggeredAbility { .. }));
+        let is_opponent = self
+            .combat_rules
+            .opponents(self.window.participants(), player)?
+            .contains(&effect_controller);
+        let excluded = BTreeSet::new();
+        for rule_perm in evaluated.objects.values() {
+            if rule_perm.zone != ObjectZone::Battlefield || rule_perm.controller != Some(player) {
+                continue;
+            }
+            for rule in rule_perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule:
+                        crate::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice {
+                            source_controller,
+                            triggered_abilities_only,
+                            affected_objects,
+                            prohibit_exile,
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                if is_exile && !*prohibit_exile {
+                    continue;
+                }
+                if *triggered_abilities_only && !is_triggered_ability {
+                    continue;
+                }
+                let controller_matches = match source_controller {
+                    crate::program::PlayerRelation::Controller => effect_controller == player,
+                    crate::program::PlayerRelation::Opponent => is_opponent,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !controller_matches {
+                    continue;
+                }
+                let object_matches = match affected_objects.as_deref() {
+                    None => true,
+                    Some(filter) => evaluated.get(object_id).is_some_and(|obj| {
+                        self.matches_object_filter(
+                            *filter,
+                            obj,
+                            player,
+                            Some(rule_perm.object),
+                            &excluded,
+                            evaluated,
+                        )
+                    }),
+                };
+                if object_matches {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn opposing_discard_prohibited(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -759,18 +835,22 @@ impl EffectWindow {
         subjects: &[ObjectId],
     ) -> Result<(), EffectError> {
         let evaluated = self.evaluated_characteristics()?;
-        let protected = self.opposing_sacrifice_prohibited(&evaluated, player, controller)?;
-        let objects: Vec<_> = subjects
-            .iter()
-            .copied()
-            .filter(|_| !protected)
-            .filter(|id| {
-                !evaluated.sacrifice_prohibited(*id)
-                    && evaluated.get(*id).is_some_and(|o| {
-                        o.zone == ObjectZone::Battlefield && o.controller == Some(player)
-                    })
-            })
-            .collect();
+        let mut objects = Vec::with_capacity(subjects.len());
+        for &id in subjects {
+            if evaluated.sacrifice_prohibited(id)
+                || self.effect_prohibits_sacrifice_or_exile(
+                    &evaluated, player, id, controller, false,
+                )?
+            {
+                continue;
+            }
+            if evaluated
+                .get(id)
+                .is_some_and(|o| o.zone == ObjectZone::Battlefield && o.controller == Some(player))
+            {
+                objects.push(id);
+            }
+        }
         let Some(PendingWork::Resolution(cursor)) = self.pending_work.take() else {
             return Err(EffectError::WrongResolutionFrame);
         };
@@ -1243,16 +1323,23 @@ impl EffectWindow {
         let evaluated = self.evaluated_characteristics()?;
         let mut requirements = Vec::with_capacity(players.len());
         for player in players {
-            let protected = operation.is_sacrifice()
-                && self.opposing_sacrifice_prohibited(&evaluated, player, entry.controller())?;
-            let domain: Vec<_> = self
-                .window
-                .cards()
-                .iter()
-                .filter(|_| !protected)
-                .filter(|object| self.selection_eligible(&operation, player, object, &evaluated))
-                .map(GameObject::id)
-                .collect();
+            let mut domain = Vec::new();
+            for object in self.window.cards().iter() {
+                if operation.is_sacrifice()
+                    && self.effect_prohibits_sacrifice_or_exile(
+                        &evaluated,
+                        player,
+                        object.id(),
+                        entry.controller(),
+                        false,
+                    )?
+                {
+                    continue;
+                }
+                if self.selection_eligible(&operation, player, object, &evaluated) {
+                    domain.push(object.id());
+                }
+            }
             let bound = RulesInteger::from_usize(domain.len());
             let mut required = std::cmp::min(&amount, &bound)
                 .to_usize()
@@ -1392,12 +1479,21 @@ impl EffectWindow {
                         .collect(),
                     ZoneReason::PutLibraryCohortIntoGraveyard,
                 ),
-                SubjectDestination::Exile { .. } => (
-                    live.iter()
-                        .map(|id| (*id, ObjectDestination::Exile))
-                        .collect(),
-                    ZoneReason::ExiledByEffect,
-                ),
+                SubjectDestination::Exile { .. } => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut exile_moves = Vec::with_capacity(live.len());
+                    for id in &live {
+                        if let Some(obj_ctrl) = evaluated.get(*id).and_then(|o| o.controller)
+                            && self.effect_prohibits_sacrifice_or_exile(
+                                &evaluated, obj_ctrl, *id, actor, true,
+                            )?
+                        {
+                            continue;
+                        }
+                        exile_moves.push((*id, ObjectDestination::Exile));
+                    }
+                    (exile_moves, ZoneReason::ExiledByEffect)
+                }
                 SubjectDestination::Library(placement) => {
                     let dest = match placement {
                         LibraryPlacement::Top => ObjectDestination::LibraryTop,
@@ -2611,10 +2707,12 @@ impl EffectWindow {
             if !unique.insert(selected.object)
                 || !players.contains(&selected.player)
                 || (operation.is_sacrifice()
-                    && self.opposing_sacrifice_prohibited(
+                    && self.effect_prohibits_sacrifice_or_exile(
                         &evaluated,
                         selected.player,
+                        selected.object,
                         entry.controller(),
+                        false,
                     )?)
                 || !self.selection_eligible(operation, selected.player, object, &evaluated)
             {

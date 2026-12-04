@@ -2314,6 +2314,7 @@ enum BlockingRestrictionWire {
     OnlyBlockedBySubtype { kind: Value },
     CannotBeBlockedByToughnessAtLeast { minimum: u16 },
     AtLeastThreeBlockers {},
+    AtLeastBlockers { count: u32 },
     AllDefendingCreaturesMustBlock {},
     MustBeBlocked {},
     CannotAttackOrBlock {},
@@ -2348,7 +2349,8 @@ impl BlockingRestrictionWire {
             Self::OnlyBlockedBySubtype { kind } => {
                 BlockingRestriction::OnlyBlockedBySubtype(creature_types::id(kind, vocabulary)?)
             }
-            Self::AtLeastThreeBlockers {} => BlockingRestriction::AtLeastThreeBlockers,
+            Self::AtLeastThreeBlockers {} => BlockingRestriction::AtLeastBlockers(3),
+            Self::AtLeastBlockers { count } => BlockingRestriction::AtLeastBlockers(count),
             Self::AllDefendingCreaturesMustBlock {} => {
                 BlockingRestriction::AllDefendingCreaturesMustBlock
             }
@@ -2403,7 +2405,10 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::OnlyBlockedBySubtype(kind) => {
             json!({"tag":"OnlyBlockedBySubtype","kind":projection::creature_type_id(*kind)})
         }
-        BlockingRestriction::AtLeastThreeBlockers => json!({"tag":"AtLeastThreeBlockers"}),
+        BlockingRestriction::AtLeastBlockers(3) => json!({"tag":"AtLeastThreeBlockers"}),
+        BlockingRestriction::AtLeastBlockers(count) => {
+            json!({"tag":"AtLeastBlockers","count":count})
+        }
         BlockingRestriction::MustBeBlocked => json!({"tag":"MustBeBlocked"}),
         BlockingRestriction::AllDefendingCreaturesMustBlock => {
             json!({"tag":"AllDefendingCreaturesMustBlock"})
@@ -3812,7 +3817,12 @@ impl StaticAbility {
             Self::ProhibitOpponentsCausingSacrifice { id } => {
                 StaticContinuousAbility::Restriction {
                     id: StaticAbilityId(id),
-                    rule: StaticRestriction::ProhibitOpponentsCausingSacrifice,
+                    rule: StaticRestriction::ProhibitOpponentsCausingSacrifice {
+                        source_controller: PlayerRelation::Opponent,
+                        triggered_abilities_only: false,
+                        affected_objects: None,
+                        prohibit_exile: false,
+                    },
                 }
             }
             Self::ProhibitLifeAndCreatureCosts { id } => StaticContinuousAbility::Restriction {
@@ -9992,7 +10002,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ProhibitLifeAndCreatureCosts(scope) => {
                     json!({"tag":"ProhibitLifeAndCreatureCosts","id":id.0,"scope":format!("{scope:?}")})
                 }
-                StaticRestriction::ProhibitOpponentsCausingSacrifice => {
+                StaticRestriction::ProhibitOpponentsCausingSacrifice { .. } => {
                     json!({"tag":"ProhibitOpponentsCausingSacrifice","id":id.0})
                 }
                 StaticRestriction::OpponentsCannotGainLife => {

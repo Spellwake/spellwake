@@ -219,7 +219,7 @@ fn parse(
         return Some((
             own(),
             vec![StaticPart::BlockingRestriction(
-                BlockingRestriction::AtLeastThreeBlockers,
+                BlockingRestriction::AtLeastBlockers(3),
             )],
         ));
     }
