@@ -117171,3 +117171,316 @@ fn wave_a54_dack_fayden_helping_hand_reveal_goad_and_distinct_opponents() {
     assert_eq!(object(&g, 4).zone(), ObjectZone::Library(ALICE));
     assert_eq!(object(&g, 6).zone(), ObjectZone::Library(ALICE));
 }
+
+#[test]
+fn wave_b66_duplicant_imprint_copies_last_exiled_creature_stats_and_types() {
+    let vocab = test_vocab();
+    let duplicant = compile_card(
+        &vocab,
+        "Duplicant",
+        "Artifact Creature — Shapeshifter",
+        Some("{6}"),
+        Some(("2", "4")),
+        "Imprint — When this creature enters, you may exile target nontoken creature.\nAs long as a card exiled with this creature is a creature card, this creature has the power, toughness, and creature types of the last creature card exiled with it. It's still a Shapeshifter.",
+    );
+
+    let dragon = compile_card(
+        &vocab,
+        "Shivan Dragon",
+        "Creature — Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: duplicant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: dragon,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6)],
+    );
+
+    let dup_hand_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: dup_hand_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Duplicant spell -> enters battlefield, ETB trigger asks for target
+    game = pass(&game);
+    game = pass(&game);
+
+    // Before ETB resolves, Duplicant is 2/4 Shapeshifter
+    let dup_bf_id = object(&game, 1).id();
+    let eval_before = game.execution().evaluated_characteristics().expect("eval");
+    let dup_before = eval_before.objects.get(&dup_bf_id).expect("duplicant view");
+    let pt_before = dup_before.power_toughness.as_ref().expect("pt");
+    assert_eq!(
+        (
+            pt_before.derived.power.clone(),
+            pt_before.derived.toughness.clone()
+        ),
+        (2.into(), 4.into())
+    );
+    let shapeshifter_id = vocab.resolve_label("Shapeshifter").expect("Shapeshifter");
+    let dragon_id = vocab.resolve_label("Dragon").expect("Dragon");
+    assert!(
+        dup_before
+            .current_creature_subtypes
+            .contains(&shapeshifter_id)
+    );
+    assert!(!dup_before.current_creature_subtypes.contains(&dragon_id));
+
+    // Choose Bob's Shivan Dragon as target of Duplicant's ETB trigger
+    let dragon_obj_id = object(&game, 2).id();
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::TriggerTarget(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::TriggerTarget(TargetRef::Object(dragon_obj_id)),
+                );
+            }
+            other => panic!("unexpected pending frame on Duplicant ETB: {other:?}"),
+        }
+    }
+    // Resolve Duplicant's ETB trigger -> Optional exile -> Take!
+    game = pass(&game);
+    game = pass(&game);
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            other => panic!("expected OptionalEffect for Duplicant exile, got {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Shivan Dragon must be exiled by Duplicant"
+    );
+
+    // Duplicant is now 5/5 Artifact Creature — Dragon Shapeshifter!
+    let eval_after = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval after");
+    let dup_after = eval_after
+        .objects
+        .get(&dup_bf_id)
+        .expect("duplicant view after");
+    let pt_after = dup_after.power_toughness.as_ref().expect("pt after");
+    assert_eq!(
+        (
+            pt_after.derived.power.clone(),
+            pt_after.derived.toughness.clone()
+        ),
+        (5.into(), 5.into()),
+        "Duplicant must adopt Shivan Dragon's 5/5 power and toughness"
+    );
+    assert!(
+        dup_after.current_creature_subtypes.contains(&dragon_id),
+        "Duplicant must adopt Dragon creature type"
+    );
+    assert!(
+        dup_after
+            .current_creature_subtypes
+            .contains(&shapeshifter_id),
+        "Duplicant must still be a Shapeshifter"
+    );
+    assert!(
+        dup_after
+            .current_types
+            .contains(&spellwake_engine::program::CardType::Artifact)
+            && dup_after
+                .current_types
+                .contains(&spellwake_engine::program::CardType::Creature),
+        "Duplicant must remain an Artifact Creature"
+    );
+}
+
+#[test]
+fn wave_b66_volraths_shapeshifter_graveyard_top_full_text_copy() {
+    use spellwake_engine::characteristics::KeywordAbility;
+
+    let vocab = test_vocab();
+    let shapeshifter = compile_card(
+        &vocab,
+        "Volrath's Shapeshifter",
+        "Creature — Phyrexian Shapeshifter",
+        Some("{1}{U}{U}"),
+        Some(("0", "1")),
+        "As long as the top card of your graveyard is a creature card, this creature has the full text of that card and has the text \"{2}: Discard a card.\" (This creature has that card's name, mana cost, color, types, abilities, power, and toughness.)\n{2}: Discard a card.",
+    );
+
+    let dragon = compile_card(
+        &vocab,
+        "Shivan Dragon",
+        "Creature — Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: shapeshifter,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dragon,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+    );
+
+    let ss_id = object(&game, 1).id();
+    let dragon_type = vocab.resolve_label("Dragon").expect("Dragon");
+
+    // 1. Empty graveyard: Volrath's Shapeshifter is 0/1, Blue, no Flying
+    let eval0 = game.execution().evaluated_characteristics().expect("eval0");
+    let view0 = eval0.objects.get(&ss_id).expect("ss view0");
+    let pt0 = view0.power_toughness.as_ref().expect("pt0");
+    assert_eq!(
+        (pt0.derived.power.clone(), pt0.derived.toughness.clone()),
+        (0.into(), 1.into())
+    );
+    assert!(!view0.keywords.contains(&KeywordAbility::Flying));
+
+    // 2. Activate "{2}: Discard a card." and discard Shivan Dragon
+    let act_id = first_activated_id(&game, 1);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: ss_id,
+            ability: act_id,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    let dragon_hand_id = object(&game, 2).id();
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![dragon_hand_id])),
+    );
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Top of Alice's graveyard is now Shivan Dragon -> Volrath's Shapeshifter has its full text!
+    let eval1 = game.execution().evaluated_characteristics().expect("eval1");
+    let view1 = eval1.objects.get(&ss_id).expect("ss view1");
+    let pt1 = view1.power_toughness.as_ref().expect("pt1");
+    assert_eq!(
+        (pt1.derived.power.clone(), pt1.derived.toughness.clone()),
+        (5.into(), 5.into()),
+        "Volrath's Shapeshifter must copy Shivan Dragon's 5/5 stats"
+    );
+    assert!(
+        view1.keywords.contains(&KeywordAbility::Flying),
+        "Volrath's Shapeshifter must copy Shivan Dragon's Flying"
+    );
+    assert!(
+        view1.current_creature_subtypes.contains(&dragon_type),
+        "Volrath's Shapeshifter must copy Shivan Dragon's Dragon subtype"
+    );
+    assert!(
+        view1
+            .current_colors
+            .contains(&spellwake_engine::characteristics::Color::Red),
+        "Volrath's Shapeshifter must copy Shivan Dragon's Red color"
+    );
+    assert!(
+        !view1.abilities.activated.is_empty(),
+        "Volrath's Shapeshifter must retain its '{{2}}: Discard a card.' ability in its text"
+    );
+
+    // 3. Activate the retained "{2}: Discard a card." ability and discard Lightning Bolt (noncreature)
+    let granted_act_id = view1
+        .printed_text
+        .activated
+        .last()
+        .expect("retained discard ability")
+        .id;
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: ss_id,
+            ability: granted_act_id,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    if game.pending_decision().is_some() {
+        let bolt_hand_id = object(&game, 3).id();
+        game = reply(
+            &game,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bolt_hand_id])),
+        );
+    }
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Top of Alice's graveyard is now Lightning Bolt (not a creature) -> reverts to 0/1!
+    let eval2 = game.execution().evaluated_characteristics().expect("eval2");
+    let view2 = eval2.objects.get(&ss_id).expect("ss view2");
+    let pt2 = view2.power_toughness.as_ref().expect("pt2");
+    assert_eq!(
+        (pt2.derived.power.clone(), pt2.derived.toughness.clone()),
+        (0.into(), 1.into()),
+        "Volrath's Shapeshifter must revert to 0/1 when top of graveyard is a noncreature card"
+    );
+    assert!(
+        !view2.keywords.contains(&KeywordAbility::Flying),
+        "Volrath's Shapeshifter must lose Flying when top of graveyard is a noncreature card"
+    );
+}

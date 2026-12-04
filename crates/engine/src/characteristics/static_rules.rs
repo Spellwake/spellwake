@@ -1788,6 +1788,36 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         body: Box<crate::program::ExecutableBody>,
     },
+    /// Dynamic characteristic copy from a referenced card (Layer 1 full text or Layer 4 + 7b
+    /// creature types and base P/T; e.g. Volrath's Shapeshifter, Duplicant).
+    DynamicCardCopy {
+        id: StaticAbilityId,
+        source: DynamicCardCopySource,
+        mode: DynamicCardCopyMode,
+    },
+}
+
+/// Referenced donor card for [`StaticContinuousAbility::DynamicCardCopy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynamicCardCopySource {
+    /// The last creature card currently exiled with this permanent (CR 607.2a; e.g. Duplicant).
+    LastExiledWithSourceCreature,
+    /// The top card of this permanent's controller's graveyard, if it is a creature card
+    /// (e.g. Volrath's Shapeshifter).
+    TopOfControllerGraveyardCreature,
+}
+
+/// Which characteristics [`StaticContinuousAbility::DynamicCardCopy`] copies from the donor card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DynamicCardCopyMode {
+    /// Layer 4 + Layer 7b: adopts donor's printed power, toughness, and creature types,
+    /// while retaining `keep_subtypes` (e.g. Duplicant: Shapeshifter).
+    StatsAndCreatureTypes { keep_subtypes: Vec<CreatureTypeId> },
+    /// Layer 1: adopts donor's full text (name, mana cost, color, types, subtypes, abilities,
+    /// and base P/T), plus any `extra_activated` abilities (e.g. Volrath's Shapeshifter).
+    FullText {
+        extra_activated: Vec<crate::activated::ActivatedAbility>,
+    },
 }
 
 /// Which action spells and abilities opponents control cannot cause.
@@ -1860,6 +1890,7 @@ impl StaticContinuousAbility {
             | Self::DeckMaxCopies { id, .. }
             | Self::AlternativePowerCost { id, .. }
             | Self::PayLifeAsManaAbility { id, .. }
+            | Self::DynamicCardCopy { id, .. }
             | Self::AsYouCascade { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
@@ -1899,6 +1930,7 @@ impl StaticContinuousAbility {
             | Self::DeckMaxCopies { id, .. }
             | Self::AlternativePowerCost { id, .. }
             | Self::PayLifeAsManaAbility { id, .. }
+            | Self::DynamicCardCopy { id, .. }
             | Self::AsYouCascade { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
@@ -1936,6 +1968,7 @@ impl StaticContinuousAbility {
             | Self::CountersRemainOnZoneChange { .. }
             | Self::CastTargetRestriction { .. } => false,
             Self::Battlefield { .. }
+            | Self::DynamicCardCopy { .. }
             | Self::UntapRule { .. }
             | Self::DamageRule { .. }
             | Self::EventReplacement { .. }
@@ -2054,6 +2087,7 @@ impl StaticContinuousAbility {
                 | Self::DeckMaxCopies { .. }
                 | Self::AlternativePowerCost { .. }
                 | Self::PayLifeAsManaAbility { .. }
+                | Self::DynamicCardCopy { .. }
                 | Self::AsYouCascade { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
@@ -2935,6 +2969,13 @@ impl StaticContinuousAbility {
             Self::PayLifeAsManaAbility { life, add, .. } => {
                 if *life == 0 || (add.required.is_empty() && !add.generic.is_positive()) {
                     return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                return Ok(());
+            }
+            Self::DynamicCardCopy { mode, .. } => {
+                if let DynamicCardCopyMode::StatsAndCreatureTypes { keep_subtypes } = mode {
+                    let set: BTreeSet<CreatureTypeId> = keep_subtypes.iter().copied().collect();
+                    validate_subtypes(&set, vocabulary)?;
                 }
                 return Ok(());
             }

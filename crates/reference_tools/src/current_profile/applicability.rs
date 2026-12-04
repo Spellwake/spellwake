@@ -261,6 +261,7 @@ native!(StaticContinuousAbility, self, {
         | Self::DeckMaxCopies { .. }
         | Self::AlternativePowerCost { .. }
         | Self::PayLifeAsManaAbility { .. }
+        | Self::DynamicCardCopy { .. }
         | Self::AsYouCascade { .. }
         | Self::GraveyardCountAsNamed { .. }
         | Self::FlexibleCombatDamage { .. } => false,

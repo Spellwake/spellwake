@@ -60,6 +60,13 @@ impl Instance<'_> {
                 StaticContinuousAbility::Battlefield { parts, .. } => {
                     parts.0.iter().any(|part| part.bucket() == bucket)
                 }
+                StaticContinuousAbility::DynamicCardCopy {
+                    mode: crate::characteristics::DynamicCardCopyMode::StatsAndCreatureTypes { .. },
+                    ..
+                } => matches!(
+                    bucket,
+                    CharacteristicBucket::Type | CharacteristicBucket::SetPT
+                ),
                 _ => false,
             },
         }
@@ -121,12 +128,45 @@ pub(crate) fn evaluate(
     let mut used_timestamps = BTreeSet::new();
     let mut instances = BTreeMap::new();
     for physical in world.cards.iter() {
-        let (program, copy_timestamp) = world
+        let (mut program, copy_timestamp) = world
             .state
             .copiable_definition_in_world(physical, world.cards, world.programs)
             .ok_or(CharacteristicInvariantError::MissingDefinition(
                 physical.id(),
             ))?;
+        let mut full_text_extra_activated: Option<(
+            super::StaticAbilityId,
+            Vec<crate::activated::ActivatedAbility>,
+        )> = None;
+        if physical.zone() == ObjectZone::Battlefield && physical.face_down().is_none() {
+            for ability in program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+            {
+                if let StaticContinuousAbility::DynamicCardCopy {
+                    id,
+                    source:
+                        crate::characteristics::DynamicCardCopySource::TopOfControllerGraveyardCreature,
+                    mode: crate::characteristics::DynamicCardCopyMode::FullText { extra_activated },
+                } = ability
+                {
+                    let controller = physical
+                        .default_controller()
+                        .or(physical.controller())
+                        .unwrap_or(physical.owner());
+                    if let Some(top_id) = world.cards.graveyard(controller).first().copied()
+                        && let Some(top_card) = world.cards.get(top_id)
+                        && let Some(donor_program) = top_card.base_program(world.programs)
+                        && donor_program.card_types.contains(&CardType::Creature)
+                    {
+                        program = donor_program;
+                        full_text_extra_activated = Some((*id, extra_activated.clone()));
+                    }
+                    break;
+                }
+            }
+        }
         let mut defined = defined(program);
         if physical.transformed()
             && physical.face_down().is_none()
@@ -373,6 +413,15 @@ pub(crate) fn evaluate(
             shroud_ignored_by: BTreeSet::new(),
             power_toughness,
         };
+        if let Some((_static_id, extra_activated)) = full_text_extra_activated {
+            for mut act in extra_activated {
+                while object.abilities.activated.contains(&act.id) {
+                    act.id = crate::activated::ActivatedAbilityId(act.id.0.wrapping_add(1));
+                }
+                object.abilities.activated.push(act.id);
+                object.printed_text.activated.push(act);
+            }
+        }
         if matches!(
             paid,
             Some(crate::program::EndStepCast::Dash | crate::program::EndStepCast::Blitz)
@@ -414,13 +463,22 @@ pub(crate) fn evaluate(
                 .iter()
                 .chain(&program.additional_battlefield_abilities)
             {
-                let StaticContinuousAbility::Battlefield { parts, .. } = ability else {
-                    continue;
-                };
-                if validate_buckets(parts.0.iter().map(StaticPart::bucket)).is_err() {
-                    return Err(CharacteristicInvariantError::InvalidStaticParts(
-                        physical.id(),
-                    ));
+                match ability {
+                    StaticContinuousAbility::Battlefield { parts, .. } => {
+                        if validate_buckets(parts.0.iter().map(StaticPart::bucket)).is_err() {
+                            return Err(CharacteristicInvariantError::InvalidStaticParts(
+                                physical.id(),
+                            ));
+                        }
+                    }
+                    StaticContinuousAbility::DynamicCardCopy {
+                        mode:
+                            crate::characteristics::DynamicCardCopyMode::StatsAndCreatureTypes {
+                                ..
+                            },
+                        ..
+                    } => {}
+                    _ => continue,
                 }
                 let key = EffectInstanceKey::Static {
                     source: physical.id(),
@@ -4032,6 +4090,74 @@ fn generate(
                 .chain(&text.additional_battlefield_abilities)
                 .find(|current| current.id() == ability.id())
                 .ok_or(CharacteristicInvariantError::InvalidStaticParts(source))?;
+            if let StaticContinuousAbility::DynamicCardCopy {
+                source: crate::characteristics::DynamicCardCopySource::LastExiledWithSourceCreature,
+                mode:
+                    crate::characteristics::DynamicCardCopyMode::StatsAndCreatureTypes { keep_subtypes },
+                ..
+            } = ability
+            {
+                let donor = world
+                    .state
+                    .imprinted_cards
+                    .get(&source)
+                    .into_iter()
+                    .flatten()
+                    .chain(world.state.linked_exiles.get(&source).into_iter().flatten())
+                    .filter_map(|id| objects.get(id))
+                    .rfind(|card| card.zone == ObjectZone::Exile && card.is_creature());
+                let Some(donor) = donor else {
+                    return Ok(GeneratedComponent {
+                        key: instance.key,
+                        bucket,
+                        present: false,
+                        affected: BTreeSet::new(),
+                        generated: BTreeMap::new(),
+                    });
+                };
+                let part = match bucket {
+                    CharacteristicBucket::Type => {
+                        let mut subtypes = donor.current_creature_subtypes.clone();
+                        for &kept in keep_subtypes {
+                            subtypes.insert(kept);
+                        }
+                        ResolvedPart::Type(TypeChange {
+                            land_subtypes: SubtypeOperation::Keep,
+                            supertypes: TypeOperation::Keep,
+                            types: TypeOperation::Keep,
+                            subtypes: SubtypeOperation::Set(subtypes),
+                        })
+                    }
+                    CharacteristicBucket::SetPT => {
+                        let pt = donor
+                            .defined
+                            .printed_pt
+                            .as_ref()
+                            .map(PrintedPowerToughness::baseline)
+                            .unwrap_or_else(PowerToughness::zero);
+                        ResolvedPart::SetPT(pt)
+                    }
+                    _ => {
+                        return Ok(GeneratedComponent {
+                            key: instance.key,
+                            bucket,
+                            present: false,
+                            affected: BTreeSet::new(),
+                            generated: BTreeMap::new(),
+                        });
+                    }
+                };
+                let affected = BTreeSet::from([source]);
+                let mut generated = BTreeMap::new();
+                generated.insert(source, part);
+                return Ok(GeneratedComponent {
+                    key: instance.key,
+                    bucket,
+                    present: true,
+                    affected,
+                    generated,
+                });
+            }
             let StaticContinuousAbility::Battlefield {
                 selector, parts, ..
             } = ability
