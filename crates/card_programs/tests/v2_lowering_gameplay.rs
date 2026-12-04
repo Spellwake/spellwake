@@ -127889,3 +127889,710 @@ fn wave_b75_optional_variable_mana_entry_counters_chorus_of_the_conclave() {
         "Opponent who does not control Chorus of the Conclave must not be allowed to pay optional_variable_mana"
     );
 }
+
+// ============================================================================
+// Lane B - Wave B76: Multi-sentence static anaphora, DefendingPlayer cast
+// restriction, self-source static combat damage prevention, and Chosen-X flash
+// ============================================================================
+
+#[test]
+fn wave_b76_radiant_destiny_anaphora_vigilance_and_ascend() {
+    let vocab = test_vocab();
+    let soldier_type = vocab.resolve_label("Soldier").expect("Soldier");
+    let radiant = compile_card(
+        &vocab,
+        "Radiant Destiny",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "Ascend (If you control ten or more permanents, you get the city's blessing for the rest of the game.)\nAs this enchantment enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1. As long as you have the city's blessing, they also have vigilance.",
+    );
+    let soldier = compile_card(
+        &vocab,
+        "Honor Guard",
+        "Creature — Soldier",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: radiant,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: soldier.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: bear,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: soldier,
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: plains.clone(),
+        },
+    ];
+    // Give Alice 6 Plains on battlefield (8 permanents before Radiant Destiny, 9 after, 10 after playing land).
+    for id in 10..16 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: plains.clone(),
+        });
+    }
+
+    let mut g = start_game(
+        vocab,
+        seeds,
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    // Cast Radiant Destiny and choose Soldier on entry.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CreatureType(
+            soldier_type,
+        )),
+    );
+
+    // With 9 permanents (no city's blessing): Alice's Soldier gets +1/+1 (3/3) without vigilance.
+    let alice_soldier = g
+        .execution()
+        .current_characteristics(object(&g, 2).id())
+        .expect("eval")
+        .expect("alice soldier");
+    assert_eq!(
+        alice_soldier
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        3.into()
+    );
+    assert_eq!(
+        alice_soldier
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .toughness,
+        3.into()
+    );
+    assert!(
+        !alice_soldier.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Without city's blessing, Soldier should not yet have vigilance"
+    );
+
+    // Alice's Bear and Bob's Soldier are unaffected.
+    let alice_bear = g
+        .execution()
+        .current_characteristics(object(&g, 3).id())
+        .expect("eval")
+        .expect("alice bear");
+    assert_eq!(
+        alice_bear
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        2.into()
+    );
+    assert!(!alice_bear.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance));
+    let bob_soldier = g
+        .execution()
+        .current_characteristics(object(&g, 4).id())
+        .expect("eval")
+        .expect("bob soldier");
+    assert_eq!(
+        bob_soldier
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        2.into()
+    );
+    assert!(!bob_soldier.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance));
+
+    // Play 10th permanent -> Ascend gives Alice the city's blessing -> Alice's Soldier gains vigilance!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&g, 5).id(),
+        },
+    )
+    .into_state();
+    let alice_soldier_blessed = g
+        .execution()
+        .current_characteristics(object(&g, 2).id())
+        .expect("eval")
+        .expect("alice soldier blessed");
+    assert_eq!(
+        alice_soldier_blessed
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        3.into()
+    );
+    assert!(
+        alice_soldier_blessed
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "With city's blessing, Alice's chosen-type creature must have vigilance"
+    );
+    let alice_bear_blessed = g
+        .execution()
+        .current_characteristics(object(&g, 3).id())
+        .expect("eval")
+        .expect("alice bear blessed");
+    assert!(
+        !alice_bear_blessed
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Non-chosen creature type must not gain vigilance"
+    );
+    let bob_soldier_blessed = g
+        .execution()
+        .current_characteristics(object(&g, 4).id())
+        .expect("eval")
+        .expect("bob soldier blessed");
+    assert!(
+        !bob_soldier_blessed
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Opponent's chosen-type creature must not gain vigilance"
+    );
+}
+
+#[test]
+fn wave_b76_wardscale_dragon_defending_player_cant_cast_spells() {
+    let vocab = test_vocab();
+    let dragon = compile_card(
+        &vocab,
+        "Wardscale Dragon",
+        "Creature — Dragon",
+        Some("{4}{W}{W}"),
+        Some(("4", "4")),
+        "Flying\nAs long as this creature is attacking, defending player can't cast spells.",
+    );
+    let gain_life_instant = compile_card(
+        &vocab,
+        "Healing Salve Lite",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 1 life.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let plains_mana_ab = plains.mana[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dragon,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: gain_life_instant.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: gain_life_instant.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_life_instant,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains,
+            },
+        ],
+        &[(BOB, ManaType::White, 1)],
+    );
+
+    // 1. Before Wardscale Dragon is attacking, Bob CAN cast an instant.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 21.into());
+
+    // 2. Advance to Alice's next turn (no summoning sickness) and attack Bob with Wardscale Dragon.
+    g = wave_a21_advance_to_step(g, BOB, Step::End);
+    g = wave_a21_advance_to_step(g, ALICE, Step::BeginningCombat);
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: object(&g, 1).id(),
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Give Bob priority while Wardscale Dragon is attacking Bob, tap Bob's Plains, and assert Bob can't cast.
+    let mut g_bob = pass(&g);
+    let bob_plains = object(&g_bob, 6).id();
+    let bob_mana_ab = plains_mana_ab;
+    g_bob = advance(
+        &g_bob,
+        BOB,
+        GameCommand::ActivateMana {
+            source: bob_plains,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(bob_mana_ab),
+        },
+    )
+    .into_state();
+    assert!(
+        g_bob
+            .advance(GameInput {
+                basis: g_bob.basis().clone(),
+                actor: BOB,
+                command: GameCommand::CastWithResources {
+                    spell: object(&g_bob, 3).id(),
+                    target: None,
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::White, 1)]),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Defending player must not be able to cast spells while Wardscale Dragon is attacking them"
+    );
+
+    // 3. Alice (not the defending player) CAN still cast an instant while Wardscale Dragon is attacking.
+    let alice_plains = object(&g, 5).id();
+    let alice_mana_ab = plains_mana_ab;
+    let g_alice = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_plains,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(alice_mana_ab),
+        },
+    )
+    .into_state();
+    let g_alice = advance(
+        &g_alice,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_alice, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_alice = resolve_top(&g_alice);
+    assert_eq!(life(&g_alice, ALICE), 21.into());
+}
+
+#[test]
+fn wave_b76_woolly_razorback_ice_counters_prevent_combat_damage_and_defender() {
+    let vocab = test_vocab();
+    let razorback = compile_card(
+        &vocab,
+        "Woolly Razorback",
+        "Creature — Boar Beast",
+        Some("{2}{W}"),
+        Some(("7", "7")),
+        "This creature enters with three ice counters on it.\nAs long as this creature has an ice counter on it, prevent all combat damage it would deal and it has defender.\nWhenever this creature blocks, remove an ice counter from it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let thaw = compile_card(
+        &vocab,
+        "Thaw",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Remove two ice counters from target creature.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let plains_mana_ab = plains.mana[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: razorback,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: thaw,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    // 1. Alice casts Woolly Razorback -> enters with 3 ice counters and has Defender.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let rz_id = object(&g, 1).id();
+    let rz_chars = g
+        .execution()
+        .current_characteristics(rz_id)
+        .expect("eval")
+        .expect("razorback");
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(rz_id, spellwake_engine::effects::CounterKind::Ice),
+        3.into(),
+        "Woolly Razorback should enter with 3 ice counters"
+    );
+    assert!(
+        rz_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Defender),
+        "With ice counters, Woolly Razorback must have defender"
+    );
+
+    // 2. On Bob's turn, Bob attacks with 2/2 Bear; Alice blocks with Woolly Razorback.
+    //    Trigger removes 1 ice counter (3 -> 2), and Woolly Razorback's 7 combat damage is PREVENTED so Bear survives!
+    g = wave_a21_advance_to_step(g, BOB, Step::BeginningCombat);
+    g = pass(&g);
+    g = pass(&g);
+    let bear_id = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: rz_id,
+            attacker: bear_id,
+        }]),
+    );
+    // Resolve the "Whenever this creature blocks, remove an ice counter from it" trigger.
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(rz_id, spellwake_engine::effects::CounterKind::Ice),
+        2.into(),
+        "Blocking should remove 1 ice counter (3 -> 2)"
+    );
+    // Advance through combat damage to Bob's postcombat main.
+    g = wave_a21_advance_to_step(g, BOB, Step::PostcombatMain);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Woolly Razorback's 7 combat damage must be prevented while it still has ice counters"
+    );
+
+    // 3. On Alice's next turn, tap Plains and cast Thaw to remove the remaining 2 ice counters -> loses Defender, attacks for 7 unblocked!
+    g = wave_a21_advance_to_step(g, ALICE, Step::PrecombatMain);
+    let alice_plains = object(&g, 4).id();
+    let mana_ab = plains_mana_ab;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_plains,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ab),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(rz_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let rz_thawed = g
+        .execution()
+        .current_characteristics(rz_id)
+        .expect("eval")
+        .expect("razorback thawed");
+    assert!(
+        !rz_thawed.has_keyword(spellwake_engine::characteristics::KeywordAbility::Defender),
+        "With 0 ice counters, Woolly Razorback must lose defender"
+    );
+    g = wave_a21_advance_to_step(g, ALICE, Step::BeginningCombat);
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: rz_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    g = wave_a21_advance_to_step(g, ALICE, Step::PostcombatMain);
+    assert_eq!(
+        life(&g, BOB),
+        13.into(),
+        "With 0 ice counters, Woolly Razorback must deal full 7 combat damage"
+    );
+}
+
+#[test]
+fn wave_b76_silver_scrutiny_chosen_x_conditional_flash() {
+    let vocab = test_vocab();
+    let scrutiny = compile_card(
+        &vocab,
+        "Silver Scrutiny",
+        "Sorcery",
+        Some("{X}{U}{U}"),
+        None,
+        "You may cast this spell as though it had flash if X is 3 or less.\nDraw X cards.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let island_mana_ab = island.mana[0].id;
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: scrutiny,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: island.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: island.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: island.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: island.clone(),
+        },
+    ];
+    for id in 10..16 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: island.clone(),
+        });
+    }
+
+    let mut g = start_game(vocab, seeds, &[]);
+
+    // Advance to Bob's PrecombatMain and pass priority to Alice (instant timing only!).
+    g = wave_a21_advance_to_step(g, BOB, Step::PrecombatMain);
+    g = pass(&g);
+
+    // Tap 6 Islands for {U}{U}{U}{U}{U}{U}.
+    for id in 10..16 {
+        let isl = object(&g, id).id();
+        let mana_ab = island_mana_ab;
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: isl,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ab),
+            },
+        )
+        .into_state();
+    }
+
+    // 1. Negative case: Alice tries to cast Silver Scrutiny with X = 4 at instant speed -> REJECTED!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&g, 1).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 6)]),
+                    chosen_x: Some(4.into()),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Silver Scrutiny with X = 4 must not have flash on opponent's turn"
+    );
+
+    // 2. Positive case: Alice casts Silver Scrutiny with X = 3 at instant speed -> SUCCEEDS and draws 3 cards!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        3,
+        "Silver Scrutiny with X = 3 should draw exactly 3 cards"
+    );
+}

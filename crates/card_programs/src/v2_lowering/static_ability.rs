@@ -2319,6 +2319,14 @@ pub(crate) fn lower_static_into_program(
                     Some(ObjectFilter::self_object()),
                     PlayerRelation::AnyParticipant,
                 ),
+                Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)) => (
+                    Some(if ctx.attached_host_antecedent {
+                        ObjectFilter::any().attached_to_self()
+                    } else {
+                        ObjectFilter::self_object()
+                    }),
+                    PlayerRelation::AnyParticipant,
+                ),
                 Some(v2::SubjectRef::Anaphora(
                     v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
                 )) => (
@@ -8253,7 +8261,8 @@ fn lower_grant_keywords_into_program(
         && let Some(cond) = condition
     {
         let rc = lower_resolution_condition(cond, ctx)?;
-        if !rc.is_world_evaluable() {
+        let side_ok = |expr: &EngineValueExpr| expr.is_world_evaluable() || expr.is_chosen_x();
+        if !side_ok(&rc.left) || !side_ok(&rc.right) {
             return Err(LoweringError::Unsupported("v2:static-self-flash-nonworld"));
         }
         if program
@@ -13400,11 +13409,35 @@ fn lower_player_restriction_into_program(
         restriction,
         v2::PlayerRestrictionKind::CantCastSpells | v2::PlayerRestrictionKind::CantPlayLands
     ) {
-        let rel = lower_static_player_relation(player)?;
-        let (cond, player_condition) = if is_not_own_turn_for_each_player {
-            (None, Some(actor_not_active_player()))
+        let (rel, cond, player_condition) = if player == v2::PlayerRef::DefendingPlayer {
+            let (cond, existing_pc) = lower_opt_player_scoped_static_cond(condition, ctx)?;
+            if existing_pc.is_some() {
+                return Err(LoweringError::Unsupported("v2:static-player-relation"));
+            }
+            let is_defending = Box::new(ResolutionCondition {
+                left: EngineValueExpr::TurnEvent(Box::new(
+                    spellwake_engine::program::TurnEventQuery::new(
+                        spellwake_engine::program::TurnEventMetric::SamePlayer {
+                            other: ResolvingPlayer::DefendingPlayer,
+                        },
+                        spellwake_engine::program::AffectedPlayers::One(
+                            ResolvingPlayer::UniqueRelatedPlayer,
+                        ),
+                        spellwake_engine::program::TurnEventAggregate::Sum,
+                    ),
+                )),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(RulesInteger::from(1)),
+            });
+            (PlayerRelation::AnyParticipant, cond, Some(is_defending))
         } else {
-            lower_opt_player_scoped_static_cond(condition, ctx)?
+            let rel = lower_static_player_relation(player)?;
+            let (cond, player_condition) = if is_not_own_turn_for_each_player {
+                (None, Some(actor_not_active_player()))
+            } else {
+                lower_opt_player_scoped_static_cond(condition, ctx)?
+            };
+            (rel, cond, player_condition)
         };
         let rule = match restriction {
             v2::PlayerRestrictionKind::CantCastSpells => StaticRestriction::ProhibitCasting {
@@ -15753,7 +15786,10 @@ fn lower_zone_cast_permission_into_program(
                     }
                     (None, Some(c)) => {
                         let rc = lower_resolution_condition(c, ctx)?;
-                        if !rc.is_world_evaluable() {
+                        let side_ok = |expr: &EngineValueExpr| {
+                            expr.is_world_evaluable() || expr.is_chosen_x()
+                        };
+                        if !side_ok(&rc.left) || !side_ok(&rc.right) {
                             return Err(LoweringError::Unsupported(
                                 "v2:static-self-flash-nonworld",
                             ));

@@ -3849,7 +3849,11 @@ impl EffectWindow {
                         name_rules: &self.name_rules,
                         trigger_subject: None,
                         related_player: Some(actor),
-                        defending_player: None,
+                        defending_player: crate::characteristics::defending_player_for_source(
+                            self.combat.as_ref(),
+                            &current.objects,
+                            source,
+                        ),
                         mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition(&ctx, cond)
