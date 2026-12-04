@@ -2189,6 +2189,91 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerMutation::Designation(PlayerDesignationOp::RollToVisitAttractions) => {
+                for seat in seats {
+                    let before = self.rules_snapshot(None)?;
+                    let (ignore_lowest, ignore_highest, ignore_chosen) =
+                        self.count_roll_dice_replacements(&before.view().evaluated, seat, false);
+                    let extra_rolls = ignore_lowest + ignore_highest + ignore_chosen;
+                    let mix = |salt: u64| -> u16 {
+                        let mut z = self
+                            .revision
+                            .wrapping_add(
+                                self.characteristics
+                                    .current_turn_number
+                                    .wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                            )
+                            .wrapping_add(u64::from(seat.0).wrapping_mul(0x94D0_49BB_1331_11EB))
+                            .wrapping_add(salt.wrapping_mul(0xD6E8_FEB8_6659_FD93));
+                        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                        ((z ^ (z >> 31)) % 6) as u16 + 1
+                    };
+                    let mut result = mix(0);
+                    if extra_rolls > 0 {
+                        for k in 1..=extra_rolls {
+                            let cand = mix(k as u64);
+                            if ignore_highest > 0 && ignore_lowest == 0 && ignore_chosen == 0 {
+                                if cand < result {
+                                    result = cand;
+                                }
+                            } else if cand > result {
+                                result = cand;
+                            }
+                        }
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_die_roll = Some(RulesInteger::from(i64::from(result)));
+                        cur.results.last_die_rolls = vec![result];
+                    }
+                    let visited_count = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|obj| {
+                            obj.zone() == ObjectZone::Battlefield
+                                && obj.controller() == Some(seat)
+                                && obj
+                                    .card_id()
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .is_some_and(|prog| {
+                                        (prog.attraction_lights & (1u8 << result)) != 0
+                                    })
+                        })
+                        .count();
+                    if visited_count > 0 {
+                        let delta = RulesInteger::from_usize(visited_count);
+                        self.state_tracks.add_int(
+                            crate::toolbox::StateTrackKey::Player(
+                                seat,
+                                "visited_attractions_this_turn".to_owned(),
+                            ),
+                            &delta,
+                        );
+                        self.characteristics.add_player_state_track_int(
+                            seat,
+                            "visited_attractions_this_turn".to_owned(),
+                            &delta,
+                        );
+                    }
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::DieRolled {
+                                player: seat,
+                                sides: 6,
+                                result,
+                            }])
+                        },
+                    )?;
+                }
+            }
             PlayerMutation::Designation(PlayerDesignationOp::SetDayNight(clock)) => {
                 let previous = self.day_night();
                 if previous != *clock {

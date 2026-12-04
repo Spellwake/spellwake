@@ -1356,6 +1356,12 @@ pub enum RulesOccurrence {
         player: SeatId,
         action: crate::program::PlayerTriggerAction,
     },
+    /// A sticker of `kind` was put on `object` by `player` (CR 123.3 / CR 701.51).
+    StickerPlaced {
+        object: ObjectId,
+        player: SeatId,
+        kind: crate::program::StickerKindFilter,
+    },
     PermanentCounterChanged {
         object: ObjectId,
         kind: crate::effects::CounterKind,

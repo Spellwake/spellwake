@@ -8391,9 +8391,17 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::RollToVisitAttractions => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-roll-to-visit-attractions",
-        )),
+        v2::PlayerActionKind::RollToVisitAttractions => {
+            require_instant_duration(duration, "v2:roll-to-visit-attractions-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Designation(
+                    spellwake_engine::toolbox::PlayerDesignationOp::RollToVisitAttractions,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::ClaimAttractionPrize => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-claim-attraction-prize",
         )),

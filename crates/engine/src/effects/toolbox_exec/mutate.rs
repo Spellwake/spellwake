@@ -2196,13 +2196,26 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker { kind, optional: _ }) => {
-                let kind_str = match kind {
-                    crate::toolbox::StickerKind::Any => "any",
-                    crate::toolbox::StickerKind::Name => "name",
-                    crate::toolbox::StickerKind::Art => "art",
-                    crate::toolbox::StickerKind::Ability => "ability",
-                    crate::toolbox::StickerKind::PowerToughness => "power_toughness",
+                let (kind_str, placed_kind) = match kind {
+                    crate::toolbox::StickerKind::Any => {
+                        ("any", crate::program::StickerKindFilter::Any)
+                    }
+                    crate::toolbox::StickerKind::Name => {
+                        ("name", crate::program::StickerKindFilter::Name)
+                    }
+                    crate::toolbox::StickerKind::Art => {
+                        ("art", crate::program::StickerKindFilter::Art)
+                    }
+                    crate::toolbox::StickerKind::Ability => {
+                        ("ability", crate::program::StickerKindFilter::Ability)
+                    }
+                    crate::toolbox::StickerKind::PowerToughness => (
+                        "power_toughness",
+                        crate::program::StickerKindFilter::PowerToughness,
+                    ),
                 };
+                let before = self.rules_snapshot(None)?;
+                let mut sticker_occs: Vec<RulesOccurrence> = Vec::new();
                 for id in selected {
                     if self.window.cards().get(id).is_some() {
                         let sheet_card = {
@@ -2283,9 +2296,23 @@ impl EffectWindow {
                             crate::toolbox::TagKey::Label("STICKERED".to_owned()),
                             crate::toolbox::TagValue::Flag(true),
                         );
+                        sticker_occs.push(RulesOccurrence::StickerPlaced {
+                            object: id,
+                            player: controller,
+                            kind: placed_kind,
+                        });
                         mutated.push(id);
                         succeeded = true;
                     }
+                }
+                if !sticker_occs.is_empty() {
+                    let cause = EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    };
+                    self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                        Ok(sticker_occs.clone())
+                    })?;
                 }
             }
             ObjectMutation::Control(ControlOp::Gain {

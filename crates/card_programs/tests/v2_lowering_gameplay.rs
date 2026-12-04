@@ -37,6 +37,9 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members = vec![
         "Army".to_string(),
         "Azra".to_string(),
+        "Elephant".to_string(),
+        "Mouse".to_string(),
+        "Performer".to_string(),
         "Troll".to_string(),
         "Necron".to_string(),
         "Assassin".to_string(),
@@ -136263,5 +136266,510 @@ fn wave_b84_roxi_distribute_art_stickers_and_ambassador_sticker_base_pt() {
         amb_pt_next.derived.toughness,
         7.into(),
         "Ambassador base toughness must persist past end of turn (CR 611.2a)"
+    );
+}
+
+#[test]
+fn wave_c64_sticker_sheet_mana_abilities_cr123_cr605() {
+    // CR 123.3 / CR 605: Sticker sheets with mana abilities lower into StickerAbilityRow::mana
+    // (never routed onto the stack as ActivatedAbility), and putting an ability sticker from
+    // such a sheet onto a permanent grants that CR 605 mana ability at runtime.
+    let vocab = test_vocab();
+    let charmed_pants = compile_card(
+        &vocab,
+        "Unique Charmed Pants",
+        "Stickers",
+        None,
+        None,
+        "{TK}{TK} — {T}: Add one mana of any color.\n{TK}{TK}{TK} — Whenever this creature attacks, if it's not a Brushwagg, it gets +X/+0 until end of turn, where X is the number of supertypes, card types, and subtypes it has.\n{TK}{TK} — 5/1\n{TK}{TK}{TK}{TK} — 4/8",
+    );
+    let dead_squirrel = compile_card(
+        &vocab,
+        "Happy Dead Squirrel",
+        "Stickers",
+        None,
+        None,
+        "{TK}{TK} — {T}: Add {C}{C}. Spend this mana only to cast noncreature spells.\n{TK}{TK}{TK} — Infect (This permanent deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)\n{TK}{TK} — 3/2\n{TK}{TK}{TK}{TK} — 4/7",
+    );
+    let pea_dino = compile_card(
+        &vocab,
+        "Unglued Pea-Brained Dinosaur",
+        "Stickers",
+        None,
+        None,
+        "{TK}{TK} — {T}: Add {2}. Spend this mana only to cast creature spells.\n{TK}{TK}{TK}{TK} — At the beginning of combat on your turn, target noncreature artifact you control becomes a 4/4 artifact creature with flying until end of turn.\n{TK}{TK} — 2/4\n{TK}{TK}{TK}{TK}{TK} — 8/6",
+    );
+
+    // Sanity-check lowered sticker sheet definitions: mana abilities stay CR 605 ManaAbility.
+    for (name, prog) in [
+        ("Unique Charmed Pants", &charmed_pants),
+        ("Happy Dead Squirrel", &dead_squirrel),
+        ("Unglued Pea-Brained Dinosaur", &pea_dino),
+    ] {
+        let sheet = prog
+            .sticker_sheet
+            .as_deref()
+            .unwrap_or_else(|| panic!("{name} must have a StickerSheetDef"));
+        assert!(
+            !sheet.ability_rows.is_empty(),
+            "{name} must lower ability rows"
+        );
+        assert_eq!(
+            sheet.ability_rows[0].mana.len(),
+            1,
+            "{name} first ability row must store its CR 605 mana ability in `mana`"
+        );
+        assert!(
+            sheet.ability_rows[0].activated.is_empty(),
+            "{name} first ability row must NOT route its CR 605 mana ability onto `activated`"
+        );
+    }
+
+    // Live GameState execution: Alice puts an ability sticker from Unique Charmed Pants
+    // onto Grizzly Bears, then activates the granted CR 605 mana ability without using the stack.
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let sticker_spell = compile_card(
+        &vocab,
+        "Sticker Helper",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Put an ability sticker on target creature you control.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sticker_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Exile,
+                program: charmed_pants,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+    );
+    g.add_sticker_sheet(ALICE, CardId(3));
+
+    let bears_id = object(&g, 1).id();
+    let spell_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: spell_id,
+            target: TargetRef::Object(bears_id),
+            payment: pay_mana(&[(ManaType::White, 1)]).expect("helper payment"),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    let mana_key = *g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(bears_id)
+        .unwrap()
+        .inherited_mana
+        .keys()
+        .next()
+        .expect("Grizzly Bears must gain the ability sticker's CR 605 mana ability");
+
+    // Advance to Alice's next Main1 so Grizzly Bears is no longer summoning sick (CR 302.6).
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+
+    let step = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: bears_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Inherited(mana_key),
+        },
+    );
+    // Any-color mana prompts for a color choice (CR 605, does not use the stack).
+    let g = if step.state().pending_decision().is_some() {
+        reply(step.state(), DecisionReply::ManaColor(ManaType::Green))
+    } else {
+        step.into_state()
+    };
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605 sticker mana ability must resolve without using the stack"
+    );
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Green),
+        1.into(),
+        "Activating the ability sticker's mana ability must add {{G}}"
+    );
+}
+
+#[test]
+fn wave_c64_typed_sticker_placement_triggers_battlefield_and_graveyard() {
+    // CR 123.3 / CR 603: TriggerEvent::PutSticker filters by StickerKindFilter (Name, Art, Ability)
+    // and fires both on the battlefield (Tusk and Whiskers) and from the graveyard
+    // (A Good Day to Pie, Unlawful Entry).
+    let vocab = test_vocab();
+    let tusk = compile_card(
+        &vocab,
+        "Tusk and Whiskers",
+        "Legendary Creature — Elephant Mouse Performer",
+        Some("{2}{G}{W}"),
+        Some(("3", "3")),
+        "Whenever you put an ability sticker on a creature, put a +1/+1 counter on that creature.\n{2}{G}{W}, {T}: You get {TK}. You may put a sticker on a nonland permanent you own.",
+    );
+    let pie = compile_card(
+        &vocab,
+        "A Good Day to Pie",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Tap up to two target creatures.\nWhenever you put a name sticker on a creature, you may return this card from your graveyard to your hand.",
+    );
+    let unlawful = compile_card(
+        &vocab,
+        "Unlawful Entry",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Target creature gets +1/+0 and gains flying until end of turn.\nWhenever you put an art sticker on a creature, you may return this card from your graveyard to your hand.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let put_name = compile_card(
+        &vocab,
+        "Put Name Sticker",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Put a name sticker on target creature you control.",
+    );
+    let put_ability = compile_card(
+        &vocab,
+        "Put Ability Sticker",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Put an ability sticker on target creature you control.",
+    );
+    let put_art = compile_card(
+        &vocab,
+        "Put Art Sticker",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Put an art sticker on target creature you control.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tusk,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: pie,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: unlawful,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_name,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_ability,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_art,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3)],
+    );
+
+    let drain_accept = |mut state: GameState| {
+        for _ in 0..24 {
+            if state.execution().window().entries().is_empty() && state.pending_decision().is_none()
+            {
+                return state;
+            }
+            if let Some(pending) = state.pending_decision().cloned() {
+                let choice = match pending.frame() {
+                    RuleFrame::OptionalEffect(_) => {
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+                    }
+                    _ => panic!("unexpected decision: {pending:?}"),
+                };
+                state = reply(&state, choice);
+            } else {
+                state = pass(&state);
+            }
+        }
+        panic!("stack did not drain");
+    };
+
+    let bears_id = object(&g, 2).id();
+
+    // 1. Put a NAME sticker on Grizzly Bears:
+    //    A Good Day to Pie returns to hand; Unlawful Entry stays in GY; Tusk does NOT trigger.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 5).id(),
+            target: TargetRef::Object(bears_id),
+            payment: pay_mana(&[(ManaType::White, 1)]).expect("w"),
+        },
+    )
+    .into_state();
+    g = drain_accept(g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "A Good Day to Pie must return from graveyard to hand on name sticker"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Unlawful Entry must NOT trigger on name sticker"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bears_id, spellwake_engine::effects::CounterKind::PlusOne),
+        0.into(),
+        "Tusk and Whiskers must NOT trigger on name sticker"
+    );
+
+    // 2. Put an ABILITY sticker on Grizzly Bears:
+    //    Tusk and Whiskers puts a +1/+1 counter on Grizzly Bears; Unlawful Entry stays in GY.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 6).id(),
+            target: TargetRef::Object(bears_id),
+            payment: pay_mana(&[(ManaType::White, 1)]).expect("w"),
+        },
+    )
+    .into_state();
+    g = drain_accept(g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bears_id, spellwake_engine::effects::CounterKind::PlusOne),
+        1.into(),
+        "Tusk and Whiskers must put a +1/+1 counter on the creature on ability sticker"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Unlawful Entry must NOT trigger on ability sticker"
+    );
+
+    // 3. Put an ART sticker on Grizzly Bears:
+    //    Unlawful Entry returns from graveyard to hand.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 7).id(),
+            target: TargetRef::Object(bears_id),
+            payment: pay_mana(&[(ManaType::White, 1)]).expect("w"),
+        },
+    )
+    .into_state();
+    g = drain_accept(g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Unlawful Entry must return from graveyard to hand on art sticker"
+    );
+}
+
+#[test]
+fn wave_c64_attraction_roll_to_visit_and_visited_count_cr701_49() {
+    // CR 701.49 / CR 505.5: RollToVisitAttractions rolls a d6, visits each controlled Attraction
+    // with that lit number, triggers AttractionVisited, increments the per-turn visited-Attractions
+    // counter (read by static conditions like Soul Swindler and spell values like Black Hole),
+    // and clears at cleanup.
+    let vocab = test_vocab();
+    let line_cutter = compile_card(
+        &vocab,
+        "Line Cutter",
+        "Creature — Human Rogue Guest",
+        Some("{2}{R}"),
+        Some(("3", "1")),
+        "When this creature enters, roll to visit your Attractions.",
+    );
+    let soul_swindler = compile_card(
+        &vocab,
+        "Soul Swindler",
+        "Creature — Demon Employee",
+        Some("{3}{B}"),
+        Some(("3", "3")),
+        "As long as you've visited an Attraction this turn, this creature has indestructible.\nWhen this creature enters, open an Attraction.",
+    );
+    let _command_performance = compile_card(
+        &vocab,
+        "Command Performance",
+        "Sorcery",
+        Some("{3}{U}"),
+        None,
+        "Choose two —\n• Open an Attraction.\n• Roll to visit your Attractions.\n• You get {TK}{TK}.\n• You may put a sticker on a nonland permanent you own.",
+    );
+    let _black_hole = compile_card(
+        &vocab,
+        "Black Hole",
+        "Sorcery",
+        Some("{4}{B}{B}"),
+        None,
+        "Destroy target creature and up to X other target creatures, where X is the number of Attractions you've visited this turn.",
+    );
+    let _squirrel_squatters = compile_card(
+        &vocab,
+        "Squirrel Squatters",
+        "Creature — Squirrel",
+        Some("{4}{G}"),
+        Some(("4", "4")),
+        "When this creature enters, open an Attraction.\nWhenever this creature attacks, create a 1/1 green Squirrel creature token that's tapped and attacking for each Attraction you've visited this turn.",
+    );
+
+    // Build an Attraction with all 6 lights lit (bits 1..=6) and a Visit trigger that gains 1 life
+    // so any deterministic d6 roll visits it.
+    let mut attraction = compile_card(
+        &vocab,
+        "Test Attraction",
+        "Artifact — Attraction",
+        None,
+        None,
+        "Visit — You gain 1 life.",
+    );
+    attraction.attraction_lights = 0b0111_1110;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: soul_swindler,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attraction,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: line_cutter,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+    );
+
+    let swindler_id = object(&g, 1).id();
+    let life_before = life(&g, ALICE);
+    assert!(
+        !g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(swindler_id)
+            .unwrap()
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Indestructible),
+        "Soul Swindler must NOT have indestructible before visiting an Attraction this turn"
+    );
+
+    // Cast Line Cutter; its ETB rolls to visit Attractions.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 3).id(),
+            payment: pay_mana(&[(ManaType::Red, 3)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    assert_eq!(
+        life(&g, ALICE),
+        life_before.plus(&1.into()),
+        "Rolling to visit Attractions must trigger AttractionVisited on the lit Attraction"
+    );
+    assert!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(swindler_id)
+            .unwrap()
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Indestructible),
+        "Soul Swindler must gain indestructible once an Attraction has been visited this turn"
+    );
+
+    // Advance past cleanup into Bob's turn: visited_attractions_this_turn must reset.
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    assert!(
+        !g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(swindler_id)
+            .unwrap()
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Indestructible),
+        "Soul Swindler must lose indestructible after cleanup resets visited Attractions count"
     );
 }

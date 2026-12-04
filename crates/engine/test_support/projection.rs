@@ -4573,6 +4573,13 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         RulesOccurrence::RingBearerChosen { player, bearer } => {
             json!({"tag":"RingBearerChosen","player":player.0,"bearer":opaque(bearer)})
         }
+        RulesOccurrence::StickerPlaced {
+            object,
+            player,
+            kind,
+        } => {
+            json!({"tag":"StickerPlaced","object":opaque(object),"player":player.0,"kind":format!("{kind:?}")})
+        }
     }
 }
 /// Common exact placement fields for journals and pending executor snapshots.

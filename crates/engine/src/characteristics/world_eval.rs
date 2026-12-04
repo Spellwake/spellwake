@@ -4075,6 +4075,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             {
                 ctx.state.object_state_track_int(ctx.source, &spec.name)
             }
+            crate::toolbox::StateTrackScope::Player(ps) => eval_world_player_selector(ctx, ps)
+                .into_iter()
+                .fold(RulesInteger::from(0), |acc, seat| {
+                    acc.plus(&ctx.state.player_state_track_int(seat, &spec.name))
+                }),
             _ => 0.into(),
         },
         ValueExpr::BoundInt(_)

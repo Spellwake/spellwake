@@ -4282,11 +4282,15 @@ fn lower_single_trigger_event(
             kind,
             subject,
         } => {
-            if !matches!(kind, v2::StickerKind::Any) {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:trigger-put-sticker-on",
-                ));
-            }
+            let sticker_kind = match kind {
+                v2::StickerKind::Any => spellwake_engine::program::StickerKindFilter::Any,
+                v2::StickerKind::Name => spellwake_engine::program::StickerKindFilter::Name,
+                v2::StickerKind::Art => spellwake_engine::program::StickerKindFilter::Art,
+                v2::StickerKind::Ability => spellwake_engine::program::StickerKindFilter::Ability,
+                v2::StickerKind::PowerToughness => {
+                    spellwake_engine::program::StickerKindFilter::PowerToughness
+                }
+            };
             let owner_filter = match player {
                 v2::PlayerRef::You => Some(ControllerFilter::You),
                 v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
@@ -4317,6 +4321,7 @@ fn lower_single_trigger_event(
                 };
                 specs.push(EngineTriggerSpec::new(EngineTriggerEvent::PutSticker {
                     subject: constrained,
+                    kind: sticker_kind,
                 }));
             }
             Ok((specs, grouping))
@@ -6468,7 +6473,10 @@ fn lower_player_action_trigger(
                     ));
                 }
             };
-            EngineTriggerSpec::new(EngineTriggerEvent::PutSticker { subject })
+            EngineTriggerSpec::new(EngineTriggerEvent::PutSticker {
+                subject,
+                kind: spellwake_engine::program::StickerKindFilter::Any,
+            })
         }
     };
     Ok((vec![spec], TriggerGrouping::EachOccurrence))

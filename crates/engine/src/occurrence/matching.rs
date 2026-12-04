@@ -1480,13 +1480,28 @@ pub(super) fn match_trigger_event(
                 });
             }
         }
-        TriggerEvent::PutSticker { subject } => {
-            if let RulesOccurrence::PermanentCounterChanged {
+        TriggerEvent::PutSticker { subject, kind } => {
+            if let RulesOccurrence::StickerPlaced {
                 object: target,
-                kind: crate::effects::CounterKind::Custom(key),
-                before: old_cnt,
-                after: new_cnt,
+                player,
+                kind: placed_kind,
             } = value
+                && (*kind == crate::program::StickerKindFilter::Any || *kind == *placed_kind)
+                && let Some(app) = after.appearance(*target)
+                && subject.matches_appearance_with_names(source, controller, &app, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*player),
+                    related: TriggerRelated::ManaSource(*target),
+                });
+            } else if *kind == crate::program::StickerKindFilter::Any
+                && let RulesOccurrence::PermanentCounterChanged {
+                    object: target,
+                    kind: crate::effects::CounterKind::Custom(key),
+                    before: old_cnt,
+                    after: new_cnt,
+                } = value
                 && new_cnt > old_cnt
                 && key.as_str().eq_ignore_ascii_case("sticker")
                 && let Some(app) = after.appearance(*target)
