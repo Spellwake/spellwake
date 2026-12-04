@@ -4052,8 +4052,8 @@ fn lower_face_v2_inner(
             v2::Ability::CaseSolved(subface) => {
                 lower_case_solved(subface, &mut program, &mut ctx)?;
             }
-            v2::Ability::InfinityHarnessed(_) => {
-                return Err(LoweringError::Unsupported("v2:ability:infinity-harnessed"));
+            v2::Ability::InfinityHarnessed(subface) => {
+                lower_infinity_harnessed(subface, &mut program, &mut ctx)?;
             }
         }
     }
@@ -5698,6 +5698,198 @@ fn lower_case_solved(
                 existing,
             )),
             None => Some(spellwake_engine::toolbox::ConditionExpr::source_is_solved()),
+        };
+    }
+
+    Ok(())
+}
+
+fn source_is_harnessed_condition() -> spellwake_engine::toolbox::ConditionExpr {
+    spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(
+        spellwake_engine::program::ResolutionCondition {
+            left: spellwake_engine::program::ValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                    )),
+                    name: "harnessed".to_owned(),
+                },
+            )),
+            comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+            right: spellwake_engine::program::ValueExpr::literal(1),
+        },
+    ))
+}
+
+fn lower_infinity_harnessed(
+    subface: &CompiledFaceV2,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if !subface.is_ok() {
+        return Err(LoweringError::ParseIncomplete);
+    }
+    if program.permanent().is_none() || !subface.spell_effects.is_empty() {
+        return Err(LoweringError::Unsupported("v2:ability:infinity-harnessed"));
+    }
+
+    let prev_act_len = program.activated.len();
+    let prev_mana_len = program.mana.len();
+    let prev_trig_len = program.triggered.len();
+    let prev_zone_rep_len = program.zone_replacements.len();
+    let prev_entry_counter_len = program.entry_counter_abilities.len();
+    let prev_cast_red_len = program.cast_reductions.len();
+    let prev_entry_tap = program.permanent().and_then(|p| p.entry_tap);
+    let prev_entry_copy = program.entry_copy.clone();
+    let prev_entry_tap_unless = program.entry_tap_unless.clone();
+    let prev_attack_req = program.attack_requirement;
+    let prev_add_attack_reqs = program.additional_attack_requirements.len();
+    let prev_combat_limits = program.combat_limits;
+
+    let mut existing_static_ids = BTreeSet::new();
+    if let Some(ref c) = program.continuous {
+        existing_static_ids.insert(c.id());
+    }
+    for a in &program.additional_battlefield_abilities {
+        existing_static_ids.insert(a.id());
+    }
+
+    if !subface.keywords.is_empty() {
+        let parts = lower_granted_keywords(&subface.keywords, ctx)?;
+        if parts.has_ability_change() {
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![StaticPart::Abilities(parts.ability_change)]),
+                },
+                None,
+            )?;
+        }
+        program.triggered.extend(parts.extra_triggers);
+        for (ab, res) in parts.extra_activated {
+            if let Some(r) = res {
+                program.activation_tables.restrictions.insert(ab.id, r);
+            }
+            program.activated.push(ab);
+        }
+        for entry in parts.extra_activated_restricted {
+            let id = entry.ability.id;
+            if let Some(r) = entry.restriction {
+                program.activation_tables.restrictions.insert(id, r);
+            }
+            if !entry.extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, entry.extra_costs);
+            }
+            if !entry.hybrid_symbols.is_empty() {
+                program
+                    .activation_tables
+                    .hybrid_symbols
+                    .insert(id, entry.hybrid_symbols);
+            }
+            program.activated.push(entry.ability);
+        }
+    }
+
+    for rep in &subface.replacements {
+        lower_replacement_into_program(rep, program, ctx)?;
+    }
+    for st in &subface.statics {
+        lower_static_into_program(st, program, ctx)?;
+    }
+    for ab in &subface.abilities {
+        match ab {
+            v2::Ability::Activated {
+                cost,
+                body,
+                restrictions,
+            } => {
+                let fused = fuse_create_token_grant_ability(body);
+                lower_activated_ability(cost, &fused, restrictions, program, ctx)?;
+            }
+            v2::Ability::Triggered { trigger, body } => {
+                let fused = normalize_triggered_body_effects(trigger, body);
+                let is_attachment = program.permanent().and_then(|p| p.attachment).is_some();
+                let lowered = lower_triggered_ability(trigger, &fused, is_attachment, ctx)?;
+                program.triggered.extend(lowered);
+            }
+            v2::Ability::Loyalty { .. }
+            | v2::Ability::SagaChapter { .. }
+            | v2::Ability::TableRow { .. }
+            | v2::Ability::StickerRow { .. }
+            | v2::Ability::CaseSolveCondition(_)
+            | v2::Ability::CaseSolved(_)
+            | v2::Ability::InfinityHarnessed(_) => {
+                return Err(LoweringError::Unsupported("v2:ability:infinity-harnessed"));
+            }
+        }
+    }
+
+    // Fail closed if any harnessed sub-ability mutated ungated permanent-level fields.
+    if program.mana.len() != prev_mana_len
+        || program.zone_replacements.len() != prev_zone_rep_len
+        || program.entry_counter_abilities.len() != prev_entry_counter_len
+        || program.cast_reductions.len() != prev_cast_red_len
+        || program.permanent().and_then(|p| p.entry_tap) != prev_entry_tap
+        || program.entry_copy != prev_entry_copy
+        || program.entry_tap_unless != prev_entry_tap_unless
+        || program.attack_requirement != prev_attack_req
+        || program.additional_attack_requirements.len() != prev_add_attack_reqs
+        || program.combat_limits != prev_combat_limits
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:ability:infinity-harnessed-ungated",
+        ));
+    }
+
+    let harnessed_cond = source_is_harnessed_condition();
+
+    let mut added_static_ids = Vec::new();
+    if let Some(ref c) = program.continuous
+        && !existing_static_ids.contains(&c.id())
+    {
+        added_static_ids.push(c.id());
+    }
+    for a in &program.additional_battlefield_abilities {
+        if !existing_static_ids.contains(&a.id()) {
+            added_static_ids.push(a.id());
+        }
+    }
+    for id in added_static_ids {
+        let combined = match program.static_conditions.remove(&id) {
+            Some(prev) => {
+                spellwake_engine::toolbox::ConditionExpr::and(harnessed_cond.clone(), prev)
+            }
+            None => harnessed_cond.clone(),
+        };
+        program.static_conditions.insert(id, combined);
+    }
+
+    for added in &program.activated[prev_act_len..] {
+        let existing = program.activation_tables.restrictions.remove(&added.id);
+        program.activation_tables.restrictions.insert(
+            added.id,
+            combine_restrictions(
+                existing,
+                ActivationRestriction::condition(harnessed_cond.clone()),
+            ),
+        );
+    }
+
+    for tr in &mut program.triggered[prev_trig_len..] {
+        tr.condition.intervening_if = match tr.condition.intervening_if.take() {
+            Some(existing) => Some(spellwake_engine::toolbox::ConditionExpr::and(
+                harnessed_cond.clone(),
+                existing,
+            )),
+            None => Some(harnessed_cond.clone()),
         };
     }
 
