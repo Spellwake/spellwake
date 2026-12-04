@@ -389,13 +389,15 @@ impl EffectWindow {
 
 impl EffectWindow {
     /// Split excess damage dealt to a creature recipient to its controller instead (CR 120.4a).
+    /// Returns the rewritten damage inputs and whether any positive excess damage was overflowed.
     fn apply_excess_damage_overflow(
         &self,
         inputs: Vec<DamageInput>,
         require_trample: bool,
         current: &crate::characteristics::EvaluatedCharacteristics,
-    ) -> Result<Vec<DamageInput>, EffectError> {
+    ) -> Result<(Vec<DamageInput>, bool), EffectError> {
         let mut out = Vec::with_capacity(inputs.len());
+        let mut any_excess = false;
         for input in inputs {
             let DamageRecipient::Creature(target_id) = input.target else {
                 out.push(input);
@@ -447,6 +449,7 @@ impl EffectWindow {
             if excess.is_positive()
                 && let Some(target_controller) = target_view.controller
             {
+                any_excess = true;
                 out.push(DamageInput {
                     source: input.source,
                     target: DamageRecipient::Player(target_controller),
@@ -454,7 +457,26 @@ impl EffectWindow {
                 });
             }
         }
-        Ok(out)
+        Ok((out, any_excess))
+    }
+
+    fn splice_excess_rider(
+        &mut self,
+        entry_id: crate::effects::StackEntryId,
+        index: usize,
+        rider: Option<&crate::program::ExecutableBody>,
+    ) {
+        if let Some(rider) = rider
+            && !rider.instructions.is_empty()
+            && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                self.payloads.get_mut(&entry_id)
+        {
+            let insert_at = (index + 1).min(payload.body.instructions.len());
+            payload
+                .body
+                .instructions
+                .splice(insert_at..insert_at, rider.instructions.iter().cloned());
+        }
     }
 
     /// Execute `Instruction::DealDamage`.
@@ -471,7 +493,11 @@ impl EffectWindow {
             DamageTargetQuery::ExcessToController {
                 inner,
                 require_trample,
-            } => (inner.as_ref(), Some(*require_trample)),
+                excess_rider,
+            } => (
+                inner.as_ref(),
+                Some((*require_trample, excess_rider.as_deref())),
+            ),
             other => (other, None),
         };
         match effective_recipients {
@@ -542,9 +568,14 @@ impl EffectWindow {
                         DealDamageSpec::ordered_targets(resolved.clone(), resolved),
                     ));
                 }
-                let inputs = if let Some(require_trample) = excess_overflow {
+                let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
                     let current = self.evaluated_characteristics()?;
-                    self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+                    let (out, any_excess) =
+                        self.apply_excess_damage_overflow(inputs, require_trample, &current)?;
+                    if any_excess {
+                        self.splice_excess_rider(entry.id(), index, excess_rider);
+                    }
+                    out
                 } else {
                     inputs
                 };
@@ -598,9 +629,14 @@ impl EffectWindow {
                     target,
                     amount: power,
                 }];
-                let inputs = if let Some(require_trample) = excess_overflow {
+                let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
                     let current = self.evaluated_characteristics()?;
-                    self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+                    let (out, any_excess) =
+                        self.apply_excess_damage_overflow(inputs, require_trample, &current)?;
+                    if any_excess {
+                        self.splice_excess_rider(entry.id(), index, excess_rider);
+                    }
+                    out
                 } else {
                     inputs
                 };
@@ -1515,8 +1551,13 @@ impl EffectWindow {
             return Ok(StepOutcome::Continue);
         }
 
-        let inputs = if let Some(require_trample) = excess_overflow {
-            self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+        let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
+            let (out, any_excess) =
+                self.apply_excess_damage_overflow(inputs, require_trample, &current)?;
+            if any_excess {
+                self.splice_excess_rider(entry.id(), index, excess_rider);
+            }
+            out
         } else {
             inputs
         };

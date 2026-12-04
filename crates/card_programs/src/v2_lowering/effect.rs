@@ -2847,10 +2847,13 @@ pub(crate) fn lower_effects_into(
         }
 
         // 3a2c. Fuse `[DealDamage, ApplyReplacement(ExcessDamageRedirect) | DelayedTrigger(WhenExcessDamageDealt)]`
+        //       (including `ReflexiveTrigger([.., DealDamage])` followed by `ExcessDamageRedirect`)
         //       into `DealDamageSpec.{excess_to_controller, excess_rider}` (Ram Through, Gandalf's Sanction, Pigment Storm, Megatron).
         if matches!(
             &effects[i],
-            v2::Effect::DealDamage { .. } | v2::Effect::BindVariable { .. }
+            v2::Effect::DealDamage { .. }
+                | v2::Effect::BindVariable { .. }
+                | v2::Effect::ReflexiveTrigger(_)
         ) && let Some(next_i) = try_fuse_deal_damage_excess(effects, i, acc, ctx)?
         {
             i = next_i;
@@ -10658,7 +10661,14 @@ fn try_lower_optional_sequence(
 
     // Sub-case 3: non-mana `Optional` followed by `ReflexiveTrigger(follow)`.
     if let Some(v2::Effect::ReflexiveTrigger(follow)) = effects.get(i + 1) {
-        let (folded_follow, next_idx) = fold_trailing_replace_previous(follow, effects, i + 2);
+        let (mut folded_follow, mut next_idx) =
+            fold_trailing_replace_previous(follow, effects, i + 2);
+        if let Some(excess) = effects.get(next_idx)
+            && extract_excess_damage_overflow_mode(excess).is_some()
+        {
+            folded_follow.push(excess.clone());
+            next_idx += 1;
+        }
         lower_optional_with_reflexive(*actor, body, &folded_follow, acc, ctx)?;
         return Ok(Some(next_idx));
     }
@@ -15676,7 +15686,8 @@ fn lower_prompt_choice(
                         v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
                     ) && (!acc.target_set
                         || matches!(acc.target, BodyTarget::MultiTarget(_)))
-                        && let Some(ptf) = atoms::extract_oath_player_target_filter(condition) =>
+                        && let Some(ptf) =
+                            atoms::extract_player_target_filter_for_ref(*player, condition) =>
                 {
                     let slot = ctx.alloc_binding()?;
                     let mut slot_spec =
@@ -24594,6 +24605,37 @@ fn lower_bind_variable(
                 )));
                 return lower_effects_into(&body[1..], acc, ctx);
             }
+            // Pre-register a two-target `BlockedBySubjectThisTurn(TargetObject)` relation from
+            // `body` when `expr` references the blocked creature via anaphora (e.g. Glyph of
+            // Delusion: "Put X glyph counters on target creature that target Wall blocked this
+            // turn, where X is the power of that blocked creature.").
+            if !acc.target_set
+                && ctx.last_moved_binding.is_none()
+                && ctx.in_loop_object.is_none()
+                && value_expr_mentions_anaphora(expr)
+                && let Some(v2::Effect::MutateObject {
+                    subject: target_subj,
+                    mutation,
+                    duration,
+                }) = body.first()
+                && let Some(blocked_slot) =
+                    try_register_blocked_by_target_slots(target_subj, acc, ctx)?
+            {
+                ctx.last_moved_binding = Some(blocked_slot);
+                sync_ctx_target_flags(acc, ctx);
+                register_value_expr_player_targets(expr, acc, ctx)?;
+                let val = value::lower_value_expr(expr, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(
+                    MutatePlayerSpec::bind_resolution_x(val),
+                )));
+                let rewritten_first = v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCreature),
+                    mutation: mutation.clone(),
+                    duration: duration.clone(),
+                };
+                lower_step_with_target_dispatch(&rewritten_first, acc, ctx)?;
+                return lower_effects_into(&body[1..], acc, ctx);
+            }
             // Pre-register a single direct target from `body` when `expr` references that target
             // via anaphora (e.g. Fatal Frenzy: "Until end of turn, target creature you control
             // gains trample and gets +X/+0, where X is its power.", or Rethink: "Counter target
@@ -24615,7 +24657,30 @@ fn lower_bind_variable(
             }
             sync_ctx_target_flags(acc, ctx);
             register_value_expr_player_targets(expr, acc, ctx)?;
-            let val = value::lower_value_expr(expr, ctx)?;
+            let prev_self_ant = ctx.last_antecedent_is_source;
+            if !acc.target_set
+                && !ctx.has_object_target
+                && ctx.last_moved_binding.is_none()
+                && ctx.in_loop_object.is_none()
+                && value_expr_mentions_anaphora(expr)
+                && matches!(
+                    body.first(),
+                    Some(
+                        v2::Effect::DealDamage {
+                            source: v2::SubjectRef::SelfObject,
+                            ..
+                        } | v2::Effect::MutateObject {
+                            subject: v2::SubjectRef::SelfObject,
+                            ..
+                        }
+                    )
+                )
+            {
+                ctx.last_antecedent_is_source = true;
+            }
+            let val_res = value::lower_value_expr(expr, ctx);
+            ctx.last_antecedent_is_source = prev_self_ant;
+            let val = val_res?;
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::bind_resolution_x(val),
             )));
@@ -24623,6 +24688,71 @@ fn lower_bind_variable(
         }
         v2::VarName::Y => Err(LoweringError::Unsupported("v2:bind-variable-y")),
     }
+}
+
+/// Register a two-slot multi-target relation for `TargetObject` whose filter contains
+/// `BlockedBySubjectThisTurn(TargetObject { count: Exact(1), .. })`, returning the
+/// `BindingId` of the blocked creature slot.
+fn try_register_blocked_by_target_slots(
+    subject: &v2::SubjectRef,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<BindingId>> {
+    let v2::SubjectRef::TargetObject {
+        filter,
+        count: v2::TargetCount::Exact(1),
+        another: false,
+    } = subject
+    else {
+        return Ok(None);
+    };
+    let Some((pred_idx, blocker_flt)) = filter.predicates.iter().enumerate().find_map(|(i, p)| {
+        if let v2::FilterPredicate::BlockedBySubjectThisTurn(sub) = p
+            && let v2::SubjectRef::TargetObject {
+                filter: bf,
+                count: v2::TargetCount::Exact(1),
+                another: false,
+            } = sub.as_ref()
+        {
+            Some((i, bf.as_ref()))
+        } else {
+            None
+        }
+    }) else {
+        return Ok(None);
+    };
+    let blocker_engine_flt = filter::lower_object_filter(blocker_flt, ctx)?;
+    let mut creature_flt = (**filter).clone();
+    creature_flt.predicates.remove(pred_idx);
+    let creature_engine_flt = filter::lower_object_filter(&creature_flt, ctx)?;
+
+    let blocker_slot = ctx.alloc_binding()?;
+    let blocker_slot_idx = match &acc.target {
+        BodyTarget::MultiTarget(spec) => u8::try_from(spec.slots.len())
+            .map_err(|_| LoweringError::Unsupported("v2:target:too-many-slots"))?,
+        _ => 0,
+    };
+    acc.register_multi_slot(TargetSlotSpec::single(
+        SingleTargetKind::Object {
+            zone: TargetZone::Battlefield,
+            filter: blocker_engine_flt,
+        },
+        blocker_slot,
+    ))?;
+
+    let blocked_slot = ctx.alloc_binding()?;
+    let mut blocked_spec = TargetSlotSpec::single(
+        SingleTargetKind::Object {
+            zone: TargetZone::Battlefield,
+            filter: creature_engine_flt,
+        },
+        blocked_slot,
+    );
+    blocked_spec.relations.push(
+        spellwake_engine::program::TargetSlotRelation::BlockedBySlotThisTurn(blocker_slot_idx),
+    );
+    acc.register_multi_slot(blocked_spec)?;
+    Ok(Some(blocked_slot))
 }
 
 fn subject_uses_prior_objects(s: &v2::SubjectRef) -> bool {
@@ -35832,7 +35962,7 @@ fn extract_player_pays_cost_condition(
     }
 }
 
-fn is_excess_to_controller_replacement(eff: &v2::Effect) -> bool {
+fn extract_excess_to_controller_replacement(eff: &v2::Effect) -> Option<Option<&[v2::Effect]>> {
     let is_controller_ref = |to: &v2::SubjectRef| {
         matches!(
             to,
@@ -35842,23 +35972,25 @@ fn is_excess_to_controller_replacement(eff: &v2::Effect) -> bool {
         )
     };
     let v2::Effect::ApplyReplacement { replacement, .. } = eff else {
-        return false;
+        return None;
     };
     match replacement.as_ref() {
         v2::Replacement::DamageRule(v2::DamageReplacement::RedirectAll {
             from: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatDamage),
             to,
-        }) => is_controller_ref(to),
-        v2::Replacement::ExcessDamageRedirect { target, rider, .. } => {
-            rider.as_ref().is_none_or(Vec::is_empty) && is_controller_ref(target)
+        }) if is_controller_ref(to) => Some(None),
+        v2::Replacement::ExcessDamageRedirect { target, rider, .. }
+            if is_controller_ref(target) =>
+        {
+            Some(rider.as_deref().filter(|r| !r.is_empty()))
         }
-        _ => false,
+        _ => None,
     }
 }
 
-fn extract_excess_damage_overflow_mode(eff: &v2::Effect) -> Option<bool> {
-    if is_excess_to_controller_replacement(eff) {
-        return Some(false);
+fn extract_excess_damage_overflow_mode(eff: &v2::Effect) -> Option<(bool, Option<&[v2::Effect]>)> {
+    if let Some(rider) = extract_excess_to_controller_replacement(eff) {
+        return Some((false, rider));
     }
     if let v2::Effect::BranchCondition {
         condition:
@@ -35871,9 +36003,9 @@ fn extract_excess_damage_overflow_mode(eff: &v2::Effect) -> Option<bool> {
     } = eff
         && else_body.is_empty()
         && then_body.len() == 1
-        && is_excess_to_controller_replacement(&then_body[0])
+        && let Some(rider) = extract_excess_to_controller_replacement(&then_body[0])
     {
-        return Some(true);
+        return Some((true, rider));
     }
     None
 }
@@ -35887,13 +36019,26 @@ fn try_fuse_deal_damage_excess(
     let Some(next) = effects.get(i + 1) else {
         return Ok(None);
     };
-    let Some(require_trample) = extract_excess_damage_overflow_mode(next) else {
+    let Some((require_trample, rider_effects)) = extract_excess_damage_overflow_mode(next) else {
         return Ok(None);
     };
+    if let v2::Effect::ReflexiveTrigger(refl_body) = &effects[i] {
+        let mut merged = refl_body.clone();
+        merged.push(next.clone());
+        lower_step_with_target_dispatch(&v2::Effect::ReflexiveTrigger(merged), acc, ctx)?;
+        return Ok(Some(i + 2));
+    }
     let prev_len = acc.instructions.len();
     lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+    let excess_rider = if let Some(rider_effs) = rider_effects {
+        let mut rider_acc = BodyAcc::new();
+        lower_effects_into(rider_effs, &mut rider_acc, ctx)?;
+        Some(rider_acc.into_body()?)
+    } else {
+        None
+    };
     if let Some(Instruction::DealDamage(spec)) = acc.instructions[prev_len..].last_mut() {
-        spec.wrap_excess_to_controller(require_trample);
+        spec.wrap_excess_to_controller_with_rider(require_trample, excess_rider);
         return Ok(Some(i + 2));
     }
     Err(LoweringError::Unsupported(

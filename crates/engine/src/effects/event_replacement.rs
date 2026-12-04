@@ -7582,6 +7582,9 @@ impl EffectWindow {
                             BTreeSet::new(),
                         )
                     };
+                    let dmg_u32 = amount
+                        .to_usize()
+                        .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
                     self.characteristics.turn_damage_records.push(
                         crate::characteristics::TurnDamageRecord {
                             source: src_id,
@@ -7592,11 +7595,13 @@ impl EffectWindow {
                             target_player: Some(seat),
                             target_object: None,
                             combat: false,
-                            amount: amount
-                                .to_usize()
-                                .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+                            amount: dmg_u32,
                         },
                     );
+                    if dmg_u32 > 0 {
+                        self.characteristics
+                            .record_player_damaged_by_source(src_id, seat, false);
+                    }
                 }
                 self.characteristics
                     .players_dealt_noncombat_damage_this_turn

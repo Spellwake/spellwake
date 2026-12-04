@@ -4362,6 +4362,11 @@ impl EffectWindow {
                             | crate::damage::DamageRecipient::Planeswalker(id)
                             | crate::damage::DamageRecipient::Battle(id) => (None, Some(id)),
                         };
+                        let dmg_u32 = damage
+                            .amount
+                            .to_usize()
+                            .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
+                        let is_combat = *kind == crate::damage::DamageKind::Combat;
                         self.characteristics.turn_damage_records.push(
                             crate::characteristics::TurnDamageRecord {
                                 source: dealer,
@@ -4371,13 +4376,16 @@ impl EffectWindow {
                                 source_subtypes,
                                 target_player,
                                 target_object,
-                                combat: *kind == crate::damage::DamageKind::Combat,
-                                amount: damage
-                                    .amount
-                                    .to_usize()
-                                    .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+                                combat: is_combat,
+                                amount: dmg_u32,
                             },
                         );
+                        if dmg_u32 > 0
+                            && let Some(player) = target_player
+                        {
+                            self.characteristics
+                                .record_player_damaged_by_source(dealer, player, is_combat);
+                        }
                     }
                     if self.characteristics.track_damage_dealt_by
                         && let crate::damage::DamageSourceId::Object(dealer) = damage.source.id()

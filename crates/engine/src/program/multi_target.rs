@@ -161,6 +161,13 @@ impl MultiTargetSpec {
         }
         let mut referenced = BTreeSet::new();
         collect_instructions_bindings(instructions, &mut referenced);
+        for slot in &self.slots {
+            for rel in &slot.relations {
+                if let Some(target_slot) = self.slots.get(usize::from(rel.referenced_slot())) {
+                    referenced.insert(target_slot.bind_to);
+                }
+            }
+        }
         if let Some((div_idx, _)) = self.division_slot
             && let Some(slot) = self.slots.get(usize::from(div_idx))
         {
@@ -189,6 +196,10 @@ pub enum TargetChooser {
 pub enum PlayerTargetFilter {
     ExcludeTriggerController,
     DealtDamageBySourceThisTurn {
+        combat_only: bool,
+        opponents_only: bool,
+    },
+    DealtDamageBySourcePreviously {
         combat_only: bool,
         opponents_only: bool,
     },
@@ -535,6 +546,7 @@ pub enum TargetSlotRelation {
     OwnedByControllerOfSlot(u8),
     DifferentControllerFromSlot(u8),
     SharesCardTypeWithSlot(u8),
+    BlockedBySlotThisTurn(u8),
 }
 
 impl TargetSlotRelation {
@@ -547,7 +559,8 @@ impl TargetSlotRelation {
             | Self::OwnedByPlayerSlot(j)
             | Self::OwnedByControllerOfSlot(j)
             | Self::DifferentControllerFromSlot(j)
-            | Self::SharesCardTypeWithSlot(j) => j,
+            | Self::SharesCardTypeWithSlot(j)
+            | Self::BlockedBySlotThisTurn(j) => j,
         }
     }
 }
@@ -865,8 +878,15 @@ fn collect_damage_target_query_bindings(
         DamageTargetQuery::Divided { total, .. } => {
             collect_value_expr_bindings(total, out);
         }
-        DamageTargetQuery::ExcessToController { inner, .. } => {
+        DamageTargetQuery::ExcessToController {
+            inner,
+            excess_rider,
+            ..
+        } => {
             collect_damage_target_query_bindings(inner, out);
+            if let Some(rider) = excess_rider {
+                collect_body_bindings(rider, out);
+            }
         }
         _ => {}
     }

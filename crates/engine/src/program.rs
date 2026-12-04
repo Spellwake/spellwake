@@ -6265,7 +6265,14 @@ impl ExecutableBody {
                         }
                     };
                     let effective_recipients = match &spec.recipients {
-                        crate::toolbox::DamageTargetQuery::ExcessToController { inner, .. } => {
+                        crate::toolbox::DamageTargetQuery::ExcessToController {
+                            inner,
+                            excess_rider,
+                            ..
+                        } => {
+                            if let Some(rider) = excess_rider {
+                                rider.validate_in(vocabulary, context)?;
+                            }
                             inner.as_ref()
                         }
                         other => other,

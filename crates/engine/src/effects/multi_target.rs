@@ -675,6 +675,26 @@ impl EffectWindow {
                     !cand_types.is_disjoint(&prev_types)
                 })
             }
+            TargetSlotRelation::BlockedBySlotThisTurn(_) => {
+                if earlier_slot_targets.is_empty() {
+                    return true;
+                }
+                let TargetRef::Object(cand_id) = candidate else {
+                    return false;
+                };
+                earlier_slot_targets.iter().all(|&(_, prev)| {
+                    let TargetRef::Object(blocker_id) = prev else {
+                        return false;
+                    };
+                    self.characteristics
+                        .was_blocked_by_this_turn(cand_id, blocker_id)
+                        || self.combat.as_ref().is_some_and(|combat| {
+                            combat
+                                .blocker(blocker_id)
+                                .is_some_and(|b| b.attackers().contains(&cand_id))
+                        })
+                })
+            }
         }
     }
 
@@ -804,6 +824,25 @@ impl EffectWindow {
                                             && rec.target_player == Some(seat)
                                             && rec.amount > 0
                                     }))
+                        })
+                }
+                PlayerTargetFilter::DealtDamageBySourcePreviously {
+                    combat_only,
+                    opponents_only,
+                } => {
+                    let opp_ok = !opponents_only
+                        || (!crate::variants::are_teammates(&self.seat_teams, actor, seat)
+                            && self
+                                .combat_rules
+                                .opponents(self.window.participants(), actor)
+                                .is_ok_and(|ops| ops.contains(&seat)));
+                    opp_ok
+                        && source_ctx.id.is_some_and(|src| {
+                            self.characteristics.player_damaged_by_source_previously(
+                                src,
+                                seat,
+                                combat_only,
+                            )
                         })
                 }
                 PlayerTargetFilter::ExcludeRelated => {
