@@ -4626,4 +4626,136 @@ impl EffectWindow {
         });
         if doubled { 2 } else { 1 }
     }
+
+    pub(crate) fn has_instant_special_action(&self, rule_id: u64) -> bool {
+        self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && active.id == rule_id
+                && matches!(
+                    &active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. }
+                        if matches!(
+                            ability.as_ref(),
+                            crate::characteristics::StaticContinuousAbility::InstantSpecialAction { .. }
+                        )
+                )
+        })
+    }
+
+    pub(crate) fn active_instant_special_actions(
+        &self,
+        actor: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::characteristics::EffectInstanceKey,
+        crate::mana::ManaCost,
+    )> {
+        self.temporary_rules
+            .iter()
+            .filter_map(|active| {
+                if active.consumed || !active.resolved_players.contains(&actor) {
+                    return None;
+                }
+                let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } =
+                    &active.rule
+                else {
+                    return None;
+                };
+                let crate::characteristics::StaticContinuousAbility::InstantSpecialAction {
+                    cost,
+                    ..
+                } = ability.as_ref()
+                else {
+                    return None;
+                };
+                Some((
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    crate::characteristics::EffectInstanceKey::TemporaryStatic(active.id),
+                    cost.clone(),
+                ))
+            })
+            .collect()
+    }
+
+    pub(crate) fn activate_instant_special_action(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        source: ObjectId,
+        rule_id: u64,
+        payment: Option<ManaPayment>,
+    ) -> Result<RulesTransition<Self, crate::mana::ManaPaymentRecord>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        self.ensure_resolution_or_idle()?;
+        self.window.validate_action_actor(actor)?;
+        let active = self
+            .temporary_rules
+            .iter()
+            .find(|active| !active.consumed && active.id == rule_id)
+            .ok_or(EffectError::UnknownActivatedAbility)?;
+        if !active.resolved_players.contains(&actor)
+            || active.source_object.is_some_and(|src| src != source)
+        {
+            return Err(EffectError::ActivationConditionNotMet);
+        }
+        let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } = &active.rule
+        else {
+            return Err(EffectError::UnknownActivatedAbility);
+        };
+        let crate::characteristics::StaticContinuousAbility::InstantSpecialAction {
+            cost,
+            body,
+            ..
+        } = ability.as_ref()
+        else {
+            return Err(EffectError::UnknownActivatedAbility);
+        };
+        let spend = prepare_payment(cost, payment.as_ref(), |kind| {
+            self.unrestricted_mana(actor, kind)
+        })
+        .map_err(|error| match error {
+            ManaPaymentError::InsufficientMana => EffectError::InsufficientMana,
+            ManaPaymentError::PaymentRequired => EffectError::ManaPaymentRequired,
+            other => EffectError::InvalidManaPayment(other),
+        })?;
+        let mut next = self.clone();
+        next.spend_mana_lots(
+            actor,
+            &spend,
+            &[],
+            payment.as_ref().map(|allocation| &allocation.from_lots),
+        )?;
+        next.debit_mana(actor, &spend);
+        let mut append = RulesJournal::default();
+        let rep = super::event_replacement::EventBodyReplacement {
+            source: active.source_object,
+            ability: crate::characteristics::StaticAbilityId(0),
+            controller: actor,
+            affected_player: actor,
+            optional: false,
+            body: (**body).clone(),
+        };
+        let cause = crate::occurrence::EventCause::Instruction {
+            entry: StackEntryId::entry_replacement_creator(),
+            instruction: 0,
+        };
+        next.execute_inline_replacement_body_with_target(
+            &rep,
+            active.source_object,
+            active.target,
+            None,
+            cause,
+            &mut append,
+        )?;
+        next.revision = revision;
+        let resolved_payment = crate::mana::ManaPaymentRecord {
+            from_lots: payment.map_or_else(Default::default, |p| p.from_lots),
+            source: StackEntryId::entry_replacement_creator(),
+            payer: actor,
+            cost: cost.clone(),
+            spend,
+            restricted_mana: Vec::new(),
+        };
+        Ok(RulesTransition::new(next, resolved_payment, append))
+    }
 }

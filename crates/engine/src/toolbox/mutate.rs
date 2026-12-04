@@ -210,6 +210,14 @@ pub enum EachCounterKindOp {
     /// Copy the counter kind and count recorded on the triggering `CounterDelta` event
     /// onto each selected permanent.
     CopyFromTriggerEvent,
+    /// Prompt the controller to choose one counter kind present among objects matching `from`
+    /// (auto-resolving when only one kind exists) and put one counter of that kind on each
+    /// selected permanent (skipping permanents that already have that kind when `missing_only`
+    /// is true; e.g. Aven Courier).
+    ChooseKindFromObjects {
+        from: Box<ObjectQuery>,
+        missing_only: bool,
+    },
 }
 
 /// Counter mutations executed by [`ObjectMutation::Counters`].
@@ -463,7 +471,8 @@ impl ObjectMutation {
             | Self::Earthbend { amount } => amount.uses_target(),
             Self::Counters(CounterOp::EachKind(each_op)) => match each_op {
                 EachCounterKindOp::FromObjects { from, .. }
-                | EachCounterKindOp::ChooseRecipientFromObjects { from } => from.uses_target(),
+                | EachCounterKindOp::ChooseRecipientFromObjects { from }
+                | EachCounterKindOp::ChooseKindFromObjects { from, .. } => from.uses_target(),
                 EachCounterKindOp::AddOrRemoveOne
                 | EachCounterKindOp::AddOneChosenPresent
                 | EachCounterKindOp::CopyFromTriggerEvent => false,
@@ -590,7 +599,8 @@ impl ObjectMutation {
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::Counters(CounterOp::EachKind(
                 EachCounterKindOp::FromObjects { from, .. }
-                | EachCounterKindOp::ChooseRecipientFromObjects { from },
+                | EachCounterKindOp::ChooseRecipientFromObjects { from }
+                | EachCounterKindOp::ChooseKindFromObjects { from, .. },
             )) => from.validate_vocabulary(vocabulary),
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.validate_vocabulary(vocabulary)?;

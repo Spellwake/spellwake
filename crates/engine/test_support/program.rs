@@ -10485,6 +10485,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::AsYouCascade { id, body } => {
             return json!({"tag":"AsYouCascade","id":id.0,"body":format!("{body:?}")});
         }
+        StaticContinuousAbility::InstantSpecialAction { id, cost, body } => {
+            return json!({
+                "tag": "InstantSpecialAction",
+                "id": id.0,
+                "cost": format!("{cost:?}"),
+                "body": format!("{body:?}"),
+            });
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
         StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),

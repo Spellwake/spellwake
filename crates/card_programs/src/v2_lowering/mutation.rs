@@ -10563,6 +10563,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::GraveyardCountAsNamed { .. }
         | StaticContinuousAbility::AsYouCascade { .. }
         | StaticContinuousAbility::DynamicCardCopy { .. }
+        | StaticContinuousAbility::InstantSpecialAction { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. } => false,
     }
 }

@@ -263,6 +263,7 @@ native!(StaticContinuousAbility, self, {
         | Self::PayLifeAsManaAbility { .. }
         | Self::DynamicCardCopy { .. }
         | Self::AsYouCascade { .. }
+        | Self::InstantSpecialAction { .. }
         | Self::GraveyardCountAsNamed { .. }
         | Self::FlexibleCombatDamage { .. } => false,
     };

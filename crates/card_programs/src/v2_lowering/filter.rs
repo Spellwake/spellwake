@@ -3711,6 +3711,12 @@ fn apply_predicates_to_clause(
                         }
                         v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
                         v2::PlayerRef::EnchantedPlayer => ControllerFilter::EnchantedPlayer,
+                        v2::PlayerRef::PlayerToYourLeft | v2::PlayerRef::PlayerToTheirLeft => {
+                            ControllerFilter::PlayerToLeft
+                        }
+                        v2::PlayerRef::PlayerToYourRight | v2::PlayerRef::PlayerToTheirRight => {
+                            ControllerFilter::PlayerToRight
+                        }
                         v2::PlayerRef::ThatPlayer => {
                             if ctx.in_trigger && ctx.trigger_has_participant {
                                 ControllerFilter::RelatedPlayer

@@ -1961,6 +1961,34 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zg10. Fuse `[ScopedDuration(dur, [Optional(_, [MutatePlayer(p, PayCostAnyTimeAsInstant { cost }, _)])]), IfPrevious(true, body)]`
+        // into a duration-scoped instant-speed special action (CR 116.2 / CR 611.2a, e.g. Guardian Angel).
+        if let Some(next_i) = try_fuse_instant_special_action(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2zg11. Fuse multiplayer seating-neighbor multi-type object choice + destroy
+        // (e.g. Grenzo's Rebuttal).
+        if let Some(next_i) = try_fuse_seating_neighbor_multi_choice(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2zg12. Fuse directional multiplayer seating choice + simultaneous control transfer
+        // (e.g. Order of Succession).
+        if let Some(next_i) = try_fuse_directional_seating_control_transfer(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2zg13. Fuse `[PromptChoice(You, ChooseObject(Group(donor_flt))), BranchCondition(Not(HasCounterOfThatKind), [MutateObject(target, PutCounters/AddChosenCounter)], [])]`
+        // into `EachCounterKindOp::ChooseKindFromObjects { from, missing_only: true }` (e.g. Aven Courier).
+        if let Some(next_i) = try_fuse_choose_counter_and_copy_if_missing(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2zh. Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer), (MutateObject(anaphora, Untap))?]`
         // (Scrambleverse-style per-permanent random control redistribution).
         if let Some(next_i) = try_fuse_random_control_redistribution(effects, i, acc, ctx)? {
@@ -14771,6 +14799,26 @@ fn lower_prevent_damage_inner(
             | v2::AnaphoraRef::EnchantedPermanent
             | v2::AnaphoraRef::EquippedCreature,
         )) => StaticDamageRecipient::AttachedHost,
+        Some(v2::SubjectRef::Compound(parts))
+            if acc.target_set
+                && matches!(acc.target, BodyTarget::AnyTarget(_))
+                && parts.len() == 2
+                && matches!(
+                    (&parts[0], &parts[1]),
+                    (
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::It
+                        ),
+                        v2::SubjectRef::Player(
+                            v2::PlayerRef::AnyPlayer | v2::PlayerRef::ThatPlayer
+                        )
+                    )
+                ) =>
+        {
+            StaticDamageRecipient::TargetAny
+        }
         Some(v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
@@ -39935,6 +39983,531 @@ fn condition_references_guessed_correctly(cond: &v2::ConditionExpr) -> bool {
 ///        (BranchCondition(GuessedCorrectly))*]`
 /// into secret non-repeating number choice + opponent guess + equality comparison
 /// (e.g. The Toymaker's Trap).
+/// Fuse `[ScopedDuration(dur, [Optional(_, [MutatePlayer(player, PayCostAnyTimeAsInstant { cost }, _)])]),
+///        IfPrevious { succeeded: true, body }]`
+/// into a duration-scoped instant-speed special action (`TemporaryRuleKind::InstantSpecialAction`).
+fn try_fuse_instant_special_action(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let (duration, player, cost_atom): (&v2::Duration, v2::PlayerRef, &v2::Cost) = match &effects[i]
+    {
+        v2::Effect::ScopedDuration { duration, body } => {
+            if let [v2::Effect::Optional { body: opt_body, .. }] = body.as_slice()
+                && let [
+                    v2::Effect::MutatePlayer {
+                        player,
+                        mutation: v2::PlayerMutation::PayCostAnyTimeAsInstant { cost },
+                        ..
+                    },
+                ] = opt_body.as_slice()
+            {
+                (duration, *player, cost)
+            } else if let [
+                v2::Effect::MutatePlayer {
+                    player,
+                    mutation: v2::PlayerMutation::PayCostAnyTimeAsInstant { cost },
+                    ..
+                },
+            ] = body.as_slice()
+            {
+                (duration, *player, cost)
+            } else {
+                return Ok(None);
+            }
+        }
+        v2::Effect::Optional { body: opt_body, .. } => {
+            if let [
+                v2::Effect::MutatePlayer {
+                    player,
+                    mutation: v2::PlayerMutation::PayCostAnyTimeAsInstant { cost },
+                    duration,
+                },
+            ] = opt_body.as_slice()
+            {
+                (duration, *player, cost)
+            } else {
+                return Ok(None);
+            }
+        }
+        _ => return Ok(None),
+    };
+    let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body: followup,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let v2::Cost::Mana(mana_ir) = cost_atom else {
+        return Ok(None);
+    };
+    let (mana_cost, x_count, hybrids) = atoms::lower_mana_cost(mana_ir)?;
+    if x_count > 0 || !hybrids.is_empty() {
+        return Ok(None);
+    }
+    let players = atoms::lower_affected_players(player, acc, ctx)?;
+    let dur = atoms::lower_duration(duration)?;
+
+    let mut child_acc = BodyAcc::new();
+    child_acc.target = acc.target.clone();
+    child_acc.target_set = acc.target_set;
+    lower_effects_into(followup, &mut child_acc, ctx)?;
+    let action_body = child_acc.into_body()?;
+
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::temporary_rule(
+            TemporaryRuleKind::TemporaryStatic {
+                ability: Box::new(StaticContinuousAbility::InstantSpecialAction {
+                    id: ctx.alloc_static_id(),
+                    cost: mana_cost,
+                    body: Box::new(action_body),
+                }),
+                condition: None,
+                one_shot: false,
+                players: Some(players),
+            },
+            dur,
+        ),
+    )));
+    Ok(Some(i + 2))
+}
+
+/// Fuse `[StartingWith(You, [PromptChoice(EachPlayer, ChooseObject(Compound(parts)))]),
+///        ZoneOp(Destroy, chosen_permanents)]`
+/// where each player chooses permanents matching each filter controlled by their seating neighbor
+/// (e.g. Grenzo's Rebuttal).
+fn try_fuse_seating_neighbor_multi_choice(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::StartingWith {
+        player: v2::PlayerRef::You | v2::PlayerRef::ActivePlayer,
+        body,
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::EachPlayer,
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Compound(parts)),
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if parts.is_empty() || !parts.iter().all(|p| matches!(p, v2::SubjectRef::Group(_))) {
+        return Ok(None);
+    }
+    let mut left_neighbor: Option<bool> = None;
+    let is_left_filter = |f: &v2::ObjectFilter| -> bool {
+        matches!(f.controller, Some(ast::ControllerRelation::PlayerToLeft))
+            || f.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::ControlledByPlayerRef(
+                        v2::PlayerRef::PlayerToTheirLeft | v2::PlayerRef::PlayerToYourLeft
+                    )
+                )
+            })
+    };
+    let is_right_filter = |f: &v2::ObjectFilter| -> bool {
+        f.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::ControlledByPlayerRef(
+                    v2::PlayerRef::PlayerToTheirRight | v2::PlayerRef::PlayerToYourRight
+                )
+            )
+        })
+    };
+    for part in parts {
+        if let v2::SubjectRef::Group(flt) = part {
+            if is_left_filter(flt)
+                || flt.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AnyOf(subs) if subs.iter().any(is_left_filter)
+                    )
+                })
+            {
+                left_neighbor = Some(true);
+            } else if is_right_filter(flt)
+                || flt.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AnyOf(subs) if subs.iter().any(is_right_filter)
+                    )
+                })
+            {
+                left_neighbor = Some(false);
+            }
+        }
+    }
+    let Some(left) = left_neighbor else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Destroy { can_regenerate },
+        ..
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+
+    let chooser_slot = ctx.alloc_binding()?;
+    let pick_slot = ctx.alloc_binding()?;
+    let tag_key = TagKey::Label(format!("v2:seating_neighbor_choice:{}", pick_slot.0));
+    let neighbor_zone =
+        QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::SeatingNeighbor {
+            base: Box::new(PlayerSelector::Bound(chooser_slot)),
+            left,
+        }));
+
+    let mut loop_acc = BodyAcc::new();
+    for part in parts {
+        let v2::SubjectRef::Group(flt) = part else {
+            unreachable!();
+        };
+        let mut cleaned = flt.clone();
+        cleaned.controller = None;
+        cleaned.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::AmongPriorCards
+                    | v2::FilterPredicate::ControlledByPlayerRef(
+                        v2::PlayerRef::PlayerToTheirLeft
+                            | v2::PlayerRef::PlayerToYourLeft
+                            | v2::PlayerRef::PlayerToTheirRight
+                            | v2::PlayerRef::PlayerToYourRight
+                    )
+                    | v2::FilterPredicate::AnyOf(_)
+            )
+        });
+        let eng_flt = filter::lower_object_filter(&cleaned, ctx)?;
+        loop_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Bound(chooser_slot),
+            domain: PromptDomain::Objects {
+                query: ObjectQuery::ZoneScan {
+                    zone: neighbor_zone.clone(),
+                    filter: Box::new(eng_flt),
+                    slice: QuerySlice::All,
+                },
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: pick_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+        loop_acc.push(Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Bound(pick_slot)),
+            key: tag_key.clone(),
+            value: Some(TagValue::Flag(true)),
+        });
+    }
+    let loop_body = loop_acc.into_body()?;
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: chooser_slot,
+        body: Box::new(loop_body),
+    });
+
+    let tagged_query = ObjectQuery::Tagged {
+        key: tag_key.clone(),
+        value: Some(TagValue::Flag(true)),
+        zone: Some(QueryZone::Battlefield),
+        filter: None,
+    };
+    let mut destroy_spec = ZoneOpSpec::move_all(
+        tagged_query.clone(),
+        spellwake_engine::toolbox::ZoneDest::Graveyard {
+            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                allow_regenerate: *can_regenerate,
+            },
+        },
+    );
+    destroy_spec.bind_moved = Some(pick_slot);
+    ctx.last_moved_binding = Some(pick_slot);
+    acc.push(Instruction::ZoneOp(Box::new(destroy_spec)));
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(tagged_query),
+        key: tag_key,
+        value: None,
+    });
+    Ok(Some(i + 2))
+}
+
+/// Fuse `[PromptChoice(You, ChooseCharacteristic(Direction)),
+///        StartingWith(_, [PromptChoice(EachPlayer, ChooseObject(Group(flt))) | MutatePlayer(EachPlayer, ChooseOpponentControlsPermanentRotate(flt), _)]),
+///        GainControlOfChosenPermanent(EachPlayer)]`
+/// where `flt` has `ControlledByPlayerRef(NextPlayerInChosenDirection)`
+/// (e.g. Order of Succession).
+fn try_fuse_directional_seating_control_transfer(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::You,
+        kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Direction),
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::StartingWith { body, .. }) = effects.get(i + 1) else {
+        return Ok(None);
+    };
+    let flt = match body.as_slice() {
+        [
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::EachPlayer,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(f)),
+            },
+        ] => f,
+        [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::EachPlayer,
+                mutation: v2::PlayerMutation::ChooseOpponentControlsPermanentRotate(f),
+                ..
+            },
+        ] => f.as_ref(),
+        _ => return Ok(None),
+    };
+    if !flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::ControlledByPlayerRef(v2::PlayerRef::NextPlayerInChosenDirection)
+        )
+    }) {
+        return Ok(None);
+    }
+    let is_gain_control = matches!(
+        effects.get(i + 2),
+        Some(
+            v2::Effect::GainControlOfChosenPermanent {
+                player: v2::PlayerRef::EachPlayer,
+            } | v2::Effect::MutateObject {
+                mutation: v2::ObjectMutation::GainControl {
+                    controller: v2::PlayerRef::EachPlayer,
+                },
+                ..
+            }
+        )
+    );
+    if !is_gain_control {
+        return Ok(None);
+    }
+
+    let mut cleaned = flt.clone();
+    cleaned.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::ControlledByPlayerRef(v2::PlayerRef::NextPlayerInChosenDirection)
+        )
+    });
+    let eng_flt = filter::lower_object_filter(&cleaned, ctx)?;
+
+    let dir_slot = ctx.alloc_binding()?;
+    ctx.bindings.last_chosen_direction = Some(dir_slot);
+
+    let mut build_dir_branch = |left: bool| -> LowerResult<ExecutableBody> {
+        let chooser_slot = ctx.alloc_binding()?;
+        let pick_slot = ctx.alloc_binding()?;
+        let transfer_slot = ctx.alloc_binding()?;
+        let tag_key = TagKey::Label(format!(
+            "v2:directional_seating_control:{}:{}",
+            if left { "left" } else { "right" },
+            pick_slot.0
+        ));
+        let neighbor_zone =
+            QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::SeatingNeighbor {
+                base: Box::new(PlayerSelector::Bound(chooser_slot)),
+                left,
+            }));
+
+        // Phase 1: each player chooses a matching permanent controlled by the next player in that direction.
+        let mut choice_acc = BodyAcc::new();
+        choice_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Bound(chooser_slot),
+            domain: PromptDomain::Objects {
+                query: ObjectQuery::ZoneScan {
+                    zone: neighbor_zone.clone(),
+                    filter: Box::new(eng_flt),
+                    slice: QuerySlice::All,
+                },
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: pick_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+        choice_acc.push(Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Bound(pick_slot)),
+            key: tag_key.clone(),
+            value: Some(TagValue::Flag(true)),
+        });
+        let choice_body = choice_acc.into_body()?;
+
+        // Phase 2: each player gains control of the permanent they chose (clearing the tag before
+        // changing control so two-player swaps never re-match an already transferred permanent).
+        let mut inner_transfer_acc = BodyAcc::new();
+        inner_transfer_acc.push(Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Bound(transfer_slot)),
+            key: tag_key.clone(),
+            value: None,
+        });
+        inner_transfer_acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Bound(transfer_slot),
+            EngineObjectMutation::Control(spellwake_engine::toolbox::ControlOp::Gain {
+                controller: PlayerSelector::Bound(chooser_slot),
+                duration: ResolvedDuration::NoStatedDuration,
+            }),
+        ))));
+        let inner_transfer_body = inner_transfer_acc.into_body()?;
+
+        let mut transfer_acc = BodyAcc::new();
+        transfer_acc.push(Instruction::ForEach {
+            query: Box::new(ObjectQuery::Tagged {
+                key: tag_key.clone(),
+                value: Some(TagValue::Flag(true)),
+                zone: Some(neighbor_zone),
+                filter: None,
+            }),
+            bind_item: transfer_slot,
+            body: Box::new(inner_transfer_body),
+        });
+        let transfer_body = transfer_acc.into_body()?;
+
+        let mut branch_acc = BodyAcc::new();
+        branch_acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            bind_player: chooser_slot,
+            body: Box::new(choice_body),
+        });
+        branch_acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            bind_player: chooser_slot,
+            body: Box::new(transfer_body),
+        });
+        branch_acc.into_body()
+    };
+
+    let left_body = build_dir_branch(true)?;
+    let right_body = build_dir_branch(false)?;
+
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::labeled_option(vec!["Left".to_string(), "Right".to_string()]),
+        category: ChoiceCategory::Generic,
+        bind_to: dir_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: vec![left_body, right_body],
+    })));
+    Ok(Some(i + 3))
+}
+
+/// Fuse `[PromptChoice(You, ChooseObject(Group(donor_flt))),
+///        BranchCondition { condition: Not(SubjectCheck { kind: HasCounterOfThatKind, .. }),
+///                          then_body: [MutateObject { subject: target, mutation: PutCounters/AddChosenCounter, .. }],
+///                          else_body: [] }]`
+/// into `EachCounterKindOp::ChooseKindFromObjects { from, missing_only: true }` (e.g. Aven Courier).
+fn try_fuse_choose_counter_and_copy_if_missing(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::You,
+        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(donor_flt)),
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::BranchCondition {
+        condition,
+        then_body,
+        else_body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if !else_body.is_empty() {
+        return Ok(None);
+    }
+    let missing_only = match condition {
+        v2::ConditionExpr::Not(inner)
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::SubjectCheck {
+                    kind: v2::SubjectConditionKind::HasCounterOfThatKind,
+                    ..
+                }
+            ) =>
+        {
+            true
+        }
+        v2::ConditionExpr::SubjectCheck {
+            kind: v2::SubjectConditionKind::HasCounterOfThatKind,
+            ..
+        } => false,
+        _ => return Ok(None),
+    };
+    let [
+        v2::Effect::MutateObject {
+            subject: target_subj,
+            mutation: v2::ObjectMutation::PutCounters { .. } | v2::ObjectMutation::AddChosenCounter,
+            ..
+        },
+    ] = then_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let donor_eng_flt = filter::lower_object_filter(donor_flt, ctx)?;
+    let from_query = ObjectQuery::ZoneScan {
+        zone: QueryZone::Battlefield,
+        filter: Box::new(donor_eng_flt),
+        slice: QuerySlice::All,
+    };
+    let target_query = atoms::lower_subject_to_query(target_subj, acc, ctx)?;
+    acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        target_query,
+        EngineObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::EachKind(
+            spellwake_engine::toolbox::EachCounterKindOp::ChooseKindFromObjects {
+                from: Box::new(from_query),
+                missing_only,
+            },
+        )),
+    ))));
+    Ok(Some(i + 2))
+}
+
 fn try_fuse_secret_number_guess(
     effects: &[v2::Effect],
     i: usize,

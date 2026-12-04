@@ -532,6 +532,91 @@ impl EffectWindow {
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
         }
+        if let ObjectMutation::Counters(CounterOp::EachKind(
+            crate::toolbox::EachCounterKindOp::ChooseKindFromObjects { from, missing_only },
+        )) = &spec.op
+        {
+            let cause = EventCause::Instruction {
+                entry: entry.id(),
+                instruction: index,
+            };
+            let mut placed_any = false;
+            let mut apply_kind =
+                |engine: &mut Self, kind: CounterKind| -> Result<(), EffectError> {
+                    for &recipient in &candidates {
+                        if *missing_only
+                            && engine
+                                .characteristics
+                                .present_permanent_counter_kinds(recipient)
+                                .contains(&kind)
+                        {
+                            continue;
+                        }
+                        engine.place_divided_counters(
+                            kind,
+                            vec![(recipient, RulesInteger::from(1))],
+                            cause.clone(),
+                            ctx.append,
+                        )?;
+                        placed_any = true;
+                    }
+                    Ok(())
+                };
+            if let Some(PromptChoiceReply::Options(chosen)) = pending_reply {
+                let kinds = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.results.pending_counter_kinds.take())
+                    .unwrap_or_default();
+                if let Some(&kind) = chosen.first().and_then(|&idx| kinds.get(usize::from(idx))) {
+                    apply_kind(self, kind)?;
+                }
+            } else {
+                let donors = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    from,
+                    self.resolution_cursor(),
+                )?;
+                let mut distinct_kinds = std::collections::BTreeSet::new();
+                for donor_id in donors {
+                    for k in self
+                        .characteristics
+                        .present_permanent_counter_kinds(donor_id)
+                    {
+                        distinct_kinds.insert(k);
+                    }
+                }
+                let kinds: Vec<CounterKind> = distinct_kinds.into_iter().collect();
+                if kinds.len() == 1 {
+                    apply_kind(self, kinds[0])?;
+                } else if kinds.len() > 1 {
+                    let labels: Vec<String> = kinds.iter().map(|k| format!("{k:?}")).collect();
+                    let frame = PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: controller,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: ResolvedPromptDomain::Options {
+                            labels,
+                            min: 1,
+                            max: 1,
+                            allow_repeat: false,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.pending_counter_kinds = Some(kinds);
+                        cur.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                }
+            }
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.last_action_succeeded = placed_any;
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
         let selected: Vec<ObjectId> =
             if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply {
                 if let ZoneSelection::Prompt {
@@ -1750,7 +1835,8 @@ impl EffectWindow {
                         }
                     }
                 }
-                crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { .. } => {
+                crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { .. }
+                | crate::toolbox::EachCounterKindOp::ChooseKindFromObjects { .. } => {
                     unreachable!("handled before selection dispatch")
                 }
                 crate::toolbox::EachCounterKindOp::FromObjects {

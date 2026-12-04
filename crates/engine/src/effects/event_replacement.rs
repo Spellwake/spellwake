@@ -5803,6 +5803,26 @@ impl EffectWindow {
                                 crate::program::TemporaryRuleKind::DamageCantBePrevented => {
                                     self.damage_state.prevention_disallowed_this_turn = true;
                                 }
+                                crate::program::TemporaryRuleKind::PreventDamageShield { .. } => {
+                                    let rule_id = self.next_temp_rule_id;
+                                    self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                                    self.temporary_rules.push(super::ActiveTemporaryRule {
+                                        id: rule_id,
+                                        controller: rep.controller,
+                                        source_object: rep.source,
+                                        source_damage: None,
+                                        source_entry: None,
+                                        rule: (**rule).clone(),
+                                        duration: spec.duration.clone(),
+                                        resolved_players: BTreeSet::new(),
+                                        resolved_objects: BTreeSet::new(),
+                                        target: inline_env.target,
+                                        second_target: None,
+                                        consumed: false,
+                                        spell_cast_baselines: BTreeMap::new(),
+                                        chosen_card_name: None,
+                                    });
+                                }
                                 crate::program::TemporaryRuleKind::TemporaryStatic {
                                     ability,
                                     condition: None,

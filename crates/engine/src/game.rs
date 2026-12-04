@@ -2111,22 +2111,38 @@ impl GameState {
                     payment,
                 },
             ) => {
-                let origin = target.map_or(
-                    crate::activated::ActivationOrigin::Untargeted,
-                    crate::activated::ActivationOrigin::Targeted,
-                );
-                next.activate_for_input(
-                    input.actor,
-                    crate::activated::ActivationRequest {
+                if target.is_none()
+                    && let crate::characteristics::EffectInstanceKey::TemporaryStatic(rule_id) =
+                        effect
+                    && next.execution.has_instant_special_action(rule_id)
+                {
+                    let transition = next.execution.activate_instant_special_action(
+                        next.execution.revision(),
+                        input.actor,
                         source,
-                        ability: ActivatedAbilityId(0),
-                        chosen_x: None,
-                        granting_effect: Some(effect),
-                        origin,
-                    },
-                    payment,
-                    &mut facts,
-                )?;
+                        rule_id,
+                        payment,
+                    )?;
+                    let paid = next.accept_execution(transition, &mut facts);
+                    facts.mana_payment = Some(paid);
+                } else {
+                    let origin = target.map_or(
+                        crate::activated::ActivationOrigin::Untargeted,
+                        crate::activated::ActivationOrigin::Targeted,
+                    );
+                    next.activate_for_input(
+                        input.actor,
+                        crate::activated::ActivationRequest {
+                            source,
+                            ability: ActivatedAbilityId(0),
+                            chosen_x: None,
+                            granting_effect: Some(effect),
+                            origin,
+                        },
+                        payment,
+                        &mut facts,
+                    )?;
+                }
                 None
             }
             (
@@ -2617,6 +2633,21 @@ impl GameState {
         }
     }
     /// Adopt every child append before the next owning operation or scheduler work.
+    /// Return active duration-scoped instant-speed special actions available to `actor`
+    /// (CR 116.2 / CR 611.2a, e.g. Guardian Angel). Each tuple is `(source, effect_key, cost)`
+    /// suitable for `GameCommand::ActivateGranted { source, effect: effect_key, target: None, payment }`.
+    #[must_use]
+    pub fn active_instant_special_actions(
+        &self,
+        actor: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::characteristics::EffectInstanceKey,
+        crate::mana::ManaCost,
+    )> {
+        self.execution.active_instant_special_actions(actor)
+    }
+
     fn activate_for_input(
         &mut self,
         actor: SeatId,
