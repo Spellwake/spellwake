@@ -184,6 +184,8 @@ fn planeswalker(subtype: PlaneswalkerSubtype, loyalty: i64) -> Program {
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,
@@ -225,6 +227,7 @@ fn ignore_opponents_hexproof_bypasses_hexproof_and_hexproof_from() {
                 ..PermanentSelector::default()
             }),
             include_shroud: false,
+            all_players: false,
         },
     });
 

@@ -8067,6 +8067,8 @@ pub fn decode_for_owner(
         } => ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: entry_tap.map(EntryTapWire::native).transpose()?,
             attachment: attachment
                 .map(|label| {
@@ -8116,6 +8118,7 @@ pub fn decode_for_owner(
             cost: casting_cost.native()?,
             uncastable_mana_cost: false,
             x_mana_allowed_types: Default::default(),
+            x_mana_max_one_per_color: false,
             body: body.native(vocabulary)?,
         }),
     };
@@ -9589,8 +9592,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player,
                     matching,
                     count,
+                    mana_source_trait,
+                    first_with_trait_each_turn,
                 } => {
-                    json!({"tag":"GrantSpellCascade","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"count":count})
+                    json!({"tag":"GrantSpellCascade","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"count":count,"mana_source_trait":mana_source_trait.map(|t| format!("{t:?}")),"first_with_trait_each_turn":first_with_trait_each_turn})
                 }
                 CastPermissionRule::PlayLibraryTopFiltered {
                     lands_allowed,
@@ -10032,8 +10037,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::OneSpellPerTurn => {
                     json!({"tag":"OneSpellPerTurn","id":id.0})
                 }
-                StaticRestriction::SuppressEntersTriggers { entering, source } => {
-                    json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}"))})
+                StaticRestriction::SuppressEntersTriggers {
+                    entering,
+                    source,
+                    ward_only,
+                } => {
+                    json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":ward_only})
                 }
                 StaticRestriction::ProhibitCasting { player, filter, .. } => {
                     json!({"tag":"ProhibitCasting","id":id.0,"player":format!("{player:?}"),"filter":format!("{filter:?}")})
@@ -10076,8 +10085,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::IgnoreOpponentsHexproof {
                     selector,
                     include_shroud,
+                    all_players,
                 } => {
-                    json!({"tag":"IgnoreOpponentsHexproof","id":id.0,"selector":format!("{selector:?}"),"include_shroud":include_shroud})
+                    json!({"tag":"IgnoreOpponentsHexproof","id":id.0,"selector":format!("{selector:?}"),"include_shroud":include_shroud,"all_players":all_players})
                 }
                 StaticRestriction::ActivateAbilitiesAsThoughHaste(selector) => {
                     json!({"tag":"ActivateAbilitiesAsThoughHaste","id":id.0,"selector":format!("{selector:?}")})

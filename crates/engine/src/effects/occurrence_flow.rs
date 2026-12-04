@@ -1332,6 +1332,7 @@ impl EffectWindow {
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                 | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                                 | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -1494,6 +1495,7 @@ impl EffectWindow {
                             ..
                         }
                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -3208,14 +3210,37 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(ordinals) = self.spell_ordinals.as_mut() {
-            for event in &mut values {
-                if let RulesOccurrence::CastCompleted(cast) = event {
+        for event in &mut values {
+            if let RulesOccurrence::CastCompleted(cast) = event {
+                if let Some(ordinals) = self.spell_ordinals.as_mut() {
                     let count = ordinals
                         .entry(cast.controller())
                         .or_insert_with(|| 0.into());
                     *count = count.plus(&1.into());
                     cast.ordinal_this_turn = Some(count.clone());
+                }
+                let traits: Vec<crate::program::ManaSourceTrait> = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == cast.entry())
+                    .map(|e| {
+                        e.cast_summary
+                            .mana_by_source_trait
+                            .iter()
+                            .filter(|(_, amt)| amt.is_positive())
+                            .map(|(t, _)| *t)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for trait_kind in traits {
+                    let ord = self
+                        .characteristics
+                        .spells_cast_with_mana_trait_this_turn
+                        .entry((cast.controller(), trait_kind))
+                        .or_insert(0);
+                    *ord = ord.saturating_add(1);
+                    cast.mana_trait_ordinals_this_turn.insert(trait_kind, *ord);
                 }
             }
         }

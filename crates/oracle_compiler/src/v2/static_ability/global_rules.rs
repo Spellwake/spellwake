@@ -1489,14 +1489,22 @@ fn eat_of_that_kind_on_it(ts: &mut TokenStream<'_>) -> bool {
     ts.eat_phrase(&["of", "that", "kind", "on", "it"])
 }
 
-pub(super) fn parse_ward_dont_trigger(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+pub(super) fn parse_ward_dont_trigger(
+    ts: &mut TokenStream<'_>,
+    preceding_subject: Option<&ObjectFilter>,
+) -> Option<StaticAbility> {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["ward", "abilities", "of"]) {
         let flt_opt = if ts.eat_phrase(&["those", "creatures"]) {
-            Some(ObjectFilter {
-                any_types: CardTypeMask::CREATURE,
-                ..Default::default()
-            })
+            Some(
+                preceding_subject
+                    .filter(|f| !f.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| ObjectFilter {
+                        any_types: CardTypeMask::CREATURE,
+                        ..Default::default()
+                    }),
+            )
         } else if let Ok(f) = try_parse(ts, parse_object_filter)
             && !f.is_empty()
         {
@@ -1673,7 +1681,7 @@ fn parse_wave3_global_statics(
     ts.restore(cp);
 
     // `Ward abilities of (those creatures | <flt>) don't trigger`
-    if let Some(ward) = parse_ward_dont_trigger(ts) {
+    if let Some(ward) = parse_ward_dont_trigger(ts, None) {
         return Some(ward);
     }
     ts.restore(cp);

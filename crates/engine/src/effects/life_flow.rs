@@ -333,6 +333,7 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -581,6 +582,7 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne

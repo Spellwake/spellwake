@@ -2755,6 +2755,16 @@ impl EffectWindow {
                     Ok(rows)
                 },
             )?;
+            if !entrants.is_empty() {
+                self.apply_entry_excess_sacrifice_replacements(
+                    &entrants,
+                    EventCause::Instruction {
+                        entry: bound.entry(),
+                        instruction: bound.instruction(),
+                    },
+                    journal,
+                )?;
+            }
         }
         let should_shuffle = matches!(
             self.current_instruction()?,

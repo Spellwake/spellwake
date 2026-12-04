@@ -6861,7 +6861,7 @@ impl EffectWindow {
             entry,
             &payment.restricted_mana,
         )?;
-        if let Some((x_allowed, x_symbols, chosen_x)) = self
+        if let Some((x_allowed, x_max_one_per_color, x_symbols, chosen_x)) = self
             .window
             .entries()
             .iter()
@@ -6869,18 +6869,33 @@ impl EffectWindow {
             .and_then(|e| {
                 let id = self.window.spell_object(e)?;
                 let prog = self.copiable_program(id)?;
-                let crate::program::ProgramKind::Spell(spell_def) = &prog.kind else {
-                    return None;
+                let (allowed, max_one) = match &prog.kind {
+                    crate::program::ProgramKind::Spell(spell_def) => (
+                        &spell_def.x_mana_allowed_types,
+                        spell_def.x_mana_max_one_per_color,
+                    ),
+                    crate::program::ProgramKind::Permanent(perm_def) => (
+                        &perm_def.x_mana_allowed_types,
+                        perm_def.x_mana_max_one_per_color,
+                    ),
                 };
-                if spell_def.x_mana_allowed_types.is_empty() || prog.x_mana_symbols == 0 {
+                if allowed.is_empty() && !max_one {
+                    return None;
+                }
+                let mut x_symbols = prog.x_mana_symbols;
+                for &idx in e.kicker_choices().keys() {
+                    if matches!(
+                        prog.additional_cast_costs.get(idx),
+                        Some(crate::program::AdditionalCastCost::KickerX(_))
+                    ) {
+                        x_symbols = x_symbols.saturating_add(1);
+                    }
+                }
+                if x_symbols == 0 {
                     return None;
                 }
                 let chosen_x = e.chosen_x().cloned().unwrap_or_else(|| 0.into());
-                Some((
-                    spell_def.x_mana_allowed_types.clone(),
-                    prog.x_mana_symbols,
-                    chosen_x,
-                ))
+                Some((allowed.clone(), max_one, x_symbols, chosen_x))
             })
             && chosen_x.is_positive()
         {
@@ -6890,19 +6905,50 @@ impl EffectWindow {
             } else {
                 unpaid_mana.generic.clone()
             };
-            let mut spend_allowed: RulesInteger = 0.into();
-            for unit in &spend {
-                if x_allowed.contains(&unit.mana_type) {
-                    spend_allowed = spend_allowed.plus(&unit.amount);
+            let available_for_x = if x_max_one_per_color {
+                let types_to_check: Vec<ManaType> = if x_allowed.is_empty() {
+                    vec![
+                        ManaType::White,
+                        ManaType::Blue,
+                        ManaType::Black,
+                        ManaType::Red,
+                        ManaType::Green,
+                    ]
+                } else {
+                    x_allowed.iter().copied().collect()
+                };
+                let mut cap_sum: RulesInteger = 0.into();
+                for mt in types_to_check {
+                    let spent_mt = spend
+                        .iter()
+                        .filter(|u| u.mana_type == mt)
+                        .fold(RulesInteger::from(0), |acc, u| acc.plus(&u.amount));
+                    let req_mt = unpaid_mana
+                        .required
+                        .get(&mt)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    let excess = spent_mt.minus(&req_mt).max(0.into());
+                    if excess.is_positive() {
+                        cap_sum = cap_sum.plus(&1.into());
+                    }
                 }
-            }
-            let mut required_allowed: RulesInteger = 0.into();
-            for (mt, amt) in &unpaid_mana.required {
-                if x_allowed.contains(mt) {
-                    required_allowed = required_allowed.plus(amt);
+                cap_sum
+            } else {
+                let mut spend_allowed: RulesInteger = 0.into();
+                for unit in &spend {
+                    if x_allowed.contains(&unit.mana_type) {
+                        spend_allowed = spend_allowed.plus(&unit.amount);
+                    }
                 }
-            }
-            let available_for_x = spend_allowed.minus(&required_allowed);
+                let mut required_allowed: RulesInteger = 0.into();
+                for (mt, amt) in &unpaid_mana.required {
+                    if x_allowed.contains(mt) {
+                        required_allowed = required_allowed.plus(amt);
+                    }
+                }
+                spend_allowed.minus(&required_allowed)
+            };
             if available_for_x < x_needed {
                 return Err(EffectError::InvalidManaPayment(
                     ManaPaymentError::MissingRequired,
@@ -8599,12 +8645,16 @@ impl EffectWindow {
                 },
             )?;
         }
-        record.after = next
-            .window
-            .cards()
-            .get(record.after.id())
-            .ok_or(EffectError::InconsistentProgram)?
-            .clone();
+        if record.after.zone() == ObjectZone::Battlefield {
+            next.apply_entry_excess_sacrifice_replacements(
+                &[record.after.id()],
+                crate::occurrence::EventCause::LandPlay { actor },
+                &mut append,
+            )?;
+        }
+        if let Some(updated) = next.window.cards().get(record.after.id()) {
+            record.after = updated.clone();
+        }
         Ok(RulesTransition::new(next, record, append))
     }
     fn land_play_entry_frame(

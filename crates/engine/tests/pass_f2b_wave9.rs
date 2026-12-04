@@ -673,6 +673,8 @@ fn exact_mana_cost_one_of_matches_only_zero_or_one_generic() {
                 ProgramKind::Permanent(PermanentDefinition {
                     as_enters_body: None,
                     entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: std::collections::BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
                     entry_tap: None,
                     attachment: None,
                     printed_pt: None,

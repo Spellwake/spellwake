@@ -763,6 +763,173 @@ impl EffectWindow {
         Ok(())
     }
 
+    /// Apply active `ReplaceableEvent::EnterBattlefield` excess-sacrifice replacements
+    /// (CR 614.1a, e.g. Land Equilibrium) immediately after matching permanents enter the battlefield.
+    pub(super) fn apply_entry_excess_sacrifice_replacements(
+        &mut self,
+        entered_ids: &[ObjectId],
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        if entered_ids.is_empty() {
+            return Ok(());
+        }
+        let entered_set: BTreeSet<ObjectId> = entered_ids.iter().copied().collect();
+        for &entering_id in entered_ids {
+            let evaluated = self.evaluated_characteristics()?;
+            let Some(entering) = evaluated.get(entering_id) else {
+                continue;
+            };
+            if entering.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(entering_ctrl) = entering.controller else {
+                continue;
+            };
+            let mut matching_rules: Vec<(Option<ObjectId>, SeatId, crate::program::ObjectFilter)> =
+                Vec::new();
+            let mut check_rule = |src: Option<ObjectId>,
+                                  ctrl: SeatId,
+                                  ab: &StaticContinuousAbility| {
+                let StaticContinuousAbility::EventReplacement {
+                    event:
+                        ReplaceableEvent::EnterBattlefield {
+                            filter,
+                            opponents_only,
+                        },
+                    action: StaticReplacementAction::EnterThenSacrificeExcess { filter: sac_filter },
+                    condition,
+                    ..
+                } = ab
+                else {
+                    return;
+                };
+                if *opponents_only && entering_ctrl == ctrl {
+                    return;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        &evaluated,
+                        cond.as_ref(),
+                        src,
+                        ctrl,
+                        Some(entering_ctrl),
+                    )
+                {
+                    return;
+                }
+                if !self.matches_object_filter(
+                    *filter,
+                    entering,
+                    ctrl,
+                    src,
+                    &BTreeSet::new(),
+                    &evaluated,
+                ) {
+                    return;
+                }
+                matching_rules.push((src, ctrl, **sac_filter));
+            };
+            for perm in evaluated.objects.values() {
+                if perm.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(ctrl) = perm.controller else {
+                    continue;
+                };
+                for ab in perm.active_battlefield_rules() {
+                    check_rule(Some(perm.object), ctrl, ab);
+                }
+            }
+            for active in &self.temporary_rules {
+                if active.consumed {
+                    continue;
+                }
+                if let crate::program::TemporaryRuleKind::TemporaryStatic { ability: ab, .. } =
+                    &active.rule
+                {
+                    check_rule(active.source_object, active.controller, ab);
+                }
+            }
+            for (src, rule_ctrl, sac_filter) in matching_rules {
+                let eval_now = self.evaluated_characteristics()?;
+                let opp_before = eval_now
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(entering_ctrl)
+                            && !entered_set.contains(&o.object)
+                            && self.matches_object_filter(
+                                sac_filter,
+                                o,
+                                rule_ctrl,
+                                src,
+                                &BTreeSet::new(),
+                                &eval_now,
+                            )
+                    })
+                    .count();
+                let ctrl_count = eval_now
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(rule_ctrl)
+                            && self.matches_object_filter(
+                                sac_filter,
+                                o,
+                                rule_ctrl,
+                                src,
+                                &BTreeSet::new(),
+                                &eval_now,
+                            )
+                    })
+                    .count();
+                if opp_before < ctrl_count {
+                    continue;
+                }
+                let mut candidates: Vec<ObjectId> = eval_now
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(entering_ctrl)
+                            && !o.cannot_be_sacrificed
+                            && self.matches_object_filter(
+                                sac_filter,
+                                o,
+                                rule_ctrl,
+                                src,
+                                &BTreeSet::new(),
+                                &eval_now,
+                            )
+                    })
+                    .map(|o| o.object)
+                    .collect();
+                if candidates.is_empty() {
+                    continue;
+                }
+                let victim = if candidates.contains(&entering_id) {
+                    entering_id
+                } else {
+                    candidates.sort();
+                    candidates[0]
+                };
+                let _ = self.inline_move_object(
+                    victim,
+                    ObjectDestination::Graveyard,
+                    ZoneReason::Sacrifice {
+                        player: entering_ctrl,
+                    },
+                    cause.clone(),
+                    append,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Apply active `ReplaceableEvent::EnterBattlefield` controller and copy replacements
     /// (e.g. Gather Specimens, Mystic Reflection) right after battlefield timestamps are registered.
     pub(super) fn apply_battlefield_entry_replacements(
@@ -1705,6 +1872,7 @@ impl EffectWindow {
             | StaticReplacementAction::RollExtraDieIgnoreChosen
             | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
+            | StaticReplacementAction::EnterThenSacrificeExcess { .. }
             | StaticReplacementAction::RemoveAllMarkedDamage
             | StaticReplacementAction::ExileAndPlayWithoutPaying
             | StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -1907,6 +2075,7 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreChosen
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -2122,6 +2291,7 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreChosen
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -3103,6 +3273,7 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreChosen
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne

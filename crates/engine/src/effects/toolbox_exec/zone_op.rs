@@ -1972,6 +1972,16 @@ impl EffectWindow {
                             ctx.append,
                         )?;
                     }
+                    if !entered_bf_ids.is_empty() {
+                        self.apply_entry_excess_sacrifice_replacements(
+                            &entered_bf_ids,
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            ctx.append,
+                        )?;
+                    }
                 }
             }
             ZoneDest::SwapZones { other } => {

@@ -1209,7 +1209,14 @@ fn parse_static_ability_inner(
             continue;
         }
         ts.restore(tcp);
-        if let Some(extra) = global_rules::parse_ward_dont_trigger(ts) {
+        let preceding_subject = parts.last().and_then(|prev| match prev {
+            StaticAbility::RuleRestriction {
+                subject: Some(SubjectRef::Group(f) | SubjectRef::All(f) | SubjectRef::Each(f)),
+                ..
+            } => Some(f.as_ref()),
+            _ => None,
+        });
+        if let Some(extra) = global_rules::parse_ward_dont_trigger(ts, preceding_subject) {
             let _ = ts.eat_period();
             parts.push(extra);
             continue;

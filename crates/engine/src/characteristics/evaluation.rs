@@ -1177,7 +1177,7 @@ pub(crate) fn evaluate(
         use crate::characteristics::StaticRestriction;
         enum RestrictionFlag {
             IgnoreHexproof {
-                seat: SeatId,
+                seat: Option<SeatId>,
                 include_shroud: bool,
             },
             ActivateAsHaste,
@@ -1214,10 +1214,11 @@ pub(crate) fn evaluate(
                 StaticRestriction::IgnoreOpponentsHexproof {
                     selector: sel,
                     include_shroud,
+                    all_players,
                 } => (
                     sel.as_ref(),
                     RestrictionFlag::IgnoreHexproof {
-                        seat: ctrl,
+                        seat: (!*all_players).then_some(ctrl),
                         include_shroud: *include_shroud,
                     },
                 ),
@@ -1393,12 +1394,22 @@ pub(crate) fn evaluate(
                     RestrictionFlag::IgnoreHexproof {
                         seat,
                         include_shroud,
-                    } => {
-                        target.hexproof_ignored_by.insert(seat);
-                        if include_shroud {
-                            target.shroud_ignored_by.insert(seat);
+                    } => match seat {
+                        Some(seat) => {
+                            target.hexproof_ignored_by.insert(seat);
+                            if include_shroud {
+                                target.shroud_ignored_by.insert(seat);
+                            }
                         }
-                    }
+                        None => {
+                            for &participant in world.participants {
+                                target.hexproof_ignored_by.insert(participant);
+                                if include_shroud {
+                                    target.shroud_ignored_by.insert(participant);
+                                }
+                            }
+                        }
+                    },
                     RestrictionFlag::ActivateAsHaste => {
                         target.activate_as_though_haste = true;
                     }
