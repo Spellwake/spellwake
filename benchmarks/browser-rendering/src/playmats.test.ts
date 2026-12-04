@@ -3,18 +3,23 @@ import {
   ALL_PLAYMATS,
   ART_PLAYMATS,
   BRAND_PLAYMATS,
+  FEATURED_STORE_PLAYMATS,
   MATERIAL_PLAYMATS,
+  PATREON_PLAYMATS,
   PLAYMAT_ART_ASSET_PATHS,
   buildBrandPlaymatSvg,
   resolvePlaymat,
+  resolvePlaymatPbrProfile,
 } from "./playmats";
 
 describe("playmats catalogue", () => {
-  test("contains all 53 approved playmats across brand, material, and art groups", () => {
+  test("contains all 60 approved playmats across brand, material, art, patreon, and featured store groups", () => {
     expect(BRAND_PLAYMATS).toHaveLength(18);
     expect(MATERIAL_PLAYMATS).toHaveLength(14);
     expect(ART_PLAYMATS).toHaveLength(21);
-    expect(ALL_PLAYMATS).toHaveLength(53);
+    expect(PATREON_PLAYMATS).toHaveLength(5);
+    expect(FEATURED_STORE_PLAYMATS).toHaveLength(2);
+    expect(ALL_PLAYMATS).toHaveLength(60);
     expect(PLAYMAT_ART_ASSET_PATHS).toHaveLength(21);
   });
 
@@ -23,17 +28,44 @@ describe("playmats catalogue", () => {
     const ids = new Set(ALL_PLAYMATS.map((m) => m.canonicalId));
     const previews = new Set(ALL_PLAYMATS.map((m) => m.previewId));
     const refs = new Set(ALL_PLAYMATS.map((m) => m.assetRef));
-    expect(slugs.size).toBe(53);
-    expect(ids.size).toBe(53);
-    expect(previews.size).toBe(53);
-    expect(refs.size).toBe(53);
+    expect(slugs.size).toBe(60);
+    expect(ids.size).toBe(60);
+    expect(previews.size).toBe(60);
+    expect(refs.size).toBe(60);
   });
 
-  test("prices every playmat between $0.99 and $3.99 with zero free starter playmats", () => {
+  test("prices every store playmat between $0.99 and $3.99 and marks Patreon playmats exclusive", () => {
     for (const mat of ALL_PLAYMATS) {
-      expect(mat.priceCents).toBeGreaterThanOrEqual(99);
-      expect(mat.priceCents).toBeLessThanOrEqual(399);
-      expect(mat.priceLabel).toMatch(/^\$[0-3]\.99$/);
+      if (mat.group === "patreon") {
+        expect(mat.priceCents).toBeNull();
+        expect(mat.priceLabel).toMatch(/^Patreon Tier (I|II|III|IV|V)$/);
+      } else {
+        expect(mat.priceCents).toBeGreaterThanOrEqual(99);
+        expect(mat.priceCents).toBeLessThanOrEqual(399);
+        expect(mat.priceLabel).toMatch(/^\$[0-3]\.99$/);
+      }
+    }
+  });
+
+  test("resolves all 5 Patreon playmats and 2 featured Store playmats with matching PBR families", () => {
+    const expected = [
+      ["patreon-01-initiate-playmat", "pm_neoprene_jersey"],
+      ["patreon-02-adept-playmat", "pm_neoprene_jersey"],
+      ["patreon-03-mage-playmat", "pm_neoprene_jersey"],
+      ["patreon-04-archmage-playmat", "pm_neoprene_jersey"],
+      ["patreon-05-benefactor-playmat", "pm_casino_felt"],
+      ["store-playmat-moonlit-atelier-playmat", "pm_neoprene_jersey"],
+      ["store-playmat-obsidian-gold-filigree-mat", "pm_casino_felt"],
+    ] as const;
+
+    for (const [id, surface] of expected) {
+      const mat = resolvePlaymat(id);
+      expect(mat).not.toBeNull();
+      expect(mat?.edge.kind).toBe("merrowed");
+      const pbr = resolvePlaymatPbrProfile(mat!);
+      expect(pbr.surface).toBe(surface);
+      expect(pbr.edge).toBe("pm_edge_merrowed");
+      expect(pbr.hasFoilGlint).toBe(true);
     }
   });
 

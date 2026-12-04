@@ -64,7 +64,9 @@ import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
 import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
+  PATREON_SLEEVE_CONFIGS,
   PREMIUM_SLEEVE_CONFIGS,
+  isPatreonTierSlug,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
@@ -1013,6 +1015,14 @@ export function mountLiveMatchScene(
         return spec.premiumSlug
           ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
           : 0x11141d;
+      case "patreon-procedural":
+        return spec.patreonTier
+          ? PATREON_SLEEVE_CONFIGS[spec.patreonTier].stockHex
+          : 0x171d2c;
+      case "bare-card":
+        return isPatreonTierSlug(spec.defaultBackStyle)
+          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle].stockHex
+          : 0x182233;
       case "clear-rigid-toploader":
         return 0xdceeff;
       default:
@@ -1457,6 +1467,14 @@ export function mountLiveMatchScene(
         return spec.premiumSlug
           ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
           : 0x11141d;
+      case "patreon-procedural":
+        return spec.patreonTier
+          ? PATREON_SLEEVE_CONFIGS[spec.patreonTier].stockHex
+          : 0x171d2c;
+      case "bare-card":
+        return isPatreonTierSlug(spec.defaultBackStyle)
+          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle].stockHex
+          : 0x182233;
       case "clear-rigid-toploader":
         return 0xdceeff;
       default:
@@ -1496,14 +1514,26 @@ export function mountLiveMatchScene(
       fk === "premium-pbr" && spec?.premiumSlug
         ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
         : null;
+    const patreonCfg =
+      fk === "patreon-procedural" && spec?.patreonTier
+        ? PATREON_SLEEVE_CONFIGS[spec.patreonTier]
+        : fk === "bare-card" && isPatreonTierSlug(spec?.defaultBackStyle)
+          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle]
+          : null;
     const isHolo =
       spec?.premiumSlug === "prismatic_holo" ||
       spec?.premiumSlug === "opaline_nacre" ||
-      spec?.premiumSlug === "cathedral_stained";
+      spec?.premiumSlug === "cathedral_stained" ||
+      Boolean(patreonCfg?.isHolo);
     const isMetallic =
       fk === "premium-pbr" ||
-      spec?.defaultBackStyle === "spellwake-gilded-store";
-    const isGloss = !isMatte || (premiumCfg !== null && !premiumCfg.isMatte);
+      fk === "patreon-procedural" ||
+      spec?.defaultBackStyle === "spellwake-gilded-store" ||
+      isPatreonTierSlug(spec?.defaultBackStyle);
+    const isGloss =
+      !isMatte ||
+      (premiumCfg !== null && !premiumCfg.isMatte) ||
+      (patreonCfg !== null && !patreonCfg.isMatte);
     const isToploader = fk === "clear-rigid-toploader";
 
     sleeveBackMat.roughness = sleeveWearUniforms
