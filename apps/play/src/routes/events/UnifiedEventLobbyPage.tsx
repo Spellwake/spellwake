@@ -1,3 +1,8 @@
+/**
+ * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
+ * User review: Direction is fine-ish, but the layout is overly cluttered and must be cleaned up
+ * into a quiet Tables browse/host surface and a calm, focused Event Lobby.
+ */
 import { useMemo, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { ActionButton, SettingSwitch, toast } from "@spellwake/ui";

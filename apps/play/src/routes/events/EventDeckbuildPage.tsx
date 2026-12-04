@@ -1,3 +1,8 @@
+/**
+ * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
+ * User review: Bad design — must be completely reworked to match DeckBuilderPage's card-forward
+ * visual craft instead of a dense dark spreadsheet list.
+ */
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ActionButton, toast } from "@spellwake/ui";

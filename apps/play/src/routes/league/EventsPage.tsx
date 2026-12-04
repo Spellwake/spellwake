@@ -1,3 +1,8 @@
+/**
+ * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
+ * User review: Horrible design — repetitive dark grid cards must be completely reworked to match
+ * Spellwake's newer Deck Shelf / Market / Deck Builder visual direction.
+ */
 import {
   useEffect,
   useMemo,

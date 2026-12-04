@@ -1,3 +1,8 @@
+/**
+ * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
+ * User review: Very bad design — must be completely reworked from scratch to match Spellwake's
+ * calm, atmospheric, card-and-tabletop visual craft.
+ */
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ActionButton, ConfirmationDialog, toast } from "@spellwake/ui";

@@ -1,3 +1,8 @@
+/**
+ * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
+ * User review: Direction is fine-ish, but must be completely cleaned up with real card faces,
+ * uncluttered header chrome, and Spellwake's atmospheric tabletop restraint.
+ */
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ActionButton, toast } from "@spellwake/ui";
