@@ -3296,142 +3296,9 @@ pub(crate) fn lower_effects_into(
             }
         }
 
-        // 3a2d3. Fuse repeatable tie-break top-card exile duels:
-        //        `[ZoneOp(EachPlayer, Exile, top N of ThatPlayer's library),
-        //          ForEach(PlayersMatching(PlayerExiledGreatestManaValue), winner_body),
-        //          BranchCondition(TiedForExtremeStat(ManaValue, greatest: true), [RepeatProcess], [])]`
-        //        (e.g. Timesifter).
-        if i + 2 < effects.len()
-            && let v2::Effect::ZoneOp {
-                actor: v2::PlayerRef::EachPlayer,
-                op:
-                    v2::ZoneOpKind::Exile {
-                        face_down,
-                        counters: None,
-                    },
-                subject: v2::SubjectRef::Group(exile_flt),
-                from,
-                to: None,
-                except: None,
-                count:
-                    Some(v2::CountSpec {
-                        count: v2::ValueExpr::Const(exile_n),
-                        up_to: false,
-                        any_number: false,
-                    }),
-                ..
-            } = &effects[i]
-            && *exile_n >= 1
-            && exile_flt.any_card
-            && matches!(
-                from.as_slice(),
-                [v2::ZoneRef {
-                    zone: v2::ZoneKind::Library,
-                    owner: v2::ZoneOwner::ThatPlayer,
-                }]
-            )
-            && let v2::Effect::ForEach {
-                over: v2::ForEachDomain::PlayersMatching(winner_subj),
-                body: winner_body,
-            } = &effects[i + 1]
-            && let v2::SubjectRef::Group(winner_flt) = winner_subj.as_ref()
-            && matches!(
-                winner_flt.predicates.as_slice(),
-                [v2::FilterPredicate::PlayerExiledGreatestManaValue { revealed: false }]
-            )
-            && let v2::Effect::BranchCondition {
-                condition:
-                    v2::ConditionExpr::EventCheck(v2::EventCheckKind::TiedForExtremeStat {
-                        stat: ast::StatKind::ManaValue,
-                        greatest: true,
-                    }),
-                then_body,
-                else_body,
-            } = &effects[i + 2]
-            && else_body.is_empty()
-            && matches!(then_body.as_slice(), [v2::Effect::RepeatProcess { .. }])
-        {
-            let active_slot = ctx.alloc_binding()?;
-            let exiled_slot = ctx.alloc_binding()?;
-            let prev_loop = ctx.in_loop_player;
-            ctx.in_loop_player = true;
-            let winner_res = lower_effect_body(winner_body, ctx);
-            ctx.in_loop_player = prev_loop;
-            let lowered_winner_body = winner_res?;
-
-            let mut exile_spec = ZoneOpSpec::move_all(
-                ObjectQuery::ZoneScan {
-                    zone: QueryZone::Library(Box::new(PlayerSelector::Bound(
-                        BindingId::LOOP_PLAYER,
-                    ))),
-                    filter: Box::new(EngineObjectFilter::any()),
-                    slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(
-                        spellwake_contracts::RulesInteger::from(i64::from(*exile_n)),
-                    ))),
-                },
-                EngineZoneDest::Exile {
-                    face_down: *face_down,
-                    viewer: None,
-                    link_to_source: false,
-                    delayed_return: None,
-                    link_group: None,
-                },
-            );
-            exile_spec.bind_moved = Some(exiled_slot);
-            exile_spec.bind_snapshots = Some(exiled_slot);
-            exile_spec.append_bindings = true;
-
-            let iter_body = ExecutableBody::new(
-                BodyTarget::None,
-                vec![
-                    Instruction::BindEnv {
-                        binding: exiled_slot,
-                        value: Box::new(spellwake_engine::toolbox::ExecValue::Objects(Vec::new())),
-                    },
-                    Instruction::ForEachPlayerQuery {
-                        selector: Box::new(PlayerSelector::Bound(active_slot)),
-                        bind_player: BindingId::LOOP_PLAYER,
-                        body: Box::new(ExecutableBody::new(
-                            BodyTarget::None,
-                            vec![Instruction::ZoneOp(Box::new(exile_spec))],
-                        )),
-                    },
-                ],
-            );
-
-            acc.push(Instruction::RepeatLoop(Box::new(
-                spellwake_engine::program::RepeatLoopSpec {
-                    body: iter_body,
-                    count: None,
-                    continue_if: Some(EngineConditionExpr::PlayerCount {
-                        selector: Box::new(PlayerSelector::Bound(active_slot)),
-                        op: Comparison::GreaterOrEqual,
-                        count: 2,
-                    }),
-                    check_before_first: false,
-                    optional_repeat_by: None,
-                    reset_continue_slot: None,
-                    player_rebind: Some(spellwake_engine::program::RepeatPlayerRebind {
-                        slot: active_slot,
-                        init: PlayerSelector::Group(AffectedPlayers::EachPlayer),
-                        next: PlayerSelector::StatExtremum {
-                            base: Box::new(PlayerSelector::Bound(active_slot)),
-                            stat: spellwake_engine::toolbox::PlayerExtremumStat::BoundSnapshotsMaxManaValue(
-                                exiled_slot,
-                            ),
-                            highest: true,
-                        },
-                    }),
-                    max_iterations: 256,
-                    completed_iterations: 0,
-                },
-            )));
-            acc.push(Instruction::ForEachPlayerQuery {
-                selector: Box::new(PlayerSelector::Bound(active_slot)),
-                bind_player: BindingId::LOOP_PLAYER,
-                body: Box::new(lowered_winner_body),
-            });
-            i += 3;
+        // 3a2d3. Fuse repeatable tie-break top-card exile duels (e.g. Timesifter).
+        if let Some(consumed) = try_fuse_tie_break_exile_duel(&effects[i..], acc, ctx)? {
+            i += consumed;
             continue;
         }
 
@@ -39820,4 +39687,143 @@ fn effect_mentions_the_voter(eff: &v2::Effect) -> bool {
         }
         _ => false,
     }
+}
+
+#[inline(never)]
+fn try_fuse_tie_break_exile_duel(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if effects.len() >= 3
+        && let v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::EachPlayer,
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down,
+                    counters: None,
+                },
+            subject: v2::SubjectRef::Group(exile_flt),
+            from,
+            to: None,
+            except: None,
+            count:
+                Some(v2::CountSpec {
+                    count: v2::ValueExpr::Const(exile_n),
+                    up_to: false,
+                    any_number: false,
+                }),
+            ..
+        } = &effects[0]
+        && *exile_n >= 1
+        && exile_flt.any_card
+        && matches!(
+            from.as_slice(),
+            [v2::ZoneRef {
+                zone: v2::ZoneKind::Library,
+                owner: v2::ZoneOwner::ThatPlayer,
+            }]
+        )
+        && let v2::Effect::ForEach {
+            over: v2::ForEachDomain::PlayersMatching(winner_subj),
+            body: winner_body,
+        } = &effects[1]
+        && let v2::SubjectRef::Group(winner_flt) = winner_subj.as_ref()
+        && matches!(
+            winner_flt.predicates.as_slice(),
+            [v2::FilterPredicate::PlayerExiledGreatestManaValue { revealed: false }]
+        )
+        && let v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::EventCheck(v2::EventCheckKind::TiedForExtremeStat {
+                    stat: ast::StatKind::ManaValue,
+                    greatest: true,
+                }),
+            then_body,
+            else_body,
+        } = &effects[2]
+        && else_body.is_empty()
+        && matches!(then_body.as_slice(), [v2::Effect::RepeatProcess { .. }])
+    {
+        let active_slot = ctx.alloc_binding()?;
+        let exiled_slot = ctx.alloc_binding()?;
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let winner_res = lower_effect_body(winner_body, ctx);
+        ctx.in_loop_player = prev_loop;
+        let lowered_winner_body = winner_res?;
+
+        let mut exile_spec = ZoneOpSpec::move_all(
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Library(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(
+                    spellwake_contracts::RulesInteger::from(i64::from(*exile_n)),
+                ))),
+            },
+            EngineZoneDest::Exile {
+                face_down: *face_down,
+                viewer: None,
+                link_to_source: false,
+                delayed_return: None,
+                link_group: None,
+            },
+        );
+        exile_spec.bind_moved = Some(exiled_slot);
+        exile_spec.bind_snapshots = Some(exiled_slot);
+        exile_spec.append_bindings = true;
+
+        let iter_body = ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::BindEnv {
+                    binding: exiled_slot,
+                    value: Box::new(spellwake_engine::toolbox::ExecValue::Objects(Vec::new())),
+                },
+                Instruction::ForEachPlayerQuery {
+                    selector: Box::new(PlayerSelector::Bound(active_slot)),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::ZoneOp(Box::new(exile_spec))],
+                    )),
+                },
+            ],
+        );
+
+        acc.push(Instruction::RepeatLoop(Box::new(
+            spellwake_engine::program::RepeatLoopSpec {
+                body: iter_body,
+                count: None,
+                continue_if: Some(EngineConditionExpr::PlayerCount {
+                    selector: Box::new(PlayerSelector::Bound(active_slot)),
+                    op: Comparison::GreaterOrEqual,
+                    count: 2,
+                }),
+                check_before_first: false,
+                optional_repeat_by: None,
+                reset_continue_slot: None,
+                player_rebind: Some(spellwake_engine::program::RepeatPlayerRebind {
+                    slot: active_slot,
+                    init: PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                    next: PlayerSelector::StatExtremum {
+                        base: Box::new(PlayerSelector::Bound(active_slot)),
+                        stat: spellwake_engine::toolbox::PlayerExtremumStat::BoundSnapshotsMaxManaValue(
+                            exiled_slot,
+                        ),
+                        highest: true,
+                    },
+                }),
+                max_iterations: 256,
+                completed_iterations: 0,
+            },
+        )));
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(PlayerSelector::Bound(active_slot)),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(lowered_winner_body),
+        });
+        return Ok(Some(3));
+    }
+    Ok(None)
 }
