@@ -776,15 +776,94 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
   ),
 ];
 
-/** Complete ordered roster of all 53 approved playmats (none free by default). */
+/** Complete ordered roster of all 53 approved store playmats (none free by default). */
 export const ALL_PLAYMATS: readonly PlaymatSpec[] = [
   ...ART_PLAYMATS,
   ...BRAND_PLAYMATS,
   ...MATERIAL_PLAYMATS,
 ];
 
+/** 5 Patreon Exclusive supporter-tier playmats (unlocked via app.tier_cosmetic, never sold in store). */
+export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
+  {
+    slug: "patreon-01-initiate-playmat",
+    canonicalId: "e0000004-0001-4000-8000-000000000004",
+    previewId: "preview-playmat-patreon-01-initiate",
+    assetRef: "patreon-01-initiate-playmat",
+    name: "Initiate Apprentice Playmat",
+    group: "brand",
+    subtitle: "Patreon Tier I · Compass Cartography & Antique-Brass Overlock",
+    description:
+      "Stitched dusk-indigo neoprene playmat with compass cartography and antique-brass overlock. Patreon Tier I exclusive.",
+    priceCents: 199,
+    priceLabel: "$1.99",
+    rarity: "uncommon",
+    edge: PLAYMAT_EDGES.gold,
+  },
+  {
+    slug: "patreon-02-adept-playmat",
+    canonicalId: "e0000004-0001-4000-8000-000000000008",
+    previewId: "preview-playmat-patreon-02-adept",
+    assetRef: "patreon-02-adept-playmat",
+    name: "Adept Lunar Astrolabe Playmat",
+    group: "brand",
+    subtitle: "Patreon Tier II · Twilight-Teal & Sterling-Silver Whipstitch",
+    description:
+      "Sterling-silver whipstitched twilight-teal neoprene playmat with 24 geometric runes. Patreon Tier II exclusive.",
+    priceCents: 299,
+    priceLabel: "$2.99",
+    rarity: "rare",
+    edge: PLAYMAT_EDGES.light,
+  },
+  {
+    slug: "patreon-03-mage-playmat",
+    canonicalId: "e0000004-0001-4000-8000-000000000012",
+    previewId: "preview-playmat-patreon-03-mage",
+    assetRef: "patreon-03-mage-playmat",
+    name: "Mage Spellweaver Playmat",
+    group: "brand",
+    subtitle: "Patreon Tier III · Stormglass Neoprene & Antique-Gold Overlock",
+    description:
+      "Antique-gold overlock stitched stormglass neoprene playmat with woven metallic spell circles. Patreon Tier III exclusive.",
+    priceCents: 299,
+    priceLabel: "$2.99",
+    rarity: "rare",
+    edge: PLAYMAT_EDGES.gold,
+  },
+  {
+    slug: "patreon-04-archmage-playmat",
+    canonicalId: "e0000004-0001-4000-8000-000000000016",
+    previewId: "preview-playmat-patreon-04-archmage",
+    assetRef: "patreon-04-archmage-playmat",
+    name: "Archmage Celestial Star-Chart Playmat",
+    group: "brand",
+    subtitle: "Patreon Tier IV · Obsidian-Amethyst & Champagne-Gold Stitch",
+    description:
+      "Double-stitched champagne-gold neoprene playmat with metallic platinum and gold star meridians. Patreon Tier IV exclusive.",
+    priceCents: 399,
+    priceLabel: "$3.99",
+    rarity: "mythic",
+    edge: PLAYMAT_EDGES.gold,
+  },
+  {
+    slug: "patreon-05-benefactor-playmat",
+    canonicalId: "e0000004-0001-4000-8000-000000000020",
+    previewId: "preview-playmat-patreon-05-benefactor",
+    assetRef: "patreon-05-benefactor-playmat",
+    name: "Benefactor Sovereign Velvet Playmat",
+    group: "brand",
+    subtitle: "Patreon Tier V · Burgundy-Obsidian Velvet & 24k Gold Stitch",
+    description:
+      "Braided 24k gold stitched burgundy-obsidian velvet neoprene playmat with sovereign crown watermark. Patreon Tier V exclusive.",
+    priceCents: 399,
+    priceLabel: "$3.99",
+    rarity: "mythic",
+    edge: PLAYMAT_EDGES.gold,
+  },
+];
+
 const PLAYMAT_LOOKUP = new Map<string, PlaymatSpec>();
-for (const mat of ALL_PLAYMATS) {
+for (const mat of [...ALL_PLAYMATS, ...PATREON_PLAYMATS]) {
   PLAYMAT_LOOKUP.set(mat.slug, mat);
   PLAYMAT_LOOKUP.set(mat.canonicalId, mat);
   PLAYMAT_LOOKUP.set(mat.previewId, mat);
@@ -1560,6 +1639,127 @@ export function buildBrandPlaymatSvg(slug: string): string | null {
         </g>`,
       });
       break;
+    case "patreon-01-initiate-playmat": {
+      const rays = Array.from({ length: 16 }, (_, i) => {
+        const a = (i * Math.PI) / 8;
+        return `<line x1="320" y1="198" x2="${(320 + Math.cos(a) * 165).toFixed(1)}" y2="${(198 + Math.sin(a) * 165).toFixed(1)}"/>`;
+      }).join("");
+      svg = makeBrandSvg({
+        bgA: "#222c4a",
+        bgB: "#0f1526",
+        accent: "#e2be78",
+        cornerTicks: true,
+        hasStitch: true,
+        logoMode: "gold",
+        logoOpacity: 0.78,
+        logoScale: 1.78,
+        decor: `<g stroke="#e2be78" fill="none" opacity="0.34">
+          <g stroke-width="0.8">${rays}</g>
+          <circle cx="320" cy="198" r="142" stroke-width="1.4"/>
+          <circle cx="320" cy="198" r="118" stroke-width="0.9" stroke-dasharray="4 4"/>
+          <polygon points="320,68 336,182 450,198 336,214 320,328 304,214 190,198 304,182" stroke-width="1.2"/>
+        </g>`,
+      });
+      break;
+    }
+    case "patreon-02-adept-playmat": {
+      const ticks = Array.from({ length: 24 }, (_, i) => {
+        const a = (i * Math.PI * 2) / 24;
+        const x1 = 320 + Math.cos(a) * 124;
+        const y1 = 198 + Math.sin(a) * 124;
+        const x2 = 320 + Math.cos(a) * 144;
+        const y2 = 198 + Math.sin(a) * 144;
+        return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+      }).join("");
+      svg = makeBrandSvg({
+        bgA: "#163b4d",
+        bgB: "#091b24",
+        accent: "#b8e6ff",
+        cornerTicks: true,
+        hasStitch: true,
+        logoMode: "silver",
+        logoOpacity: 0.82,
+        logoScale: 1.72,
+        decor: `<g stroke="#b8e6ff" fill="none" opacity="0.38">
+          <circle cx="320" cy="198" r="144" stroke-width="1.5"/>
+          <circle cx="320" cy="198" r="124" stroke-width="1.0"/>
+          <circle cx="320" cy="198" r="96" stroke-width="0.8" stroke-dasharray="3 5"/>
+          <g stroke-width="1.2">${ticks}</g>
+        </g>`,
+      });
+      break;
+    }
+    case "patreon-03-mage-playmat": {
+      svg = makeBrandSvg({
+        bgA: "#13295c",
+        bgB: "#071029",
+        accent: "#5ef6ff",
+        cornerTicks: true,
+        hasStitch: true,
+        logoMode: "gold",
+        logoOpacity: 0.84,
+        logoScale: 1.82,
+        decor: `<g fill="none">
+          <g stroke="#5ef6ff" opacity="0.34">
+            <circle cx="320" cy="198" r="146" stroke-width="1.4"/>
+            <ellipse cx="320" cy="198" rx="168" ry="68" transform="rotate(-24 320 198)" stroke-width="1.1"/>
+            <ellipse cx="320" cy="198" rx="168" ry="68" transform="rotate(24 320 198)" stroke-width="1.1"/>
+          </g>
+          <g stroke="#f0d286" opacity="0.42">
+            <circle cx="320" cy="198" r="112" stroke-width="1.1" stroke-dasharray="6 4"/>
+            <polygon points="320,76 426,258 214,258" stroke-width="1.1"/>
+            <polygon points="320,320 426,138 214,138" stroke-width="1.1"/>
+          </g>
+        </g>`,
+      });
+      break;
+    }
+    case "patreon-04-archmage-playmat": {
+      const meridians = Array.from({ length: 12 }, (_, i) => {
+        const a = (i * Math.PI) / 6;
+        return `<line x1="${(320 - Math.cos(a) * 260).toFixed(1)}" y1="${(198 - Math.sin(a) * 165).toFixed(1)}" x2="${(320 + Math.cos(a) * 260).toFixed(1)}" y2="${(198 + Math.sin(a) * 165).toFixed(1)}"/>`;
+      }).join("");
+      svg = makeBrandSvg({
+        bgA: "#241642",
+        bgB: "#0d081a",
+        accent: "#e8c987",
+        cornerTicks: true,
+        hasStitch: true,
+        logoMode: "gold",
+        logoOpacity: 0.86,
+        logoScale: 1.84,
+        decor: `<g fill="none">
+          <g stroke="#dce4f0" opacity="0.24" stroke-width="0.8">${meridians}</g>
+          <g stroke="#e8c987" opacity="0.44">
+            <circle cx="320" cy="198" r="148" stroke-width="1.5"/>
+            <circle cx="320" cy="198" r="116" stroke-width="1.0"/>
+            <circle cx="320" cy="176" r="88" stroke-width="0.9" stroke-dasharray="4 4"/>
+          </g>
+          <circle cx="320" cy="198" r="14" fill="#c878ff" opacity="0.32"/>
+        </g>`,
+      });
+      break;
+    }
+    case "patreon-05-benefactor-playmat": {
+      svg = makeBrandSvg({
+        bgA: "#400b18",
+        bgB: "#160308",
+        accent: "#f2ce74",
+        cornerTicks: true,
+        hasStitch: true,
+        logoMode: "gold",
+        logoOpacity: 0.9,
+        logoScale: 1.92,
+        decor: `<g fill="none" stroke="#f2ce74">
+          <circle cx="320" cy="198" r="150" stroke-width="1.8" opacity="0.46"/>
+          <circle cx="320" cy="198" r="134" stroke-width="0.9" stroke-dasharray="3 3" opacity="0.38"/>
+          <path d="M272 104 L262 72 L294 90 L320 56 L346 90 L378 72 L368 104 Z" fill="#f2ce74" opacity="0.34" stroke-width="1.2"/>
+          <path d="M272 292 L262 324 L294 306 L320 340 L346 306 L378 324 L368 292 Z" fill="#f2ce74" opacity="0.34" stroke-width="1.2"/>
+          <polygon points="320,168 342,198 320,228 298,198" fill="#e61938" opacity="0.28" stroke-width="1.1"/>
+        </g>`,
+      });
+      break;
+    }
     case "alchemists-circle":
       svg = makeBrandSvg({
         bgA: "#261a33",

@@ -336,7 +336,9 @@ export type CosmeticSleeve3DSpec = {
     | "Classic Color Sleeve"
     | "Store Sleeve"
     | "Store Card Back"
-    | "Free Default Back";
+    | "Free Default Back"
+    | "Patreon Sleeve"
+    | "Patreon Card Back";
   price: string;
   finishKind: Sleeve3DFinishKind;
   premiumSlug?: PremiumSleeveSlug | undefined;
