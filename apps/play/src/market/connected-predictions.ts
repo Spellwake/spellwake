@@ -128,86 +128,61 @@ function useAllPages<Item>(
   return query;
 }
 
-/** Card search for a new prediction: matching cards, then each card's printings. */
+/**
+ * Infinite-scroll printing search for Create Prediction, backed by Spellwake's
+ * canonical Postgres printing catalogue (`/v1/catalogue/cards`). Populates
+ * immediately when opened (`query === ""`) and supports live search filtering.
+ */
 function useCardSearch(query: string | null) {
   const { owner, services } = useOwner();
   const needle = query?.trim() ?? "";
   const cards = useInfiniteQuery({
     queryKey: [
-      "prediction-cards",
+      "prediction-cards-rich",
       owner?.accountId,
       services?.api.origin,
       needle,
     ],
-    enabled: !!owner && !!services && query !== null && needle.length > 0,
+    enabled: Boolean(owner && services && query !== null),
     initialPageParam: null as string | null,
+    staleTime: 1000 * 60 * 5,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ pageParam, signal }) => {
       if (!owner || !services) throw new Error("Sign in to search cards.");
-      const result = await services.api.cards(
+      const result = await services.api.searchCardsRich(
         await ownerBearer(services, owner),
-        needle,
-        false,
-        pageParam,
+        {
+          ...(needle ? { query: needle } : {}),
+          ...(pageParam ? { after: pageParam } : {}),
+          limit: 50,
+        },
         signal,
       );
       if (result.status !== "success") throw new Error("Couldn’t load cards.");
-      return result.data;
+      return {
+        items: result.data.items.map(
+          (item): PrintingLabel => ({
+            printingId: item.printingId,
+            name: item.name,
+            setCode: item.setCode ? item.setCode.toUpperCase() : null,
+            collectorNumber: null,
+            finish: formatPrintingTreatment({
+              finish: item.finish,
+            }),
+            faceUrl:
+              item.imageUrl ?? scryfallImage(item.externalPrintingRef, "normal"),
+          }),
+        ),
+        nextCursor: result.data.nextCursor,
+      };
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
-  const found = useMemo(
+  const items = useMemo(
     () => (cards.data?.pages ?? []).flatMap((page) => page.items),
     [cards.data],
   );
-  const printings = useQueries({
-    queries: found.map((card) => ({
-      queryKey: ["prediction-printings", owner?.accountId, card.id],
-      enabled: !!owner && !!services,
-      staleTime: Infinity,
-      retry: READ_ATTEMPTS - 1,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!owner || !services) throw new Error("Sign in to search cards.");
-        const result = await services.api.printings(
-          await ownerBearer(services, owner),
-          card.id,
-          null,
-          signal,
-        );
-        if (result.status !== "success")
-          throw new Error("Couldn’t load cards.");
-        return result.data.items.map((printing): PrintingLabel => {
-          const isRawNonfoil =
-            printing.finish.trim().toLowerCase() === "nonfoil" ||
-            printing.finish.trim().toLowerCase() === "non-foil";
-          const promoTypes =
-            !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
-              ? printing.promoTypes
-              : null;
-          return {
-            printingId: printing.id,
-            name: card.name,
-            setCode: printing.set.code?.toUpperCase() ?? null,
-            collectorNumber: printing.collectorNumber,
-            finish: formatPrintingTreatment({
-              finish: printing.finish,
-              promoTypes,
-              frameEffects: printing.frameEffects ?? null,
-              borderColor: printing.borderColor ?? null,
-            }),
-            ...(promoTypes ? { promoTypes } : {}),
-            faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
-          };
-        });
-      },
-    })),
-    combine: (results) => ({
-      items: results.flatMap((result) => result.data ?? []),
-      isError: results.some((result) => result.isError),
-      isPending: results.some((result) => result.isPending),
-    }),
-  });
-  return { cards, printings, needle };
+  return { cards, items, needle };
 }
 
 /**
@@ -352,6 +327,84 @@ export function useConnectedPredictions(): PredictionsSource {
     () => [...marketList, ...details.terms],
     [marketList, details.terms],
   );
+  const [betTarget, setBetTarget] = useState<{
+    predictionId: string;
+    amount: number;
+    limitCostCoins?: number | null;
+  } | null>(null);
+  const activePrintingId = useMemo(
+    () =>
+      betTarget
+        ? (allTerms.find((terms) => terms.id === betTarget.predictionId)
+            ?.printingId ?? null)
+        : null,
+    [betTarget, allTerms],
+  );
+  const activePrice = useQuery({
+    queryKey: [
+      "prediction-live-price",
+      owner?.accountId,
+      services?.api.origin,
+      activePrintingId,
+    ],
+    enabled: Boolean(owner && services && activePrintingId),
+    staleTime: 60_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !activePrintingId) return null;
+      const res = await services.api.predictionPublicationSource(
+        await ownerBearer(services, owner),
+        owner.accountId,
+        activePrintingId,
+        signal,
+      );
+      return res.status === "success" ? res.data.source.currentUsd : null;
+    },
+  });
+  const activeCurrentUsd = activePrice.data ?? null;
+  const openMarketIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          allTerms
+            .filter((terms) => terms.state === "open" && terms.acceptingOrders)
+            .map((terms) => terms.id),
+        ),
+      ].slice(0, 36),
+    [allTerms],
+  );
+  const bookMap = useQueries({
+    queries: openMarketIds.map((marketId) => ({
+      queryKey: [
+        "predictions",
+        owner?.accountId,
+        services?.api.origin,
+        "book",
+        marketId,
+      ],
+      enabled: Boolean(owner && services),
+      staleTime: 30_000,
+      retry: READ_ATTEMPTS - 1,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        if (!owner || !services) return [];
+        const res = await services.api.predictionMarket(
+          await ownerBearer(services, owner),
+          owner.accountId,
+          marketId,
+          signal,
+        );
+        return res.status === "success" ? res.data.market.book : [];
+      },
+    })),
+    combine: (results) => {
+      const map = new Map<string, ReturnType<typeof summarizePredictionBook>>();
+      openMarketIds.forEach((marketId, index) => {
+        const book = results[index]?.data;
+        if (book) map.set(marketId, summarizePredictionBook(book));
+      });
+      return map;
+    },
+  });
   const printingPages = useMemo(() => {
     const ids = [...new Set(allTerms.map((terms) => terms.printingId))];
     const pages: string[][] = [];
@@ -402,7 +455,9 @@ export function useConnectedPredictions(): PredictionsSource {
           faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
         },
         targetUsd: terms.targetUsd,
-        currentUsd: null,
+        currentUsd:
+          terms.printingId === activePrintingId ? activeCurrentUsd : null,
+        bookSummary: bookMap.get(terms.id) ?? null,
         condition: terms.condition,
         deadline: utcDay(terms.deadline),
         closesAt: terms.tradingClosesAt,
@@ -418,7 +473,14 @@ export function useConnectedPredictions(): PredictionsSource {
         authored: false,
       };
     },
-    [labels.pages, positionList, positionsComplete],
+    [
+      labels.pages,
+      positionList,
+      positionsComplete,
+      bookMap,
+      activePrintingId,
+      activeCurrentUsd,
+    ],
   );
   const explore = useMemo(
     () =>
@@ -521,11 +583,6 @@ export function useConnectedPredictions(): PredictionsSource {
   }, [publishTarget, journal, run, settle, probeId, pricePrinting]);
 
   const queries = useQueryClient();
-  const [betTarget, setBetTarget] = useState<{
-    predictionId: string;
-    amount: number;
-    limitCostCoins?: number | null;
-  } | null>(null);
   const [betPending, setBetPending] = useState(false);
 
   // Live orderbook depth for the active prediction inspector so quotes & odds reflect real resting orders.
@@ -679,7 +736,13 @@ export function useConnectedPredictions(): PredictionsSource {
             }),
           ]);
         } else {
-          setCommandFailure("Couldn’t place bet.");
+          const detail =
+            res.status === "fail" && res.data && typeof res.data === "object"
+              ? Object.values(res.data)
+                  .filter((v): v is string => typeof v === "string" && v.length > 0)
+                  .join(" · ")
+              : "";
+          setCommandFailure(detail || "Couldn’t place order.");
         }
       } catch {
         setCommandFailure("Couldn’t reach the server.");
@@ -754,15 +817,13 @@ export function useConnectedPredictions(): PredictionsSource {
     betPending,
     searchCards,
     cards: {
-      items: search.printings.items,
+      items: search.items,
       state:
-        cardQuery === null || !search.needle
+        cardQuery === null
           ? "idle"
-          : search.cards.isError || search.printings.isError
+          : search.cards.isError
             ? "failed"
-            : search.cards.isPending ||
-                (search.printings.isPending &&
-                  search.printings.items.length === 0)
+            : search.cards.isPending && search.items.length === 0
               ? "loading"
               : "ready",
       isAppending: search.cards.isFetchingNextPage,

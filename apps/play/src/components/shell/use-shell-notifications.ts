@@ -412,20 +412,24 @@ export function useShellNotifications(
         .object({ items: z.array(seasonItemSchema) })
         .safeParse(seasonsRes.data);
       if (!parsedSeasons.success) return null;
-      const active =
-        parsedSeasons.data.items.find((s) => s.state === "active") ??
-        parsedSeasons.data.items[0];
-      if (!active) return null;
-      const ballotRes = await services.api.seasonBallot(
-        bearer,
-        active.id,
-        signal,
-      );
-      if (ballotRes.status !== "success") return null;
-      const parsed = ballotPageSchema.safeParse(ballotRes.data);
-      if (!parsed.success) return null;
-      const isOpen = new Date(parsed.data.cutoff).getTime() > Date.now();
-      return isOpen ? parsed.data.cutoff : null;
+      const ordered = [...parsedSeasons.data.items].sort((a, b) => {
+        const rank = (state: string) =>
+          state === "scheduled" ? 0 : state === "active" ? 1 : 2;
+        return rank(a.state) - rank(b.state);
+      });
+      for (const season of ordered) {
+        const ballotRes = await services.api.seasonBallot(
+          bearer,
+          season.id,
+          signal,
+        );
+        if (ballotRes.status !== "success") continue;
+        const parsed = ballotPageSchema.safeParse(ballotRes.data);
+        if (!parsed.success) continue;
+        const isOpen = new Date(parsed.data.cutoff).getTime() > Date.now();
+        return isOpen ? parsed.data.cutoff : null;
+      }
+      return null;
     },
   });
 

@@ -10,11 +10,8 @@ import { shellTokens } from "../../components/shell/shell.css";
  */
 const page = "predictions";
 const ONE = `${page} (inline-size < 44rem)`;
-const phone = ':root[data-device="phone"] &';
 const champagne = "#efe9d8";
 const gold = "#efe9d8";
-const edge = "rgba(255, 255, 255, 0.22)";
-const quietEdge = "rgba(255, 255, 255, 0.10)";
 const muted = "#aca69a";
 const danger = "#e98a7a";
 const focus = {
@@ -174,297 +171,222 @@ export const appending = style({
 });
 
 /* -------------------------------------------------------------------------- */
-/* Create prediction dialog                                                   */
+/* Create prediction dialog (Split Card Showcase — matches market.css.ts)     */
 /* -------------------------------------------------------------------------- */
 
-export const createBody = style({
-  display: "grid",
-  gap: "16px",
+export const createQuestionTitle = style({
+  fontSize: "24px",
+  lineHeight: 1.22,
 });
-export const chosen = style({
+
+export const createRuleSegmented = style({
   display: "grid",
-  gridTemplateColumns: "auto minmax(0,1fr) auto",
+  gridTemplateColumns: "1fr 1fr",
+  padding: "3px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  backgroundColor: "rgba(255, 255, 255, 0.035)",
+});
+
+export const createRuleSegment = style({
+  appearance: "none",
+  height: "36px",
+  padding: "0 12px",
+  borderRadius: "999px",
+  border: "1px solid transparent",
+  backgroundColor: "transparent",
+  color: "rgba(246, 242, 232, 0.58)",
+  fontFamily: t.font.face,
+  fontSize: "13.5px",
+  fontWeight: 500,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, color 140ms ease, border-color 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled):not([aria-pressed='true'])": {
+      color: "#f6f2e8",
+    },
+    '&[aria-pressed="true"]': {
+      backgroundColor: "rgba(255, 255, 255, 0.11)",
+      borderColor: "rgba(255, 255, 255, 0.14)",
+      color: "#fbf7ed",
+      fontWeight: 600,
+    },
+    "&:disabled": {
+      opacity: 0.45,
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const createFieldPair = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+  gap: "12px",
+  "@media": {
+    "(max-width: 560px)": {
+      gridTemplateColumns: "minmax(0, 1fr)",
+    },
+  },
+});
+
+export const createCurrencyPrefix = style({
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  fontWeight: 500,
+  color: "rgba(246, 242, 232, 0.52)",
+  userSelect: "none",
+  WebkitUserSelect: "none",
+});
+
+export const createDateTrigger = style({
+  appearance: "none",
+  display: "flex",
   alignItems: "center",
-  gap: "20px",
+  gap: "9px",
+  width: "100%",
+  height: "46px",
+  padding: "0 14px",
+  borderRadius: "10px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  backgroundColor: "rgba(255, 255, 255, 0.04)",
+  color: "#f6f2e8",
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  fontWeight: 500,
+  textAlign: "left",
+  cursor: "pointer",
+  transition: "border-color 140ms ease, background-color 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(255, 255, 255, 0.24)",
+      backgroundColor: "rgba(255, 255, 255, 0.06)",
+    },
+    '&[aria-expanded="true"]': {
+      borderColor: "rgba(239, 233, 216, 0.45)",
+      backgroundColor: "rgba(255, 255, 255, 0.06)",
+    },
+    '&[data-invalid="true"]': {
+      borderColor: danger,
+    },
+    "&:disabled": {
+      opacity: 0.45,
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
 });
-export const placeholderArt = style({
+globalStyle(`${createDateTrigger} svg`, {
+  width: "16px",
+  height: "16px",
+  flexShrink: 0,
+  color: "rgba(246, 242, 232, 0.54)",
+});
+
+export const createDateValue = style({
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+  selectors: {
+    '&[data-empty="true"]': {
+      color: "rgba(246, 242, 232, 0.44)",
+      fontWeight: 400,
+    },
+  },
+});
+
+export const createCalendar = style({
+  padding: "12px",
+  borderRadius: "12px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  backgroundColor: "rgba(12, 14, 20, 0.96)",
+  boxShadow: "0 16px 40px rgba(0, 0, 0, 0.56)",
+});
+
+export const createCalendarHead = style({
+  display: "grid",
+  gridTemplateColumns: "auto 1fr auto",
+  alignItems: "center",
+  marginBottom: "6px",
+  fontFamily: t.font.face,
+  fontSize: "14px",
+  fontWeight: 600,
+  color: "#f6f2e8",
+  textAlign: "center",
+});
+
+export const createMonthBtn = style({
+  appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "72px",
-  aspectRatio: "1",
-  borderRadius: "6px",
-  border: `1px dashed ${quietEdge}`,
-  color: muted,
-});
-globalStyle(`${placeholderArt} svg`, { width: "28px", height: "28px" });
-export const smallButton = style({
-  selectors: { "&&": { height: "40px", fontSize: "19px", padding: "0 18px" } },
-  "@media": {
-    "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
-  },
-});
-export const pair = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-  gap: "18px",
-  "@container": { [ONE]: { gridTemplateColumns: "minmax(0,1fr)" } },
-});
-export const fieldLabelRow = style({
-  display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: "10px",
-  marginBottom: "8px",
-});
-export const fieldLabel = style({
-  display: "block",
-  marginBottom: "8px",
-  font: `20px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
+  width: "30px",
+  height: "30px",
+  border: 0,
+  borderRadius: "8px",
+  backgroundColor: "transparent",
+  color: "#efe9d8",
+  cursor: "pointer",
   selectors: {
-    [`${fieldLabelRow} &`]: { marginBottom: 0 },
+    "&:hover:not(:disabled)": { backgroundColor: "rgba(255, 255, 255, 0.09)" },
+    "&:focus-visible": focus,
+    "&:disabled": { opacity: 0.3, cursor: "default" },
   },
 });
-export const currentPriceHint = style({
+globalStyle(`${createMonthBtn} svg`, {
+  width: "16px",
+  height: "16px",
+});
+
+export const createWeekdays = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(7, 1fr)",
+  marginBottom: "4px",
+  fontFamily: t.font.face,
+  fontSize: "11.5px",
+  fontWeight: 500,
+  color: "rgba(246, 242, 232, 0.46)",
+  textAlign: "center",
+});
+
+export const createDays = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(7, 1fr)",
+  gap: "2px",
+});
+
+export const createDay = style({
+  appearance: "none",
+  height: "32px",
+  border: 0,
+  borderRadius: "7px",
+  backgroundColor: "transparent",
   fontFamily: t.font.face,
   fontSize: "13px",
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
-  color: muted,
-  whiteSpace: "nowrap",
-});
-export const fieldError = style({
-  margin: "8px 0 0",
-  font: `19px/1.3 ${shellTokens.serif}`,
-  color: danger,
-});
-export const inputBox = style({
-  "@media": {
-    "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
-  },
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  height: "52px",
-  padding: "0 14px",
-  border: `1.5px solid ${quietEdge}`,
-  borderRadius: "8px",
-  background: "#05080bcc",
-  font: `24px/1 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  selectors: {
-    "&:focus-within": { borderColor: edge, ...focus },
-    '&[data-invalid="true"]': { borderColor: danger },
-  },
-});
-export const dateButton = style([
-  inputBox,
-  {
-    width: "100%",
-    cursor: "pointer",
-    textAlign: "left",
-    selectors: {
-      "&:focus-visible": { borderColor: edge, ...focus },
-      '&[aria-expanded="true"]': { borderColor: edge },
-    },
-  },
-]);
-globalStyle(`${dateButton} svg`, {
-  width: "22px",
-  height: "22px",
-  color: muted,
-});
-export const plainInput = style({
-  alignSelf: "stretch",
-  display: "flex",
-  alignItems: "center",
-  flex: 1,
-  minWidth: 0,
-  border: 0,
-  background: "none",
-  font: "inherit",
-  color: "inherit",
-  outline: "none",
-});
-export const closesNote = style({
-  margin: 0,
-  font: `19px/1.3 ${shellTokens.serif}`,
-  color: muted,
-});
-export const checkingLine = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  margin: 0,
-  font: `20px/1.3 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-export const blockedLine = style({
-  margin: "-6px 0 0",
-  font: `19px/1.3 ${shellTokens.serif}`,
-  color: danger,
-});
-export const wide = style({
-  selectors: { "&&": { width: "100%", height: "54px", fontSize: "24px" } },
-  "@media": {
-    "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
-  },
-});
-
-export const calendar = style({
-  "@media": { "(pointer: coarse)": { width: "min(100%, 372PX)" } },
-  selectors: {
-    [phone]: {
-      justifySelf: "start",
-      width: "min(100vw, 460PX)",
-      marginLeft: "calc(50% - min(50vw, 230PX))",
-      paddingLeft: 0,
-      paddingRight: 0,
-      borderLeft: 0,
-      borderRight: 0,
-      borderRadius: 0,
-    },
-  },
-  justifySelf: "end",
-  width: "min(340px, 100%)",
-  padding: "14px 14px 12px",
-  border: `1.5px solid ${edge}`,
-  borderRadius: "12px",
-  background: "#0b0f14",
-  boxShadow: "0 18px 46px #000c",
-});
-export const calendarHead = style({
-  display: "grid",
-  gridTemplateColumns: "auto 1fr auto",
-  alignItems: "center",
-  marginBottom: "8px",
-  font: `22px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  textAlign: "center",
-});
-export const monthButton = style({
-  "@media": {
-    "(pointer: coarse)": {
-      selectors: { "&&": { minWidth: "44PX", minHeight: "44PX" } },
-    },
-  },
-  display: "grid",
-  placeItems: "center",
-  width: "40px",
-  height: "40px",
-  border: 0,
-  borderRadius: "8px",
-  background: "none",
-  color: champagne,
+  color: "#f2ede2",
   cursor: "pointer",
   selectors: {
-    "&:hover:not(:disabled)": { background: "#ffffff12" },
+    "&:hover:not(:disabled)": { backgroundColor: "rgba(255, 255, 255, 0.10)" },
     "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.35, cursor: "default" },
-  },
-});
-export const weekdays = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(7,1fr)",
-  font: `16px/2 ${shellTokens.serif}`,
-  color: muted,
-  textAlign: "center",
-});
-export const days = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(7,1fr)",
-  gap: "2px",
-  selectors: { [phone]: { gap: 0 } },
-});
-export const day = style({
-  height: "38px",
-  "@media": {
-    "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
-  },
-  border: 0,
-  borderRadius: "6px",
-  background: "none",
-  font: `18px/1 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  cursor: "pointer",
-  selectors: {
-    "&:hover:not(:disabled)": { background: "#ffffff14" },
-    "&:focus-visible": focus,
-    "&:disabled": { color: "#ffffff38", cursor: "default" },
+    "&:disabled": { color: "rgba(255, 255, 255, 0.22)", cursor: "default" },
     '&[aria-selected="true"]': {
-      background: gold,
-      color: "#17120a",
+      backgroundColor: champagne,
+      color: "#15120c",
       fontWeight: 600,
     },
   },
 });
 
-export const pickerHead = style({
-  display: "grid",
-  gridTemplateColumns: "auto minmax(0,1fr)",
-  alignItems: "center",
-  gap: "12px",
-});
-export const backButton = style([
-  monthButton,
-  { width: "44px", height: "44px" },
-]);
-export const results = style({
-  listStyle: "none",
+export const createMetaNote = style({
   margin: 0,
-  padding: "2px",
-  display: "grid",
-  gap: "4px",
-  maxHeight: "min(330px, 42dvh)",
-  overflowY: "auto",
-  scrollbarWidth: "thin",
-  scrollbarColor: "#71674f transparent",
+  fontFamily: t.font.face,
+  fontSize: "13px",
+  lineHeight: 1.35,
+  color: "rgba(246, 242, 232, 0.54)",
 });
-export const result = style({
-  display: "grid",
-  gridTemplateColumns: "auto minmax(0,1fr) auto",
-  alignItems: "center",
-  gap: "18px",
-  width: "100%",
-  padding: "8px 14px",
-  border: "1px solid transparent",
-  borderRadius: "8px",
-  background: "none",
-  textAlign: "left",
-  color: shellTokens.ink,
-  cursor: "pointer",
-  selectors: {
-    "&:hover": { background: "#ffffff0d" },
-    "&:focus-visible": focus,
-    '&[aria-selected="true"]': {
-      background: "#ffffff14",
-      borderColor: `${edge}aa`,
-    },
-  },
-});
-globalStyle(`${result} > svg`, {
-  width: "26px",
-  height: "26px",
-  color: champagne,
-});
-export const resultName = style({
-  display: "block",
-  font: `22px/1.2 ${shellTokens.serif}`,
-});
-export const resultMeta = style({
-  display: "block",
-  marginTop: "4px",
-  font: `18px/1.2 ${shellTokens.serif}`,
-  color: muted,
-});
-export const pickerNote = style({
-  margin: "6px 0",
-  textAlign: "center",
-  font: `20px/1.3 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-export const notice = style({ fontSize: "13px", justifySelf: "stretch" });
 
 /* -------------------------------------------------------------------------- */
 /* Concept B: Toolbar, Split Card Grid & Full-Backdrop Inspector              */
@@ -472,7 +394,7 @@ export const notice = style({ fontSize: "13px", justifySelf: "stretch" });
 
 export const toolbarSelectWrap = style({
   width: "auto",
-  minWidth: "156px",
+  minWidth: "186px",
 });
 globalStyle(`${toolbarSelectWrap} button`, {
   height: "48px",
@@ -514,13 +436,10 @@ globalStyle(`${toolbarSortWrap} [role="option"]`, {
 
 export const splitTileGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gridTemplateColumns: "repeat(auto-fill, minmax(336px, 1fr))",
   gap: "16px",
   alignContent: "start",
   "@media": {
-    "(max-width: 1180px)": {
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    },
     "(max-width: 640px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
       gap: "12px",
@@ -712,6 +631,7 @@ export const sideSegment = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
+  gap: "5px",
   height: "44px",
   padding: "0 12px",
   border: 0,
@@ -764,39 +684,63 @@ export const sideSegment = style({
   },
 });
 
-export const wagerInputBox = style({
+export const payoutReceipt = style({
   display: "flex",
-  alignItems: "center",
+  flexDirection: "column",
   gap: "10px",
-  width: "100%",
-  height: "44px",
-  padding: "0 14px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(7, 10, 15, 0.72)",
-  transition: "border-color 140ms ease",
-  selectors: {
-    "&:focus-within": {
-      borderColor: "rgba(239, 233, 216, 0.48)",
-    },
-    '&[data-invalid="true"]': {
-      borderColor: danger,
-    },
-  },
+  marginTop: "2px",
+  paddingTop: "14px",
+  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
 });
 
-export const wagerInput = style({
-  flex: 1,
-  minWidth: 0,
-  width: "100%",
-  border: 0,
-  background: "none",
-  color: "#f7f3e8",
-  fontFamily: t.font.face,
-  fontSize: "16px",
+export const payoutRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+});
+
+export const payoutLabel = style({
+  fontSize: "14.5px",
+  lineHeight: 1.25,
+  color: "rgba(246, 242, 232, 0.70)",
+});
+
+export const payoutTotal = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.3em",
+  fontSize: "20px",
   fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  outline: "none",
+  lineHeight: 1,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  color: "#fbf7ed",
+});
+
+export const payoutProfitVal = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.32em",
+  fontSize: "15px",
+  fontWeight: 600,
+  lineHeight: 1,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  color: "#8ed4aa",
+});
+
+export const payoutPct = style({
+  fontWeight: 500,
+  lineHeight: 1,
+  color: "rgba(142, 212, 170, 0.82)",
+});
+
+export const payoutCoin = style({
+  width: "1.1em",
+  height: "1.1em",
+  display: "block",
+  objectFit: "contain",
+  flexShrink: 0,
+  transform: "translateY(-0.04em)",
 });
 
 export const inspectorHint = style({

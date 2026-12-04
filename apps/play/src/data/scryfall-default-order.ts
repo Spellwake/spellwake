@@ -1,3 +1,5 @@
+import { CANONICAL_SCRYFALL_EXCLUSION_FILTER } from "./catalogue-policy";
+
 const ELIGIBLE_SET_TYPES = new Set([
   "expansion",
   "core",
@@ -6,13 +8,11 @@ const ELIGIBLE_SET_TYPES = new Set([
 ]);
 
 /**
- * Non-product Scryfall sets excluded from catalog search (tokens, art series,
- * minigames, playtest/Unknown Event/Heroes of the Realm/convention stickers,
- * vanguard). Official Un-sets (ugl/unh/ust/und/unf) and gold-border sealed
- * products (wc97-wc04/ced/cei/30a) remain included.
+ * Non-product Scryfall sets excluded from catalog search, derived directly
+ * from `crates/contracts/catalogue-policy.v1.json`.
  */
 export const EXCLUDED_NON_PRODUCT_SCRYFALL_FILTER =
-  "-is:token -is:art_series -is:minigame -set:unk -set:ounk -set:cmb1 -set:cmb2 -set:da1 -set:sunf -set:punk -set:hho -set:pvan -set:phtr -set:ph17 -set:ph18 -set:ph19 -set:ph20 -set:ph21 -set:ph22 -set:ph23 -set:ptg -set:h17";
+  CANONICAL_SCRYFALL_EXCLUSION_FILTER;
 
 /** Paper Magic cards excluding digital-only releases, basic lands, and non-product inserts. */
 export const DEFAULT_CATALOG_FILTER = `game:paper -is:digital -t:basic ${EXCLUDED_NON_PRODUCT_SCRYFALL_FILTER}`;

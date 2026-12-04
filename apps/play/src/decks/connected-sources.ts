@@ -25,7 +25,7 @@ import {
 } from "../data/custom-art-cache";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { isCommanderFormatLabel } from "../data/commander-brackets";
-import { formatRulesFor, isCardLegalInFormat } from "../data/deck-rules";
+import { isCardLegalInFormat } from "../data/deck-rules";
 import { useDeckImportCommand } from "../data/deck-import-command";
 import { importEntries } from "../data/deck-import-flow";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
@@ -535,221 +535,6 @@ export function useConnectedDeckBuilder(
     },
   });
 
-  // In Open Play, run live Scryfall search in parallel with the server catalogue
-  // so every format-legal Magic card returns with minimal latency.
-  const activeScryfallFormat = activeFormatName
-    ? formatRulesFor(activeFormatName).scryfallKey
-    : null;
-  const scryfallFallback = useQuery({
-    queryKey: ["open-play-scryfall-fallback", sent, activeScryfallFormat],
-    enabled: Boolean(isOpenPlayDeck && sent.length >= MIN_SEARCH_CHARS),
-    staleTime: 5 * 60_000,
-    retry: false,
-    queryFn: async ({
-      signal,
-    }): Promise<
-      readonly {
-        readonly name: string;
-        readonly card: {
-          readonly definitionId: string;
-          readonly printingId: string | null;
-        };
-        readonly facts: BuilderCard;
-      }[]
-    > => {
-      type ScryfallRawCard = {
-        readonly id: string;
-        readonly oracle_id?: string;
-        readonly name: string;
-        readonly set?: string;
-        readonly collector_number?: string;
-        readonly mana_cost?: string;
-        readonly cmc?: number;
-        readonly type_line?: string;
-        readonly oracle_text?: string;
-        readonly artist?: string;
-        readonly colors?: readonly string[];
-        readonly legalities?: Readonly<Record<string, string>>;
-        readonly image_uris?: {
-          readonly normal?: string;
-          readonly art_crop?: string;
-        };
-        readonly card_faces?: readonly {
-          readonly mana_cost?: string;
-          readonly type_line?: string;
-          readonly oracle_text?: string;
-          readonly artist?: string;
-          readonly colors?: readonly string[];
-          readonly image_uris?: {
-            readonly normal?: string;
-            readonly art_crop?: string;
-          };
-        }[];
-      };
-      const diceSimilarity = (a: string, b: string): number => {
-        const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-        const na = norm(a);
-        const nb = norm(b);
-        if (!na || !nb) return 0;
-        if (na === nb) return 1;
-        if (nb.includes(na)) return 0.92;
-        if (na.length < 2 || nb.length < 2) return 0;
-        const bigrams = new Map<string, number>();
-        for (let i = 0; i < na.length - 1; i += 1) {
-          const g = na.slice(i, i + 2);
-          bigrams.set(g, (bigrams.get(g) ?? 0) + 1);
-        }
-        let overlap = 0;
-        for (let i = 0; i < nb.length - 1; i += 1) {
-          const g = nb.slice(i, i + 2);
-          const count = bigrams.get(g) ?? 0;
-          if (count > 0) {
-            bigrams.set(g, count - 1);
-            overlap += 1;
-          }
-        }
-        return (2 * overlap) / (na.length - 1 + (nb.length - 1));
-      };
-      const isLegalForActiveFormat = (card: ScryfallRawCard): boolean => {
-        if (!activeScryfallFormat || !card.legalities) return true;
-        const verdict = card.legalities[activeScryfallFormat];
-        return verdict === "legal" || verdict === "restricted";
-      };
-
-      const formatClause = activeScryfallFormat
-        ? ` f:${activeScryfallFormat}`
-        : "";
-      const q = `${sent}${formatClause} game:paper -is:digital`;
-      const response = await fetch(
-        `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=edhrec`,
-        { signal, headers: { Accept: "application/json" } },
-      );
-      let rawCards: ScryfallRawCard[] = [];
-      if (response.ok) {
-        const payload = (await response.json()) as {
-          readonly data?: readonly ScryfallRawCard[];
-        };
-        rawCards = [...(payload.data ?? [])];
-      } else if (response.status !== 404) {
-        throw new Error(`Scryfall card search failed (${response.status})`);
-      }
-
-      // Typo-tolerant fallback when exact Scryfall search yields nothing
-      // (plain card name queries without Scryfall syntax operators).
-      if (rawCards.length === 0 && !sent.includes(":")) {
-        const candidates = new Map<string, ScryfallRawCard>();
-        const fuzzyTask = fetch(
-          `https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(sent)}`,
-          { signal, headers: { Accept: "application/json" } },
-        )
-          .then(async (res) => {
-            if (!res.ok) return null;
-            return (await res.json()) as ScryfallRawCard;
-          })
-          .catch(() => null);
-
-        const words = sent
-          .split(/\s+/)
-          .map((w) => w.replace(/[^a-z0-9'-]/gi, ""))
-          .filter((w) => w.length >= 2);
-        const longestWord = [...words].sort((a, b) => b.length - a.length)[0];
-        const relaxedQuery =
-          words.length >= 2 && longestWord && longestWord.length >= 4
-            ? `${longestWord}${formatClause} game:paper -is:digital`
-            : sent.length >= 4
-              ? `${sent.slice(0, Math.max(3, Math.ceil(sent.length * 0.6)))}${formatClause} game:paper -is:digital`
-              : null;
-
-        const relaxedTask = relaxedQuery
-          ? fetch(
-              `https://api.scryfall.com/cards/search?q=${encodeURIComponent(relaxedQuery)}&order=edhrec`,
-              { signal, headers: { Accept: "application/json" } },
-            )
-              .then(async (res) => {
-                if (!res.ok) return [] as ScryfallRawCard[];
-                const payload = (await res.json()) as {
-                  readonly data?: readonly ScryfallRawCard[];
-                };
-                return [...(payload.data ?? [])];
-              })
-              .catch(() => [] as ScryfallRawCard[])
-          : Promise.resolve([] as ScryfallRawCard[]);
-
-        const [fuzzyCard, relaxedCards] = await Promise.all([
-          fuzzyTask,
-          relaxedTask,
-        ]);
-        if (fuzzyCard && isLegalForActiveFormat(fuzzyCard)) {
-          candidates.set(fuzzyCard.name.toLowerCase(), fuzzyCard);
-        }
-        for (const card of relaxedCards) {
-          if (!isLegalForActiveFormat(card)) continue;
-          const key = card.name.toLowerCase();
-          if (!candidates.has(key)) candidates.set(key, card);
-        }
-        rawCards = [...candidates.values()]
-          .map((card) => ({
-            card,
-            score:
-              fuzzyCard && card.name === fuzzyCard.name
-                ? Math.max(0.95, diceSimilarity(sent, card.name))
-                : diceSimilarity(sent, card.name),
-          }))
-          .filter((entry) => entry.score >= 0.35)
-          .sort((a, b) => b.score - a.score)
-          .map((entry) => entry.card);
-      }
-
-      const items: {
-        readonly name: string;
-        readonly card: {
-          readonly definitionId: string;
-          readonly printingId: string | null;
-        };
-        readonly facts: BuilderCard;
-      }[] = [];
-      for (const card of rawCards.slice(0, 60)) {
-        const frontFace = card.card_faces?.[0];
-        const faceUrl =
-          card.image_uris?.normal ?? frontFace?.image_uris?.normal ?? "";
-        const artUrl =
-          card.image_uris?.art_crop ??
-          frontFace?.image_uris?.art_crop ??
-          faceUrl;
-        if (!faceUrl) continue;
-        const manaRaw = card.mana_cost ?? frontFace?.mana_cost ?? "";
-        const cost = [...manaRaw.matchAll(/\{([^}]+)\}/g)]
-          .map((match) => match[1] ?? "")
-          .filter(Boolean);
-        const facts: BuilderCard = {
-          name: card.name,
-          faceUrl,
-          artUrl,
-          cost,
-          manaValue: typeof card.cmc === "number" ? card.cmc : 0,
-          type: card.type_line ?? frontFace?.type_line ?? "",
-          rules: card.oracle_text ?? frontFace?.oracle_text ?? "",
-          artist: card.artist ?? frontFace?.artist ?? null,
-          colors: card.colors ?? frontFace?.colors ?? [],
-          legality: card.legalities ?? null,
-          printing:
-            card.set && card.collector_number
-              ? { set: card.set.toUpperCase(), number: card.collector_number }
-              : null,
-        };
-        items.push({
-          name: card.name,
-          card: {
-            definitionId: card.oracle_id ?? card.id,
-            printingId: null,
-          },
-          facts,
-        });
-      }
-      return items;
-    },
-  });
-
   const customVault = useQuery({
     queryKey: ["open-play-builder-custom-cards", owner?.accountId, owner?.sessionId],
     enabled: Boolean(isOpenPlayDeck && owner && services),
@@ -873,9 +658,6 @@ export function useConnectedDeckBuilder(
     for (const meta of richSearch.data ?? []) {
       map.set(cardKey(meta.name), builderCardFromMetadata(meta));
     }
-    for (const item of scryfallFallback.data ?? []) {
-      map.set(cardKey(item.name), item.facts);
-    }
     for (const facts of customFactsByRevisionId.values()) {
       map.set(cardKey(facts.name), facts);
     }
@@ -884,7 +666,6 @@ export function useConnectedDeckBuilder(
   }, [
     deckMetadata.data,
     richSearch.data,
-    scryfallFallback.data,
     customFactsByRevisionId,
   ]);
 
@@ -950,38 +731,29 @@ export function useConnectedDeckBuilder(
                 matchesBuilderColorFilter(entry.facts, colorFilter) &&
                 matchesBuilderTypeFilter(entry.facts, typeFilter),
             )
-        : (scryfallFallback.data?.length ?? 0) > 0
-          ? (scryfallFallback.data ?? []).filter(
-              (entry) =>
-                (!activeFormatName ||
-                  isCardLegalInFormat(entry.facts, activeFormatName)) &&
-                matchesBuilderColorFilter(entry.facts, colorFilter) &&
-                matchesBuilderTypeFilter(entry.facts, typeFilter),
+        : (found.data?.pages ?? [])
+            .flatMap((page) =>
+              page.items.map((card) => {
+                const facts = richFactsByName.get(cardKey(card.name));
+                return {
+                  name: card.name,
+                  card: { definitionId: card.id, printingId: null },
+                  ...(facts ? { facts } : {}),
+                };
+              }),
             )
-          : (found.data?.pages ?? [])
-              .flatMap((page) =>
-                page.items.map((card) => {
-                  const facts = richFactsByName.get(cardKey(card.name));
-                  return {
-                    name: card.name,
-                    card: { definitionId: card.id, printingId: null },
-                    ...(facts ? { facts } : {}),
-                  };
-                }),
-              )
-              .filter(
-                (entry) =>
-                  !entry.facts ||
-                  ((!activeFormatName ||
-                    isCardLegalInFormat(entry.facts, activeFormatName)) &&
-                    matchesBuilderColorFilter(entry.facts, colorFilter) &&
-                    matchesBuilderTypeFilter(entry.facts, typeFilter)),
-              );
+            .filter(
+              (entry) =>
+                !entry.facts ||
+                ((!activeFormatName ||
+                  isCardLegalInFormat(entry.facts, activeFormatName)) &&
+                  matchesBuilderColorFilter(entry.facts, colorFilter) &&
+                  matchesBuilderTypeFilter(entry.facts, typeFilter)),
+            );
     return [...customMatches, ...officialMatches];
   }, [
     found.data,
     richSearch.data,
-    scryfallFallback.data,
     richFactsByName,
     activeFormatName,
     colorFilter,
@@ -1089,17 +861,13 @@ export function useConnectedDeckBuilder(
             ? isOpenPlayDeck && results.length > 0
               ? "ready"
               : "idle"
-            : found.isError && richSearch.isError && scryfallFallback.isError
+            : found.isError && richSearch.isError
               ? "failed"
               : sent !== trimmedQuery ||
-                  (isOpenPlayDeck
-                    ? !richSearch.data?.length && scryfallFallback.isPending
-                    : (richSearch.isPending && found.isPending) ||
-                      (!richSearch.data?.length && found.isPending))
+                  (richSearch.isPending && found.isPending) ||
+                  (!richSearch.data?.length && found.isPending)
                 ? "loading"
-                : !richSearch.data?.length &&
-                    !scryfallFallback.data?.length &&
-                    found.isError
+                : !richSearch.data?.length && found.isError
                   ? "failed"
                   : "ready",
         results,
@@ -1275,17 +1043,13 @@ export function useConnectedDeckBuilder(
           ? isOpenPlayDeck && results.length > 0
             ? "ready"
             : "idle"
-          : found.isError && richSearch.isError && scryfallFallback.isError
+          : found.isError && richSearch.isError
             ? "failed"
             : sent !== trimmedQuery ||
-                (isOpenPlayDeck
-                  ? !richSearch.data?.length && scryfallFallback.isPending
-                  : (richSearch.isPending && found.isPending) ||
-                    (!richSearch.data?.length && found.isPending))
+                (richSearch.isPending && found.isPending) ||
+                (!richSearch.data?.length && found.isPending)
               ? "loading"
-              : !richSearch.data?.length &&
-                  !scryfallFallback.data?.length &&
-                  found.isError
+              : !richSearch.data?.length && found.isError
                 ? "failed"
                 : "ready",
       results,

@@ -16,6 +16,10 @@ export interface DialogProps {
   open: boolean;
   title: string;
   subtitle?: string;
+  /** Optional pill or status badge rendered inline beside the dialog title. */
+  titleBadge?: ReactNode;
+  /** Optional header control (e.g. a compact search input) rendered before the close button. */
+  headerEnd?: ReactNode;
   /** Called for the close button, Escape, a press outside and, on a phone, a swipe down. It never chooses one of the actions. */
   onClose: () => void;
   /** Holds the dialog open while its command is in flight. */
@@ -98,6 +102,8 @@ function CloseButton({
 function NativeDialog({
   title,
   subtitle,
+  titleBadge,
+  headerEnd,
   onClose,
   busy = false,
   size = "standard",
@@ -151,13 +157,19 @@ function NativeDialog({
         }}
       >
         <header className={s.head} data-close-side={closeSide}>
-          <div>
-            <h2 id={id} className={s.title} tabIndex={-1} data-dialog-title="">
-              {title}
-            </h2>
+          <div className={s.headTitle}>
+            <div className={s.titleRow}>
+              <h2 id={id} className={s.title} tabIndex={-1} data-dialog-title="">
+                {title}
+              </h2>
+              {titleBadge}
+            </div>
             {subtitle && <p className={s.subtitle}>{subtitle}</p>}
           </div>
-          <CloseButton title={title} disabled={busy} onClick={onClose} />
+          <div className={s.headEnd}>
+            {headerEnd}
+            <CloseButton title={title} disabled={busy} onClick={onClose} />
+          </div>
         </header>
         {children !== undefined && (
           <div className={s.body} data-dialog-body="">
@@ -178,6 +190,8 @@ function NativeDialog({
 function DrawerDialog({
   title,
   subtitle,
+  titleBadge,
+  headerEnd,
   onClose,
   busy = false,
   size = "standard",
@@ -239,19 +253,25 @@ function DrawerDialog({
         >
           <span aria-hidden="true" className={s.drawerHandle} />
           <header className={s.head} data-close-side={closeSide}>
-            <div>
-              <Drawer.Title className={s.title}>{title}</Drawer.Title>
+            <div className={s.headTitle}>
+              <div className={s.titleRow}>
+                <Drawer.Title className={s.title}>{title}</Drawer.Title>
+                {titleBadge}
+              </div>
               {subtitle && (
                 <Drawer.Description className={s.subtitle}>
                   {subtitle}
                 </Drawer.Description>
               )}
             </div>
-            <CloseButton
-              title={title}
-              disabled={busy}
-              onClick={() => setIsShown(false)}
-            />
+            <div className={s.headEnd}>
+              {headerEnd}
+              <CloseButton
+                title={title}
+                disabled={busy}
+                onClick={() => setIsShown(false)}
+              />
+            </div>
           </header>
           {children !== undefined && (
             <div className={s.body} data-dialog-body="">

@@ -1089,7 +1089,7 @@ pub(super) async fn prediction_bet(
                 Err(_) => return unavailable(),
             };
             let result: Result<ApiResponse<Value>, _> = backend.rpc(
-                "execute_prediction_order",
+                "execute_prediction_command",
                 &json!({
                     "p_subject": actor.subject(),
                     "p_session": actor.session(),

@@ -8,7 +8,7 @@ import {
   type Ref,
 } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, ArrowRight, LoaderCircle } from "@spellwake/ui/icons";
+import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmailCodeEntry,
@@ -16,6 +16,7 @@ import {
   TextField,
 } from "@spellwake/ui";
 import type { SignInProvider } from "../../auth/oauth";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { motionLanguage as m } from "../../lib/motion";
 import {
   PolicyCommitmentDialog,
@@ -78,6 +79,7 @@ function EntryCard({
   below,
   cardRef,
   focusHeading = true,
+  loadingMark = false,
 }: {
   title: string;
   lede?: ReactNode;
@@ -86,12 +88,19 @@ function EntryCard({
   cardRef?: Ref<HTMLDivElement>;
   /** False where the screen sends focus to its field on arrival. */
   focusHeading?: boolean;
+  /** Replaces the static mark with the animated Spellwake emblem loader. */
+  loadingMark?: boolean;
 }): ReactElement {
   const heading = useRef<HTMLHeadingElement>(null);
   // Each step is a new screen: move focus to its heading so it is announced.
   useEffect(() => {
     if (focusHeading) heading.current?.focus();
   }, [title, focusHeading]);
+  const titleClass = !lede && !children
+    ? `${s.title} ${s.titleSolo}`
+    : lede
+      ? `${s.title} ${s.titleWithLede}`
+      : s.title;
   return (
     <section className={s.scene} aria-label="Account entry">
       <motion.div
@@ -102,11 +111,17 @@ function EntryCard({
         transition={{ duration: m.duration.scene, ease: m.ease.arrive }}
       >
         <div className={s.card} ref={cardRef} data-entry-card>
-          <img className={s.mark} src={asset("logo.svg")} alt="" />
+          {loadingMark ? (
+            <span className={s.markLoader} aria-hidden="true">
+              <SpellwakeLogo active mode="loader" />
+            </span>
+          ) : (
+            <img className={s.mark} src={asset("logo.svg")} alt="" />
+          )}
           <h1
             ref={heading}
             tabIndex={-1}
-            className={lede ? `${s.title} ${s.titleWithLede}` : s.title}
+            className={titleClass}
           >
             {title}
           </h1>
@@ -383,11 +398,7 @@ export function ReturnScreen({
   onBack: () => void;
 }): ReactElement {
   if (state === "checking")
-    return (
-      <EntryCard title="Signing you in…">
-        <LoaderCircle aria-hidden="true" className={s.bigSpinner} />
-      </EntryCard>
-    );
+    return <EntryCard title="Signing you in" loadingMark />;
   return (
     <EntryCard
       title={

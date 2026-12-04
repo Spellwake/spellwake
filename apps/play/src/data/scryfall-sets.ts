@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { isCollectibleCatalogueSet } from "./catalogue-policy";
 
 export type ScryfallSetEntry = {
   readonly key: string;
   readonly name: string;
   readonly code: string;
   readonly releasedAt: string;
+  readonly setType: string | null;
 };
 
 type RawScryfallSet = {
@@ -15,8 +17,6 @@ type RawScryfallSet = {
   readonly released_at?: string;
   readonly set_type?: string;
 };
-
-const EXCLUDED_SET_TYPES = new Set(["token", "memorabilia", "minigame"]);
 
 async function fetchScryfallPaperSets(
   signal?: AbortSignal,
@@ -34,9 +34,13 @@ async function fetchScryfallPaperSets(
       (entry): entry is RawScryfallSet & { readonly code: string; readonly name: string } =>
         typeof entry.code === "string" &&
         typeof entry.name === "string" &&
-        !entry.digital &&
         (entry.card_count ?? 0) > 0 &&
-        !EXCLUDED_SET_TYPES.has(entry.set_type ?? ""),
+        isCollectibleCatalogueSet({
+          code: entry.code,
+          name: entry.name,
+          setType: entry.set_type,
+          digital: entry.digital,
+        }),
     )
     .sort((a, b) => (b.released_at ?? "").localeCompare(a.released_at ?? ""))
     .map((entry) => {
@@ -46,6 +50,7 @@ async function fetchScryfallPaperSets(
         name: entry.name,
         code,
         releasedAt: entry.released_at ?? "",
+        setType: entry.set_type ?? null,
       };
     });
 }

@@ -2623,6 +2623,7 @@ version = "0.1.0"
 dependencies = [
  "num-bigint",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
@@ -2639,6 +2640,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "spellwake-contracts",
 ]
 
 [[package]]

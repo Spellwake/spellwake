@@ -16,7 +16,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown } from "@spellwake/ui/icons";
+import { SlidersHorizontal } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
@@ -26,9 +26,13 @@ import {
   EmptyState,
   FeedbackMessages,
   FilterChip,
-  SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
+import {
+  InspectorStage,
+  stageStyles,
+  tiltHoverHandlers,
+} from "../../components/stage";
 import {
   activeFilterCount,
   CARD_COLORS,
@@ -298,35 +302,33 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   const showDesktopInspector = !isCompact && Boolean(chosen && printing);
 
   return (
-    <section
-      className={showDesktopInspector ? s.page : s.pageSolo}
-      aria-label="Cards"
-    >
-      <div className={s.main}>
-        <div className={s.toolbar}>
-          <div className={s.search} ref={searchRegion}>
-            <TextField
-              type="search"
-              label="Search cards"
-              placeholder="Search cards…"
-              value={query.search}
-              onValueChange={(value) => update({ search: value })}
-              hideLabel
-              treatment="compact-form"
-            />
-          </div>
-          <button
-            ref={filtersButton}
-            type="button"
-            className={s.filtersButton}
-            aria-expanded={isFilterOpen}
-            aria-haspopup="dialog"
-            disabled={!ready}
-            onClick={() => setIsFilterOpen((open) => !open)}
-          >
-            {count > 0 ? `Filters (${count})` : "Filters"}
-            <ChevronDown className={s.chevron} aria-hidden="true" />
-          </button>
+    <section className={stageStyles.page} aria-label="Cards">
+      <div className={s.toolbar}>
+        <div className={s.search} ref={searchRegion}>
+          <TextField
+            type="search"
+            label="Search cards"
+            placeholder="Search cards…"
+            value={query.search}
+            onValueChange={(value) => update({ search: value })}
+            hideLabel
+            treatment="compact-form"
+          />
+        </div>
+        <button
+          ref={filtersButton}
+          type="button"
+          className={s.filtersButton}
+          aria-expanded={isFilterOpen}
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={() => setIsFilterOpen((open) => !open)}
+        >
+          <SlidersHorizontal className={s.chevron} aria-hidden="true" />
+          <span>{count > 0 ? `Filters (${count})` : "Filters"}</span>
+        </button>
+        <div className={s.toolbarSpacer} />
+        <div className={s.sortWrap}>
           <SortSelector
             value={query.sort}
             options={sorts.map(({ key, label }) => ({ value: key, label }))}
@@ -334,31 +336,39 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             disabled={!ready}
           />
         </div>
-        {chips.length > 0 && (
-          <div className={s.chips} aria-label="Active filters" role="group">
-            <AnimatePresence initial={false}>
-              {chips.map((chip) => (
-                <FilterChip
-                  key={chip.key}
-                  label={chip.label}
-                  onRemove={chip.remove}
-                />
-              ))}
-            </AnimatePresence>
-            <button
-              type="button"
-              className={s.clearFilters}
-              onClick={resetFilters}
-            >
-              Clear filters
-            </button>
-          </div>
-        )}
+      </div>
+      {chips.length > 0 && (
+        <div className={s.chips} aria-label="Active filters" role="group">
+          <AnimatePresence initial={false}>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                label={chip.label}
+                onRemove={chip.remove}
+              />
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            className={s.clearFilters}
+            onClick={resetFilters}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
 
+      <div
+        className={
+          showDesktopInspector
+            ? stageStyles.splitGrid
+            : stageStyles.splitGridSolo
+        }
+      >
         {matches.length > 0 ? (
           <div
             ref={scrollRegion}
-            className={s.scroll}
+            className={stageStyles.scroll}
             role="region"
             aria-label="Card gallery"
             tabIndex={-1}
@@ -379,6 +389,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                       void setParams({ card: card.id, printing: null });
                       if (isCompact) setIsInspecting(true);
                     }}
+                    {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.035 })}
                   >
                     <span className={s.tileFace}>
                       <CardFace
@@ -428,27 +439,25 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             )}
           </StageEmpty>
         )}
-      </div>
 
-      {showDesktopInspector && chosen && printing && (
-        <aside
-          className={s.inspector}
-          aria-label="Card details"
-          // The filter panel covers the inspector, which waits hidden underneath.
-          inert={isFilterOpen || undefined}
-          data-covered={isFilterOpen || undefined}
-        >
-          <SplitStageBackdrop artUrl={toArtCropUrl(printing.faceUrl)} />
-          <CardInspector
-            card={chosen.card}
-            printing={printing}
-            onChoosePrinting={(next) =>
-              void setParams({ card: chosen.card.id, printing: next.id })
-            }
-            onArtState={onArtState}
-          />
-        </aside>
-      )}
+        {showDesktopInspector && chosen && printing && (
+          <InspectorStage
+            label="Card details"
+            backdropArtUrl={toArtCropUrl(printing.faceUrl)}
+            selectionKey={chosen.card.id}
+            covered={isFilterOpen}
+          >
+            <CardInspector
+              card={chosen.card}
+              printing={printing}
+              onChoosePrinting={(next) =>
+                void setParams({ card: chosen.card.id, printing: next.id })
+              }
+              onArtState={onArtState}
+            />
+          </InspectorStage>
+        )}
+      </div>
 
       {isFilterOpen && filters && !isCompact && (
         <FilterPanel

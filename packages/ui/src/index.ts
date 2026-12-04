@@ -27,6 +27,15 @@ export {
   QuantityControl,
   type QuantityControlProps,
 } from "./amounts/QuantityControl";
+export {
+  QuantityStepper,
+  type QuantityStepperProps,
+} from "./amounts/QuantityStepper";
+export {
+  useHoldRepeat,
+  type UseHoldRepeatOptions,
+  type HoldRepeatButtonProps,
+} from "./amounts/useHoldRepeat";
 export { CoinAmount, type CoinAmountProps } from "./amounts/CoinAmount";
 export { EmptyState, type EmptyStateProps } from "./feedback/EmptyState";
 export {
@@ -50,6 +59,7 @@ export {
 } from "./navigation/SectionNavigation";
 export {
   CardsIcon,
+  CubesIcon,
   DecksIcon,
   ListingsIcon,
   PacksIcon,

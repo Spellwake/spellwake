@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ballotDates,
   boughtMessage,
+  classifyBallotBucket,
   dropQuarterLabel,
   isCollectibleSupplySet,
   matchTiles,
@@ -108,5 +109,10 @@ describe("the vote's dates", () => {
     expect(dropQuarterLabel("Apr 1")).toBe("Q2");
     expect(dropQuarterLabel("Jul 1")).toBe("Q3");
     expect(dropQuarterLabel("Oct 1")).toBe("Q4");
+    const refDate = new Date("2026-12-04T00:00:00Z");
+    expect(classifyBallotBucket("expansion", "2024-08-02", refDate)).toBe("premier");
+    expect(classifyBallotBucket("masters", "2023-08-04", refDate)).toBe("supplemental");
+    expect(classifyBallotBucket("draft_innovation", "2021-06-18", refDate)).toBe("supplemental");
+    expect(classifyBallotBucket("expansion", "2011-09-30", refDate)).toBe("deep_cut");
   });
 });

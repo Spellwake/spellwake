@@ -371,7 +371,7 @@ globalStyle(`${productScroll}::-webkit-scrollbar-track`, {
 
 export const productGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(238px, 1fr))",
+  gridTemplateColumns: "repeat(auto-fill, minmax(244px, 1fr))",
   gap: "16px",
   alignItems: "stretch",
   selectors: {
@@ -434,8 +434,8 @@ export const productArtBox = style({
   alignItems: "center",
   justifyContent: "center",
   width: "100%",
-  aspectRatio: "4 / 4.2",
-  padding: "16px",
+  aspectRatio: "4 / 4.35",
+  padding: "10px",
   borderRadius: "12px",
   backgroundColor: "rgba(7, 8, 12, 0.62)",
   border: "1px solid rgba(255, 255, 255, 0.06)",
@@ -542,87 +542,6 @@ export const productMeta = style({
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-});
-
-export const qtyStepper = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  padding: "8px 12px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  backgroundColor: "rgba(255, 255, 255, 0.035)",
-  fontFamily: t.font.face,
-  fontSize: "16px",
-});
-
-export const qtyControls = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const qtyBtn = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "32px",
-  height: "32px",
-  borderRadius: "8px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: "rgba(255, 255, 255, 0.05)",
-  color: "#f4efe4",
-  fontSize: "18px",
-  fontWeight: 600,
-  lineHeight: 1,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.35, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          borderColor: glassEdgeHover,
-          backgroundColor: "rgba(255, 255, 255, 0.10)",
-        },
-      },
-    },
-  },
-});
-
-export const qtyValue = style({
-  minWidth: "28px",
-  textAlign: "center",
-  fontSize: "17px",
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  color: "#f6f2e8",
-});
-
-export const qtyMaxBtn = style({
-  appearance: "none",
-  border: 0,
-  background: "none",
-  padding: "4px 6px",
-  color: "#d7b77c",
-  fontFamily: t.font.face,
-  fontSize: "13px",
-  fontWeight: 600,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.4, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
 });
 
 export const srOnly = style({
@@ -2227,89 +2146,6 @@ export const splitSubtitle = style({
   fontVariantNumeric: "tabular-nums",
 });
 
-export const splitStepperLine = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-});
-
-export const splitStepperSolo = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-});
-
-export const splitStepperPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "6px",
-  minWidth: "126px",
-  height: "40px",
-  padding: "0 6px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-});
-
-export const splitStepBtn = style({
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "28px",
-  height: "28px",
-  borderRadius: "999px",
-  border: 0,
-  backgroundColor: "transparent",
-  color: "#ece7dc",
-  fontSize: "17px",
-  lineHeight: 1,
-  cursor: "pointer",
-  selectors: {
-    "&:hover:not(:disabled)": { backgroundColor: "rgba(255, 255, 255, 0.1)" },
-    "&:disabled": { opacity: 0.32, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "1px",
-    },
-  },
-});
-
-export const splitStepValue = style({
-  minWidth: "24px",
-  textAlign: "center",
-  fontSize: "15px",
-  fontWeight: 600,
-  color: "#f6f2e8",
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const splitMaxPill = style({
-  appearance: "none",
-  height: "40px",
-  padding: "0 16px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-  color: "#e6e0d4",
-  fontFamily: t.font.face,
-  fontSize: "13.5px",
-  fontWeight: 500,
-  cursor: "pointer",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: glassEdgeHover,
-      backgroundColor: "rgba(255, 255, 255, 0.09)",
-    },
-    "&:disabled": { opacity: 0.38, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
 export const splitPriceField = style({
   display: "flex",
   flexDirection: "column",
@@ -2721,7 +2557,7 @@ export const intentCardSub = style({
 
 /** Prevent accidental text selection across all Market buttons and steppers. */
 globalStyle(
-  `${ledgerPage} button, ${splitDialog} button, ${splitDialogWide} button, ${intentDialog} button, ${splitStepperPill}, ${splitStepValue}, ${qtyControls}, ${qtyValue}`,
+  `${ledgerPage} button, ${splitDialog} button, ${splitDialogWide} button, ${intentDialog} button`,
   {
     userSelect: "none",
     WebkitUserSelect: "none",

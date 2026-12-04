@@ -95,7 +95,8 @@ export const bannerBackdropArt = style({
   width: "62%",
   objectFit: "cover",
   objectPosition: "center 28%",
-  opacity: 0.54,
+  opacity: 0,
+  transition: "opacity 240ms ease",
   filter: "saturate(0.92) contrast(1.04)",
   maskImage:
     "linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.58) 34%, rgba(0, 0, 0, 0.96) 72%, rgba(0, 0, 0, 0.55) 100%)",
@@ -104,9 +105,30 @@ export const bannerBackdropArt = style({
   pointerEvents: "none",
   userSelect: "none",
   zIndex: 0,
-  "@container": {
-    [ONE]: { width: "100%", opacity: 0.28 },
+  selectors: {
+    '&[data-loaded="true"]': {
+      opacity: 0.54,
+    },
   },
+  "@container": {
+    [ONE]: {
+      width: "100%",
+      selectors: {
+        '&[data-loaded="true"]': {
+          opacity: 0.28,
+        },
+      },
+    },
+  },
+});
+export const bannerTrailCanvas = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  pointerEvents: "none",
+  mixBlendMode: "screen",
+  zIndex: 1,
 });
 export const bannerIconWrap = style({
   position: "relative",
@@ -132,11 +154,32 @@ export const bannerIconBadge = style({
   boxShadow:
     "0 0 24px rgba(226, 196, 137, 0.28), inset 0 1px 0 rgba(255, 244, 218, 0.20)",
   color: champagne,
+  transition:
+    "border-color 180ms ease, box-shadow 180ms ease, background 180ms ease",
+  "@media": {
+    "(hover: hover)": {
+      selectors: {
+        "&:hover": {
+          borderColor: "rgba(232, 192, 114, 0.82)",
+          background:
+            "radial-gradient(circle at 50% 45%, rgba(232, 192, 114, 0.30) 0%, rgba(20, 22, 30, 0.92) 74%)",
+          boxShadow: `0 0 12px 1px ${shellTokens.glow}aa, 0 0 32px rgba(232, 192, 114, 0.52), inset 0 1px 0 rgba(255, 244, 218, 0.36)`,
+        },
+      },
+    },
+  },
 });
 export const bannerIcon = style({
   width: "24px",
   height: "24px",
   color: champagne,
+  transition: "filter 180ms ease, color 180ms ease",
+  selectors: {
+    [`${bannerIconBadge}:hover &`]: {
+      color: "#f7e2b0",
+      filter: `drop-shadow(0 0 10px ${shellTokens.glow}dd)`,
+    },
+  },
 });
 export const bannerCopy = style({
   position: "relative",
@@ -234,10 +277,9 @@ export const gallery = style({
   margin: 0,
   padding: 0,
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gridTemplateColumns: "repeat(auto-fill, minmax(336px, 1fr))",
   gap: "16px",
   "@container": {
-    [TWO]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
     [ONE]: { gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" },
   },
 });
@@ -530,153 +572,9 @@ export const stageLine = style({
   },
 });
 
-/** Supply vote. */
-export const vote = style({
-  display: "grid",
-  gap: "18px",
-  minWidth: 0,
-});
-export const voteHead = style({
-  margin: 0,
-  display: "flex",
-  justifyContent: "space-between",
-  gap: "16px",
-  flexWrap: "wrap",
-  paddingBottom: "12px",
-  borderBottom: `1px solid ${rule}`,
-  font: `24px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-export const candidates = style({
-  listStyle: "none",
-  margin: 0,
-  padding: 0,
-  display: "grid",
-  gridTemplateColumns: "repeat(5, minmax(0,1fr))",
-  gap: "14px",
-  maxHeight: "min(330px, 46dvh)",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  "@media": {
-    "(max-width: 900px)": { gridTemplateColumns: "repeat(3, minmax(0,1fr))" },
-  },
-  // The list scrolls in its own bounded area, as approved, so the count and Save stay below it.
-  selectors: {
-    [phone]: {
-      gridTemplateColumns: "repeat(2, minmax(0,1fr))",
-      maxHeight: "min(330px, 40dvh)",
-    },
-  },
-});
-export const placeholder = style({
-  height: "132px",
-  borderRadius: "10px",
-  background: "linear-gradient(180deg,#2a2e33,#1d2126)",
-});
-export const candidate = style({
-  appearance: "none",
-  position: "relative",
-  width: "100%",
-  minHeight: "132px",
-  display: "grid",
-  alignContent: "center",
-  justifyItems: "center",
-  gap: "8px",
-  padding: "30px 10px 16px",
-  border: `1px solid #6e6656`,
-  borderRadius: "10px",
-  background: "linear-gradient(180deg,#10151b,#0b0f14)",
-  color: shellTokens.ink,
-  textAlign: "center",
-  cursor: "pointer",
-  selectors: {
-    '&[aria-checked="true"]': {
-      borderColor: champagne,
-      boxShadow: `inset 0 0 0 1px ${champagne}55`,
-      background: "linear-gradient(180deg,#1c1f22,#141719)",
-    },
-    "&:disabled": { opacity: 0.55, cursor: "default" },
-    "&:focus-visible": focus,
-  },
-});
-export const box = style({
-  position: "absolute",
-  top: "12px",
-  left: "12px",
-  display: "grid",
-  placeItems: "center",
-  width: "26px",
-  height: "26px",
-  border: `1.5px solid ${champagne}`,
-  borderRadius: "4px",
-  color: "#1a1408",
-  selectors: {
-    [`${candidate}[aria-checked="true"] &`]: { background: champagne },
-  },
-});
-globalStyle(`${box} svg`, { width: "20px", height: "20px", strokeWidth: 3 });
-export const candidateCode = style({
-  font: `19px/1 ${shellTokens.serif}`,
-  letterSpacing: "0.04em",
-  color: "#d8cfbd",
-});
-export const candidateName = style({
-  font: `23px/1.15 ${shellTokens.serif}`,
-  overflowWrap: "anywhere",
-});
-export const voteNoMatch = style({
-  margin: 0,
-  padding: "40px 0",
-  textAlign: "center",
-  font: `italic 24px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-export const voteFoot = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  flexWrap: "wrap",
-  paddingTop: "14px",
-  borderTop: `1px solid ${rule}`,
-  font: `24px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-export const voteFootNote = style([voteFoot, { margin: 0 }]);
-export const saveVote = style({
-  selectors: { "&&": { minWidth: "230px", fontSize: "24px" } },
-  "@media": {
-    "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
-  },
-});
-export const voteQuiet = style({
-  display: "grid",
-  justifyItems: "center",
-  gap: "14px",
-  padding: "60px 0",
-  font: `26px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-globalStyle(`${voteQuiet} p`, { margin: 0 });
+/** Supply vote quiet icon (used in VoteDialog empty/unavailable states). */
 export const voteQuietIcon = style({
   width: "48px",
   height: "48px",
   color: champagne,
 });
-export const results = style({
-  width: "100%",
-  borderCollapse: "collapse",
-  border: `1px solid ${rule}`,
-  borderRadius: "10px",
-  font: `24px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-globalStyle(`${results} th, ${results} td`, {
-  padding: "12px 20px",
-  textAlign: "left",
-  fontWeight: 400,
-  borderBottom: `1px solid ${rule}`,
-});
-globalStyle(`${results} thead th`, { background: "#1a1e22", color: "#e3dccb" });
-globalStyle(`${results} td`, { textAlign: "center" });
-globalStyle(`${results} thead th:not(:first-child)`, { textAlign: "center" });

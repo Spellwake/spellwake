@@ -3,7 +3,6 @@ import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
-const TWO_COL = "cards (inline-size < 74rem)";
 const ONE_COL = "cards (inline-size < 42rem)";
 
 const glass = "rgba(12, 13, 18, 0.78)";
@@ -128,12 +127,11 @@ export const countdownSep = style({
  * -------------------------------------------------------------------------- */
 export const formatGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gridTemplateColumns: "repeat(auto-fill, minmax(336px, 1fr))",
   gap: "18px",
   alignContent: "start",
   padding: "2px 2px 16px",
   "@container": {
-    [TWO_COL]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
     [ONE_COL]: { gridTemplateColumns: "minmax(0, 1fr)" },
   },
 });
@@ -189,8 +187,8 @@ export const formatCardStage = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: "204px",
-  padding: "30px 12px 14px",
+  minHeight: "238px",
+  padding: "24px 8px 10px",
   borderRadius: "12px",
   border: `1px solid rgba(255, 255, 255, 0.06)`,
   background:
@@ -518,8 +516,8 @@ export const inspectorSealStage = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: "268px",
-  padding: "24px 0",
+  minHeight: "312px",
+  padding: "12px 0",
   overflow: "visible",
   selectors: {
     '&[data-tier="bronze"]': {

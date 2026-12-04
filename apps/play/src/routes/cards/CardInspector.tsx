@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Check, RefreshCw, RotateCw } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
+import { InspectorArtStage, stageStyles } from "../../components/stage";
 import {
   copiesLabel,
   otherPrintingLabel,
@@ -9,6 +10,7 @@ import {
   type OwnedPrinting,
 } from "../../collection/card-sources";
 import { layoutRotationStep } from "../../cosmetics/card-foils";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import type { ArtState } from "./CardFace";
 import { CardPreviewStage } from "./CardPreviewStage";
 import * as s from "./cards.css";
@@ -45,20 +47,25 @@ export function CardInspector({
   const activeRotation = rotated && rotationStep ? rotationStep : 0;
 
   return (
-    <div className={s.inspectorBody} data-in-dialog={inDialog || undefined}>
-      <CardPreviewStage
-        url={shown}
-        name={card.name}
-        finish={printing.finish}
-        promoTypes={printing.promoTypes}
-        serialNumber={printing.serialNumber}
-        borderColor={printing.borderColor}
-        squareCorners={printing.squareCorners}
-        rotation={activeRotation}
-        size={inDialog ? "dialog" : "default"}
-        reportStatus
-        {...(onArtState ? { onStateChange: onArtState } : {})}
-      />
+    <div
+      className={stageStyles.inspectorBody}
+      data-in-dialog={inDialog || undefined}
+    >
+      <InspectorArtStage>
+        <CardPreviewStage
+          url={shown}
+          name={card.name}
+          finish={printing.finish}
+          promoTypes={printing.promoTypes}
+          serialNumber={printing.serialNumber}
+          borderColor={printing.borderColor}
+          squareCorners={printing.squareCorners}
+          rotation={activeRotation}
+          size={inDialog ? "dialog" : "default"}
+          reportStatus
+          {...(onArtState ? { onStateChange: onArtState } : {})}
+        />
+      </InspectorArtStage>
       {(printing.backUrl || rotationStep) && (
         <span className={s.flip}>
           {printing.backUrl && (
@@ -81,12 +88,17 @@ export function CardInspector({
           )}
         </span>
       )}
-      <div className={s.inspectorHeader}>
-        <h2 className={s.inspectorName}>{card.name}</h2>
-        <span className={s.copiesBadge} aria-label={copiesLabel(card.copies)}>
-          ×{card.copies}
-        </span>
-      </div>
+      {!inDialog && (
+        <div className={s.inspectorHeader}>
+          <h2 className={stageStyles.inspectorTitle}>{card.name}</h2>
+          <span
+            className={s.copiesBadge}
+            aria-label={copiesLabel(card.copies)}
+          >
+            ×{card.copies}
+          </span>
+        </div>
+      )}
       {(() => {
         const otherNote = otherPrintingLabel(card, printing.id);
         return otherNote ? (
@@ -152,7 +164,11 @@ export function CardInspector({
                 <span />
               )}
               {owned.faceUrl ? (
-                <img className={s.thumb} src={owned.faceUrl} alt="" />
+                <img
+                  className={s.thumb}
+                  src={toArtCropUrl(owned.faceUrl) ?? owned.faceUrl}
+                  alt=""
+                />
               ) : (
                 <span className={s.thumbBlank} />
               )}

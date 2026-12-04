@@ -1,0 +1,102 @@
+const MAX_SNAPSHOTS = 32;
+const STORAGE_KEY = "sw:box-snapshots:v1";
+const snapshots = new Map<string, string>();
+let hydrated = false;
+
+function hydrate(): void {
+  if (hydrated) return;
+  hydrated = true;
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const entry of parsed) {
+      if (
+        Array.isArray(entry) &&
+        typeof entry[0] === "string" &&
+        typeof entry[1] === "string" &&
+        entry[1].startsWith("data:image/")
+      ) {
+        snapshots.set(entry[0], entry[1]);
+      }
+    }
+  } catch {
+    // Ignore storage read failures (private mode / corrupted entry).
+  }
+}
+
+function persist(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify([...snapshots.entries()]),
+    );
+  } catch {
+    // Quota exceeded: evict oldest half and retry once.
+    const drop = Math.max(1, Math.floor(snapshots.size / 2));
+    for (let i = 0; i < drop; i++) {
+      const oldest = snapshots.keys().next().value;
+      if (oldest !== undefined) snapshots.delete(oldest);
+    }
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([...snapshots.entries()]),
+      );
+    } catch {
+      // Give up silently; in-memory cache still works for this session.
+    }
+  }
+}
+
+/** Reads a cached resting-frame snapshot data URL synchronously for instant 0ms paint. */
+export function getBoxSnapshot(key: string): string | null {
+  hydrate();
+  const hit = snapshots.get(key);
+  if (!hit) return null;
+  snapshots.delete(key);
+  snapshots.set(key, hit);
+  return hit;
+}
+
+/** Stores a resting-frame snapshot data URL in memory + localStorage for instant reloads. */
+export function setBoxSnapshot(key: string, dataUrl: string): void {
+  if (!dataUrl || dataUrl.length < 64) return;
+  hydrate();
+  if (snapshots.has(key)) snapshots.delete(key);
+  snapshots.set(key, dataUrl);
+  while (snapshots.size > MAX_SNAPSHOTS) {
+    const oldest = snapshots.keys().next().value;
+    if (oldest !== undefined) snapshots.delete(oldest);
+    else break;
+  }
+  persist();
+}
+
+/**
+ * Captures a compact WebP snapshot (max 280px) from the first canvas inside `host`
+ * so persisted snapshots stay ~8-14 KB each and load instantaneously.
+ */
+export function captureBoxSnapshot(host: HTMLElement | null): string | null {
+  if (!host) return null;
+  const source = host.querySelector("canvas");
+  if (!source || source.width === 0 || source.height === 0) return null;
+  try {
+    const maxDim = 280;
+    const scale = Math.min(1, maxDim / Math.max(source.width, source.height));
+    const w = Math.max(1, Math.round(source.width * scale));
+    const h = Math.max(1, Math.round(source.height * scale));
+    const thumb = document.createElement("canvas");
+    thumb.width = w;
+    thumb.height = h;
+    const ctx = thumb.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(source, 0, 0, w, h);
+    return thumb.toDataURL("image/webp", 0.84);
+  } catch {
+    return null;
+  }
+}

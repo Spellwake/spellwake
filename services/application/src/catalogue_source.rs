@@ -211,7 +211,9 @@ fn project(id: Uuid, value: &Value) -> Result<MetadataRecord, &'static str> {
     let promo_types = string_tags("promo_types");
     let frame_effects = string_tags("frame_effects");
     let border_color = label(value, "border_color", 32).map(|s| s.to_ascii_lowercase());
-    let square_corners = matches!(set_code.to_ascii_lowercase().as_str(), "ced" | "cei");
+    let square_corners =
+        spellwake_contracts::catalogue_policy::CataloguePolicy::canonical()
+            .is_square_corner_set(&set_code);
     Ok(MetadataRecord {
         external_printing_ref: id,
         oracle_ref,

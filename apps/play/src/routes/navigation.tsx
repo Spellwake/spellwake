@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { Calendar, List, Scale, Swords, Trophy } from "@spellwake/ui/icons";
 import {
   CardsIcon,
+  CubesIcon,
   DecksIcon,
   HistoryIcon,
   ListingsIcon,
@@ -37,7 +38,7 @@ export const destinations: readonly Destination[] = [
     icon: <Swords />,
     sections: [
       { path: "/open-play/decks", label: "Decks", icon: <DecksIcon /> },
-      { path: "/open-play/cubes", label: "Cubes", icon: <PacksIcon /> },
+      { path: "/open-play/cubes", label: "Cubes", icon: <CubesIcon /> },
       {
         path: "/open-play/custom-cards",
         label: "Custom Cards",
@@ -60,7 +61,7 @@ export const destinations: readonly Destination[] = [
       { path: "/collection/decks", label: "Decks", icon: <DecksIcon /> },
       { path: "/collection/cards", label: "Cards", icon: <CardsIcon /> },
       { path: "/collection/packs", label: "Packs", icon: <PacksIcon /> },
-      { path: "/collection/cubes", label: "Cubes", icon: <PacksIcon /> },
+      { path: "/collection/cubes", label: "Cubes", icon: <CubesIcon /> },
       {
         path: "/collection/tables",
         label: "Tables",
@@ -93,11 +94,12 @@ export const destinations: readonly Destination[] = [
   {
     id: "league",
     label: "League",
-    path: "/league/season",
+    path: "/league/events",
     icon: <Trophy />,
     sections: [
-      { path: "/league/season", label: "This season", icon: <SeasonIcon /> },
       { path: "/league/events", label: "Events", icon: <Calendar /> },
+      { path: "/league/milestones", label: "Milestones", icon: <Trophy /> },
+      { path: "/league/ranking", label: "Ranking", icon: <SeasonIcon /> },
       {
         path: "/league/standings",
         label: "Standings",

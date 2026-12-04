@@ -7,9 +7,12 @@ import {
   type ReactElement,
 } from "react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { motion } from "motion/react";
-import { SealedProduct3D } from "@spellwake/sealed-products";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import {
+  InspectorStage,
+  SealedPreviewStage,
+  tiltHoverHandlers,
+} from "../../components/stage";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
@@ -20,11 +23,12 @@ import {
   Dialog,
   EmptyState,
   FeedbackMessages,
+  QuantityStepper,
   SelectMenu,
-  SplitStageBackdrop,
   SupplyIcon,
   TextField,
 } from "@spellwake/ui";
+import { Check } from "@spellwake/ui/icons";
 import {
   AVAILABILITY_LABELS,
   BALLOT_LIMIT,
@@ -47,13 +51,10 @@ import {
   type SupplyTile,
 } from "../../market/supply-sources";
 import { useShellLayout } from "../../lib/display-scale";
-import { motionLanguage as motionLang } from "../../lib/motion";
-import {
-  buildSealedProductSkin,
-  SealedProductStill,
-} from "../packs/SealedProductStill";
+import { SealedProductStill } from "../packs/SealedProductStill";
 import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
 import { COIN } from "./ListingDialogs";
+import { BannerCursorTrail } from "./BannerCursorTrail";
 import { VoteDialog } from "./VoteDialog";
 import { useArrival } from "../../lib/arrival";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -195,25 +196,7 @@ function Tile({
         data-selected={selected ? "true" : undefined}
         aria-pressed={selected}
         onClick={onSelect}
-        onPointerMove={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const nx = (event.clientX - rect.left) / rect.width - 0.5;
-          const ny = (event.clientY - rect.top) / rect.height - 0.5;
-          event.currentTarget.style.setProperty(
-            "--sw-tilt-x",
-            `${(-ny * 10).toFixed(2)}deg`,
-          );
-          event.currentTarget.style.setProperty(
-            "--sw-tilt-y",
-            `${(nx * 12).toFixed(2)}deg`,
-          );
-          event.currentTarget.style.setProperty("--sw-tilt-scale", "1.04");
-        }}
-        onPointerLeave={(event) => {
-          event.currentTarget.style.setProperty("--sw-tilt-x", "0deg");
-          event.currentTarget.style.setProperty("--sw-tilt-y", "0deg");
-          event.currentTarget.style.setProperty("--sw-tilt-scale", "1");
-        }}
+        {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.04 })}
       >
         <span className={s.stageBox} aria-hidden="true">
           <SealedProductStill
@@ -275,8 +258,6 @@ function SupplyInspector({
     setQty(purchase?.quantity ?? 1);
   }, [product.id, purchase?.quantity]);
 
-  const symbol = useSetSymbol(product.setCode ?? null, product.setName);
-  const showcase = useSetShowcaseArt(product.setCode ?? null, true);
   const canDirectPackBuy = Boolean(product.recipeId);
   const { quoteFor } = source;
 
@@ -379,26 +360,14 @@ function SupplyInspector({
 
   return (
     <div className={m.inspectorBody}>
-      <div className={m.inspectorArtStage}>
-        <div className={m.inspectorArtFrame}>
-          <SealedProduct3D
-            kind={product.physicalModelKind ?? "booster_pack"}
-            skin={buildSealedProductSkin({
-              setCode: product.setCode ?? "MTG",
-              setName: product.setName,
-              title: product.fullName,
-              productLine: product.productLine ?? "play_booster",
-              symbolUrl: symbol.url,
-              artUrl: product.keyArtUrl ?? showcase.artUrl,
-              secondaryArtUrl: showcase.secondaryArtUrl,
-              commanderCardUrl: showcase.commanderCardUrl,
-              dropCardUrls: showcase.dropCardUrls,
-            })}
-            size={240}
-            interactive
-          />
-        </div>
-      </div>
+      <SealedPreviewStage
+        setCode={product.setCode ?? "MTG"}
+        setName={product.setName}
+        title={product.fullName}
+        productLine={product.productLine ?? "play_booster"}
+        modelKind={product.physicalModelKind ?? "booster_pack"}
+        artUrl={product.keyArtUrl ?? null}
+      />
 
       <div className={m.inspectorHeader}>
         <p className={m.inspectorEyebrow}>
@@ -430,42 +399,15 @@ function SupplyInspector({
         </div>
 
         {!soldOut && (
-          <div
-            className={m.qtyStepper}
-            role="group"
-            aria-label="Select quantity"
-          >
-            <span className={m.specLabel}>Quantity</span>
-            <div className={m.qtyControls}>
-              <button
-                type="button"
-                className={m.qtyBtn}
-                aria-label="Decrease quantity"
-                disabled={isFrozen || activeQty <= 1}
-                onClick={() => setQty((q) => Math.max(1, q - 1))}
-              >
-                −
-              </button>
-              <span className={m.qtyValue}>{activeQty.toLocaleString()}</span>
-              <button
-                type="button"
-                className={m.qtyBtn}
-                aria-label="Increase quantity"
-                disabled={isFrozen || activeQty >= ceiling}
-                onClick={() => setQty((q) => Math.min(ceiling, q + 1))}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                className={m.qtyMaxBtn}
-                disabled={isFrozen || activeQty === ceiling}
-                onClick={() => setQty(ceiling)}
-              >
-                Max
-              </button>
-            </div>
-          </div>
+          <QuantityStepper
+            label="Quantity"
+            value={activeQty}
+            min={1}
+            max={ceiling}
+            showMax
+            disabled={isFrozen}
+            onChange={setQty}
+          />
         )}
 
         <button
@@ -527,6 +469,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     galleryScrollRef,
     `${params.q}|${params.category}|${params.sort}|${params.availability}`,
   );
+  const bannerRef = useRef<HTMLDivElement>(null);
   const voteButton = useRef<HTMLButtonElement>(null);
   const ready = source.status === "ready" ? source : null;
 
@@ -635,17 +578,15 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     };
   }, []);
   const liveBallot = ballot?.status === "ready" ? ballot : null;
-  const bannerCandidateCode =
-    liveBallot?.candidates.find((c) => Boolean(c.code))?.code ?? null;
-  const bannerShowcase = useSetShowcaseArt(
-    bannerCandidateCode ?? selectedProduct?.setCode ?? "FDN",
-    showBanner,
-  );
-  const bannerArtUrl =
-    bannerShowcase.artUrl ??
-    selectedProduct?.keyArtUrl ??
-    selectedShowcase.artUrl ??
-    null;
+  const isBallotLoading = ballot?.status === "loading";
+  const bannerArtUrl = useMemo(() => {
+    const withArt = ready?.tiles.find(
+      (tile): tile is ProductTile =>
+        tile.kind === "product" && Boolean(tile.keyArtUrl),
+    );
+    return withArt?.keyArtUrl ?? selectedShowcase.artUrl ?? null;
+  }, [ready?.tiles, selectedShowcase.artUrl]);
+  const [bannerArtLoaded, setBannerArtLoaded] = useState(false);
   const bannerNextDrop = liveBallot?.nextDrop ?? fallbackDates.nextDrop;
   const bannerCloses = liveBallot?.closes ?? fallbackDates.closes;
   const bannerQuarter = dropQuarterLabel(bannerNextDrop);
@@ -656,19 +597,27 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         ? "Results published"
         : "Voting closed"
     : `Closes ${bannerCloses}`;
+  const canOpenBallot = Boolean(
+    liveBallot &&
+      ((liveBallot.isOpen && !hasVote) ||
+        (!liveBallot.isOpen && liveBallot.results != null)),
+  );
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
       {showBanner && (
-        <div className={s.banner}>
+        <div ref={bannerRef} className={s.banner}>
           {bannerArtUrl && (
             <img
               className={s.bannerBackdropArt}
+              data-loaded={bannerArtLoaded ? "true" : "false"}
               src={bannerArtUrl}
               alt=""
               aria-hidden="true"
+              onLoad={() => setBannerArtLoaded(true)}
             />
           )}
+          <BannerCursorTrail hostRef={bannerRef} className={s.bannerTrailCanvas} />
           <div className={s.bannerIconWrap} aria-hidden="true">
             <span className={s.bannerIconBadge}>
               <SupplyIcon className={s.bannerIcon} />
@@ -685,7 +634,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             </div>
             <p className={s.bannerDetail}>
               {hasVote && liveBallot
-                ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} selected`
+                ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} sets chosen`
                 : `Vote for ${BALLOT_LIMIT} historical sets`}
               {" · "}Drops on {bannerNextDrop}
             </p>
@@ -694,21 +643,30 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             ref={voteButton}
             type="button"
             className={`${m.primaryPill} ${s.bannerAction}`}
-            aria-haspopup="dialog"
-            disabled={!liveBallot}
+            aria-haspopup={canOpenBallot ? "dialog" : undefined}
+            disabled={!canOpenBallot}
             onClick={() => {
-              if (liveBallot) setIsVoting(true);
+              if (canOpenBallot) setIsVoting(true);
             }}
           >
-            {!liveBallot
-              ? "Voting opens soon"
-              : !liveBallot.isOpen
-                ? liveBallot.results
-                  ? "See results"
-                  : "See your vote"
-                : hasVote
-                  ? "Edit vote"
-                  : "Vote for next drop"}
+            {isBallotLoading ? (
+              "Loading…"
+            ) : !liveBallot ? (
+              "Voting opens soon"
+            ) : hasVote && liveBallot.isOpen ? (
+              <>
+                <Check size={16} strokeWidth={2.5} aria-hidden="true" />
+                <span>Voted</span>
+              </>
+            ) : !liveBallot.isOpen ? (
+              liveBallot.results ? (
+                "See results"
+              ) : (
+                "Voting closed"
+              )
+            ) : (
+              "Vote for next drop"
+            )}
           </button>
         </div>
       )}
@@ -845,23 +803,15 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         </div>
 
         {showDesktopInspector && selectedProduct && ready && (
-          <aside className={m.inspectorCard} aria-label="Selected product">
-            <SplitStageBackdrop
-              artUrl={selectedProduct.keyArtUrl ?? selectedShowcase.artUrl}
-            />
-            <motion.div
-              key={selectedProduct.id}
-              className={m.inspectorSettle}
-              initial={{ opacity: 0, y: motionLang.travel / 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: motionLang.duration.marker,
-                ease: motionLang.ease.arrive,
-              }}
-            >
-              <SupplyInspector product={selectedProduct} source={ready} />
-            </motion.div>
-          </aside>
+          <InspectorStage
+            label="Selected product"
+            backdropArtUrl={
+              selectedProduct.keyArtUrl ?? selectedShowcase.artUrl
+            }
+            selectionKey={selectedProduct.id}
+          >
+            <SupplyInspector product={selectedProduct} source={ready} />
+          </InspectorStage>
         )}
       </div>
 

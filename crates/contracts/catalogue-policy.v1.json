@@ -1,0 +1,153 @@
+{
+  "version": "catalogue-policy-v1",
+  "paperOnly": true,
+  "excludeDigital": true,
+  "baseFormats": [
+    "commander",
+    "standard",
+    "pioneer",
+    "modern",
+    "legacy",
+    "vintage"
+  ],
+  "includedCollectorMemorabiliaSetCodes": [
+    "30a",
+    "ced",
+    "cei",
+    "ptc",
+    "wc97",
+    "wc98",
+    "wc99",
+    "wc00",
+    "wc01",
+    "wc02",
+    "wc03",
+    "wc04"
+  ],
+  "officialUnSetCodes": [
+    "ugl",
+    "und",
+    "unf",
+    "unh",
+    "ust"
+  ],
+  "stickerSheetSetCodes": [
+    "sunf"
+  ],
+  "playtestSetCodes": [
+    "cmb1",
+    "cmb2",
+    "mb2"
+  ],
+  "squareCornerSetCodes": [
+    "ced",
+    "cei",
+    "lea"
+  ],
+  "inGameOnly": {
+    "tokenAndEmblemLayouts": [
+      "double_faced_token",
+      "emblem",
+      "token"
+    ],
+    "tokenSetTypes": [
+      "token"
+    ],
+    "tokenSetNamePrefixes": [
+      "League Tokens"
+    ],
+    "tokenSetNameSuffixes": [
+      " Tokens"
+    ],
+    "planechaseLayouts": [
+      "planar"
+    ],
+    "planechaseSetTypes": [
+      "planechase"
+    ],
+    "planechaseSetCodes": [
+      "ohop",
+      "opc2",
+      "opca"
+    ],
+    "archenemyLayouts": [
+      "scheme"
+    ],
+    "archenemySetTypes": [
+      "archenemy"
+    ],
+    "archenemySetCodes": [
+      "oarc",
+      "oe01"
+    ],
+    "pveChallengeSetCodes": [
+      "tbth",
+      "tdag",
+      "tfth"
+    ]
+  },
+  "excluded": {
+    "setTypes": [
+      "memorabilia",
+      "minigame",
+      "vanguard"
+    ],
+    "setCodes": [
+      "da1",
+      "h17",
+      "hho",
+      "o90p",
+      "oafc",
+      "oafr",
+      "oc13",
+      "oc14",
+      "oc15",
+      "oc16",
+      "oc17",
+      "oc18",
+      "oc19",
+      "oc20",
+      "oc21",
+      "ocm1",
+      "ocmd",
+      "olep",
+      "olgc",
+      "omic",
+      "ounk",
+      "ovnt",
+      "ovoc",
+      "pcel",
+      "pcmd",
+      "ph17",
+      "ph18",
+      "ph19",
+      "ph20",
+      "ph21",
+      "ph22",
+      "ph23",
+      "phel",
+      "phtr",
+      "pmic",
+      "ppc1",
+      "pssc",
+      "ptg",
+      "punk",
+      "pvan",
+      "thp1",
+      "thp2",
+      "thp3",
+      "unk"
+    ],
+    "setNameSuffixes": [
+      " Art Series",
+      " Front Cards",
+      " Minigames",
+      " Substitue Cards",
+      " Substitute Cards"
+    ],
+    "layouts": [
+      "art_series",
+      "vanguard"
+    ]
+  }
+}

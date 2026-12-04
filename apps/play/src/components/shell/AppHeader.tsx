@@ -17,6 +17,7 @@ import { destinations, type Destination } from "../../routes/navigation";
 import type { OwnIdentity } from "../../account/account-sources";
 import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import { SpellwakeLogo } from "./SpellwakeLogo";
+import type { ActiveSystemEventSummary } from "./use-active-system-event";
 import * as s from "./shell.css";
 
 const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
@@ -25,9 +26,11 @@ const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
 function DestinationNav({
   current,
   notifications,
+  activeSystemEvent,
 }: {
   current: Destination | undefined;
   notifications?: Partial<Record<Destination["id"], boolean>> | undefined;
+  activeSystemEvent?: ActiveSystemEventSummary | null | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
   return (
@@ -73,6 +76,17 @@ function DestinationNav({
           </Link>
         );
       })}
+      {activeSystemEvent && (
+        <Link
+          to={`/events/${activeSystemEvent.id}`}
+          className={s.liveEventBadge}
+          title={`Join ${activeSystemEvent.title}`}
+        >
+          <span className={s.liveEventDot} aria-hidden="true" />
+          <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>
+          <span className={s.liveEventAction}>Join</span>
+        </Link>
+      )}
     </nav>
   );
 }
@@ -93,6 +107,7 @@ export function AppHeader({
   newUpdates = 0,
   messagesRef,
   destinationNotifications,
+  activeSystemEvent,
   hasAccountNotification = false,
   accountCommandNotifications,
   onSignOut,
@@ -118,6 +133,8 @@ export function AppHeader({
   messagesRef: RefObject<HTMLButtonElement | null>;
   /** Top-level destinations that currently have pending attention. */
   destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
+  /** Active joinable system event surfaced as a quick-join badge beside League. */
+  activeSystemEvent?: ActiveSystemEventSummary | null;
   /** Shows a gold notification dot on the player portrait account trigger. */
   hasAccountNotification?: boolean;
   /** Account dropdown menu command IDs that currently have pending attention. */
@@ -161,6 +178,7 @@ export function AppHeader({
         <DestinationNav
           current={current}
           notifications={destinationNotifications}
+          activeSystemEvent={activeSystemEvent}
         />
       )}
       {children}

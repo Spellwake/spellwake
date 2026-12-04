@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
-import { motion } from "motion/react";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   parseRankTier,
@@ -10,8 +9,8 @@ import {
   CoinAmount,
   Dialog,
   EmptyState,
-  SplitStageBackdrop,
 } from "@spellwake/ui";
+import { InspectorStage } from "../../components/stage";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { StageEmpty } from "../../components/StageEmpty";
@@ -32,7 +31,6 @@ import {
   type TierSpec,
 } from "../../league/league-sources";
 import { useShellLayout } from "../../lib/display-scale";
-import { motionLanguage as motionLang } from "../../lib/motion";
 import { COIN } from "../market/ListingDialogs";
 import * as m from "../market/market.css";
 import { GAP_COPY, LeagueNotice } from "./LeagueParts";
@@ -306,7 +304,7 @@ function FormatCard({
           <Portrait
             portrait={portrait}
             sealId={sealForRow(row)}
-            diameter={156}
+            diameter={204}
             interactive3D="preview"
             hoverTilt={hoverTilt}
           />
@@ -388,7 +386,7 @@ function FormatInspector({
         <Portrait
           portrait={portrait}
           sealId={sealForRow(row)}
-          diameter={216}
+          diameter={288}
           interactive3D
           label={`${row.format.name} rank portrait`}
         />
@@ -598,7 +596,7 @@ export function SeasonPage({
       : null;
 
   return (
-    <section className={m.ledgerPage} aria-label="This season" role="region">
+    <section className={m.ledgerPage} aria-label="Ranking" role="region">
       <header className={s.seasonHeader}>
         <h1 className={s.seasonTitle}>
           {source.status === "ready"
@@ -654,26 +652,18 @@ export function SeasonPage({
         </div>
 
         {showDesktopInspector && selected && (
-          <aside className={m.inspectorCard} aria-label="Selected format">
-            <SplitStageBackdrop artUrl={portrait?.artUrl ?? null} />
-            <motion.div
-              key={selected.format.id}
-              className={m.inspectorSettle}
-              initial={{ opacity: 0, y: motionLang.travel / 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: motionLang.duration.marker,
-                ease: motionLang.ease.arrive,
-              }}
-            >
-              <FormatInspector
-                row={selected}
-                portrait={portrait}
-                isPeakFormat={peak?.formatName === selected.format.name}
-                peak={peak}
-              />
-            </motion.div>
-          </aside>
+          <InspectorStage
+            label="Selected format"
+            backdropArtUrl={portrait?.artUrl ?? null}
+            selectionKey={selected.format.id}
+          >
+            <FormatInspector
+              row={selected}
+              portrait={portrait}
+              isPeakFormat={peak?.formatName === selected.format.name}
+              peak={peak}
+            />
+          </InspectorStage>
         )}
       </div>
 

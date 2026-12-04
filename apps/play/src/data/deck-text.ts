@@ -42,7 +42,8 @@ export function readDeckIntake(text: string) {
   const errors: DeckTextError[] = [];
   let section: (typeof DECK_TEXT_SECTIONS)[number] = "main";
   let skipAboutBlock = false;
-  for (const [index, sourceText] of text.split(/\r?\n/).entries()) {
+  for (const [index, rawSourceText] of text.split(/\r?\n/).entries()) {
+    const sourceText = index === 0 ? rawSourceText.replace(/^\uFEFF/, "") : rawSourceText;
     const trimmed = sourceText.trim();
     if (!trimmed) {
       skipAboutBlock = false;
@@ -58,10 +59,13 @@ export function readDeckIntake(text: string) {
     }
     skipAboutBlock = false;
 
-    // Normalize comment-style section headings ("// Sideboard", "// Commander", "SIDEBOARD:").
+    // Normalize comment-style and counted section headings
+    // ("// Sideboard", "// Commander", "SIDEBOARD:", "Sideboard (15)", "Mainboard (60)").
     const headerCandidate = trimmed
       .replace(/^\/\/\s*/, "")
+      .replace(/^#\s*/, "")
       .replace(/:$/, "")
+      .replace(/\s*\(\d+\)\s*$/, "")
       .trim()
       .toLowerCase();
     const next = Object.hasOwn(sections, headerCandidate)
@@ -96,9 +100,13 @@ export function readDeckIntake(text: string) {
     }
     let suppliedName = (match[2] ?? "").trim();
 
-    // Strip trailing Archidekt color/tag annotations (^Have,#37d67a^), foil/etched markers
-    // (*F*, *E*, *Foil*, *Etched*), and inline category tags ([Commander{top}], [Sideboard],
-    // [Maybeboard], [Ramp]) in any trailing order.
+    // Strip optional leading MTGO/TappedOut bracketed set prefix ("4 [MH2] Ragavan, Nimble Pilferer").
+    suppliedName = suppliedName.replace(/^\[[A-Za-z0-9]{2,8}\]\s+/, "").trim();
+
+    // Strip trailing Archidekt color/tag annotations (^Have,#37d67a^), foil/etched/commander
+    // markers (*F*, *E*, *Foil*, *Etched*, *CMDR*, *f-etch*), inline TappedOut #tags (#Ramp,
+    // #!Commander), and inline category tags ([Commander{top}], [Sideboard], [Maybeboard], [Ramp])
+    // in any trailing order.
     let stripped = true;
     while (stripped) {
       stripped = false;
@@ -108,11 +116,30 @@ export function readDeckIntake(text: string) {
         stripped = true;
         continue;
       }
+      const cmdrMarker = /\s+\*CMDR\*$/i.exec(suppliedName);
+      if (cmdrMarker) {
+        lineSection = "commander";
+        suppliedName = suppliedName.slice(0, cmdrMarker.index).trim();
+        stripped = true;
+        continue;
+      }
       const nextFoil = suppliedName
-        .replace(/\s+\*(?:F|E|Foil|Etched)\*$/i, "")
+        .replace(/\s+\*(?:F|E|Foil|Etched|f-etch)\*$/i, "")
         .trim();
       if (nextFoil !== suppliedName) {
         suppliedName = nextFoil;
+        stripped = true;
+        continue;
+      }
+      const hashTag = /\s+#(!?[A-Za-z0-9_-]+)$/.exec(suppliedName);
+      if (hashTag) {
+        const tag = (hashTag[1] ?? "").replace(/^!/, "").toLowerCase();
+        if (tag === "commander") lineSection = "commander";
+        else if (tag === "companion") lineSection = "companion";
+        else if (tag === "sideboard") lineSection = "sideboard";
+        else if (tag === "maybeboard" || tag === "considering")
+          lineSection = "considering";
+        suppliedName = suppliedName.slice(0, hashTag.index).trim();
         stripped = true;
         continue;
       }

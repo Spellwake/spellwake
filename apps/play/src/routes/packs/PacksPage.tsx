@@ -9,16 +9,20 @@ import { useNavigate } from "react-router-dom";
 import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
 import { motion, useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
-import { SealedProduct3D } from "@spellwake/sealed-products";
 import { Play } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
   FeedbackMessages,
   SelectMenu,
-  SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
+import {
+  BrowseTile,
+  InspectorStage,
+  SealedPreviewStage,
+  stageStyles,
+} from "../../components/stage";
 import {
   PRODUCT_CATEGORIES,
   ProductTypeSelector,
@@ -30,11 +34,8 @@ import { packsLabel, type PacksSource } from "../../collection/pack-sources";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { PackOpening } from "./PackOpening";
-import {
-  buildSealedProductSkin,
-  SealedProductStill,
-} from "./SealedProductStill";
-import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
+import { SealedProductStill } from "./SealedProductStill";
+import { useSetShowcaseArt } from "./pack-assets";
 import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
 
@@ -163,10 +164,6 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   }, [packs, chosenSet, category, needle, sort]);
   const selected =
     visible.find((pack) => pack.id === selectedId) ?? visible[0] ?? null;
-  const selectedSymbol = useSetSymbol(
-    selected?.setCode ?? null,
-    selected?.setName ?? "",
-  );
   const selectedShowcase = useSetShowcaseArt(
     selected?.setCode ?? null,
     Boolean(selected),
@@ -190,72 +187,84 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
     searchRegion.current?.querySelector("input")?.focus();
   }
 
+  const showDesktopInspector = !isCompact && Boolean(selected);
+
   return (
-    <section className={s.page} aria-labelledby="packs-heading">
-      <div className={s.main}>
-        <h1
-          id="packs-heading"
-          className={s.srOnly}
-          tabIndex={-1}
-          data-packs-heading=""
-        >
-          Packs
-        </h1>
-        <div className={s.toolbar}>
-          <div className={s.search} ref={searchRegion}>
-            <TextField
-              type="search"
-              label="Search sets and products"
-              placeholder="Search sets and products…"
-              value={query}
-              onValueChange={(value) => void setQuery(value || null)}
-              hideLabel
-              treatment="compact-form"
+    <section className={stageStyles.page} aria-labelledby="packs-heading">
+      <h1
+        id="packs-heading"
+        className={s.srOnly}
+        tabIndex={-1}
+        data-packs-heading=""
+      >
+        Packs
+      </h1>
+      <div className={s.toolbar}>
+        <div className={s.search} ref={searchRegion}>
+          <TextField
+            type="search"
+            label="Search sets and products"
+            placeholder="Search sets and products…"
+            value={query}
+            onValueChange={(value) => void setQuery(value || null)}
+            hideLabel
+            treatment="compact-form"
+          />
+        </div>
+        <div className={s.filterControls}>
+          <div className={s.filterSelect}>
+            <ProductTypeSelector
+              value={category}
+              onValueChange={(value) =>
+                void setCategory(value === "all" ? null : value)
+              }
+              disabled={!ready}
             />
           </div>
-          <div className={s.filterControls}>
-            <div className={s.filterSelect}>
-              <ProductTypeSelector
-                value={category}
-                onValueChange={(value) =>
-                  void setCategory(value === "all" ? null : value)
-                }
-                disabled={!ready}
-              />
-            </div>
-            <div className={s.filterSelect}>
-              <SelectMenu
-                label="Set"
-                value={chosenSet ?? ALL_SETS}
-                options={[ALL_SETS, ...sets].map((value) => ({
-                  value,
-                  label: value,
-                }))}
-                onValueChange={(value) =>
-                  void setSetName(value === ALL_SETS ? null : value)
-                }
-                disabled={!ready}
-              />
-            </div>
-            <div className={s.filterSelect}>
-              <SortSelector
-                value={sort}
-                options={PACK_SORTS.map((value) => ({
-                  value,
-                  label: PACK_SORT_LABELS[value],
-                }))}
-                onValueChange={(value) =>
-                  void setSort(value === "name-asc" ? null : value)
-                }
-                disabled={!ready}
-              />
-            </div>
+          <div className={s.filterSelect}>
+            <SelectMenu
+              label="Set"
+              value={chosenSet ?? ALL_SETS}
+              options={[ALL_SETS, ...sets].map((value) => ({
+                value,
+                label: value,
+              }))}
+              onValueChange={(value) =>
+                void setSetName(value === ALL_SETS ? null : value)
+              }
+              disabled={!ready}
+            />
+          </div>
+          <div className={s.filterSelect}>
+            <SortSelector
+              value={sort}
+              options={PACK_SORTS.map((value) => ({
+                value,
+                label: PACK_SORT_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                void setSort(value === "name-asc" ? null : value)
+              }
+              disabled={!ready}
+            />
           </div>
         </div>
+      </div>
 
+      <div
+        className={
+          showDesktopInspector
+            ? stageStyles.splitGrid
+            : stageStyles.splitGridSolo
+        }
+      >
         {source.status === "loading" ? (
-          <div className={s.scroll} role="status" aria-label="Loading packs">
-            <ul className={s.grid} aria-hidden="true">
+          <div
+            className={stageStyles.scroll}
+            role="status"
+            aria-label="Loading packs"
+          >
+            <ul className={stageStyles.grid} aria-hidden="true">
               {Array.from({ length: LOADING_TILES }, (_, index) => (
                 <li key={index} className={s.tile}>
                   <span className={s.wrapperSlot}>
@@ -268,12 +277,12 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         ) : visible.length > 0 ? (
           <div
             ref={scrollRef}
-            className={s.scroll}
+            className={stageStyles.scroll}
             role="region"
             aria-label="Pack library"
             tabIndex={-1}
           >
-            <ul className={s.grid}>
+            <ul className={stageStyles.grid}>
               {visible.map((pack, index) => {
                 const isSelected = selected?.id === pack.id;
                 return (
@@ -288,54 +297,26 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                       delay: Math.min(index, STAGGERED_TILES) * 0.04,
                     }}
                   >
-                    <button
-                      type="button"
-                      className={s.tileButton}
-                      aria-pressed={isSelected}
+                    <BrowseTile
+                      selected={isSelected}
                       onClick={(event) => {
                         setSelectedId(pack.id);
-                        if (isCompact && ready?.canOpen && pack.available >= 1 && !opening) {
+                        if (
+                          isCompact &&
+                          ready?.canOpen &&
+                          pack.available >= 1 &&
+                          !opening
+                        ) {
                           opener.current = event.currentTarget;
                           ready.open(pack.id);
                         }
                       }}
-                      onPointerMove={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        const nx =
-                          (event.clientX - rect.left) / Math.max(1, rect.width) -
-                          0.5;
-                        const ny =
-                          (event.clientY - rect.top) / Math.max(1, rect.height) -
-                          0.5;
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-x",
-                          `${(-ny * 12).toFixed(2)}deg`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-y",
-                          `${(nx * 14).toFixed(2)}deg`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-scale",
-                          "1.04",
-                        );
-                      }}
-                      onPointerLeave={(event) => {
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-x",
-                          "0deg",
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-y",
-                          "0deg",
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-scale",
-                          "1",
-                        );
-                      }}
-                    >
-                      <span className={s.wrapperSlot}>
+                      artOverlay={
+                        <span className={cards.count} aria-hidden="true">
+                          ×{pack.available}
+                        </span>
+                      }
+                      art={
                         <SealedProductStill
                           setCode={pack.setCode ?? "MTG"}
                           setName={pack.setName}
@@ -344,14 +325,20 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                           modelKind="booster_pack"
                           artUrl={pack.keyArtUrl ?? null}
                         />
-                        <span className={cards.count} aria-hidden="true">
-                          ×{pack.available}
+                      }
+                    >
+                      <span className={stageStyles.tileBody}>
+                        <span className={stageStyles.tileTitle}>
+                          {pack.setName}
+                        </span>
+                        <span className={stageStyles.tileMeta}>
+                          {pack.product}
                         </span>
                       </span>
-                      <h2 className={s.setName}>{pack.setName}</h2>
-                      <p className={s.packProductSub}>{pack.product}</p>
-                      <p className={s.srOnly}>{packsLabel(pack.available)}</p>
-                    </button>
+                      <span className={s.srOnly}>
+                        {packsLabel(pack.available)}
+                      </span>
+                    </BrowseTile>
                   </motion.li>
                 );
               })}
@@ -390,40 +377,33 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             )}
           </StageEmpty>
         )}
-      </div>
 
-      {!isCompact && selected && (
-        <aside className={cards.inspector} aria-label="Pack details">
-          <SplitStageBackdrop
-            artUrl={selected.keyArtUrl ?? selectedShowcase.artUrl}
-          />
-          <div className={cards.inspectorBody}>
-            <div className={s.inspectorStage}>
-              <SealedProduct3D
-                kind="booster_pack"
-                skin={buildSealedProductSkin({
-                  setCode: selected.setCode ?? "MTG",
-                  setName: selected.setName,
-                  title: selected.product,
-                  productLine: "play_booster",
-                  symbolUrl: selectedSymbol.url,
-                  artUrl: selected.keyArtUrl ?? selectedShowcase.artUrl,
-                  secondaryArtUrl: selectedShowcase.secondaryArtUrl,
-                  commanderCardUrl: selectedShowcase.commanderCardUrl,
-                  dropCardUrls: selectedShowcase.dropCardUrls,
-                })}
-                size={248}
-                interactive
+        {showDesktopInspector && selected && (
+          <InspectorStage
+            label="Pack details"
+            backdropArtUrl={selected.keyArtUrl ?? selectedShowcase.artUrl}
+            selectionKey={selected.id}
+          >
+            <div className={stageStyles.inspectorBody}>
+              <SealedPreviewStage
+                setCode={selected.setCode ?? "MTG"}
+                setName={selected.setName}
+                title={selected.product}
+                productLine="play_booster"
+                modelKind="booster_pack"
+                artUrl={selected.keyArtUrl ?? null}
               />
-            </div>
-            <h2 className={s.inspectorTitle}>{selected.product}</h2>
-            <p className={s.inspectorMeta}>
-              {`${selected.setName} · ${packsLabel(selected.available)}`}
-            </p>
-            <div className={s.inspectorAction}>
-              <ActionButton
-                treatment="compact-form"
-                icon={<Play fill="currentColor" />}
+              <header className={stageStyles.inspectorHeader}>
+                <p className={stageStyles.inspectorEyebrow}>
+                  {`${selected.setName} · ${packsLabel(selected.available)}`}
+                </p>
+                <h2 className={stageStyles.inspectorTitle}>
+                  {selected.product}
+                </h2>
+              </header>
+              <button
+                type="button"
+                className={stageStyles.primaryPillAction}
                 aria-label={`Open a ${selected.product}`}
                 disabled={
                   !ready?.canOpen || selected.available < 1 || !!opening
@@ -433,12 +413,13 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                   ready?.open(selected.id);
                 }}
               >
+                <Play size={16} fill="currentColor" aria-hidden="true" />
                 Open pack
-              </ActionButton>
+              </button>
             </div>
-          </div>
-        </aside>
-      )}
+          </InspectorStage>
+        )}
+      </div>
 
       <FeedbackMessages
         label="Packs messages"

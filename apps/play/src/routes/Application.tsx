@@ -44,6 +44,7 @@ import { EventDraftPage } from "./events/EventDraftPage";
 import { EventDeckbuildPage } from "./events/EventDeckbuildPage";
 import { TournamentHubPage } from "./events/TournamentHubPage";
 import { OnboardingRoute } from "./onboarding/OnboardingRoute";
+import { MilestonesPage } from "./league/MilestonesPage";
 
 /** A screen of the signed-in app. In a configured build it waits behind account entry. */
 const gated = (element: ReactElement): ReactElement => (
@@ -171,8 +172,13 @@ const router = createBrowserRouter(
         { path: "market/predictions", element: gated(<PredictionsRoute />) },
         { path: "market/supply", element: gated(<SupplyRoute />) },
         { path: "market/my-market", element: gated(<MyMarketRoute />) },
-        { path: "league/season", element: gated(<SeasonRoute />) },
         { path: "league/events", element: gated(<EventsRoute />) },
+        { path: "league/milestones", element: gated(<MilestonesPage />) },
+        { path: "league/ranking", element: gated(<SeasonRoute />) },
+        {
+          path: "league/season",
+          element: <Navigate to="/league/ranking" replace />,
+        },
         { path: "league/standings", element: gated(<StandingsRoute />) },
         { path: "league/history", element: gated(<HistoryRoute />) },
         {

@@ -8,7 +8,13 @@ import {
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
-import { Dialog, EmptyState, TextField } from "@spellwake/ui";
+import {
+  Dialog,
+  EmptyState,
+  QuantityStepper,
+  TextField,
+  toast,
+} from "@spellwake/ui";
 import {
   listingName,
   readWhole,
@@ -67,7 +73,6 @@ export function BuyOrderDialog({
   const [unitPrice, setUnitPrice] = useState("");
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -92,7 +97,6 @@ export function BuyOrderDialog({
     setUnitPrice(defaultPrice !== null ? String(defaultPrice) : "");
     setTouched(false);
     setPending(false);
-    setError(null);
   }, [open, initialAssetId, targets, highestBid, lowestAsk]);
 
   const needle = query.trim().toLowerCase();
@@ -135,7 +139,6 @@ export function BuyOrderDialog({
       return;
     }
     setPending(true);
-    setError(null);
     try {
       const result = await onPlace({
         assetId: chosen.assetId,
@@ -145,7 +148,7 @@ export function BuyOrderDialog({
       if (result.ok) {
         onClose();
       } else {
-        setError(result.message);
+        toast.error(result.message);
       }
     } finally {
       setPending(false);
@@ -319,34 +322,15 @@ export function BuyOrderDialog({
               <p className={s.splitSubtitle}>{subtitle}</p>
             </div>
 
-            <div
-              className={s.splitStepperLine}
-              role="group"
-              aria-label="Quantity"
-            >
-              <span className={s.splitFieldLabel}>Quantity</span>
-              <div className={s.splitStepperPill}>
-                <button
-                  type="button"
-                  className={s.splitStepBtn}
-                  aria-label="Decrease quantity"
-                  disabled={pending || quantity <= 1}
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                >
-                  −
-                </button>
-                <span className={s.splitStepValue}>{quantity}</span>
-                <button
-                  type="button"
-                  className={s.splitStepBtn}
-                  aria-label="Increase quantity"
-                  disabled={pending}
-                  onClick={() => setQuantity((q) => q + 1)}
-                >
-                  +
-                </button>
-              </div>
-            </div>
+            <QuantityStepper
+              label="Quantity"
+              ariaLabel="Quantity"
+              treatment="pill"
+              value={quantity}
+              min={1}
+              disabled={pending}
+              onChange={setQuantity}
+            />
 
             <div className={s.splitPriceField}>
               <label
@@ -427,12 +411,6 @@ export function BuyOrderDialog({
                 </span>
               </div>
             </div>
-
-            {error && (
-              <p className={s.modalError} role="alert">
-                {error}
-              </p>
-            )}
 
             <div className={s.splitFooter}>
               <button

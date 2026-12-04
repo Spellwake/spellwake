@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  captureBoxSnapshot,
+  getBoxSnapshot,
+  setBoxSnapshot,
+} from "./box-snapshot-cache";
 import type { CubeTrimMode } from "./cube-art-palette";
 import type { CubeBoxMotion } from "./cube-box-motion";
 import {
@@ -23,7 +28,7 @@ export function CubeBox({
   name,
   faceArt,
   modelUrl,
-  trimMode = "sampled",
+  trimMode = "gold",
   onInspect,
   className,
   stageClassName,
@@ -39,25 +44,68 @@ export function CubeBox({
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const [hasPainted, setHasPainted] = useState(false);
+  const snapshotKey = useMemo(
+    () => `cube|${modelUrl}|${trimMode}|${faceArt ?? ""}`,
+    [modelUrl, trimMode, faceArt],
+  );
+  const snapshotKeyRef = useRef(snapshotKey);
+  snapshotKeyRef.current = snapshotKey;
+  const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
+    getBoxSnapshot(snapshotKey),
+  );
+  useEffect(() => {
+    setCachedSnapshot(getBoxSnapshot(snapshotKey));
+  }, [snapshotKey]);
 
   useEffect(() => {
     const element = host.current;
     if (!element) return;
+    let initialFaceArt: string | null = null;
+    let initialTrimMode: CubeTrimMode = "sampled";
+    let snapshotTimer: number | null = null;
+    const scheduleSnapshot = (): void => {
+      if (isOpen.current) return;
+      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
+      snapshotTimer = window.setTimeout(() => {
+        snapshotTimer = null;
+        if (isOpen.current) return;
+        const url = captureBoxSnapshot(element);
+        if (url) {
+          setBoxSnapshot(snapshotKeyRef.current, url);
+          setCachedSnapshot(url);
+        }
+      }, 120);
+    };
     const resource = createViewportResource<CubeBoxMotion>({
+      parallel: true,
       load: async (signal) => {
         const { mountCubeBoxMotion } = await import("./cube-box-motion");
         signal.throwIfAborted();
+        initialFaceArt = faceArtRef.current;
+        initialTrimMode = trimModeRef.current;
         return mountCubeBoxMotion(element, modelUrl, {
-          faceArt: faceArtRef.current,
-          trimMode: trimModeRef.current,
+          faceArt: initialFaceArt,
+          trimMode: initialTrimMode,
           signal,
+          onDraw: () => {
+            setHasPainted(true);
+            scheduleSnapshot();
+          },
         });
       },
-      onLoading: () => setStatus("loading"),
+      onLoading: () => {
+        setStatus("loading");
+        setHasPainted(false);
+      },
       onReady: (handle) => {
-        handle.setTrimMode(trimModeRef.current);
-        handle.setFaceArt(faceArtRef.current);
-        handle.setOpen(isOpen.current);
+        if (trimModeRef.current !== initialTrimMode) {
+          handle.setTrimMode(trimModeRef.current);
+        }
+        if (faceArtRef.current !== initialFaceArt) {
+          handle.setFaceArt(faceArtRef.current);
+        }
+        if (isOpen.current) handle.setOpen(true);
         setStatus("ready");
       },
       onError: (error) => {
@@ -71,10 +119,11 @@ export function CubeBox({
         const entry = entries.find((candidate) => candidate.target === element);
         if (entry) resource.setVisible(entry.isIntersecting);
       },
-      { rootMargin: "120px" },
+      { rootMargin: "280px" },
     );
     observer.observe(element);
     return () => {
+      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
       observer.disconnect();
       resource.dispose();
       lifetime.current = null;
@@ -107,8 +156,29 @@ export function CubeBox({
       onBlur={() => open(false)}
       onClick={onInspect}
     >
-      <span className={stageClassName} ref={host} aria-hidden="true" />
-      {status !== "ready" && (
+      <span
+        className={stageClassName}
+        ref={host}
+        aria-hidden="true"
+        style={{ position: "relative" }}
+      >
+        {!hasPainted && cachedSnapshot && (
+          <img
+            src={cachedSnapshot}
+            alt=""
+            draggable={false}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              pointerEvents: "none",
+            }}
+          />
+        )}
+      </span>
+      {!hasPainted && !cachedSnapshot && (
         <span className={statusClassName} role="status">
           {status === "error"
             ? "Preview unavailable · Open cube"

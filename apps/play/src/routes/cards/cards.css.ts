@@ -55,47 +55,78 @@ export const toolbar = style({
   position: "relative",
   zIndex: 2,
   flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: "minmax(0,432px) 204px minmax(216px,max-content)",
+  display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
-  gap: "36px",
-  "@container": {
-    [TOOLBAR_TWO_ROWS]: {
-      gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-      gap: "14px",
-    },
-  },
+  gap: "10px",
 });
 export const search = style({
-  minWidth: 0,
-  "@container": { [TOOLBAR_TWO_ROWS]: { gridColumn: "1 / -1" } },
+  flex: "1 1 280px",
+  minWidth: "220px",
+  maxWidth: "432px",
+  "@container": { [TOOLBAR_TWO_ROWS]: { flex: "1 1 100%", maxWidth: "none" } },
+});
+export const toolbarSpacer = style({
+  flex: "1 1 0",
+  minWidth: "4px",
+  "@container": { [TOOLBAR_TWO_ROWS]: { display: "none" } },
+});
+export const sortWrap = style({
+  width: "220px",
+  flexShrink: 0,
+  "@container": { [TOOLBAR_TWO_ROWS]: { flex: "1 1 160px", width: "auto" } },
+});
+globalStyle(`${sortWrap} button`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
 });
 globalStyle(`${toolbar} > *`, { minWidth: 0 });
-globalStyle(`${toolbar} > button`, { width: "100%", whiteSpace: "nowrap" });
 
-/** The Filters trigger: a field-like button with its count and a chevron. */
+/** The Filters trigger: quiet smoked-glass capsule matching Market Listings. */
 export const filtersButton = style({
   appearance: "none",
-  display: "flex",
+  display: "inline-flex",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  height: t.size.compact,
-  padding: "0 22px 0 24px",
-  border: `1px solid ${t.color.formEdge}`,
-  borderRadius: "10px",
-  background: "#0b1016cc",
-  color: shellTokens.ink,
-  font: `25px/1 ${shellTokens.serif}`,
+  justifyContent: "center",
+  gap: "8px",
+  minBlockSize: "48px",
+  padding: "0 16px",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  borderRadius: "999px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  color: "#b8b3a6",
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  fontWeight: 500,
+  lineHeight: 1,
+  whiteSpace: "nowrap",
   cursor: "pointer",
+  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
   selectors: {
-    "&:hover": { background: "#151b22" },
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(255, 255, 255, 0.24)",
+      color: "#f5f1e6",
+    },
     "&:focus-visible": focus,
-    '&[aria-expanded="true"]': { borderColor: t.color.goldEdge },
+    '&[aria-expanded="true"]': {
+      borderColor: "rgba(239, 233, 216, 0.72)",
+      color: "#f8f4ea",
+    },
+    "&:disabled": {
+      opacity: 0.45,
+      cursor: "default",
+    },
   },
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
-export const chevron = style({ width: "22px", height: "22px", flexShrink: 0 });
+export const chevron = style({ width: "16px", height: "16px", flexShrink: 0 });
 
 export const chips = style({
   flexShrink: 0,
@@ -158,25 +189,23 @@ export const scroll = style({
 /** Fixed tiles: wider windows gain columns instead of stretching the cards. */
 export const grid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, 208px)",
-  justifyContent: "start",
-  gap: "30px 24px",
-  padding: "34px 0 48px",
+  gridTemplateColumns: "repeat(auto-fill, minmax(232px, 1fr))",
+  gap: "26px 22px",
+  padding: "10px 8px 48px",
   listStyle: "none",
   margin: 0,
   selectors: {
     [compact]: {
-      gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
-      justifyContent: "stretch",
+      gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))",
     },
     [phone]: {
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      gap: "26px 18px",
-      padding: "26px 0 150px",
+      gap: "20px 14px",
+      padding: "10px 4px 140px",
     },
     [phoneLandscape]: {
-      gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
-      padding: "22px 0 40px",
+      gridTemplateColumns: "repeat(auto-fill, minmax(164px, 1fr))",
+      padding: "10px 4px 40px",
     },
   },
 });
@@ -187,7 +216,7 @@ export const tile = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "stretch",
-  gap: "12px",
+  gap: "10px",
   width: "100%",
   padding: 0,
   border: 0,
@@ -200,9 +229,12 @@ export const tile = style({
 export const tileFace = style({
   position: "relative",
   display: "block",
-  padding: "6px",
-  borderRadius: "16px",
+  padding: "4px",
+  borderRadius: "14px",
   border: "2px solid transparent",
+  transform:
+    "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
+  willChange: "transform",
   selectors: {
     [`${tile}[aria-pressed="true"] &`]: {
       borderColor: selectedEdge,
@@ -216,8 +248,7 @@ export const tileFace = style({
   "@media": {
     // Motion only where the person has not asked for less.
     [standardMotion]: {
-      transition: `border-color ${m.duration.settle}s ${arrive}, transform ${m.duration.settle}s ${arrive}, box-shadow ${m.duration.settle}s ${arrive}`,
-      selectors: { [`${tile}:hover &`]: { transform: "translateY(-3px)" } },
+      transition: `border-color ${m.duration.settle}s ${arrive}, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow ${m.duration.settle}s ${arrive}`,
     },
   },
 });
@@ -661,7 +692,7 @@ export const thumb = style({
   height: "52px",
   borderRadius: "4px",
   objectFit: "cover",
-  objectPosition: "50% 22%",
+  objectPosition: "50% 35%",
   background: "#1a222c",
 });
 export const thumbBlank = style({
