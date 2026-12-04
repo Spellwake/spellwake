@@ -593,6 +593,7 @@ pub(crate) enum BodyContext<'a> {
     SacrificedPermanent,
     RevealedCreature,
     ExiledCreatureCost,
+    DiscardedCardCost,
     TriggerBound {
         condition: &'a TriggerSpec,
         grouping: TriggerGrouping,
@@ -613,6 +614,7 @@ impl BodyContext<'_> {
                 | Self::SacrificedPermanent
                 | Self::RevealedCreature
                 | Self::ExiledCreatureCost
+                | Self::DiscardedCardCost
         )
     }
 }
@@ -759,6 +761,7 @@ impl ResolvingPlayer {
                 | BodyContext::SacrificedPermanent
                 | BodyContext::RevealedCreature
                 | BodyContext::ExiledCreatureCost
+                | BodyContext::DiscardedCardCost
                 | BodyContext::SacrificedCreature
                 | BodyContext::TapCreatureCost => Err(DefinitionError::UnboundResolvingPlayer),
                 BodyContext::TriggerBound {
@@ -5574,6 +5577,7 @@ impl ExecutableBody {
                     context,
                     BodyContext::Unbound
                         | BodyContext::Activated { .. }
+                        | BodyContext::DiscardedCardCost
                         | BodyContext::SacrificedCreature
                         | BodyContext::SacrificedPermanent
                         | BodyContext::TriggerBound { .. }
@@ -5698,7 +5702,10 @@ impl ExecutableBody {
                 return Err(DefinitionError::InvalidInstruction);
             }
             if filter.requires_same_name_as_source()
-                && !matches!(context, BodyContext::Activated { .. })
+                && !matches!(
+                    context,
+                    BodyContext::Activated { .. } | BodyContext::DiscardedCardCost
+                )
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -7332,6 +7339,7 @@ impl ExecutableBody {
                                 | BodyContext::SacrificedPermanent
                                 | BodyContext::RevealedCreature
                                 | BodyContext::ExiledCreatureCost
+                                | BodyContext::DiscardedCardCost
                                 | BodyContext::SacrificedCreature
                                 | BodyContext::TapCreatureCost => {
                                     self.target == ability.target()
@@ -7867,6 +7875,7 @@ impl ExecutableBody {
                                         grouping: TriggerGrouping::EachOccurrence,
                                         ..
                                     } | BodyContext::Activated { .. }
+                                        | BodyContext::DiscardedCardCost
                                 )
                             {
                                 return Err(DefinitionError::InvalidInstruction);
@@ -7903,6 +7912,7 @@ impl ExecutableBody {
                                     | BodyContext::SacrificedPermanent
                                     | BodyContext::RevealedCreature
                                     | BodyContext::ExiledCreatureCost
+                                    | BodyContext::DiscardedCardCost
                                     | BodyContext::SacrificedCreature
                             ) || self.target != BodyTarget::None
                                 || self.instructions.len() != 1
@@ -9150,7 +9160,9 @@ impl ExecutableBody {
                             StackOpKind::Encore => {
                                 if !matches!(
                                     context,
-                                    BodyContext::Unbound | BodyContext::Activated { .. }
+                                    BodyContext::Unbound
+                                        | BodyContext::Activated { .. }
+                                        | BodyContext::DiscardedCardCost
                                 ) || self.target != BodyTarget::None
                                     || self.instructions.len() != 1
                                 {
@@ -13998,6 +14010,12 @@ impl Program {
                     .extra_cast_costs
                     .iter()
                     .any(Self::extra_cost_removes_counters);
+                let has_discard_cast_cost = self.extra_cast_costs.iter().any(|c| {
+                    matches!(
+                        c,
+                        crate::activated::ExtraActivationCost::DiscardCards { .. }
+                    )
+                });
                 let cost_context = if has_reveal_cost {
                     BodyContext::RevealedCreature
                 } else if has_exile_gy_cost {
@@ -14010,6 +14028,8 @@ impl Program {
                     BodyContext::Activated {
                         named_counter_cost: true,
                     }
+                } else if has_discard_cast_cost {
+                    BodyContext::DiscardedCardCost
                 } else {
                     BodyContext::Unbound
                 };
@@ -14215,7 +14235,7 @@ impl Program {
             if !matches!(
                 expr,
                 ValueExpr::ObjectStat {
-                    subject: ValueObjectRef::TriggerSubject,
+                    subject: ValueObjectRef::TriggerSubject | ValueObjectRef::TargetObject,
                     ..
                 }
             ) {
@@ -14625,6 +14645,16 @@ impl Program {
                 _ if extra_sacrifice_context.is_some() => {
                     extra_sacrifice_context.unwrap_or(BodyContext::ACTIVATED)
                 }
+                _ if extra_costs.iter().any(|c| {
+                    matches!(
+                        c,
+                        crate::activated::ExtraActivationCost::DiscardCards { .. }
+                    )
+                }) =>
+                {
+                    BodyContext::DiscardedCardCost
+                }
+                SourceCost::Discard { .. } => BodyContext::DiscardedCardCost,
                 _ if matches!(
                     ability.body.target,
                     BodyTarget::Object {

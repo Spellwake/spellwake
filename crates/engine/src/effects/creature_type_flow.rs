@@ -2405,6 +2405,44 @@ impl EffectWindow {
                     };
                     Ok(cost.mana_value.clone().max(0.into()))
                 }
+                (ValueObjectRef::DiscardedCostCard, stat) => {
+                    let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
+                    let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
+                    else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let Some((mana_value, lki)) = &payload.discarded_cost_card else {
+                        return Ok(0.into());
+                    };
+                    let value = match stat {
+                        ObjectStatKind::ManaValue => mana_value.clone(),
+                        ObjectStatKind::Power => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.derived.power.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::Toughness => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.derived.toughness.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::BasePower => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.base.power.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::BaseToughness => lki
+                            .power_toughness
+                            .as_ref()
+                            .map(|stats| stats.base.toughness.clone())
+                            .unwrap_or_else(|| 0.into()),
+                        ObjectStatKind::ColorCount => {
+                            RulesInteger::from_usize(lki.current_colors.len())
+                        }
+                        _ => 0.into(),
+                    };
+                    Ok(value.max(0.into()))
+                }
                 (ValueObjectRef::TriggeringSpell, ObjectStatKind::ManaValue) => {
                     let binding = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
@@ -2753,16 +2791,61 @@ impl EffectWindow {
                         .cloned()
                         .ok_or(EffectError::InconsistentProgram)
                 }
-                PlayerStatExpr::PlayerSpeed(role) => {
-                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
-                        controller
-                    } else {
-                        self.resolving_player_at(*role, cursor)?
+                PlayerStatExpr::PlayerSpeed(players) => {
+                    let seats: Vec<SeatId> = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
+                        crate::program::AffectedPlayers::One(role) => {
+                            let seat = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            vec![seat]
+                        }
+                        crate::program::AffectedPlayers::EachPlayer => {
+                            self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::EachOtherPlayer => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| p != controller)
+                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
-                    Ok(
-                        i64::from(self.characteristics.speed.get(&seat).copied().unwrap_or(0))
-                            .into(),
-                    )
+                    let max_speed = seats
+                        .into_iter()
+                        .map(|seat| self.characteristics.speed.get(&seat).copied().unwrap_or(0))
+                        .max()
+                        .unwrap_or(0);
+                    Ok(i64::from(max_speed).into())
                 }
                 PlayerStatExpr::PlayerHandSize(role) => {
                     let seat = if *role == crate::program::ResolvingPlayer::Controller {

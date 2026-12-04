@@ -284,6 +284,8 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::BoundObject(slot))
                 } else if ctx.last_zone_put.is_some() {
                     Ok(ValueObjectRef::LastMoved)
+                } else if ctx.has_discard_cost_card {
+                    Ok(ValueObjectRef::DiscardedCostCard)
                 } else {
                     Err(LoweringError::Unsupported("v2:value:object-stat-anaphora"))
                 }
@@ -743,9 +745,9 @@ pub(crate) fn lower_value_expr(
         } => lower_event_count_this_turn(*event, *player, *exclude_first, ctx),
         v2::ValueExpr::ManaSpentFromFilter(filter) => lower_mana_spent_from_filter(filter, ctx),
         v2::ValueExpr::Speed(player) => {
-            let rp = lower_world_resolving_player(*player, ctx)
+            let ap = lower_world_affected_players(*player, ctx)
                 .map_err(|_| LoweringError::Unsupported("v2:value:speed-other-player"))?;
-            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(rp)))
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(ap)))
         }
         v2::ValueExpr::SnowManaSpent => Ok(EngineValueExpr::EventValue(
             EventValueKind::ManaSpentFromTrait {

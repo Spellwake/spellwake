@@ -664,6 +664,11 @@ pub enum PlayerDesignationOp {
     BecomeMonarch,
     Ascend,
     IncreaseSpeed,
+    /// Reduce each selected player's speed by `amount`, without reducing it below `floor` (CR 702.179).
+    ReduceSpeed {
+        amount: u8,
+        floor: u8,
+    },
     SetDayNight(DayNight),
     /// Take the initiative and venture into Undercity (CR 725).
     TakeInitiative,

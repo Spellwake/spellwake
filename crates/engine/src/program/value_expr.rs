@@ -163,6 +163,8 @@ pub enum ValueObjectRef {
     ExiledCostCreature,
     /// Card revealed as an additional cost to cast the resolving spell.
     RevealedCostCard,
+    /// Card discarded as a cost to activate the resolving ability or cast the resolving spell.
+    DiscardedCostCard,
     TriggeringSpell,
     FinalSaga,
     /// Top card revealed by a reveal-only library look (`ZoneOp` with `ZoneDest::RevealOnly`) or `LibraryTopAction::MayRevealTop`.
@@ -453,7 +455,8 @@ pub enum PlayerStatExpr {
     ControllerIsAttacking,
     ControllerIsDefending,
     /// Current speed (0..=4) of `ResolvingPlayer` (CR 702.179).
-    PlayerSpeed(ResolvingPlayer),
+    /// Speed of the specified player, or maximum speed among a multi-player group (CR 702.179).
+    PlayerSpeed(super::AffectedPlayers),
     /// Number of distinct card types among cards in the graveyards of `AffectedPlayers` (CR 205.2a).
     GraveyardDistinctCardTypes(super::AffectedPlayers),
     ControllerLifeLostThisTurn,
@@ -1721,7 +1724,6 @@ impl ValueExpr {
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
-                | PlayerStatExpr::PlayerSpeed(p)
                 | PlayerStatExpr::PlayerLife(p)
                 | PlayerStatExpr::StartingLife(p)
                 | PlayerStatExpr::TrackedStat(p, _)
@@ -1754,6 +1756,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
                 PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::PlayerSpeed(players)
                 | PlayerStatExpr::GraveyardDistinctCardTypes(players)
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
@@ -2076,7 +2079,6 @@ impl ValueExpr {
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
-                | PlayerStatExpr::PlayerSpeed(p)
                 | PlayerStatExpr::PlayerLife(p)
                 | PlayerStatExpr::StartingLife(p)
                 | PlayerStatExpr::TrackedStat(p, _)
@@ -2109,6 +2111,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
                 PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::PlayerSpeed(players)
                 | PlayerStatExpr::GraveyardDistinctCardTypes(players)
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
@@ -3468,6 +3471,13 @@ impl ValueExpr {
                 }
                 ValueObjectRef::RevealedCostCard => {
                     if matches!(context, BodyContext::RevealedCreature) {
+                        Ok(())
+                    } else {
+                        Err(DefinitionError::InvalidInstruction)
+                    }
+                }
+                ValueObjectRef::DiscardedCostCard => {
+                    if matches!(context, BodyContext::DiscardedCardCost) {
                         Ok(())
                     } else {
                         Err(DefinitionError::InvalidInstruction)

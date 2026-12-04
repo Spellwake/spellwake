@@ -696,6 +696,27 @@ fn lower_compare_condition(
     if let Some(rc) = try_lower_most_player_stat_compare(lhs, op, rhs, ctx)? {
         return Ok(rc);
     }
+    if let (v2::ValueExpr::Speed(lhs_p), v2::ValueExpr::Speed(v2::PlayerRef::EachOtherPlayer)) =
+        (lhs, rhs)
+    {
+        let lhs_rp = if matches!(lhs_p, v2::PlayerRef::ThatPlayer)
+            && ctx.has_object_target
+            && !ctx.trigger_has_participant
+        {
+            ResolvingPlayer::TargetController
+        } else {
+            lower_world_resolving_player(*lhs_p, ctx)?
+        };
+        return Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(AffectedPlayers::One(
+                lhs_rp,
+            ))),
+            comparison: lower_compare_op(op),
+            right: EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(
+                AffectedPlayers::EachPlayerExcept(lhs_rp),
+            )),
+        });
+    }
     if let (
         v2::ValueExpr::PlayerStat {
             player: v2::PlayerRef::AnyOpponent,

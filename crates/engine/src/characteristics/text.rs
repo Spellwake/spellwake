@@ -112,7 +112,10 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
         ) => {
             filter.rewrite_creature_type(change.from, change.to);
         }
-        NumericExpression::PerRecipient(crate::characteristics::RecipientMetric::BushidoTotal) => {}
+        NumericExpression::PerRecipient(
+            crate::characteristics::RecipientMetric::BushidoTotal
+            | crate::characteristics::RecipientMetric::CounterCount(_),
+        ) => {}
     }
 }
 fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticRestriction) {

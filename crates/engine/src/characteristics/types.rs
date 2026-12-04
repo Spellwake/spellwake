@@ -1813,6 +1813,8 @@ pub enum RecipientMetric {
     AttachedMatching(Box<crate::program::ObjectFilter>),
     /// Sum of all printed and granted bushido values on the recipient (CR 702.45).
     BushidoTotal,
+    /// Number of counters of `kind` (or all counters when `None`) on the recipient (CR 613.4c / 122.1).
+    CounterCount(Option<crate::effects::CounterKind>),
 }
 
 /// Numeric expression evaluated in characteristic layers.
@@ -1918,7 +1920,9 @@ impl NumericExpression {
             Self::PerRecipient(RecipientMetric::AttachedMatching(filter)) => filter
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
-            Self::PerRecipient(RecipientMetric::BushidoTotal) => Ok(()),
+            Self::PerRecipient(
+                RecipientMetric::BushidoTotal | RecipientMetric::CounterCount(_),
+            ) => Ok(()),
         }
     }
 }

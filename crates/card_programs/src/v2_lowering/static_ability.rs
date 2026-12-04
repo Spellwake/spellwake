@@ -20250,10 +20250,44 @@ fn lower_activation_cost_modifier_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let delta_u8 = lower_pure_generic_mana_u8(delta, "v2:static-activation-cost-mana")?;
+    let allow_target_scale = matches!(
+        scope,
+        v2::ActivationCostScope::ThisAbility | v2::ActivationCostScope::SelfEquip { .. }
+    ) && program.activated.iter().any(|ab| {
+        matches!(
+            ab.body.instructions.as_slice(),
+            [Instruction::MutateObject(spec)]
+                if matches!(
+                    spec.op,
+                    ObjectMutation::Attach(AttachOp::ToObject {
+                        ability: Some(AttachAbility::Equip),
+                        ..
+                    })
+                )
+        )
+    });
     let scale_expr = match scale {
         Some(e) => {
-            let ve = lower_value_expr(e, ctx)?;
-            if !ve.is_world_evaluable() {
+            let ve = match lower_value_expr(e, ctx) {
+                Ok(ve) => ve,
+                Err(err) if allow_target_scale => {
+                    let prev_target = ctx.has_object_target;
+                    ctx.has_object_target = true;
+                    let retry = lower_value_expr(e, ctx);
+                    ctx.has_object_target = prev_target;
+                    retry.map_err(|_| err)?
+                }
+                Err(err) => return Err(err),
+            };
+            let target_stat_ok = allow_target_scale
+                && matches!(
+                    ve,
+                    EngineValueExpr::ObjectStat {
+                        subject: spellwake_engine::program::ValueObjectRef::TargetObject,
+                        ..
+                    }
+                );
+            if !ve.is_world_evaluable() && !target_stat_ok {
                 return Err(LoweringError::Unsupported(
                     "v2:static-activation-cost-scale-nonworld",
                 ));
@@ -20927,6 +20961,19 @@ fn try_lower_per_recipient_pt_scale(
         }) if is_own_color_count_subject(kw_subj, subject) => Ok(Some(
             spellwake_engine::characteristics::RecipientMetric::BushidoTotal,
         )),
+        Some(v2::ValueExpr::CounterCount {
+            subject: cnt_subj,
+            kind,
+        }) if is_own_color_count_subject(cnt_subj, subject) => {
+            let engine_kind = if matches!(kind, v2::CounterKind::Any) {
+                None
+            } else {
+                Some(lower_counter_kind(kind)?)
+            };
+            Ok(Some(
+                spellwake_engine::characteristics::RecipientMetric::CounterCount(engine_kind),
+            ))
+        }
         Some(v2::ValueExpr::Count(flt)) => {
             let mut stripped = flt.as_ref().clone();
             let mut matched_attached_it = false;
@@ -20959,7 +21006,10 @@ fn is_own_color_count_subject(
     if matches!(
         color_subj,
         v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
         )
     ) {
         return true;

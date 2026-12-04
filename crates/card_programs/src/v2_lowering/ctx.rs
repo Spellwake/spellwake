@@ -147,6 +147,8 @@ pub(crate) struct LowerCtx<'a> {
     pub has_exiled_cost_card: bool,
     /// True when the resolving spell has an additional cost that reveals/chooses a card/permanent (e.g. Dragon's Fire, Monstrous Emergence).
     pub has_revealed_cost_card: bool,
+    /// True when the resolving ability or spell has a cost that discards a card (e.g. Pyromancy).
+    pub has_discard_cost_card: bool,
     /// True when an activation or additional cost removed counters from a permanent.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_counter_removed_cost: bool,
@@ -336,6 +338,7 @@ impl<'a> LowerCtx<'a> {
             has_spell_target: false,
             has_exiled_cost_card: false,
             has_revealed_cost_card: false,
+            has_discard_cost_card: false,
             last_counter_removed_cost: false,
             last_counter_removed_in_body: false,
             last_tapped_cost: false,

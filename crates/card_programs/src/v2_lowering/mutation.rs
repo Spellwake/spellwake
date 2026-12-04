@@ -4032,9 +4032,28 @@ fn lower_player_mutation_inner(
             ))));
             Ok(())
         }
-        v2::PlayerMutation::ReduceSpeed { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-reduce-speed",
-        )),
+        v2::PlayerMutation::ReduceSpeed { amount, floor } => {
+            require_instant_duration(duration, "v2:stage4c:player-mutation-reduce-speed")?;
+            let v2::ValueExpr::Const(n) = amount else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-reduce-speed",
+                ));
+            };
+            let Ok(amt) = u8::try_from(*n) else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-reduce-speed",
+                ));
+            };
+            let selector = super::effect::lower_player_selector(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                selector,
+                EnginePlayerMutation::Designation(PlayerDesignationOp::ReduceSpeed {
+                    amount: amt,
+                    floor: *floor,
+                }),
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::AdjustLoyaltyInline(delta) => {
             require_instant_duration(duration, "v2:adjust-loyalty-inline-duration")?;
             let op = match delta {
@@ -13307,6 +13326,22 @@ pub(super) fn lower_effect_restriction_note(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match note {
+        v2::EffectRestrictionNote::CantReduceSpeedBelow(min_floor) => {
+            for instr in acc.instructions.iter_mut().rev() {
+                if let Instruction::MutatePlayer(spec) = instr
+                    && let EnginePlayerMutation::Designation(PlayerDesignationOp::ReduceSpeed {
+                        floor,
+                        ..
+                    }) = &mut spec.op
+                {
+                    *floor = (*floor).max(*min_floor);
+                    return Ok(());
+                }
+            }
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:effect-restriction-note",
+            ))
+        }
         v2::EffectRestrictionNote::NewSubtypeCantBe(name) => {
             apply_new_subtype_cant_be_restriction(name, acc, ctx)
         }
