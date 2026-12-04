@@ -1214,15 +1214,22 @@ impl EffectWindow {
                             .window
                             .resolving()
                             .ok_or(EffectError::WrongResolutionFrame)?;
-                        let player = spec
-                            .resolving_player()
-                            .ok_or(EffectError::InconsistentProgram)?;
+                        let players = match &spec.players {
+                            crate::toolbox::PlayerSelector::Resolving(p) => {
+                                AffectedPlayers::One(*p)
+                            }
+                            crate::toolbox::PlayerSelector::Group(group) => *group,
+                            crate::toolbox::PlayerSelector::Bound(slot) => {
+                                AffectedPlayers::BoundSlot(*slot)
+                            }
+                            _ => return Err(EffectError::InconsistentProgram),
+                        };
                         let count = self
                             .resolve_value_expr(entry.controller(), amount)?
                             .max(0.into());
                         all = ValueExpr::Literal(1.into());
                         (
-                            AffectedPlayers::One(player),
+                            players,
                             &all,
                             ResolutionSelectionOperation::Blight { amount: count },
                         )
@@ -1956,19 +1963,24 @@ impl EffectWindow {
                     }
 
                     if let ResolutionSelectionOperation::Blight { amount } = operation {
-                        let [selection] = accepted.as_slice() else {
-                            return Err(EffectError::InconsistentSelectionWork);
-                        };
-                        if let Some(&target_id) = selection.objects.first() {
+                        let targets: Vec<ObjectId> = accepted
+                            .iter()
+                            .filter_map(|selection| selection.objects.first().copied())
+                            .collect();
+                        if !targets.is_empty() {
                             if amount.is_positive() {
                                 let before_snapshot = self.rules_snapshot(None)?;
-                                let before = self.characteristics.counters(target_id);
                                 let delta = crate::characteristics::PowerToughnessCounters {
                                     plus_one: 0.into(),
                                     minus_one: amount,
                                 };
-                                self.characteristics.place_counters(target_id, &delta)?;
-                                let after = self.characteristics.counters(target_id);
+                                let mut placed = Vec::with_capacity(targets.len());
+                                for &target_id in &targets {
+                                    let before = self.characteristics.counters(target_id);
+                                    self.characteristics.place_counters(target_id, &delta)?;
+                                    let after = self.characteristics.counters(target_id);
+                                    placed.push((target_id, before, after));
+                                }
                                 self.emit_from(
                                     EventCause::Instruction {
                                         entry: cursor.entry,
@@ -1978,28 +1990,33 @@ impl EffectWindow {
                                     None,
                                     append,
                                     |previous, current, _| {
-                                        Ok(vec![RulesOccurrence::CountersPlaced {
-                                            object: target_id,
-                                            before: before.clone(),
-                                            added: delta.clone(),
-                                            after: after.clone(),
-                                            before_appearance: Box::new(
-                                                previous
-                                                    .appearance(target_id)
-                                                    .ok_or(EffectError::InconsistentProgram)?,
-                                            ),
-                                            after_appearance: Box::new(
-                                                current
-                                                    .appearance(target_id)
-                                                    .ok_or(EffectError::InconsistentProgram)?,
-                                            ),
-                                        }])
+                                        let mut occs = Vec::with_capacity(placed.len());
+                                        for (target_id, before, after) in &placed {
+                                            occs.push(RulesOccurrence::CountersPlaced {
+                                                object: *target_id,
+                                                before: before.clone(),
+                                                added: delta.clone(),
+                                                after: after.clone(),
+                                                before_appearance: Box::new(
+                                                    previous
+                                                        .appearance(*target_id)
+                                                        .ok_or(EffectError::InconsistentProgram)?,
+                                                ),
+                                                after_appearance: Box::new(
+                                                    current
+                                                        .appearance(*target_id)
+                                                        .ok_or(EffectError::InconsistentProgram)?,
+                                                ),
+                                            });
+                                        }
+                                        Ok(occs)
                                     },
                                 )?;
                             }
-                            cursor.results.last_moved_objects = vec![target_id];
+                            let count = RulesInteger::from_usize(targets.len());
+                            cursor.results.last_moved_objects = targets;
                             cursor.results.last_action_succeeded = true;
-                            cursor.results.last_action_count = Some(1.into());
+                            cursor.results.last_action_count = Some(count);
                         } else {
                             cursor.results.last_moved_objects.clear();
                             cursor.results.last_action_succeeded = false;

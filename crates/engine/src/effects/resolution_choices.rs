@@ -1369,16 +1369,31 @@ impl EffectWindow {
                 crate::toolbox::PlayerMutation::KeywordAction(
                     crate::toolbox::PlayerKeywordAction::Blight { .. },
                 ) => {
-                    let player = spec
-                        .resolving_player()
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    let actor = self.resolving_player_identity_at(player, None)?;
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let players = match &spec.players {
+                        crate::toolbox::PlayerSelector::Resolving(p) => {
+                            crate::program::AffectedPlayers::One(*p)
+                        }
+                        crate::toolbox::PlayerSelector::Group(group) => *group,
+                        crate::toolbox::PlayerSelector::Bound(slot) => {
+                            crate::program::AffectedPlayers::BoundSlot(*slot)
+                        }
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let actors =
+                        self.selection_players(players, controller, self.resolution_cursor())?;
                     let evaluated = self.evaluated_characteristics()?;
-                    Ok(evaluated.objects.values().any(|v| {
-                        v.zone == ObjectZone::Battlefield
-                            && v.controller == Some(actor)
-                            && v.is_creature()
-                            && self.window.cards().phased_out_under(v.object).is_none()
+                    Ok(actors.into_iter().any(|actor| {
+                        evaluated.objects.values().any(|v| {
+                            v.zone == ObjectZone::Battlefield
+                                && v.controller == Some(actor)
+                                && v.is_creature()
+                                && self.window.cards().phased_out_under(v.object).is_none()
+                        })
                     }))
                 }
                 crate::toolbox::PlayerMutation::LibraryTop(
