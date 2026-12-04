@@ -1939,6 +1939,11 @@ pub enum TempPlayerRestrictionKind {
         direction_binding: crate::toolbox::BindingId,
         resolved_direction: Option<crate::effects::AttackDirection>,
     },
+    /// Affected players can't play lands from their own graveyards while this rule lasts (e.g. Shaman's Trance).
+    CantPlayLandsFromGraveyard,
+    /// Affected players may play lands and cast spells from other players' graveyards as though
+    /// those cards were in their own graveyard (e.g. Shaman's Trance).
+    PlayFromOtherGraveyardsAsOwn,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).

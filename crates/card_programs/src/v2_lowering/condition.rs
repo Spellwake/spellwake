@@ -5334,6 +5334,10 @@ fn lower_controls_condition(
             },
             min_count,
         )),
+        v2::PlayerRef::EachOtherOpponent if ctx.in_trigger => Ok(rc_ge_u16(
+            EngineValueExpr::count_battlefield(obj_filter.other_opposing()),
+            min_count,
+        )),
         v2::PlayerRef::EachOpponent => Ok(rc_ge_u16(
             EngineValueExpr::OpponentMinCount {
                 zone: ValueZone::Battlefield,

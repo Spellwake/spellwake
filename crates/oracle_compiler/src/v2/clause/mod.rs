@@ -4319,6 +4319,9 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     // 11b. Binary choice `<opt1> or <opt2>` (`pay 4 life or put the card on top of your library`)
     if let Some(or_idx) = find_top_level_word(ts.tokens, ts.pos, "or")
         && or_idx > ts.pos
+        && !ts.tokens[ts.pos..or_idx]
+            .iter()
+            .any(|t| matches!(&t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("can't")))
     {
         let left_slice = &ts.tokens[ts.pos..or_idx];
         let right_slice = &ts.tokens[or_idx + 1..];
@@ -4977,6 +4980,53 @@ fn parse_single_clause(
                             if optional {
                                 you_all.extend(you_body);
                                 other_all.extend(other_body);
+                            } else if you_body.len() == 1
+                                && you_body == other_body
+                                && let Effect::ExchangeControl {
+                                    subject: SubjectRef::Group(flt),
+                                } = &you_body[0]
+                                && flt.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        crate::v2::ir::FilterPredicate::ControlledByPlayerRef(
+                                            PlayerRef::EachPlayer
+                                        )
+                                    )
+                                })
+                                && let Some(other_ctrl) = match other {
+                                    PlayerRef::TargetPlayer => {
+                                        Some(crate::ast::ControllerRelation::TargetPlayer)
+                                    }
+                                    PlayerRef::TargetOpponent => {
+                                        Some(crate::ast::ControllerRelation::TargetOpponent)
+                                    }
+                                    PlayerRef::AnyOpponent => {
+                                        Some(crate::ast::ControllerRelation::Opponent)
+                                    }
+                                    PlayerRef::ThatPlayer => {
+                                        Some(crate::ast::ControllerRelation::ThatPlayer)
+                                    }
+                                    _ => None,
+                                }
+                            {
+                                let mut your_flt = (**flt).clone();
+                                your_flt.controller = Some(crate::ast::ControllerRelation::You);
+                                your_flt.predicates.retain(|p| {
+                                    !matches!(
+                                        p,
+                                        crate::v2::ir::FilterPredicate::ControlledByPlayerRef(
+                                            PlayerRef::EachPlayer
+                                        )
+                                    )
+                                });
+                                let mut other_flt = your_flt.clone();
+                                other_flt.controller = Some(other_ctrl);
+                                combined.push(Effect::ExchangeControl {
+                                    subject: SubjectRef::Compound(vec![
+                                        SubjectRef::Group(Box::new(your_flt)),
+                                        SubjectRef::Group(Box::new(other_flt)),
+                                    ]),
+                                });
                             } else {
                                 combined.extend(you_body);
                                 combined.extend(other_body);

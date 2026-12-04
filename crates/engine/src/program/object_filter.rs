@@ -747,6 +747,9 @@ pub enum ControllerFilter {
     Player(SeatId),
     /// Controlled by an opponent of the related player (or of a concrete seat once bound).
     OpponentOf(Option<SeatId>),
+    /// Controlled by an opponent of the acting player other than the opponent who controls
+    /// the triggering spell's target (or other than the related opponent).
+    OtherOpponent,
     /// Controlled by the active player immediately to the left (next in turn order) of the acting player.
     PlayerToLeft,
     /// Controlled by the active player immediately to the right (previous in turn order) of the acting player.
@@ -2224,6 +2227,12 @@ impl ObjectClause {
     }
 
     #[must_use]
+    pub const fn other_opposing(mut self) -> Self {
+        self.controller = ControllerFilter::OtherOpponent;
+        self
+    }
+
+    #[must_use]
     pub const fn not_controlled(mut self) -> Self {
         self.controller = ControllerFilter::NotYou;
         self
@@ -3379,6 +3388,11 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn other_opposing(self) -> Self {
+        map_const_clauses!(self, other_opposing)
+    }
+
+    #[must_use]
     pub const fn not_controlled(self) -> Self {
         map_const_clauses!(self, not_controlled)
     }
@@ -3885,11 +3899,17 @@ impl ObjectFilter {
         const fn has_rp(c: ObjectClause) -> bool {
             matches!(
                 c.controller,
-                ControllerFilter::RelatedPlayer | ControllerFilter::OpponentOf(None)
+                ControllerFilter::RelatedPlayer
+                    | ControllerFilter::OpponentOf(None)
+                    | ControllerFilter::OtherOpponent
             ) || matches!(
                 c.owner,
-                ControllerFilter::RelatedPlayer | ControllerFilter::OpponentOf(None)
-            )
+                ControllerFilter::RelatedPlayer
+                    | ControllerFilter::OpponentOf(None)
+                    | ControllerFilter::OtherOpponent
+            ) || c
+                .flags
+                .contains(ObjectFilterFlags::COULD_BE_TARGETED_BY_TRIGGERING_SPELL)
         }
         any_const_clause!(self, has_rp)
     }
@@ -4625,7 +4645,7 @@ impl ObjectFilter {
                 ControllerFilter::OpponentOf(Some(seat)) => {
                     object.object.controller().is_some_and(|cand| cand != seat)
                 }
-                ControllerFilter::OpponentOf(None) => false,
+                ControllerFilter::OpponentOf(None) | ControllerFilter::OtherOpponent => false,
             };
             if !controller_ok {
                 return false;
@@ -4653,7 +4673,7 @@ impl ObjectFilter {
                 ),
                 ControllerFilter::Player(seat) => object.object.owner() == seat,
                 ControllerFilter::OpponentOf(Some(seat)) => object.object.owner() != seat,
-                ControllerFilter::OpponentOf(None) => false,
+                ControllerFilter::OpponentOf(None) | ControllerFilter::OtherOpponent => false,
             };
             if !owner_ok {
                 return false;

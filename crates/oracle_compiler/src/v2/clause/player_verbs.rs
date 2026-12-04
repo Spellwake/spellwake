@@ -631,6 +631,36 @@ pub(super) fn parse_player_verb_frame(
                 return Ok((out, ()));
             }
             ts.restore(cant_cp);
+            if ts.eat_phrase(&["can't", "play", "lands", "or", "cast", "spells", "from"])
+                && (ts.eat_phrase(&["their", "graveyards"])
+                    || ts.eat_phrase(&["their", "graveyard"])
+                    || ts.eat_phrase(&["your", "graveyard"])
+                    || ts.eat_word("graveyards"))
+            {
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                return Ok((
+                    vec![
+                        apply_continuous(
+                            StaticAbility::PlayerRestriction {
+                                player: actor,
+                                restriction: PlayerRestrictionKind::CantPlayLandsFromGraveyard,
+                                condition: None,
+                            },
+                            duration.clone(),
+                        ),
+                        apply_continuous(
+                            StaticAbility::PlayerRestriction {
+                                player: actor,
+                                restriction: PlayerRestrictionKind::CantCastSpellsFromGraveyard,
+                                condition: None,
+                            },
+                            duration,
+                        ),
+                    ],
+                    (),
+                ));
+            }
+            ts.restore(cant_cp);
             if ts.eat_phrase(&["can't", "play", "lands"]) {
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
                 let icp = ts.checkpoint();

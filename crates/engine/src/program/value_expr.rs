@@ -1911,7 +1911,16 @@ impl ValueExpr {
                     | ResolvingPlayer::SourceOwner
             )
         };
-        let world_filter = |f: &ObjectFilter| f.chosen_type_slot().is_none();
+        let world_filter = |f: &ObjectFilter| {
+            f.chosen_type_slot().is_none()
+                && !f.any_clause(|c| {
+                    c.controller == super::ControllerFilter::OtherOpponent
+                        || c.owner == super::ControllerFilter::OtherOpponent
+                        || c.flags.contains(
+                            super::ObjectFilterFlags::COULD_BE_TARGETED_BY_TRIGGERING_SPELL,
+                        )
+                })
+        };
         match self {
             Self::Literal(_)
             | Self::OpponentsCount
