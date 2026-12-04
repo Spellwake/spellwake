@@ -126132,3 +126132,654 @@ fn wave_b73_titanias_song_lingers_until_end_of_turn_after_leaving_battlefield() 
         "Sol Ring must regain its mana ability after cleanup"
     );
 }
+
+#[test]
+fn wave_b74_radiation_gain_life_strong_the_brutish_thespian() {
+    let vocab = test_vocab();
+    let strong = compile_card(
+        &vocab,
+        "Strong, the Brutish Thespian",
+        "Legendary Creature — Mutant Berserker",
+        Some("{4}{G}{G}"),
+        Some(("7", "7")),
+        "Ward {2}\nEnrage — Whenever Strong is dealt damage, you get three rad counters and put three +1/+1 counters on Strong.\nYou gain life rather than lose life from radiation.",
+    );
+    // Program inspection assertions: Ward {2}, Enrage damage trigger, and GainLifeFromRadiation static.
+    assert!(
+        strong.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                rule: spellwake_engine::characteristics::StaticModifierRule::GainLifeFromRadiation,
+                ..
+            }
+        )),
+        "Strong must lower GainLifeFromRadiation static modifier: {strong:?}"
+    );
+    assert!(
+        !strong.triggered.is_empty(),
+        "Strong must retain Enrage triggered ability"
+    );
+
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // Part A: With Strong on Alice's battlefield, Lightning Bolt triggers Enrage (+3 rad counters,
+    // +3/+3 counters). On Alice's next PrecombatMain, Alice mills 3 cards (2 nonlands, 1 land),
+    // removes 2 rad counters (leaving 1), and GAINS 2 life (20 -> 22) instead of losing 2 life!
+    // Note: SeedCard with LibraryTop pushes onto the top of library in order, so the LAST seeded
+    // card is on top (drawn in Draw step), and the next 3 below it are milled in PrecombatMain.
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: strong,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+
+    let strong_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(strong_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Lightning Bolt, then resolve Enrage trigger.
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Rad),
+        3.into(),
+        "Enrage must give Alice 3 rad counters"
+    );
+    assert_eq!(g.execution().life_total(ALICE).cloned(), Some(20.into()));
+
+    // Advance to Alice's next PrecombatMain (skip through Bob's turn).
+    let start_turn = g.turn().expect("turn").position().number;
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn").position();
+        if pos.number > start_turn
+            && g.execution().window().active_player() == ALICE
+            && pos.step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Rad),
+        1.into(),
+        "2 nonland cards milled must remove 2 of Alice's 3 rad counters"
+    );
+    assert_eq!(
+        g.execution().life_total(ALICE).cloned(),
+        Some(22.into()),
+        "Strong, the Brutish Thespian must cause Alice to GAIN 2 life instead of losing 2 life from radiation"
+    );
+}
+
+#[test]
+fn wave_b74_optional_enter_tapped_with_rider_mariposa_military_base() {
+    let vocab = test_vocab();
+    let base = compile_card(
+        &vocab,
+        "Mariposa Military Base",
+        "Land",
+        None,
+        None,
+        "You may have this land enter tapped. If you do, you get two rad counters.\n{T}: Add {C}.\n{5}, {T}: Draw a card. This ability costs {1} less to activate for each rad counter you have.",
+    );
+    assert!(
+        matches!(
+            base.permanent().and_then(|p| p.entry_tap),
+            Some(spellwake_engine::land::EntryTap::ChooseOptions(labels)) if labels.len() == 2
+        ),
+        "Mariposa Military Base must lower optional enter-tapped choice: {base:?}"
+    );
+    assert!(
+        !base.mana.is_empty(),
+        "Mariposa Military Base must retain CR 605 mana ability"
+    );
+
+    // Case 1: Choose option 0 ("Enter untapped") -> enters untapped, 0 rad counters.
+    let mut g_untapped = start_game(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: base.clone(),
+        }],
+        &[],
+    );
+    g_untapped = advance(
+        &g_untapped,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&g_untapped, 1).id(),
+        },
+    )
+    .into_state();
+    assert!(matches!(
+        g_untapped.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::EntryChoice(_))
+    ));
+    g_untapped = reply(
+        &g_untapped,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(0)),
+    );
+    assert_eq!(object(&g_untapped, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g_untapped, 1).tapped(),
+        Some(false),
+        "Declining to enter tapped must leave Mariposa Military Base untapped"
+    );
+    assert_eq!(
+        g_untapped
+            .execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Rad),
+        0.into(),
+        "Declining to enter tapped must grant 0 rad counters"
+    );
+
+    // Case 2: Choose option 1 ("Enter tapped") -> enters tapped AND grants 2 rad counters.
+    let mut g_tapped = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: base,
+        }],
+        &[],
+    );
+    g_tapped = advance(
+        &g_tapped,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&g_tapped, 1).id(),
+        },
+    )
+    .into_state();
+    assert!(matches!(
+        g_tapped.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::EntryChoice(_))
+    ));
+    g_tapped = reply(
+        &g_tapped,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(1)),
+    );
+    assert_eq!(object(&g_tapped, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g_tapped, 1).tapped(),
+        Some(true),
+        "Choosing to enter tapped must put Mariposa Military Base onto battlefield tapped"
+    );
+    assert_eq!(
+        g_tapped
+            .execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Rad),
+        2.into(),
+        "Choosing to enter tapped must execute rider and give Alice 2 rad counters"
+    );
+}
+
+#[test]
+fn wave_b74_layer1_continuous_copy_metamorphic_alteration() {
+    let vocab = test_vocab();
+    let alteration = compile_card(
+        &vocab,
+        "Metamorphic Alteration",
+        "Enchantment — Aura",
+        Some("{1}{U}"),
+        None,
+        "Enchant creature\nAs this Aura enters, choose a creature.\nEnchanted creature is a copy of the chosen creature.",
+    );
+    assert!(
+        alteration.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::DynamicCardCopy {
+                source: spellwake_engine::characteristics::DynamicCardCopySource::EntryChosenPermanentOfAttachedSource,
+                ..
+            }
+        )),
+        "Metamorphic Alteration must lower EntryChosenPermanentOfAttachedSource DynamicCardCopy: {alteration:?}"
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let serra = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature — Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Disenchant",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Destroy target artifact or enchantment.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: serra,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: alteration,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::White, 2)],
+    );
+
+    let bear_id = object(&g, 1).id();
+    let serra_id = object(&g, 2).id();
+    let aura_id = object(&g, 3).id();
+
+    // Cast Metamorphic Alteration targeting Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: aura_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    // Choose Serra Angel as the Aura enters.
+    assert!(matches!(
+        g.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::EntryChoice(_))
+    ));
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Reveal(Some(serra_id))),
+    );
+
+    let bear_as_copy = g
+        .execution()
+        .current_characteristics(bear_id)
+        .expect("eval")
+        .expect("bear");
+    assert_eq!(
+        bear_as_copy
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        4.into(),
+        "Enchanted Grizzly Bears must copy Serra Angel's 4 power"
+    );
+    assert_eq!(
+        bear_as_copy
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .toughness,
+        4.into(),
+        "Enchanted Grizzly Bears must copy Serra Angel's 4 toughness"
+    );
+    assert!(
+        bear_as_copy.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Enchanted Grizzly Bears must copy Serra Angel's Flying"
+    );
+    assert!(
+        bear_as_copy.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Enchanted Grizzly Bears must copy Serra Angel's Vigilance"
+    );
+
+    // Destroy Metamorphic Alteration with Disenchant -> Grizzly Bears reverts to 2/2 without Flying.
+    let aura_bf_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(aura_bf_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let bear_reverted = g
+        .execution()
+        .current_characteristics(bear_id)
+        .expect("eval")
+        .expect("bear");
+    assert_eq!(
+        bear_reverted
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        2.into(),
+        "After Metamorphic Alteration leaves, Grizzly Bears must revert to 2/2"
+    );
+    assert!(
+        !bear_reverted.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "After Metamorphic Alteration leaves, Grizzly Bears must lose Flying"
+    );
+}
+
+#[test]
+fn wave_b74_untap_step_chosen_type_storage_matrix() {
+    let vocab = test_vocab();
+    let matrix = compile_card(
+        &vocab,
+        "Storage Matrix",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "As long as this artifact is untapped, each player chooses artifact, creature, or land during their untap step. That player can untap only permanents of the chosen type this step.",
+    );
+    assert!(
+        format!("{matrix:?}").contains("OnlyUntapChosenType"),
+        "Storage Matrix must lower OnlyUntapChosenType untap rule: {matrix:?}"
+    );
+
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: matrix,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: elf,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[],
+    );
+
+    let sol_id = object(&g, 2).id();
+    let elf_id = object(&g, 3).id();
+    let plains_id = object(&g, 4).id();
+
+    // Advance to Bob's PrecombatMain so Bob can tap his Artifact, Creature, and Land.
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().expect("turn").position().step == Step::PrecombatMain
+        && matches!(
+            g.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == BOB
+        ))
+    {
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    // Bob taps Sol Ring (Artifact), Llanowar Elves (Creature), and Plains (Land).
+    for perm_id in [sol_id, elf_id, plains_id] {
+        let chars = g
+            .execution()
+            .current_characteristics(perm_id)
+            .expect("eval")
+            .expect("perm");
+        let ability = spellwake_engine::mana::ManaAbilityRef::Printed(
+            *chars.abilities.mana.first().expect("mana ability"),
+        );
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: perm_id,
+                ability,
+            },
+        )
+        .into_state();
+    }
+    assert_eq!(object(&g, 2).tapped(), Some(true));
+    assert_eq!(object(&g, 3).tapped(), Some(true));
+    assert_eq!(object(&g, 4).tapped(), Some(true));
+
+    // Advance around to Bob's next Untap step -> Storage Matrix must prompt UntapKeepTapped!
+    let mut saw_storage_matrix_prompt = false;
+    for _ in 0..80 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                    continue;
+                }
+                RuleFrame::UntapKeepTapped(frame) => {
+                    saw_storage_matrix_prompt = true;
+                    assert_eq!(frame.chooser(), BOB);
+                    // Reject untapping both Sol Ring (Artifact) and Llanowar Elves (Creature) by keeping only Plains tapped.
+                    assert!(
+                        g.advance(GameInput {
+                            basis: g.basis().clone(),
+                            actor: BOB,
+                            command: GameCommand::Reply {
+                                decision: pending.id(),
+                                choice: DecisionReply::UntapKeepTapped(vec![plains_id]),
+                            },
+                        })
+                        .is_err(),
+                        "Storage Matrix must reject untapping permanents of two different types (Artifact + Creature)"
+                    );
+                    // Accept choosing Creature: keep Sol Ring and Plains tapped -> only Llanowar Elves untaps!
+                    g = reply(&g, DecisionReply::UntapKeepTapped(vec![sol_id, plains_id]));
+                    break;
+                }
+                other => {
+                    panic!("unexpected pending decision while advancing to Bob's untap: {other:?}")
+                }
+            }
+        }
+        g = pass(&g);
+    }
+    assert!(
+        saw_storage_matrix_prompt,
+        "Untapped Storage Matrix must prompt UntapKeepTapped during Bob's untap step"
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "Sol Ring (Artifact) must remain tapped when Creature was chosen"
+    );
+    assert_eq!(
+        object(&g, 3).tapped(),
+        Some(false),
+        "Llanowar Elves (Creature) must untap when Creature was chosen"
+    );
+    assert_eq!(
+        object(&g, 4).tapped(),
+        Some(true),
+        "Plains (Land) must remain tapped when Creature was chosen"
+    );
+}

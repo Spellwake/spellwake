@@ -204,6 +204,28 @@ pub(crate) fn evaluate(
                     program = donor_program;
                     break;
                 }
+                let has_entry_chosen_copy = eq_prog
+                    .continuous
+                    .iter()
+                    .chain(&eq_prog.additional_battlefield_abilities)
+                    .any(|ab| {
+                        matches!(
+                            ab,
+                            StaticContinuousAbility::DynamicCardCopy {
+                                source: crate::characteristics::DynamicCardCopySource::EntryChosenPermanentOfAttachedSource,
+                                mode: crate::characteristics::DynamicCardCopyMode::FullText { .. },
+                                ..
+                            }
+                        )
+                    });
+                if has_entry_chosen_copy
+                    && let Some(donor_id) = world.state.entry_chosen_permanent(eq_id)
+                    && let Some(donor_card) = world.cards.get(donor_id)
+                    && let Some(donor_program) = donor_card.base_program(world.programs)
+                {
+                    program = donor_program;
+                    break;
+                }
             }
         }
         let mut defined = defined(program);

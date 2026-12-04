@@ -357,6 +357,10 @@ pub enum EntryOptionEffect {
     PutCounters(Vec<(crate::effects::CounterKind, RulesInteger)>),
     /// Apply permanent characteristic parts to self as this permanent enters.
     ApplySelfParts(Vec<crate::characteristics::ResolvedPart>),
+    /// Enter untapped with no additional entry effect (CR 614.1c optional enter-tapped decline).
+    EnterUntapped,
+    /// Enter tapped and execute the rider body inline as this permanent enters (CR 614.1c; e.g. Mariposa Military Base).
+    EnterTappedWithEffects(Box<ExecutableBody>),
 }
 /// Static counters applied as a permanent enters (CR 702.44 and 702.54).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10588,7 +10592,8 @@ impl ExecutableBody {
                         }
                         StaticUntapRule::UntapCap { .. }
                         | StaticUntapRule::PermanentsCannotPhaseIn
-                        | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. } => true,
+                        | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. }
+                        | StaticUntapRule::OnlyUntapChosenType { .. } => true,
                         _ => false,
                     },
                     StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -10614,7 +10619,7 @@ impl ExecutableBody {
                             | StaticModifierRule::BonusTokenOnCreate { .. }
                             | StaticModifierRule::HalveOpponentCounters
                             | StaticModifierRule::ModifyLifeGain { .. }
-                            | StaticModifierRule::ConditionalModifyLifeGain { .. }
+                            | StaticModifierRule::GainLifeFromRadiation
                             | StaticModifierRule::SbaExemption { .. }
                             | StaticModifierRule::ActivationLimitModifier(_)
                             | StaticModifierRule::AttachmentRestriction(_)
@@ -13453,6 +13458,10 @@ impl Program {
                                                 _ => false,
                                             })
                                         }
+                                    }
+                                    EntryOptionEffect::EnterUntapped => false,
+                                    EntryOptionEffect::EnterTappedWithEffects(body) => {
+                                        body.instructions.is_empty()
                                     }
                                 })
                             }

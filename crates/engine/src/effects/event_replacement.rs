@@ -7140,7 +7140,7 @@ impl EffectWindow {
         Ok(())
     }
 
-    fn inline_move_object(
+    pub(super) fn inline_move_object(
         &mut self,
         id: ObjectId,
         destination: ObjectDestination,
