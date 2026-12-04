@@ -131,6 +131,7 @@ pub(crate) fn build_base_program(
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost,
+                x_mana_allowed_types: BTreeSet::new(),
                 body: ExecutableBody::new(BodyTarget::None, Vec::new()),
                 modes: None,
             }),
@@ -174,6 +175,7 @@ pub(crate) fn build_base_program(
             types.land_subtypes,
             ProgramKind::Permanent(PermanentDefinition {
                 as_enters_body: None,
+                entry_tap_unless_pay_life: None,
                 entry_tap: types.is_siege.then_some(EntryTap::SiegeProtector),
                 attachment,
                 printed_pt,
@@ -478,6 +480,7 @@ pub(crate) fn parse_type_line(
         }
         if is_enchantment && tok == "Aura" {
             parsed.is_aura = true;
+            parsed.enchantment_subtypes.insert(EnchantmentSubtype::Aura);
             i += 1;
             continue;
         }

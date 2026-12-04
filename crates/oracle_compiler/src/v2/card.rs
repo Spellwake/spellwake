@@ -91,6 +91,9 @@ fn compile_face_v2_inner(
     let mut i = 0;
     while i < lines.len() {
         let raw_line = &lines[i];
+        let is_boast_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("boast"));
         let line_owned = strip_ability_word_prefix(raw_line);
         let line = line_owned.as_str();
 
@@ -612,6 +615,45 @@ fn compile_face_v2_inner(
 
         // 5. Activated ability (`<cost>: <body>`, including inline modal and spell-zone activations)
         if let Some((cost_str, body_str)) = split_cost_and_effect(line) {
+            // Disjunctive multi-part activation costs like `{3}, {T} or {U}, {T}: ...` (e.g. Crystal Shard):
+            // split into separate activated abilities when the left side has a comma and every branch parses cleanly.
+            if let Some((lhs, rhs)) = cost_str.split_once(" or ")
+                && lhs.contains(',')
+                && let Ok(c_left) = parse_cost_str(lhs.trim(), vocab)
+                && let Ok(c_right) = parse_cost_str(rhs.trim(), vocab)
+                && !lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET))
+            {
+                let parsed_body = if cost_has_variable_x(&c_left) || cost_has_variable_x(&c_right) {
+                    parse_effect_body_str_allow_external_x(body_str, vocab)
+                } else {
+                    parse_effect_body_str(body_str, vocab)
+                };
+                match parsed_body {
+                    Ok(mut body) => {
+                        let mut restrictions = Vec::new();
+                        if is_boast_line {
+                            restrictions.push(ActivationRestriction::Boast);
+                        }
+                        body.retain(|eff| match eff {
+                            Effect::Restriction(rs) => {
+                                restrictions.extend(rs.iter().cloned());
+                                false
+                            }
+                            _ => true,
+                        });
+                        for cost in [c_left, c_right] {
+                            out.abilities.push(Ability::Activated {
+                                cost,
+                                body: body.clone(),
+                                restrictions: restrictions.clone(),
+                            });
+                        }
+                    }
+                    Err(errs) => out.errors.extend(errs),
+                }
+                i += 1;
+                continue;
+            }
             let cost_res = parse_cost_str(cost_str, vocab);
             if !is_spell || cost_res.is_ok() {
                 let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
@@ -623,6 +665,9 @@ fn compile_face_v2_inner(
                         Ok(cost) if !modes.is_empty() => {
                             let mut body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
                             let mut restrictions = Vec::new();
+                            if is_boast_line {
+                                restrictions.push(ActivationRestriction::Boast);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
                                     restrictions.extend(rs.iter().cloned());
@@ -659,6 +704,9 @@ fn compile_face_v2_inner(
                     match cost_res {
                         Ok(cost) if !body.is_empty() => {
                             let mut restrictions = Vec::new();
+                            if is_boast_line {
+                                restrictions.push(ActivationRestriction::Boast);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
                                     restrictions.extend(rs.iter().cloned());
@@ -687,6 +735,9 @@ fn compile_face_v2_inner(
                         match parsed_body {
                             Ok(mut body) => {
                                 let mut restrictions = Vec::new();
+                                if is_boast_line {
+                                    restrictions.push(ActivationRestriction::Boast);
+                                }
                                 body.retain(|eff| match eff {
                                     Effect::Restriction(rs) => {
                                         restrictions.extend(rs.iter().cloned());
@@ -2938,6 +2989,8 @@ fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Eff
             subtypes: spec.subtypes,
             keywords: spec.keywords,
             abilities: spec.abilities,
+            chosen_color: false,
+            chosen_creature_type: false,
         },
         modifiers: EntryModifiers::default(),
     }])
@@ -2949,6 +3002,28 @@ fn strip_ability_word_prefix(line: &str) -> String {
     let Some((prefix, rest)) = line.split_once(" \u{2014} ") else {
         return line.to_string();
     };
+    // CR 702.179e: `Max speed — <ability>` is a rules-bearing prefix, NOT a flavor ability word.
+    // Rewrite static max-speed lines to `As long as you have max speed, <rest>` so they flow
+    // through the standard conditional-static parser instead of applying unconditionally.
+    if prefix.trim().eq_ignore_ascii_case("max speed") {
+        let body = rest.trim();
+        let body_low = body.to_ascii_lowercase();
+        let is_trigger = body_low.starts_with("when ")
+            || body_low.starts_with("whenever ")
+            || body_low.starts_with("at ");
+        let is_activated = body.contains(':');
+        if !is_trigger && !is_activated && !body.is_empty() {
+            let mut chars = body.chars();
+            let lowered = match chars.next() {
+                Some(ch) if ch.is_ascii_uppercase() => {
+                    format!("{}{}", ch.to_ascii_lowercase(), chars.as_str())
+                }
+                _ => body.to_string(),
+            };
+            return format!("As long as you have max speed, {lowered}");
+        }
+        return body.to_string();
+    }
     let p = prefix.trim();
     if p.is_empty() || p.len() > 50 || p.contains('{') || p.contains('+') {
         return line.to_string();

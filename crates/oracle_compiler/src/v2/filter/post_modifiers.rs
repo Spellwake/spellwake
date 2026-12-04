@@ -741,22 +741,21 @@ pub(super) fn parse_filter_post_modifiers(
                     let mut item = ObjectFilter::default();
                     if ts.eat_any_word(&["tokens", "token"]) {
                         item.token = Some(true);
-                        items.push(item);
                     } else if let Some(sub) = try_eat_subtype(ts) {
                         item.subtypes.push(sub);
-                        items.push(item);
                     } else if let Some(w) = ts.peek_word() {
                         let low = w.to_ascii_lowercase();
                         if let Some(ct) = lookup_card_type(&low) {
                             ts.next_word();
                             item.any_types = ct;
-                            items.push(item);
                         } else {
                             break;
                         }
                     } else {
                         break;
                     }
+                    parse_filter_post_modifiers(ts, &mut item)?;
+                    items.push(item);
                     let sep_cp = ts.checkpoint();
                     let had_comma = ts.eat_comma();
                     let had_conj = ts.eat_any_word(&["and", "or", "and/or"]);
@@ -1826,13 +1825,20 @@ pub(super) fn parse_filter_post_modifiers(
             flt.predicates.push(FilterPredicate::AmongPriorCards);
             continue;
         }
-        if ts.eat_any_phrase(&[
-            &["from", "among", "cards", "exiled", "with"],
-            &["among", "cards", "exiled", "with"],
-        ]) && (ts.eat_tilde() || ts.eat_word("it"))
-        {
-            flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
-            continue;
+        if flt.controller.is_none() {
+            let ex_cp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["from", "among", "cards", "exiled", "with"],
+                &["among", "cards", "exiled", "with"],
+            ]) && (ts.eat_tilde() || ts.eat_word("it"))
+            {
+                flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+                if ts.eat_phrase(&["this", "turn"]) {
+                    flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+                }
+                continue;
+            }
+            ts.restore(ex_cp);
         }
 
         // Attached-to relative clause
@@ -2332,6 +2338,18 @@ pub(super) fn parse_filter_post_modifiers(
                 push_stat_bound(flt, StatKind::Toughness, CompareOp::Eq, ValueExpr::Const(t));
                 continue;
             }
+            // `with total mana value <cmp> <val>` (preserve aggregate total semantics)
+            if ts.eat_phrase(&["total", "mana", "value"])
+                && let Ok((op, val)) = try_parse(ts, parse_stat_comparison)
+            {
+                flt.stat_bounds.push(StatBound {
+                    stat: StatKind::ManaValue,
+                    op,
+                    value: Box::new(val),
+                    total: true,
+                });
+                continue;
+            }
             // `with <stat1>[, <stat2>][,] [or <stat3>] <cmp> <val>`
             if let Some(first_stat) = parse_single_stat_kind(ts) {
                 let mut stats = vec![first_stat];
@@ -2365,6 +2383,7 @@ pub(super) fn parse_filter_post_modifiers(
                                     stat: stats[0],
                                     op: CompareOp::Eq,
                                     value: Box::new(val),
+                                    total: false,
                                 }],
                                 ..Default::default()
                             });
@@ -2374,6 +2393,7 @@ pub(super) fn parse_filter_post_modifiers(
                                         stat: stats[0],
                                         op: CompareOp::Eq,
                                         value: Box::new(ValueExpr::Const(n)),
+                                        total: false,
                                     }],
                                     ..Default::default()
                                 });
@@ -2390,6 +2410,7 @@ pub(super) fn parse_filter_post_modifiers(
                                     stat,
                                     op,
                                     value: Box::new(val.clone()),
+                                    total: false,
                                 }],
                                 ..Default::default()
                             })

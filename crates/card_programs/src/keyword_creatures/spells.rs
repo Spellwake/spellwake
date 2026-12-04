@@ -174,6 +174,7 @@ pub(super) fn compile(
         };
         program.conditional_cost = Some(ConditionalCastCost::Overload {
             mana: fixed_cost(price.trim())?,
+            x_symbols: 0,
             each: Box::new(ExecutableBody::new(BodyTarget::None, vec![each])),
         });
         return Some(program);
@@ -266,9 +267,10 @@ pub(super) fn compile(
             && let Some(price) = line.strip_prefix("Sneak ")
         {
             if conditional
-                .replace(spellwake_engine::program::ConditionalCastCost::Sneak(
-                    fixed_cost(price)?,
-                ))
+                .replace(spellwake_engine::program::ConditionalCastCost::Sneak {
+                    mana: fixed_cost(price)?,
+                    hybrid_symbols: Vec::new(),
+                })
                 .is_some()
             {
                 return None;
@@ -530,6 +532,7 @@ pub(super) fn compile(
             if conditional
                 .replace(ConditionalCastCost::Cleave {
                     mana: cleave.take()?,
+                    x_symbols: 0,
                     unbracketed: Box::new(counter(spellwake_engine::program::SpellFilter::any())),
                 })
                 .is_some()
@@ -729,7 +732,7 @@ pub(super) fn compile(
     spell.sacrifice_creature_cast_cost = sacrifice_creature_cast_cost;
     spell.exile_action = exile_action;
     spell.triggered.extend(cascades);
-    spell.madness = madness;
+    spell.madness = madness.map(Into::into);
     spell.activated.extend(madness_cycling);
     spell.triggered.extend(copy_triggers);
     for body in cycling_triggers {

@@ -5,8 +5,9 @@ use crate::program::SpliceQuality;
 
 pub(super) struct SplicedText {
     pub card: GameObject,
+    pub card_names: Option<spellwake_contracts::names::ObjectNames>,
     pub body: ExecutableBody,
-    pub target: Option<TargetRef>,
+    pub targets: Vec<TargetRef>,
     pub cost: ManaCost,
 }
 
@@ -53,25 +54,68 @@ impl EffectWindow {
                 let ProgramKind::Spell(spell) = &program.kind else {
                     return Err(EffectError::InconsistentProgram);
                 };
-                match (spell.body.target.clone(), choice.target) {
-                    (BodyTarget::None, None) => {}
-                    (BodyTarget::None, Some(_)) => return Err(EffectError::UnexpectedTarget),
-                    (_, None) => return Err(EffectError::TargetRequired),
-                    (_, Some(target))
-                        if Self::protected_target(
-                            target,
-                            &super::protection::ProtectionSource::from(host).with_controller(actor),
-                            current,
-                        ) || !self.legal_body_target_in(&spell.body, target, actor, current) =>
-                    {
+                let chosen_targets: Vec<TargetRef> = if let Some((min, max)) =
+                    spell.body.permanent_target_bounds()
+                {
+                    let targets: Vec<TargetRef> = choice
+                        .target
+                        .into_iter()
+                        .chain(choice.extra_targets.iter().copied())
+                        .collect();
+                    if targets.len() < min {
+                        return Err(EffectError::TargetRequired);
+                    }
+                    if targets.len() > max {
+                        return Err(EffectError::UnexpectedTarget);
+                    }
+                    let mut distinct = BTreeSet::new();
+                    if !targets.iter().all(|target| distinct.insert(*target)) {
                         return Err(EffectError::IllegalTarget);
                     }
-                    _ => {}
-                }
+                    let source =
+                        super::protection::ProtectionSource::from(host).with_controller(actor);
+                    for &target in &targets {
+                        if Self::protected_target(target, &source, current)
+                            || !self.legal_body_target_in(&spell.body, target, actor, current)
+                        {
+                            return Err(EffectError::IllegalTarget);
+                        }
+                    }
+                    targets
+                } else {
+                    if !choice.extra_targets.is_empty() {
+                        return Err(EffectError::UnexpectedTarget);
+                    }
+                    match (spell.body.target.clone(), choice.target) {
+                        (BodyTarget::None, None) => Vec::new(),
+                        (BodyTarget::None, Some(_)) => return Err(EffectError::UnexpectedTarget),
+                        (_, None) => return Err(EffectError::TargetRequired),
+                        (_, Some(target))
+                            if Self::protected_target(
+                                target,
+                                &super::protection::ProtectionSource::from(host)
+                                    .with_controller(actor),
+                                current,
+                            ) || !self.legal_body_target_in(
+                                &spell.body,
+                                target,
+                                actor,
+                                current,
+                            ) =>
+                        {
+                            return Err(EffectError::IllegalTarget);
+                        }
+                        (_, Some(target)) => vec![target],
+                    }
+                };
+                let card_names = current
+                    .get(card.id())
+                    .map(|view| view.current_names.clone());
                 Ok(SplicedText {
                     card: card.clone(),
+                    card_names,
                     body: spell.body.clone(),
-                    target: choice.target,
+                    targets: chosen_targets,
                     cost: ability.cost.clone(),
                 })
             })
@@ -107,13 +151,18 @@ pub(super) fn append_splice_text(
         ));
     }
     for addition in text {
+        if let Some(names) = &addition.card_names {
+            payload
+                .spliced_cards
+                .push((addition.card.id(), names.clone()));
+        }
         let start = payload.body.instructions.len();
         payload
             .body
             .instructions
             .extend(addition.body.instructions.iter().cloned());
-        let mut clause_target = None;
-        if let Some(target) = addition.target {
+        let mut clause_targets = Vec::new();
+        if !addition.targets.is_empty() {
             let ordinal = clauses
                 .iter()
                 .map(|clause| clause.id.0)
@@ -121,24 +170,27 @@ pub(super) fn append_splice_text(
                 .map_or(Some(0), |n| n.checked_add(1))
                 .ok_or(EffectError::InvalidCastResource)?;
             let clause = TargetClauseId(ordinal);
-            let id = TargetId(
-                u32::try_from(targets.len()).map_err(|_| EffectError::InvalidCastResource)?,
-            );
+            let (min, max) = addition.body.permanent_target_bounds().unwrap_or((1, 1));
             clauses.push(TargetClause {
                 id: clause,
-                minimum: 1,
-                maximum: 1,
+                minimum: min,
+                maximum: max,
             });
-            targets.push(TargetChoice { id, clause, target });
-            payload
-                .splice_target_bodies
-                .insert(id, addition.body.clone());
-            clause_target = Some((id, addition.body.target.clone()));
+            for &target in &addition.targets {
+                let id = TargetId(
+                    u32::try_from(targets.len()).map_err(|_| EffectError::InvalidCastResource)?,
+                );
+                targets.push(TargetChoice { id, clause, target });
+                payload
+                    .splice_target_bodies
+                    .insert(id, addition.body.clone());
+                clause_targets.push((id, addition.body.target.clone()));
+            }
         }
         payload.modes.push(modes::SelectedMode::splice(
             start,
             payload.body.instructions.len(),
-            clause_target.into_iter(),
+            clause_targets.into_iter(),
         ));
     }
     Ok(())

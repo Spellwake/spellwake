@@ -15,7 +15,7 @@ use crate::{
     },
     toolbox::{
         env::BindingId,
-        query::ObjectQuery,
+        query::{ObjectQuery, PlayerSelector},
         tags::{TagKey, TagValue},
     },
     turn::Step,
@@ -75,6 +75,12 @@ pub enum ConditionExpr {
         op: Comparison,
         count: u16,
     },
+    /// Compare the number of seats resolved by `selector` against `count`.
+    PlayerCount {
+        selector: Box<PlayerSelector>,
+        op: Comparison,
+        count: u16,
+    },
     /// True while the source Aura or Equipment is attached to a permanent matching `selector`.
     AttachedHostMatches(Box<PermanentSelector>),
     /// True when the previous turn's cast pattern matches `expected` (Innistrad transform triggers).
@@ -93,6 +99,18 @@ pub enum ConditionExpr {
     AnyOpponentLostLifeAtLeast(u8),
     /// True when the resolving spell or ability's chosen target is a player.
     TargetIsPlayer,
+    /// True when at least `min_count` distinct damage sources matching `source_filter` each dealt
+    /// at least `min_damage` damage (combat-only when `combat_only`) this turn to the specified
+    /// recipient(s). When both `recipient_player` and `recipient_object` are `None`, any recipient
+    /// qualifies.
+    TurnDamageSources {
+        source_filter: Box<ObjectFilter>,
+        recipient_player: Option<Box<PlayerSelector>>,
+        recipient_object: Option<Box<ObjectQuery>>,
+        combat_only: bool,
+        min_count: u16,
+        min_damage: u16,
+    },
 }
 
 impl ConditionExpr {
@@ -234,7 +252,9 @@ impl ConditionExpr {
     #[must_use]
     pub fn delirium() -> Self {
         Self::ge(
-            ValueExpr::PlayerStat(PlayerStatExpr::OwnGraveyardDistinctCardTypes),
+            ValueExpr::PlayerStat(PlayerStatExpr::GraveyardDistinctCardTypes(
+                crate::program::AffectedPlayers::One(crate::program::ResolvingPlayer::Controller),
+            )),
             4,
         )
     }
@@ -243,7 +263,20 @@ impl ConditionExpr {
     #[must_use]
     pub fn has_city_blessing() -> Self {
         Self::ge(
-            ValueExpr::PlayerStat(PlayerStatExpr::ControllerHasCityBlessing),
+            ValueExpr::PlayerStat(PlayerStatExpr::ControllerHasDesignation(
+                crate::characteristics::ThresholdDesignation::CitysBlessing,
+            )),
+            1,
+        )
+    }
+
+    /// Controller has an enduring story (Storied).
+    #[must_use]
+    pub fn has_enduring_story() -> Self {
+        Self::ge(
+            ValueExpr::PlayerStat(PlayerStatExpr::ControllerHasDesignation(
+                crate::characteristics::ThresholdDesignation::EnduringStory,
+            )),
             1,
         )
     }
@@ -647,6 +680,7 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => false,
             Self::TargetIsPlayer => true,
+            Self::PlayerCount { selector, .. } => selector.uses_target(),
             Self::Compare { left, right, .. } => left.uses_target() || right.uses_target(),
             Self::Resolution(cond) => cond.left.uses_target() || cond.right.uses_target(),
             Self::NonEmpty(q) | Self::HasTag { query: q, .. } => q.uses_target(),
@@ -656,6 +690,18 @@ impl ConditionExpr {
             Self::ControlsSameNameCount { filter, .. } => filter.uses_target_permanent(),
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_target),
             Self::Not(c) => c.uses_target(),
+            Self::TurnDamageSources {
+                recipient_player,
+                recipient_object,
+                ..
+            } => {
+                recipient_player
+                    .as_deref()
+                    .is_some_and(PlayerSelector::uses_target)
+                    || recipient_object
+                        .as_deref()
+                        .is_some_and(ObjectQuery::uses_target)
+            }
         }
     }
 
@@ -674,6 +720,7 @@ impl ConditionExpr {
                 true
             }
             Self::SelectorCount { selector, .. } => selector_uses_source(selector),
+            Self::PlayerCount { .. } => false,
             Self::Compare { left, right, .. } => {
                 left.references_ability_source() || right.references_ability_source()
             }
@@ -687,6 +734,11 @@ impl ConditionExpr {
             | Self::HasTag { .. } => true,
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_source),
             Self::Not(c) => c.uses_source(),
+            Self::TurnDamageSources {
+                source_filter,
+                recipient_object,
+                ..
+            } => source_filter.references_source() || recipient_object.is_some(),
         }
     }
 
@@ -698,6 +750,7 @@ impl ConditionExpr {
             | Self::RoomDoorUnlocked(_)
             | Self::ClassLevel { .. }
             | Self::SelectorCount { .. }
+            | Self::PlayerCount { .. }
             | Self::AttachedHostMatches(_)
             | Self::PreviousTurnCasts(_)
             | Self::TriggeringAbilityNotMana
@@ -716,6 +769,38 @@ impl ConditionExpr {
             | Self::HasTag { .. } => false,
             Self::And(cs) | Self::Or(cs) => cs.iter().all(Self::is_world_evaluable),
             Self::Not(c) => c.is_world_evaluable(),
+            Self::TurnDamageSources {
+                recipient_player,
+                recipient_object,
+                ..
+            } => {
+                let player_ok = recipient_player.as_deref().is_none_or(|sel| {
+                    matches!(
+                        sel,
+                        PlayerSelector::Resolving(
+                            crate::program::ResolvingPlayer::Controller
+                                | crate::program::ResolvingPlayer::ActivePlayer
+                                | crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                        ) | PlayerSelector::Group(
+                            crate::program::AffectedPlayers::EachOpponent
+                                | crate::program::AffectedPlayers::EachPlayer
+                        )
+                    )
+                });
+                let object_ok = recipient_object.as_deref().is_none_or(|q| {
+                    matches!(
+                        q,
+                        ObjectQuery::Source
+                            | ObjectQuery::AttachedHost
+                            | ObjectQuery::TriggerSubject
+                            | ObjectQuery::ZoneScan {
+                                zone: crate::toolbox::QueryZone::Battlefield,
+                                ..
+                            }
+                    )
+                });
+                player_ok && object_ok
+            }
         }
     }
 
@@ -901,6 +986,15 @@ impl ConditionExpr {
                     selector,
                 );
             }
+            Self::PlayerCount { selector, .. } => {
+                if let PlayerSelector::StatExtremum {
+                    stat: crate::toolbox::PlayerExtremumStat::ControlledObjects(filter),
+                    ..
+                } = selector.as_mut()
+                {
+                    filter.rewrite_creature_type(from, to);
+                }
+            }
             Self::ControlsSameNameCount { filter, .. }
             | Self::AllMatch { filter, .. }
             | Self::AnyMatch { filter, .. } => {
@@ -923,6 +1017,9 @@ impl ConditionExpr {
             | Self::TriggeringAbilityNotMana
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => {}
+            Self::TurnDamageSources { source_filter, .. } => {
+                source_filter.rewrite_creature_type(from, to);
+            }
         }
     }
 
@@ -960,6 +1057,7 @@ impl ConditionExpr {
                     _ => DefinitionError::InvalidInstruction,
                 })
             }
+            Self::PlayerCount { selector, .. } => selector.validate_vocabulary(vocabulary),
             Self::ControlsSameNameCount { filter, minimum } => {
                 if *minimum == 0 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -978,6 +1076,17 @@ impl ConditionExpr {
                 Ok(())
             }
             Self::Not(c) => c.validate_vocabulary(vocabulary),
+            Self::TurnDamageSources {
+                source_filter,
+                recipient_object,
+                ..
+            } => {
+                source_filter.validate_vocabulary(vocabulary)?;
+                if let Some(q) = recipient_object.as_deref() {
+                    q.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1005,6 +1114,9 @@ impl ConditionExpr {
             } => Err(CharacteristicDefinitionError::ContradictorySelector),
             Self::SelectorCount { selector, .. } | Self::AttachedHostMatches(selector) => {
                 selector.validate(vocabulary)
+            }
+            Self::PlayerCount { selector, .. } => {
+                selector.validate_vocabulary(vocabulary).map_err(map_err)
             }
             Self::Compare { left, right, .. } => {
                 left.validate_world_condition(vocabulary).map_err(map_err)?;
@@ -1037,6 +1149,13 @@ impl ConditionExpr {
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
             | Self::HasTag { .. } => Err(CharacteristicDefinitionError::ContradictorySelector),
+            Self::TurnDamageSources { .. } => {
+                if self.is_world_evaluable() {
+                    Ok(())
+                } else {
+                    Err(CharacteristicDefinitionError::ContradictorySelector)
+                }
+            }
         }
     }
 
@@ -1062,6 +1181,7 @@ impl ConditionExpr {
                     _ => DefinitionError::InvalidInstruction,
                 })
             }
+            Self::PlayerCount { selector, .. } => selector.validate_vocabulary(vocabulary),
             Self::ControlsSameNameCount { filter, minimum } => {
                 if *minimum == 0 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -1088,6 +1208,13 @@ impl ConditionExpr {
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
             | Self::HasTag { .. } => Err(DefinitionError::InvalidInstruction),
+            Self::TurnDamageSources { .. } => {
+                if self.is_world_evaluable() {
+                    Ok(())
+                } else {
+                    Err(DefinitionError::InvalidInstruction)
+                }
+            }
         }
     }
 
@@ -1143,12 +1270,16 @@ fn selector_uses_source(sel: &PermanentSelector) -> bool {
                 | ControllerSelector::EnchantedPlayer
         )
         || sel.enchanted_by_controller_aura
-        || matches!(sel.combat_role, Some(CombatSelector::AttackingChosenPlayer))
+        || matches!(
+            sel.combat_role,
+            Some(CombatSelector::AttackingChosenPlayer | CombatSelector::AttackingOpponents)
+        )
         || matches!(
             sel.name,
             NameFilter::SharesWithSource
                 | NameFilter::DifferentFromSource
                 | NameFilter::MatchesSourceChosenName
         )
+        || sel.extra_filter.is_some()
         || sel.any_of.iter().any(selector_uses_source)
 }

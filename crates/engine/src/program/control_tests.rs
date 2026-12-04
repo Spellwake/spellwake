@@ -298,6 +298,7 @@ fn nested_continuous_effect_slot_reads_use_the_same_definite_join() {
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     };
@@ -321,4 +322,33 @@ fn nested_continuous_effect_slot_reads_use_the_same_definite_join() {
         ),
         Ok(())
     );
+}
+
+#[test]
+fn comparison_is_prime_evaluates_prime_and_negated_prime() {
+    for (n, expected) in [
+        (-3, false),
+        (0, false),
+        (1, false),
+        (2, true),
+        (3, true),
+        (4, false),
+        (5, true),
+        (9, false),
+        (11, true),
+        (25, false),
+        (29, true),
+        (31, true),
+    ] {
+        assert_eq!(
+            Comparison::IsPrime.evaluate(&RulesInteger::from(n), &RulesInteger::from(0)),
+            expected,
+            "prime check failed for {n}"
+        );
+        assert_eq!(
+            Comparison::IsPrime.evaluate(&RulesInteger::from(n), &RulesInteger::from(1)),
+            !expected,
+            "negated prime check failed for {n}"
+        );
+    }
 }

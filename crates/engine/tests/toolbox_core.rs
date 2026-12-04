@@ -154,6 +154,10 @@ fn zone_op_exile_captures_lki_and_chains_through_exec_env() {
                 bind_succeeded: Some(BindingId(2)),
                 tag_moved: Some((TagKey::Label("exiled_by_test".into()), TagValue::Unit)),
                 shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
             // Skip state-track update if nothing was exiled.
             Instruction::BranchCondition {
@@ -236,6 +240,7 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
                     filter: Box::new(ObjectFilter::creature()),
                     count: Box::new(ValueExpr::literal(1)),
                     include_non_matches: false,
+                    max_cards: None,
                 },
             },
             selection: ZoneSelection::All,
@@ -256,6 +261,10 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }))],
         &vocab,
     );
@@ -308,6 +317,10 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }))],
         &vocab,
     );
@@ -324,6 +337,10 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }))],
         &vocab,
     );
@@ -438,6 +455,7 @@ fn apply_continuous_locks_tagged_objects_and_creates_authored_emblem() {
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             })),
             // Also install a permanent authored emblem giving controlled creatures +1/+1.
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec {
@@ -448,6 +466,7 @@ fn apply_continuous_locks_tagged_objects_and_creates_authored_emblem() {
                 one_shot: false,
                 as_emblem: Some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
                 emblem_label: Some("Toolbox Emblem".into()),
+                record_chosen_player: None,
             })),
         ],
         &vocab,
@@ -543,6 +562,10 @@ fn instant_custom_card_partition_sectors_dilemma_trigger_and_atomic_rejection() 
                 bind_succeeded: None,
                 tag_moved: None,
                 shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
             Instruction::UpdateStateTrack {
                 key: Box::new(StateTrackKeySpec {
@@ -1174,6 +1197,10 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
                 bind_succeeded: None,
                 tag_moved: None,
                 shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
         ],
         &vocab,
@@ -1223,7 +1250,8 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
             ),
             ObjectMutation::Goad {
                 by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                permanent: false,
+                duration:
+                    spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn,
             },
         )))],
         &vocab,
@@ -1878,6 +1906,10 @@ fn apply_continuous_play_permission_and_prevent_damage() {
                 bind_succeeded: None,
                 tag_moved: None,
                 shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::play_permission(
                 ObjectQuery::Bound(BindingId(0)),
@@ -2757,7 +2789,7 @@ fn schedule_delayed_step_trigger_with_created_tokens() {
                     }],
                 },
                 Instruction::ScheduleDelayedStepTrigger {
-                    step: Step::End,
+                    step: spellwake_engine::turn::StepTarget::Exact(Step::End),
                     own_step_only: false,
                     step_owner: None,
                     skip_current_turn: false,
@@ -3063,6 +3095,7 @@ fn phase10_mutate_object_create_token_copy_clones_target_creature() {
                             extra_supertypes: BTreeSet::new(),
                             override_name: None,
                             attach_to: None,
+                            mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                         }),
                     ),
                 ))],
@@ -3277,6 +3310,7 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
                 mana: Some(ManaPayment::default()),
                 restricted_mana: Vec::new(),
                 objects: Vec::new(),
+                chosen_creature_type: None,
             },
         },
     );
@@ -3325,7 +3359,9 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
         "unlocking an already-unlocked door must be rejected"
     );
 
-    // Unlock locked Right door (ActivatedAbilityId(2)) as a sorcery.
+    // Unlock locked Right door (ActivatedAbilityId(2)) as a sorcery special action (CR 116.2m).
+    // Unlocking does NOT use the stack: the door unlocks immediately and only the
+    // DoorUnlocked triggered ability is placed onto the stack.
     let unlock_right = submit(
         &after_left_trigger,
         P0,
@@ -3335,8 +3371,19 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
             payment: Some(ManaPayment::default()),
         },
     );
-    let after_unlock = pass_pair(unlock_right.state());
-    let after_right_trigger = pass_pair(after_unlock.state()).into_state();
+    assert_eq!(
+        unlock_right.state().execution().window().entries().len(),
+        1,
+        "CR 116.2m: unlocking a Room door must not put an ActivatedAbility on the stack"
+    );
+    assert!(
+        matches!(
+            unlock_right.state().execution().window().entries()[0].kind(),
+            spellwake_engine::stack_window::StackKind::TriggeredAbility { .. }
+        ),
+        "CR 116.2m: stack entry after Room unlock must be the triggered ability, not an ActivatedAbility"
+    );
+    let after_right_trigger = pass_pair(unlock_right.state()).into_state();
     assert_eq!(
         after_right_trigger.execution().life_total(P0),
         Some(&RulesInteger::from(28)),
@@ -3751,6 +3798,7 @@ fn phase15_per_extra_target_cost_strive_charges_for_second_target() {
             mana: Some(mana),
             restricted_mana: Vec::new(),
             objects: Vec::new(),
+            chosen_creature_type: None,
         },
     };
 
@@ -3810,7 +3858,7 @@ fn phase15_next_spell_cast_keyword_storm_copies_next_spell() {
                         TemporaryRuleKind::NextSpellModifier {
                             player: ResolvingPlayer::Controller,
                             filter: Some(ObjectFilter::any()),
-                            free: false,
+                            cost_override: None,
                             keyword: None,
                             cast_keyword: Some(NextSpellCastKeyword::Storm),
                             affinity_filter: None,

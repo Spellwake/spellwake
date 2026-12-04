@@ -789,6 +789,7 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::RetainUntilEndOfCombat => PlayerManaSpendEffect::RetainUntilEndOfCombat,
                         ManaSpendEffect::CommanderEntryCounters => PlayerManaSpendEffect::CommanderEntryCounters,
                         ManaSpendEffect::SharedCommanderTypeScry => PlayerManaSpendEffect::SharedCommanderTypeScry,
+                        ManaSpendEffect::CommanderCastCountScry => PlayerManaSpendEffect::CommanderCastCountScry,
                         ManaSpendEffect::CantBeCountered(_) => PlayerManaSpendEffect::CantBeCountered,
                         ManaSpendEffect::GrantKeyword { .. } => PlayerManaSpendEffect::GrantKeyword,
                         ManaSpendEffect::GrantRiot(_) => PlayerManaSpendEffect::GrantRiot,
@@ -798,7 +799,9 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::CastGainLife { .. } => PlayerManaSpendEffect::CastGainLife,
                         ManaSpendEffect::CastScry { .. } => PlayerManaSpendEffect::CastScry,
                         ManaSpendEffect::CastCopySpell(_) => PlayerManaSpendEffect::CastCopySpell,
-                        ManaSpendEffect::ExileOnResolveLinked(_) => PlayerManaSpendEffect::ExileOnResolveLinked,
+                        ManaSpendEffect::ExileOnResolveLinked { .. } => {
+                            PlayerManaSpendEffect::ExileOnResolveLinked
+                        }
                     };
                     Ok(PlayerManaLot { id, effect, color: mana(lot.mana_type), amount: quantity(&lot.remaining)? })
                 }).collect::<Result<_,NativeProjectionError>>()?,
@@ -1307,10 +1310,15 @@ impl Projection<'_, '_> {
                 self.display.ability(physical, &current, ability)?
             };
             if let NativeAbilityReference::Activated(number) = ability
-                && let Some(cost) = current.printed_text.loyalty_costs.get(&number)
+                && let Some(cost) = current
+                    .printed_text
+                    .activation_tables
+                    .loyalty_costs
+                    .get(&number)
             {
                 label = if current
                     .printed_text
+                    .activation_tables
                     .variable_loyalty_costs
                     .contains(&number)
                 {
@@ -1331,7 +1339,11 @@ impl Projection<'_, '_> {
                 NativeAbilityReference::Activated(number)
                     if current.zone == ObjectZone::Battlefield
                         && current.abilities.activated.contains(&number)
-                        && current.printed_text.activation_restrictions.get(&number)
+                        && current
+                            .printed_text
+                            .activation_tables
+                            .restrictions
+                            .get(&number)
                             == Some(
                                 &spellwake_engine::activated::ActivationRestriction::PowerUp,
                             ) =>
@@ -1653,7 +1665,7 @@ impl Projection<'_, '_> {
                     .chain(
                         current
                             .printed_text
-                            .activation_restrictions
+                            .activation_tables.restrictions
                             .iter()
                             .any(|(id, r)| {
                                 *r == spellwake_engine::activated::ActivationRestriction::PowerUp
@@ -2208,7 +2220,7 @@ fn project_protection_clause(
         characteristics::ProtectionClause,
         program::{ObjectColorFilter, SingleSubtype},
     };
-    const FLAG_PAIRS: [(u32, PlayerProtectionFlag); 25] = [
+    const FLAG_PAIRS: [(u64, PlayerProtectionFlag); 25] = [
         (
             ProtectionClause::FLAG_ODD_MV,
             PlayerProtectionFlag::OddManaValue,
@@ -2325,6 +2337,9 @@ fn project_protection_clause(
             any_of: project_color_mask(any_of),
             none_of: project_color_mask(none_of),
         },
+        ObjectColorFilter::ColorCount { .. } | ObjectColorFilter::ControllerChosenColor { .. } => {
+            return Err(NativeProjectionError::InvalidSnapshot);
+        }
     };
     let subtype = clause
         .subtype
@@ -2618,6 +2633,9 @@ fn project_mana_keyword(
                 ProtectionFromQuality::Clause(clause) => PlayerProtectionQuality::Clause {
                     clause: Box::new(project_protection_clause(clause, vocabulary)?),
                 },
+                ProtectionFromQuality::WithCounter(_) | ProtectionFromQuality::Dynamic(_) => {
+                    return Err(NativeProjectionError::InvalidSnapshot);
+                }
             },
         }),
         KeywordAbility::HexproofFrom(quality) => Ok(PlayerManaKeyword::HexproofFrom {
@@ -2636,6 +2654,8 @@ fn project_mana_keyword(
                 HexproofQuality::ActivatedOrTriggeredAbility => {
                     PlayerHexproofQuality::ActivatedOrTriggeredAbility
                 }
+                HexproofQuality::EachOfItsColors => PlayerHexproofQuality::EachOfItsColors,
+                HexproofQuality::ChosenColor => PlayerHexproofQuality::ChosenColor,
             },
         }),
         KeywordAbility::EscapeEqualToManaCost { exile } => {
@@ -2669,6 +2689,9 @@ fn project_mana_spend_rider(
         ManaSpendRiderKind::SharedCommanderTypeScry => {
             PlayerManaSpendRiderKind::SharedCommanderTypeScry
         }
+        ManaSpendRiderKind::CommanderCastCountScry => {
+            PlayerManaSpendRiderKind::CommanderCastCountScry
+        }
         ManaSpendRiderKind::CantBeCountered => PlayerManaSpendRiderKind::CantBeCountered,
         ManaSpendRiderKind::GrantKeyword {
             keyword,
@@ -2690,7 +2713,9 @@ fn project_mana_spend_rider(
         }
         ManaSpendRiderKind::CastScry { amount } => PlayerManaSpendRiderKind::CastScry { amount },
         ManaSpendRiderKind::CastCopySpell => PlayerManaSpendRiderKind::CastCopySpell,
-        ManaSpendRiderKind::ExileOnResolveLinked => PlayerManaSpendRiderKind::ExileOnResolveLinked,
+        ManaSpendRiderKind::ExileOnResolveLinked { .. } => {
+            PlayerManaSpendRiderKind::ExileOnResolveLinked
+        }
     };
     Ok(PlayerManaSpendRider {
         spell_clauses,

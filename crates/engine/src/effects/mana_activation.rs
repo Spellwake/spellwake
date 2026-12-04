@@ -29,6 +29,9 @@ impl EffectWindow {
         {
             self.ensure_resolution_or_idle()?;
         }
+        if let crate::mana::ManaAbilityRef::PayLifeRule(rule_id) = ability {
+            return self.activate_pay_life_mana_rule(revision, actor, source, rule_id);
+        }
         let card = self
             .window
             .cards()
@@ -54,9 +57,10 @@ impl EffectWindow {
                     active.resolved_players.contains(&actor)
                 } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
                     rule:
-                        crate::characteristics::StaticRestriction::PreventMatchingActivations(
+                        crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
-                        ),
+                            tap_cost_only: false,
+                        },
                     ..
                 }) = self.active_temporary_static(active, &evaluated)
                 {
@@ -81,9 +85,10 @@ impl EffectWindow {
                     return false;
                 };
                 Self::permanent_has_restriction(permanent, |rule| {
-                    if let crate::characteristics::StaticRestriction::PreventMatchingActivations(
+                    if let crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
-                    ) = rule
+                        tap_cost_only: false,
+                    } = rule
                     {
                         crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
@@ -98,7 +103,8 @@ impl EffectWindow {
                         false
                     }
                 })
-            }) {
+            })
+        {
             return Err(EffectError::ManaActivationConditionNotMet);
         }
         if current.abilities.mana.is_empty()
@@ -122,6 +128,10 @@ impl EffectWindow {
         let mut mana_cost: Option<ManaCost> = None;
         let mut sacrifice: Option<ManaSacrificeCost> = None;
         let mut tap_controlled_artifact = false;
+        let mut discard_hand = false;
+        let mut pay_life: Option<RulesInteger> = None;
+        let mut remove_self_counters: Vec<(crate::effects::CounterKind, u32)> = Vec::new();
+        let mut skip_source_tap = false;
         let mut restriction: Option<ManaOutputRestriction> = None;
         let mut side_effect: Option<ManaSideEffect> = None;
         let mut activation_conditions: Vec<crate::activated::ActivationRestriction> = Vec::new();
@@ -154,6 +164,25 @@ impl EffectWindow {
                     tap_controlled_artifact = true;
                     cursor = *output;
                 }
+                ManaOutputModifier::DiscardHand => {
+                    discard_hand = true;
+                    cursor = *output;
+                }
+                ManaOutputModifier::PayLife(amount) => {
+                    pay_life = Some(match pay_life {
+                        Some(prev) => prev.plus(&amount),
+                        None => amount,
+                    });
+                    cursor = *output;
+                }
+                ManaOutputModifier::RemoveSelfCounters { kind, count } => {
+                    remove_self_counters.push((kind, count));
+                    cursor = *output;
+                }
+                ManaOutputModifier::SkipSourceTap => {
+                    skip_source_tap = true;
+                    cursor = *output;
+                }
                 ManaOutputModifier::Restrict(rule) => {
                     restriction = Some(rule);
                     cursor = *output;
@@ -179,6 +208,7 @@ impl EffectWindow {
                 (30_000 + u64::from(color as u8), Some(effect))
             }
             crate::mana::ManaAbilityRef::Inherited(effect) => (40_000, Some(effect)),
+            crate::mana::ManaAbilityRef::PayLifeRule(id) => (50_000 + id.0, None),
         };
         let mana_synth_id =
             crate::activated::ActivatedAbilityId(u64::MAX.saturating_sub(mana_ordinal));
@@ -194,6 +224,11 @@ impl EffectWindow {
             match cond {
                 crate::activated::ActivationRestriction::All(items) => {
                     pending_restrictions.extend(items.iter());
+                }
+                crate::activated::ActivationRestriction::Instant => {
+                    self.window
+                        .validate_action_actor(actor)
+                        .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
                 }
                 crate::activated::ActivationRestriction::Sorcery => {
                     if self.window.active_player() != actor
@@ -223,6 +258,62 @@ impl EffectWindow {
                 }
             }
         }
+        let mana_taps_source = !skip_source_tap
+            && !matches!(
+                sacrifice,
+                Some(
+                    ManaSacrificeCost::Source { tap: false }
+                        | ManaSacrificeCost::ControlledCreature { tap: false }
+                        | ManaSacrificeCost::ControlledSubtype { tap: false, .. }
+                        | ManaSacrificeCost::ControlledCardType { tap: false, .. }
+                )
+            );
+        if mana_taps_source
+            && (self.temporary_rules.iter().any(|active| {
+                !active.consumed
+                    && matches!(
+                        self.active_temporary_static(active, &evaluated),
+                        Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                            rule: crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                                selector,
+                                tap_cost_only: true,
+                            },
+                            ..
+                        }) if crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &evaluated,
+                            active.source_object.unwrap_or(ObjectId::SENTINEL),
+                            active.controller,
+                            selector,
+                            source,
+                            &self.name_rules,
+                        )
+                    )
+            }) || evaluated.objects.values().any(|permanent| {
+                permanent.zone == ObjectZone::Battlefield
+                    && permanent.controller.is_some_and(|perm_ctrl| {
+                        Self::permanent_has_restriction(permanent, |rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                                    selector,
+                                    tap_cost_only: true,
+                                } if crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            )
+                        })
+                    })
+            }))
+        {
+            return Err(EffectError::ManaActivationConditionNotMet);
+        }
         if let Some(sac_cost) = sacrifice {
             let inner = cursor;
             let parent = match authorized_parent {
@@ -233,11 +324,23 @@ impl EffectWindow {
             if recipient.is_some() {
                 return Err(EffectError::InvalidCastResource);
             }
-            if payment.is_some() || bundle.is_some() || !restricted.is_empty() {
+            if bundle.is_some() {
                 return Err(EffectError::InvalidManaPayment(
                     ManaPaymentError::WrongTotal,
                 ));
             }
+            let sac_spend = if let Some(ref cost) = mana_cost {
+                self.prepare_restricted_mana_payment(cost, payment, actor, restricted, |rule| {
+                    self.restriction_allows_ability(rule, current, cost, false, None)
+                })?
+            } else {
+                if payment.is_some() || !restricted.is_empty() {
+                    return Err(EffectError::InvalidManaPayment(
+                        ManaPaymentError::WrongTotal,
+                    ));
+                }
+                Vec::new()
+            };
             return match sac_cost {
                 ManaSacrificeCost::Source { tap } => {
                     if cost_objects.is_some_and(|objects| !objects.is_empty()) {
@@ -256,11 +359,17 @@ impl EffectWindow {
                         ability,
                         parent,
                         tap,
+                        discard_hand,
                         current.has_type(CardType::Land),
                         inner,
+                        &sac_spend,
+                        payment,
+                        restricted,
                     )
                 }
-                ManaSacrificeCost::ControlledCreature | ManaSacrificeCost::ControlledSubtype(_) => {
+                ManaSacrificeCost::ControlledCreature { tap }
+                | ManaSacrificeCost::ControlledSubtype { tap, .. }
+                | ManaSacrificeCost::ControlledCardType { tap, .. } => {
                     let Some([object]) = cost_objects else {
                         return Err(EffectError::InvalidCastResource);
                     };
@@ -268,8 +377,11 @@ impl EffectWindow {
                         .get(*object)
                         .ok_or(EffectError::InvalidCastResource)?;
                     let matches = match sac_cost {
-                        ManaSacrificeCost::ControlledSubtype(subtype) => {
+                        ManaSacrificeCost::ControlledSubtype { subtype, .. } => {
                             candidate.current_creature_subtypes.contains(&subtype)
+                        }
+                        ManaSacrificeCost::ControlledCardType { card_type, .. } => {
+                            candidate.has_type(card_type)
                         }
                         _ => candidate.is_creature(),
                     };
@@ -279,12 +391,17 @@ impl EffectWindow {
                     {
                         return Err(EffectError::InvalidCastResource);
                     }
+                    if tap {
+                        Self::validate_creature_tap_history(card, current)?;
+                    }
                     let sacrificed = self
                         .window
                         .cards()
                         .get(*object)
                         .ok_or(EffectError::InvalidCastResource)?
                         .clone();
+                    let resolved_inner =
+                        self.resolve_sacrificed_producible_output(inner, *object)?;
                     self.begin_sacrifice_mana(
                         revision,
                         actor,
@@ -292,9 +409,13 @@ impl EffectWindow {
                         sacrificed,
                         ability,
                         parent,
-                        false,
+                        tap,
+                        discard_hand,
                         current.has_type(CardType::Land),
-                        inner,
+                        resolved_inner,
+                        &sac_spend,
+                        payment,
+                        restricted,
                     )
                 }
             };
@@ -304,12 +425,22 @@ impl EffectWindow {
             ManaOutput::SpecialColor(SpecialColorYield::EntryChosenColor { fixed }) => {
                 // A permanent can acquire this ability after it entered. In that case
                 // no color was chosen for it, but its printed fixed color still works.
-                match self.entry_color_choices.get(&source).copied() {
-                    Some(chosen) => ManaOutput::ChooseColor {
+                match (fixed, self.entry_color_choices.get(&source).copied()) {
+                    (Some(f), Some(chosen)) if f != chosen => ManaOutput::ChooseColor {
                         amount: 1.into(),
-                        colors: BTreeSet::from([fixed, chosen]),
+                        colors: BTreeSet::from([f, chosen]),
                     },
-                    None => ManaOutput::Fixed(BTreeMap::from([(fixed, 1.into())])),
+                    (Some(f), _) => ManaOutput::Fixed(BTreeMap::from([(f, 1.into())])),
+                    (None, Some(chosen)) => ManaOutput::Fixed(BTreeMap::from([(chosen, 1.into())])),
+                    (None, None) => ManaOutput::Fixed(BTreeMap::new()),
+                }
+            }
+            ManaOutput::SpecialColor(SpecialColorYield::EntryChosenColorOnly { amount }) => {
+                match self.entry_color_choices.get(&source).copied() {
+                    Some(chosen) => {
+                        ManaOutput::Fixed(BTreeMap::from([(chosen, i64::from(amount).into())]))
+                    }
+                    None => ManaOutput::Fixed(BTreeMap::new()),
                 }
             }
             other => other,
@@ -336,7 +467,99 @@ impl EffectWindow {
             Some(parent) => parent,
             None => self.mana_activation_parent(actor)?,
         };
-        Self::validate_current_source(actor, card)?;
+        let mut external_tap_mana = false;
+        let mut external_tap_mana_restriction: Option<crate::mana::ManaRestriction> = None;
+        if card.zone() == ObjectZone::Battlefield
+            && card.controller() != Some(actor)
+            && !skip_source_tap
+        {
+            if let Some(res) = self.tap_filter_for_mana_permission(actor, source, &evaluated) {
+                external_tap_mana = true;
+                external_tap_mana_restriction = res;
+            } else {
+                Self::validate_current_source(actor, card)?;
+            }
+        } else {
+            Self::validate_current_source(actor, card)?;
+        }
+        if let ManaOutput::CounterBased(CounterManaYield::RemoveCounter { kind, mana_type }) =
+            selected
+        {
+            if payment.is_some()
+                || bundle.is_some()
+                || !restricted.is_empty()
+                || cost_objects.is_some_and(|objects| !objects.is_empty())
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let count = self.characteristics.permanent_counter_count(source, kind);
+            if !count.is_positive() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let remaining = count.minus(&1.into());
+            let mut next = self.clone();
+            next.revision = revision;
+            let map = next
+                .characteristics
+                .named_permanent_counters_mut(kind)
+                .ok_or(EffectError::InconsistentProgram)?;
+            if remaining.is_positive() {
+                map.insert(source, remaining.clone());
+            } else {
+                map.remove(&source);
+            }
+            if !remaining.is_positive() && kind.keyword_counter_ability().is_some() {
+                next.characteristics
+                    .clear_keyword_counter_grant(source, kind);
+            }
+            let mut append = RulesJournal::default();
+            let before = self.rules_snapshot(None)?;
+            next.emit_from(
+                crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                &before,
+                None,
+                &mut append,
+                |_, _, _| {
+                    Ok(vec![
+                        crate::occurrence::RulesOccurrence::PermanentCounterChanged {
+                            object: source,
+                            kind,
+                            before: count,
+                            after: remaining,
+                        },
+                    ])
+                },
+            )?;
+            let before = next.rules_snapshot(None)?;
+            next.emit_from(
+                crate::occurrence::EventCause::ManaAbilityActivated { source, ability },
+                &before,
+                None,
+                &mut append,
+                |_, _, _| {
+                    Ok(vec![crate::occurrence::RulesOccurrence::ManaAbility {
+                        source: card.clone(),
+                        ability,
+                        controller: actor,
+                    }])
+                },
+            )?;
+            let production = next.credit_mana_at_cut(
+                source,
+                ability,
+                (actor, actor),
+                BTreeMap::from([(mana_type, 1.into())]),
+                None,
+                false,
+                None,
+                &mut append,
+            )?;
+            return Ok(ManaActivationProgress::new(
+                next,
+                ManaActivationResult::Complete { production },
+                append,
+            ));
+        }
         if selected == ManaOutput::CounterBased(CounterManaYield::RemoveChargeForColor) {
             if payment.is_some()
                 || bundle.is_some()
@@ -437,9 +660,13 @@ impl EffectWindow {
             if cost_objects.is_some_and(|objects| !objects.is_empty()) {
                 return Err(EffectError::InvalidCastResource);
             }
-            Self::validate_creature_tap_history(card, current)?;
+            if !skip_source_tap {
+                Self::validate_creature_tap_history(card, current)?;
+            }
             card
         };
+        let mut consumed_first_each_turn: Vec<(ObjectId, crate::characteristics::StaticAbilityId)> =
+            Vec::new();
         let mana_cost = mana_cost.map(|quoted| {
             use crate::characteristics::{
                 ActivatedCostScope, StaticContinuousAbility, StaticModifierRule,
@@ -475,6 +702,7 @@ impl EffectWindow {
                  rule_ctrl: SeatId,
                  rule_source: Option<ObjectId>| {
                     let StaticContinuousAbility::Modifier {
+                        id,
                         rule:
                             StaticModifierRule::ActivatedAbilityCost {
                                 scope,
@@ -484,8 +712,10 @@ impl EffectWindow {
                                 scale,
                                 minimum_total_mana,
                                 except_mana: false,
+                                first_each_turn,
+                                zero_cost: _,
+                                loyalty_delta: _,
                             },
-                        ..
                     } = ability
                     else {
                         return;
@@ -494,6 +724,12 @@ impl EffectWindow {
                         || !scope_matches(scope, rule_ctrl, rule_source)
                     {
                         return;
+                    }
+                    if *first_each_turn && let Some(src) = rule_source {
+                        if self.source_cast_uses.contains(&(src, *id)) {
+                            return;
+                        }
+                        consumed_first_each_turn.push((src, *id));
                     }
                     let factor = if let Some(expr) = scale {
                         let ctx = crate::characteristics::WorldEvalCtx {
@@ -512,6 +748,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
                     } else {
@@ -730,38 +967,77 @@ impl EffectWindow {
                 Vec::new()
             }
         };
-        let window = match &parent {
-            ManaParent::Priority => {
-                self.window
-                    .record_tap_action(self.window.revision(), actor, paid_object.id())?
+        let window = if skip_source_tap {
+            match &parent {
+                ManaParent::Priority => self
+                    .window
+                    .record_mana_action(self.window.revision(), actor)?,
+                ManaParent::CombatPayment(_) => {
+                    self.window
+                        .record_declaration_taps(self.window.revision(), actor, &[])?
+                        .0
+                }
+                ManaParent::Casting(entry) | ManaParent::Recovery(_, entry) => self
+                    .window
+                    .record_resolution_mana_action(self.window.revision(), *entry)?,
+                ManaParent::Payment(work) => self
+                    .window
+                    .record_resolution_mana_action(self.window.revision(), work.cursor.entry)?,
             }
-            ManaParent::CombatPayment(_) => {
-                self.window
-                    .record_declaration_taps(self.window.revision(), actor, &[paid_object.id()])?
-                    .0
+        } else {
+            match &parent {
+                ManaParent::Priority => {
+                    if external_tap_mana {
+                        let source_ctrl = paid_object.controller().unwrap_or(actor);
+                        self.window.record_external_tap_action(
+                            self.window.revision(),
+                            actor,
+                            source_ctrl,
+                            paid_object.id(),
+                        )?
+                    } else {
+                        self.window.record_tap_action(
+                            self.window.revision(),
+                            actor,
+                            paid_object.id(),
+                        )?
+                    }
+                }
+                ManaParent::CombatPayment(_) => {
+                    self.window
+                        .record_declaration_taps(
+                            self.window.revision(),
+                            actor,
+                            &[paid_object.id()],
+                        )?
+                        .0
+                }
+                ManaParent::Casting(entry) => self.window.record_resolution_tap(
+                    self.window.revision(),
+                    *entry,
+                    actor,
+                    paid_object.id(),
+                )?,
+                ManaParent::Recovery(_, entry) => self.window.record_resolution_tap(
+                    self.window.revision(),
+                    *entry,
+                    actor,
+                    paid_object.id(),
+                )?,
+                ManaParent::Payment(work) => self.window.record_resolution_tap(
+                    self.window.revision(),
+                    work.cursor.entry,
+                    actor,
+                    paid_object.id(),
+                )?,
             }
-            ManaParent::Casting(entry) => self.window.record_resolution_tap(
-                self.window.revision(),
-                *entry,
-                actor,
-                paid_object.id(),
-            )?,
-            ManaParent::Recovery(_, entry) => self.window.record_resolution_tap(
-                self.window.revision(),
-                *entry,
-                actor,
-                paid_object.id(),
-            )?,
-            ManaParent::Payment(work) => self.window.record_resolution_tap(
-                self.window.revision(),
-                work.cursor.entry,
-                actor,
-                paid_object.id(),
-            )?,
         };
         let mut next = self.clone();
         next.revision = revision;
         next.window = window;
+        for key in consumed_first_each_turn {
+            next.source_cast_uses.insert(key);
+        }
         if activation_conditions
             .iter()
             .any(crate::activated::ActivationRestriction::has_turn_activation_cap)
@@ -813,6 +1089,31 @@ impl EffectWindow {
         )?;
         next.debit_mana(actor, &spend);
         let mut append = RulesJournal::default();
+        for rule in current.active_battlefield_rules() {
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
+                    crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                        cost,
+                        is_activation: true,
+                        mana_abilities_only: true,
+                        self_only: true,
+                        ..
+                    },
+                ..
+            } = rule
+                && let crate::activated::ExtraActivationCost::PayLife(
+                    crate::activated::ExtraLifeCost::Fixed(life),
+                ) = cost.as_ref()
+            {
+                next.pay_life_at_cut(
+                    actor,
+                    RulesInteger::from(i64::from(*life)),
+                    crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                    None,
+                    &mut append,
+                )?;
+            }
+        }
         let before = self.rules_snapshot(None)?;
         let after = next
             .window
@@ -874,64 +1175,179 @@ impl EffectWindow {
                 }])
             },
         )?;
-        let resolved_restriction = restriction.map(|rule| match rule {
-            ManaOutputRestriction::Fixed(r) => r,
-            ManaOutputRestriction::ChosenCreatureType(scope) => {
-                let kind = next.entry_creature_type_choices.get(&source).copied();
-                match scope {
-                    ChosenTypeManaScope::CreatureSpellOrAbility => {
-                        crate::mana::ManaRestriction::CreatureSpellOrAbilityOfType(kind)
-                    }
-                    ChosenTypeManaScope::CreatureSpellUncounterable => {
-                        crate::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(kind)
-                    }
-                    ChosenTypeManaScope::CreatureSpell => {
-                        crate::mana::ManaRestriction::CreatureSpellOfType(kind)
+        let resolved_restriction = restriction
+            .map(|rule| match rule {
+                ManaOutputRestriction::Fixed(r) => r,
+                ManaOutputRestriction::ChosenCreatureType(scope) => {
+                    let kind = next.entry_creature_type_choices.get(&source).copied();
+                    match scope {
+                        ChosenTypeManaScope::CreatureSpellOrAbility => {
+                            crate::mana::ManaRestriction::CreatureSpellOrAbilityOfType(kind)
+                        }
+                        ChosenTypeManaScope::CreatureSpellUncounterable => {
+                            crate::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(kind)
+                        }
+                        ChosenTypeManaScope::CreatureSpell => {
+                            crate::mana::ManaRestriction::CreatureSpellOfType(kind)
+                        }
                     }
                 }
-            }
-            ManaOutputRestriction::ChosenCreatureTypeOr(mut pred) => {
-                if let Some(kind) = next.entry_creature_type_choices.get(&source).copied() {
-                    pred.spell_clauses.push(crate::mana::SpellManaClause {
-                        card_type: Some(CardType::Creature),
-                        creature_type: Some(kind),
-                        ..Default::default()
-                    });
-                    pred.canonicalize();
+                ManaOutputRestriction::ChosenCreatureTypeOr(mut pred) => {
+                    if let Some(kind) = next.entry_creature_type_choices.get(&source).copied() {
+                        pred.spell_clauses.push(crate::mana::SpellManaClause {
+                            card_type: Some(CardType::Creature),
+                            creature_type: Some(kind),
+                            ..Default::default()
+                        });
+                        pred.canonicalize();
+                    }
+                    crate::mana::ManaRestriction::Predicate(pred)
                 }
-                crate::mana::ManaRestriction::Predicate(pred)
-            }
-            ManaOutputRestriction::MonocoloredOfChosenColor => {
-                let mut pred = crate::mana::ManaSpendPredicate::default();
-                if let Some(color) = next
-                    .entry_color_choices
-                    .get(&source)
-                    .copied()
-                    .and_then(|mt| match mt {
-                        ManaType::White => Some(crate::characteristics::Color::White),
-                        ManaType::Blue => Some(crate::characteristics::Color::Blue),
-                        ManaType::Black => Some(crate::characteristics::Color::Black),
-                        ManaType::Red => Some(crate::characteristics::Color::Red),
-                        ManaType::Green => Some(crate::characteristics::Color::Green),
-                        ManaType::Colourless => None,
-                    })
-                {
-                    pred.spell_clauses.push(crate::mana::SpellManaClause {
-                        color_rule: Some(crate::mana::SpellColorRule::MonocoloredOf(color)),
-                        ..Default::default()
-                    });
-                    pred.canonicalize();
+                ManaOutputRestriction::MonocoloredOfChosenColor => {
+                    let mut pred = crate::mana::ManaSpendPredicate::default();
+                    if let Some(color) =
+                        next.entry_color_choices
+                            .get(&source)
+                            .copied()
+                            .and_then(|mt| match mt {
+                                ManaType::White => Some(crate::characteristics::Color::White),
+                                ManaType::Blue => Some(crate::characteristics::Color::Blue),
+                                ManaType::Black => Some(crate::characteristics::Color::Black),
+                                ManaType::Red => Some(crate::characteristics::Color::Red),
+                                ManaType::Green => Some(crate::characteristics::Color::Green),
+                                ManaType::Colourless => None,
+                            })
+                    {
+                        pred.spell_clauses.push(crate::mana::SpellManaClause {
+                            color_rule: Some(crate::mana::SpellColorRule::MonocoloredOf(color)),
+                            ..Default::default()
+                        });
+                        pred.canonicalize();
+                    }
+                    crate::mana::ManaRestriction::Predicate(pred)
                 }
-                crate::mana::ManaRestriction::Predicate(pred)
+            })
+            .or(external_tap_mana_restriction);
+        for (kind, count) in remove_self_counters {
+            let needed = RulesInteger::from(i64::from(count));
+            let removed = next
+                .pay_counter_delta_at_cut(
+                    source,
+                    kind,
+                    crate::activated::CounterCostDelta::RemoveX,
+                    Some(&needed),
+                    crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                    None,
+                    &mut append,
+                )
+                .map_err(|_| EffectError::InvalidCastResource)?;
+            if removed < needed {
+                return Err(EffectError::InvalidCastResource);
             }
-        });
-        let (life_gain, controller_damage) = match side_effect {
-            Some(ManaSideEffect::GainLife(life)) => (Some(life), None),
-            Some(ManaSideEffect::DamageController(damage)) => (None, Some(damage)),
-            None => (None, None),
-        };
+        }
+        if let Some(cost_life) = pay_life {
+            if !next
+                .life
+                .get(actor)
+                .is_some_and(|current_life| *current_life >= cost_life)
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            next.life
+                .apply_adjustments(&BTreeMap::from([(
+                    actor,
+                    crate::life::LifeAdjustment::Lose(cost_life.clone()),
+                )]))
+                .map_err(|_| EffectError::InvalidCastResource)?;
+            let lost = next
+                .characteristics
+                .life_lost_this_turn
+                .entry(actor)
+                .or_insert_with(|| 0.into());
+            *lost = lost.plus(&cost_life);
+        }
+        let mut life_gain = None;
+        let mut controller_damage = None;
+        match side_effect {
+            Some(ManaSideEffect::GainLife(life)) => life_gain = Some(life),
+            Some(ManaSideEffect::DamageController(damage)) => controller_damage = Some(damage),
+            Some(ManaSideEffect::SkipNextUntap) => {
+                next.skip_next_controller_untap.insert(source);
+            }
+            Some(ManaSideEffect::AddCounter { kind, count }) => {
+                if let Some(nz) = std::num::NonZeroU8::new(count) {
+                    next.pay_counter_delta_at_cut(
+                        source,
+                        kind,
+                        crate::activated::CounterCostDelta::Add(nz),
+                        None,
+                        crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                        None,
+                        &mut append,
+                    )?;
+                }
+            }
+            Some(ManaSideEffect::LoseLife {
+                each_player,
+                amount,
+            }) => {
+                let targets: Vec<SeatId> = if each_player {
+                    next.window.participants().to_vec()
+                } else {
+                    vec![actor]
+                };
+                let adjustments: BTreeMap<SeatId, crate::life::LifeAdjustment> = targets
+                    .iter()
+                    .map(|&seat| (seat, crate::life::LifeAdjustment::Lose(amount.clone())))
+                    .collect();
+                next.life
+                    .apply_adjustments(&adjustments)
+                    .map_err(|_| EffectError::InvalidCastResource)?;
+                for seat in targets {
+                    let lost = next
+                        .characteristics
+                        .life_lost_this_turn
+                        .entry(seat)
+                        .or_insert_with(|| 0.into());
+                    *lost = lost.plus(&amount);
+                }
+            }
+            None => {}
+        }
         match selected {
             ManaOutput::Fixed(produced) => {
+                let total = produced
+                    .values()
+                    .fold(RulesInteger::from(0), |acc, n| acc.plus(n));
+                if !produced.is_empty()
+                    && let Ok(eval_now) = next.evaluated_characteristics()
+                    && let Some(override_amount) =
+                        next.active_any_color_mana_override(&eval_now, source, actor, true, &total)
+                {
+                    let amount = if override_amount { 1.into() } else { total };
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount,
+                        colors: ManaOutput::all_colors(),
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    return Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ));
+                }
                 let production = next.credit_mana_at_cut(
                     source,
                     ability,
@@ -944,6 +1360,38 @@ impl EffectWindow {
                 )?;
                 if let Some(life) = life_gain {
                     next.gain_life_from_mana(source, ability, actor, &life, &mut append)?;
+                }
+                if let Some(damage) = controller_damage {
+                    let mut damage_journal = DamageJournal::default();
+                    next.install_mana_damage_batch(
+                        source,
+                        ability,
+                        actor,
+                        damage,
+                        parent,
+                        &mut damage_journal,
+                    )?;
+                    let (after_damage, rule_result, rule_append) = next
+                        .progress_rules(
+                            damage_journal,
+                            vec![],
+                            vec![],
+                            DrawJournal::default(),
+                            append,
+                        )?
+                        .into_parts();
+                    return Ok(match rule_result {
+                        RuleResult::Complete { .. } => ManaActivationProgress::new(
+                            after_damage,
+                            ManaActivationResult::Complete { production },
+                            rule_append,
+                        ),
+                        RuleResult::Pending { frame, .. } => ManaActivationProgress::new(
+                            after_damage,
+                            ManaActivationResult::PendingRule { frame },
+                            rule_append,
+                        ),
+                    });
                 }
                 Ok(ManaActivationProgress::new(
                     next,
@@ -1018,7 +1466,54 @@ impl EffectWindow {
                         append,
                     ))
                 }
-                CounterManaYield::RemoveChargeForColor => Err(EffectError::InconsistentProgram),
+                CounterManaYield::SourceCountersChosenColor(counter_kind) => {
+                    let count = next
+                        .characteristics
+                        .permanent_counter_count(source, counter_kind);
+                    if count.is_positive() {
+                        let frame = ManaColorChoice {
+                            revision,
+                            source,
+                            ability,
+                            chooser: actor,
+                            amount: count,
+                            colors: ManaOutput::all_colors(),
+                        };
+                        next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                            frame: frame.clone(),
+                            parent,
+                            controller_damage,
+                            triggered: false,
+                            activation_controller: None,
+                            restriction: resolved_restriction,
+                            sacrificed_source: None,
+                        })));
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Pending { frame },
+                            append,
+                        ))
+                    } else {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ))
+                    }
+                }
+                CounterManaYield::RemoveChargeForColor | CounterManaYield::RemoveCounter { .. } => {
+                    Err(EffectError::InconsistentProgram)
+                }
             },
             ManaOutput::TwoColors { .. } => {
                 let production = next.credit_mana_at_cut(
@@ -1133,6 +1628,141 @@ impl EffectWindow {
                         controller_damage: None,
                         triggered: false,
                         activation_controller: Some(actor),
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                SpecialColorYield::ProducibleByFilter {
+                    filter,
+                    include_colorless,
+                } => {
+                    let colors = next.producible_mana_for_filter(
+                        actor,
+                        Some(source),
+                        &filter,
+                        include_colorless,
+                    )?;
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                SpecialColorYield::ColorsAmongZone { zone, filter } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let colors: BTreeSet<ManaType> = evaluated
+                        .objects
+                        .values()
+                        .filter(|obj| {
+                            let zone_ok = match zone {
+                                crate::program::SourceZoneFilter::Graveyard => {
+                                    obj.zone == ObjectZone::Graveyard(actor)
+                                }
+                                crate::program::SourceZoneFilter::OpponentGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(s) if s != actor)
+                                }
+                                crate::program::SourceZoneFilter::AnyGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(_))
+                                }
+                                crate::program::SourceZoneFilter::Exile => {
+                                    obj.zone == ObjectZone::Exile
+                                }
+                                crate::program::SourceZoneFilter::Hand => {
+                                    obj.zone == ObjectZone::Hand(actor)
+                                }
+                                _ => false,
+                            };
+                            zone_ok
+                                && next.matches_object_filter(
+                                    *filter,
+                                    obj,
+                                    actor,
+                                    Some(source),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                        })
+                        .flat_map(|obj| {
+                            obj.defined.colors.iter().map(|c| match c {
+                                crate::characteristics::Color::White => ManaType::White,
+                                crate::characteristics::Color::Blue => ManaType::Blue,
+                                crate::characteristics::Color::Black => ManaType::Black,
+                                crate::characteristics::Color::Red => ManaType::Red,
+                                crate::characteristics::Color::Green => ManaType::Green,
+                            })
+                        })
+                        .collect();
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
                         restriction: resolved_restriction,
                         sacrificed_source: None,
                     })));
@@ -1338,7 +1968,11 @@ impl EffectWindow {
                         append,
                     ))
                 }
-                SpecialColorYield::EntryChosenColor { .. } => Err(EffectError::InconsistentProgram),
+                SpecialColorYield::EntryChosenColor { .. }
+                | SpecialColorYield::EntryChosenColorOnly { .. }
+                | SpecialColorYield::SacrificedPermanentProducible => {
+                    Err(EffectError::InconsistentProgram)
+                }
             },
             ManaOutput::Dynamic(kind) => match kind {
                 DynamicManaYield::GreatestCreaturePower => {
@@ -1448,10 +2082,473 @@ impl EffectWindow {
                         append,
                     ))
                 }
+                DynamicManaYield::ChosenColorScaledExpr(amount) => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    let qty = crate::characteristics::eval_world_value_expr(&ctx, &amount);
+                    if !qty.is_positive() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: qty,
+                        colors: ManaOutput::all_colors(),
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                DynamicManaYield::ScaledExpr { mana_type, amount } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    let qty = crate::characteristics::eval_world_value_expr(&ctx, &amount);
+                    let mut produced = BTreeMap::new();
+                    if qty.is_positive() {
+                        produced.insert(mana_type, qty);
+                    }
+                    let production = next.credit_mana_at_cut(
+                        source,
+                        ability,
+                        (actor, actor),
+                        produced,
+                        resolved_restriction,
+                        false,
+                        None,
+                        &mut append,
+                    )?;
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
+                DynamicManaYield::ConditionalBundle {
+                    condition,
+                    normal,
+                    fulfilled,
+                } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    let qualifies =
+                        crate::characteristics::eval_world_condition_expr(&ctx, &condition);
+                    let produced = if qualifies { fulfilled } else { normal };
+                    let production = next.credit_mana_at_cut(
+                        source,
+                        ability,
+                        (actor, actor),
+                        produced,
+                        resolved_restriction,
+                        false,
+                        None,
+                        &mut append,
+                    )?;
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
+                DynamicManaYield::ConditionalAnyColor {
+                    condition,
+                    normal,
+                    amount,
+                } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    if crate::characteristics::eval_world_condition_expr(&ctx, &condition) {
+                        let frame = ManaColorChoice {
+                            revision,
+                            source,
+                            ability,
+                            chooser: actor,
+                            amount,
+                            colors: ManaOutput::all_colors(),
+                        };
+                        next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                            frame: frame.clone(),
+                            parent,
+                            controller_damage,
+                            triggered: false,
+                            activation_controller: None,
+                            restriction: resolved_restriction,
+                            sacrificed_source: None,
+                        })));
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Pending { frame },
+                            append,
+                        ))
+                    } else {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            normal,
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ))
+                    }
+                }
+                DynamicManaYield::DoubleUnspentMana => {
+                    let mut produced = BTreeMap::new();
+                    for (&(player, kind), amount) in &next.mana {
+                        if player == actor && amount.is_positive() {
+                            produced.insert(kind, amount.clone());
+                        }
+                    }
+                    let production = next.credit_mana_at_cut(
+                        source,
+                        ability,
+                        (actor, actor),
+                        produced,
+                        resolved_restriction,
+                        false,
+                        None,
+                        &mut append,
+                    )?;
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
             },
             ManaOutput::Triggered(_) | ManaOutput::Modified { .. } => {
                 Err(EffectError::InconsistentProgram)
             }
+        }
+    }
+}
+
+impl EffectWindow {
+    /// Check whether `actor` has an active `CastPermissionRule::TapFilterForMana` rule
+    /// permitting them to tap `source` (controlled by another player) for mana (e.g. Piracy).
+    /// Returns `Some(optional_restriction)` if permitted, `None` otherwise.
+    fn tap_filter_for_mana_permission(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<Option<crate::mana::ManaRestriction>> {
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(crate::characteristics::StaticContinuousAbility::CastPermission {
+                permission:
+                    crate::characteristics::CastPermissionRule::TapFilterForMana {
+                        filter,
+                        restriction,
+                    },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+            {
+                let applies = if active.resolved_players.is_empty() {
+                    active.controller == actor
+                } else {
+                    active.resolved_players.contains(&actor)
+                };
+                if applies
+                    && self.object_passes_filter(
+                        source,
+                        **filter,
+                        actor,
+                        active.source_object,
+                        evaluated,
+                    )
+                {
+                    return Some(restriction.as_deref().cloned());
+                }
+            }
+        }
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(actor) {
+                continue;
+            }
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::TapFilterForMana {
+                            filter,
+                            restriction,
+                        },
+                    ..
+                } = rule
+                    && self.object_passes_filter(
+                        source,
+                        **filter,
+                        actor,
+                        Some(perm.object),
+                        evaluated,
+                    )
+                {
+                    return Some(restriction.as_deref().cloned());
+                }
+            }
+        }
+        None
+    }
+
+    /// Active CR 605 pay-life mana rules currently usable by `player` (`(source_object, static_id, life, add)`).
+    pub fn active_pay_life_mana_rules(
+        &self,
+        player: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::characteristics::StaticAbilityId,
+        u16,
+        ManaCost,
+    )> {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::PayLifeAsManaAbility {
+                id,
+                life,
+                add,
+            }) = self.active_temporary_static(active, &evaluated)
+            {
+                let applies = if active.resolved_players.is_empty() {
+                    active.controller == player
+                } else {
+                    active.resolved_players.contains(&player)
+                };
+                if applies {
+                    out.push((
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        *id,
+                        *life,
+                        add.clone(),
+                    ));
+                }
+            }
+        }
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(player) {
+                continue;
+            }
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::PayLifeAsManaAbility {
+                    id,
+                    life,
+                    add,
+                } = rule
+                {
+                    out.push((perm.object, *id, *life, add.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    fn activate_pay_life_mana_rule(
+        &self,
+        revision: u64,
+        actor: SeatId,
+        source: ObjectId,
+        rule_id: crate::characteristics::StaticAbilityId,
+    ) -> Result<ManaActivationProgress, EffectError> {
+        // Check player-wide mana-ability activation prohibition.
+        if self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && active.resolved_players.contains(&actor)
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::CantActivateAbilities {
+                        nonmana_only: false,
+                        ..
+                    }
+                )
+        }) {
+            return Err(EffectError::ManaActivationConditionNotMet);
+        }
+        let Some((matched_src, _, life, add)) = self
+            .active_pay_life_mana_rules(actor)
+            .into_iter()
+            .find(|(src, id, _, _)| {
+                *id == rule_id && (*src == source || source == ObjectId::SENTINEL)
+            })
+        else {
+            return Err(EffectError::UnknownManaAbility);
+        };
+        let cost_life = RulesInteger::from(i64::from(life));
+        if !self
+            .life
+            .get(actor)
+            .is_some_and(|current_life| *current_life >= cost_life)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut append = RulesJournal::default();
+        let ability = crate::mana::ManaAbilityRef::PayLifeRule(rule_id);
+        next.pay_life_at_cut(
+            actor,
+            cost_life,
+            crate::occurrence::EventCause::ManaAbilityCost {
+                source: matched_src,
+                ability,
+            },
+            None,
+            &mut append,
+        )?;
+        let mut produced = add.required.clone();
+        if add.generic.is_positive() {
+            let entry = produced
+                .entry(ManaType::Colourless)
+                .or_insert_with(|| 0.into());
+            *entry = entry.plus(&add.generic);
+        }
+        let production = next.credit_mana_at_cut(
+            matched_src,
+            ability,
+            (actor, actor),
+            produced,
+            None,
+            false,
+            None,
+            &mut append,
+        )?;
+        Ok(ManaActivationProgress::new(
+            next,
+            ManaActivationResult::Complete { production },
+            append,
+        ))
+    }
+
+    fn resolve_sacrificed_producible_output(
+        &self,
+        output: ManaOutput,
+        sacrificed: ObjectId,
+    ) -> Result<ManaOutput, EffectError> {
+        match output {
+            ManaOutput::SpecialColor(
+                crate::mana::SpecialColorYield::SacrificedPermanentProducible,
+            ) => {
+                let types = self.producible_mana_for_object(sacrificed, true)?;
+                Ok(match types.len() {
+                    0 => ManaOutput::Fixed(BTreeMap::new()),
+                    1 => {
+                        let only = *types.iter().next().expect("checked non-empty");
+                        ManaOutput::Fixed(BTreeMap::from([(only, 1.into())]))
+                    }
+                    _ => ManaOutput::ChooseColor {
+                        amount: 1.into(),
+                        colors: types,
+                    },
+                })
+            }
+            ManaOutput::Modified { modifier, output } => Ok(ManaOutput::Modified {
+                modifier,
+                output: Box::new(self.resolve_sacrificed_producible_output(*output, sacrificed)?),
+            }),
+            other => Ok(other),
         }
     }
 }

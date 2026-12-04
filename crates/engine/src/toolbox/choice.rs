@@ -48,6 +48,8 @@ pub enum ChoiceCategory {
 pub enum SubtypeChoiceKind {
     Creature,
     BasicLand,
+    NonbasicLand,
+    Land,
     Planeswalker,
 }
 
@@ -61,6 +63,7 @@ pub enum PromptDomain {
         max: Box<ValueExpr>,
         constraint: Option<SelectionConstraint>,
         max_total_power: Option<Box<ValueExpr>>,
+        min_total_power: Option<Box<ValueExpr>>,
         hidden: bool,
         /// When true, append chosen/unchosen objects into `bind_to`/`bind_unchosen` across loop
         /// iterations instead of overwriting previous iterations.
@@ -112,9 +115,19 @@ pub enum PromptDomain {
     ManaPayment {
         fixed: crate::mana::ManaCost,
         extra_generic: Box<ValueExpr>,
+        snow_required: Option<Box<ValueExpr>>,
         paid_destination: usize,
         declined_destination: usize,
         from_object: Option<ObjectQuery>,
+        /// Optional scaled colored/generic mana cost (`unit * max(0, count)`), e.g. Cyclone.
+        scaled_mana: Option<(crate::mana::ManaCost, Box<ValueExpr>)>,
+    },
+    /// Attempt to pay `amount` snow mana (`{S}`) from the chooser's mana pool,
+    /// jumping to `paid_destination` if paid or `declined_destination` if unable to pay.
+    SnowManaPayment {
+        amount: Box<ValueExpr>,
+        paid_destination: usize,
+        declined_destination: usize,
     },
 }
 
@@ -173,6 +186,16 @@ impl PromptDomain {
         }
     }
 
+    /// Choose one of the nonbasic land types (CR 205.3i).
+    #[must_use]
+    pub fn nonbasic_land_type() -> Self {
+        Self::Subtype {
+            kind: SubtypeChoiceKind::NonbasicLand,
+            excluding: BTreeSet::new(),
+            legacy_slot: None,
+        }
+    }
+
     /// Choose an integer in `min..=max`.
     #[must_use]
     pub fn number_range(min: u16, max: u16) -> Self {
@@ -211,6 +234,7 @@ impl PromptDomain {
                 min,
                 max,
                 max_total_power,
+                min_total_power,
                 ..
             } => {
                 query.uses_target()
@@ -219,11 +243,26 @@ impl PromptDomain {
                     || max_total_power
                         .as_deref()
                         .is_some_and(ValueExpr::uses_target)
+                    || min_total_power
+                        .as_deref()
+                        .is_some_and(ValueExpr::uses_target)
             }
             Self::Players { selector, .. } => selector.uses_target(),
             Self::Number { min, max } => min.uses_target() || max.uses_target(),
             Self::Partition { query, .. } => query.uses_target(),
-            Self::ManaPayment { extra_generic, .. } => extra_generic.uses_target(),
+            Self::ManaPayment {
+                extra_generic,
+                snow_required,
+                scaled_mana,
+                ..
+            } => {
+                extra_generic.uses_target()
+                    || snow_required.as_deref().is_some_and(ValueExpr::uses_target)
+                    || scaled_mana
+                        .as_ref()
+                        .is_some_and(|(_, count)| count.uses_target())
+            }
+            Self::SnowManaPayment { amount, .. } => amount.uses_target(),
             Self::Options { .. }
             | Self::Color { .. }
             | Self::CardType { .. }
@@ -242,6 +281,7 @@ impl PromptDomain {
                 min,
                 max,
                 max_total_power,
+                min_total_power,
                 ..
             } => {
                 query.validate_vocabulary(vocabulary)?;
@@ -250,6 +290,11 @@ impl PromptDomain {
                 max.validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 if let Some(limit) = max_total_power {
+                    limit
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                if let Some(limit) = min_total_power {
                     limit
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -284,8 +329,27 @@ impl PromptDomain {
                 }
                 query.validate_vocabulary(vocabulary)?;
             }
-            Self::ManaPayment { extra_generic, .. } => {
+            Self::ManaPayment {
+                extra_generic,
+                snow_required,
+                scaled_mana,
+                ..
+            } => {
                 extra_generic
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(snow) = snow_required {
+                    snow.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                if let Some((_, count)) = scaled_mana {
+                    count
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+            }
+            Self::SnowManaPayment { amount, .. } => {
+                amount
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
             }
@@ -409,9 +473,11 @@ impl PromptChoiceSpec {
             domain: PromptDomain::ManaPayment {
                 fixed,
                 extra_generic: Box::new(extra_generic),
+                snow_required: None,
                 paid_destination,
                 declined_destination,
                 from_object: None,
+                scaled_mana: None,
             },
             category: ChoiceCategory::Generic,
             bind_to: BindingId(0),
@@ -419,6 +485,58 @@ impl PromptChoiceSpec {
             tag_partition: None,
             auto_resolve_trivial: false,
             option_branches: Vec::new(),
+        }
+    }
+
+    /// Construct a snow mana payment step attempting to debit `amount` snow mana from `payer`,
+    /// jumping to `paid_destination` on success or `declined_destination` if insufficient snow mana.
+    #[must_use]
+    pub fn pay_snow_mana(
+        payer: crate::program::ResolvingPlayer,
+        amount: ValueExpr,
+        paid_destination: usize,
+        declined_destination: usize,
+    ) -> Self {
+        Self {
+            chooser: PlayerSelector::Resolving(payer),
+            domain: PromptDomain::SnowManaPayment {
+                amount: Box::new(amount),
+                paid_destination,
+                declined_destination,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: BindingId(0),
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        }
+    }
+
+    /// Require `snow` mana from snow sources (`{S}`, CR 107.4h) as part of this mana payment prompt.
+    #[must_use]
+    pub fn with_snow_required(mut self, snow: ValueExpr) -> Self {
+        if let PromptDomain::ManaPayment { snow_required, .. } = &mut self.domain {
+            *snow_required = Some(Box::new(snow));
+        }
+        self
+    }
+
+    /// Add `unit * max(0, count)` (including colored mana symbols) to this mana payment prompt.
+    #[must_use]
+    pub fn with_scaled_mana(mut self, unit: crate::mana::ManaCost, count: ValueExpr) -> Self {
+        if let PromptDomain::ManaPayment { scaled_mana, .. } = &mut self.domain {
+            *scaled_mana = Some((unit, Box::new(count)));
+        }
+        self
+    }
+
+    /// Inspect the optional snow-mana requirement on a `PromptDomain::ManaPayment` spec.
+    #[must_use]
+    pub fn mana_payment_snow_required(&self) -> Option<&ValueExpr> {
+        match &self.domain {
+            PromptDomain::ManaPayment { snow_required, .. } => snow_required.as_deref(),
+            _ => None,
         }
     }
 
@@ -562,6 +680,7 @@ impl PromptChoiceSpec {
                 max: Box::new(max),
                 constraint: distinct_powers.then_some(SelectionConstraint::DistinctPowers),
                 max_total_power: max_total_power.map(Box::new),
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -713,6 +832,11 @@ pub enum ResolvedPromptDomain {
         pile_count: u8,
         min_per_pile: u8,
     },
+    /// Divide `total` units (e.g. damage or counters) as chooser chooses among any number of `candidates`.
+    Distribute {
+        candidates: Vec<ObjectId>,
+        total: u16,
+    },
 }
 
 /// Single generic immutable choice frame emitted by the universal toolbox.
@@ -748,6 +872,7 @@ pub enum PromptChoiceReply {
     PlaneswalkerType(PlaneswalkerSubtype),
     CardName(String),
     Partition(Vec<Vec<ObjectId>>),
+    Distribution(std::collections::BTreeMap<ObjectId, u16>),
 }
 
 /// Immutable history record appended whenever a [`PromptChoiceSpec`] resolves.
@@ -914,6 +1039,23 @@ pub fn validate_prompt_reply(
                 }
             }
             if assigned.len() != expected.len() {
+                return Err(EffectError::InvalidSelectionCount);
+            }
+            Ok(())
+        }
+        (
+            ResolvedPromptDomain::Distribute { candidates, total },
+            PromptChoiceReply::Distribution(dist),
+        ) => {
+            let allowed: BTreeSet<ObjectId> = candidates.iter().copied().collect();
+            let mut sum: u32 = 0;
+            for (&id, &share) in dist {
+                if !allowed.contains(&id) {
+                    return Err(EffectError::SelectionOutsideDomain);
+                }
+                sum = sum.saturating_add(u32::from(share));
+            }
+            if sum != u32::from(*total) {
                 return Err(EffectError::InvalidSelectionCount);
             }
             Ok(())

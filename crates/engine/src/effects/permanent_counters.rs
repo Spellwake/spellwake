@@ -102,36 +102,22 @@ impl EffectWindow {
                 .plus(&doubling_factor(doublers - doublers_before_addition));
         }
         if counters.plus_one.is_positive() {
-            counters.plus_one = if self.permanent_counter_prevented(
+            counters.plus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
                 CounterKind::PlusOne,
-            ) {
-                0.into()
-            } else {
-                self.apply_static_counter_modifiers(
-                    battlefield_before,
-                    object,
-                    CounterKind::PlusOne,
-                    counters.plus_one,
-                )
-            };
+                counters.plus_one,
+                entering,
+            );
         }
         if counters.minus_one.is_positive() {
-            counters.minus_one = if self.permanent_counter_prevented(
+            counters.minus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
                 CounterKind::MinusOne,
-            ) {
-                0.into()
-            } else {
-                self.apply_static_counter_modifiers(
-                    battlefield_before,
-                    object,
-                    CounterKind::MinusOne,
-                    counters.minus_one,
-                )
-            };
+                counters.minus_one,
+                entering,
+            );
         }
         Ok(counters)
     }
@@ -142,16 +128,29 @@ impl EffectWindow {
         object: ObjectId,
         kind: CounterKind,
         mut amount: RulesInteger,
+        entering: Option<&ObjectCharacteristics>,
     ) -> RulesInteger {
-        if !amount.is_positive()
-            || self.permanent_counter_prevented(battlefield_before, object, kind)
+        if !amount.is_positive() {
+            return 0.into();
+        }
+        let selector_eval = if let Some(entering_obj) = entering
+            && !battlefield_before.objects.contains_key(&object)
         {
+            let mut with_entering = battlefield_before.clone();
+            with_entering.objects.insert(object, entering_obj.clone());
+            std::borrow::Cow::Owned(with_entering)
+        } else {
+            std::borrow::Cow::Borrowed(battlefield_before)
+        };
+        if self.permanent_counter_prevented(&selector_eval, object, kind) {
             return 0.into();
         }
         let mut total_add = 0i64;
         let mut factors: Vec<u8> = Vec::new();
         let mut halve_count: usize = 0;
-        let target_ctrl = battlefield_before.get(object).and_then(|p| p.controller);
+        let target_ctrl = entering
+            .or_else(|| battlefield_before.get(object))
+            .and_then(|p| p.controller);
         for source in battlefield_before
             .objects
             .values()
@@ -195,7 +194,7 @@ impl EffectWindow {
                     && counter_kind.is_none_or(|k| k == kind)
                     && crate::characteristics::selector_matches_permanent(
                         self.window.cards(),
-                        battlefield_before,
+                        &selector_eval,
                         source.object,
                         source_ctrl,
                         selector,
@@ -207,6 +206,50 @@ impl EffectWindow {
                     if *multiply > 1 {
                         factors.push(*multiply);
                     }
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } = &active.rule
+            else {
+                continue;
+            };
+            let source_ctrl = active.controller;
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
+                ..
+            } = ability.as_ref()
+                && target_ctrl.is_some_and(|c| c != source_ctrl)
+            {
+                halve_count += 1;
+            }
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ModifyCounters {
+                        selector,
+                        counter_kind,
+                        add,
+                        multiply,
+                    },
+                ..
+            } = ability.as_ref()
+                && counter_kind.is_none_or(|k| k == kind)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    &selector_eval,
+                    active.source_object.unwrap_or(object),
+                    source_ctrl,
+                    selector,
+                    object,
+                    &self.name_rules,
+                )
+            {
+                total_add = total_add.saturating_add(i64::from(*add));
+                if *multiply > 1 {
+                    factors.push(*multiply);
                 }
             }
         }
@@ -278,6 +321,7 @@ impl EffectWindow {
                 destination,
                 kind,
                 multiplied,
+                None,
             );
             if !added.is_positive() {
                 continue;
@@ -441,12 +485,23 @@ impl EffectWindow {
             let old = self.counters_of_kind(object, kind);
             let multiplied =
                 effect_counter_multiplier(&before.view().evaluated, object).times(&amount);
-            let added = self.apply_static_counter_modifiers(
+            let mut added = self.apply_static_counter_modifiers(
                 &before.view().evaluated,
                 object,
                 kind,
                 multiplied,
+                None,
             );
+            if let Some(max) =
+                self.permanent_counter_max_cap(&before.view().evaluated, object, kind)
+            {
+                let room = RulesInteger::from(i64::from(max)).minus(&old);
+                if !room.is_positive() {
+                    added = 0.into();
+                } else if added > room {
+                    added = room;
+                }
+            }
             if !added.is_positive() {
                 continue;
             }

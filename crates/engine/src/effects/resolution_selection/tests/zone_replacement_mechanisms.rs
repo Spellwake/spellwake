@@ -103,6 +103,7 @@ fn rule(number: u64, from: Destination, to: Destination, optional: bool) -> Zone
             ZoneReplacementChoice::Mandatory
         },
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     }
 }
@@ -555,6 +556,7 @@ fn removed_replacement_abilities_do_not_execute_retained_printed_text() {
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             },

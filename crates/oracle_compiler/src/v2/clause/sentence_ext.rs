@@ -564,36 +564,70 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 1e. Excess damage conditions (`If excess damage was dealt to <subj> this way, ...` /
+    // 1e. Excess damage conditions (`If excess damage was dealt to <subj> this way/turn, ...` /
     //     `If <subj> (is|was) dealt excess damage (this way | this turn), ...`)
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "excess", "damage", "was", "dealt", "to"])
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && ts.eat_any_phrase(&[&["this", "way"], &["this", "turn"]])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
         {
-            return Ok(vec![Effect::BranchCondition {
-                condition: ConditionExpr::DealtExcessDamageThisWay,
-                then_body: body,
-                else_body: Vec::new(),
-            }]);
+            let this_turn = if ts.eat_phrase(&["this", "turn"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["this", "way"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(is_turn) = this_turn
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let condition = if is_turn {
+                    ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: crate::v2::ir::SubjectConditionKind::DealtExcessDamageThisTurn,
+                    }
+                } else {
+                    ConditionExpr::DealtExcessDamageThisWay
+                };
+                return Ok(vec![Effect::BranchCondition {
+                    condition,
+                    then_body: body,
+                    else_body: Vec::new(),
+                }]);
+            }
         }
         ts.restore(cp);
         if ts.eat_word("if")
-            && try_parse(ts, parse_subject_ref).is_ok()
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
             && ts.eat_any_word(&["was", "is"])
             && ts.eat_phrase(&["dealt", "excess", "damage"])
-            && ts.eat_any_phrase(&[&["this", "way"], &["this", "turn"]])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
-            return Ok(vec![Effect::BranchCondition {
-                condition: ConditionExpr::DealtExcessDamageThisWay,
-                then_body: body,
-                else_body: Vec::new(),
-            }]);
+            let this_turn = if ts.eat_phrase(&["this", "turn"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["this", "way"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(is_turn) = this_turn
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let condition = if is_turn {
+                    ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: crate::v2::ir::SubjectConditionKind::DealtExcessDamageThisTurn,
+                    }
+                } else {
+                    ConditionExpr::DealtExcessDamageThisWay
+                };
+                return Ok(vec![Effect::BranchCondition {
+                    condition,
+                    then_body: body,
+                    else_body: Vec::new(),
+                }]);
+            }
         }
         ts.restore(cp);
     }
@@ -2006,13 +2040,49 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     }
                     let prior_slice = &ts.tokens[ts.pos..prior_end];
                     let mut prior_ts = ts.sub_stream(prior_slice, ParseStage::Effect);
-                    if parse_player_verb_frame(&mut prior_ts, p).is_ok() && prior_ts.is_eof() {
+                    if let Ok((prior_effects, _)) = parse_player_verb_frame(&mut prior_ts, p)
+                        && prior_ts.is_eof()
+                    {
                         ts.commit_substream_eof(comma_idx + 1, &prior_ts);
                         if let Ok(body) = try_parse(ts, parse_sentence_top) {
-                            return Ok(vec![Effect::ForEach {
-                                over: ForEachDomain::EachPlayerWhoCant(p),
-                                body,
-                            }]);
+                            let over = match prior_effects.as_slice() {
+                                [
+                                    Effect::ZoneOp {
+                                        op:
+                                            crate::v2::ir::ZoneOpKind::Discard { .. }
+                                            | crate::v2::ir::ZoneOpKind::Sacrifice
+                                            | crate::v2::ir::ZoneOpKind::Exile { .. }
+                                            | crate::v2::ir::ZoneOpKind::Move,
+                                        subject: SubjectRef::Group(filter),
+                                        ..
+                                    },
+                                ] if !filter.all_types.is_empty()
+                                    || !filter.any_types.is_empty()
+                                    || !filter.forbidden_types.is_empty()
+                                    || !filter.required_supertypes.is_empty()
+                                    || !filter.forbidden_supertypes.is_empty()
+                                    || !filter.subtypes.is_empty()
+                                    || !filter.forbidden_subtypes.is_empty()
+                                    || !filter.any_colors.is_empty()
+                                    || !filter.forbidden_colors.is_empty()
+                                    || filter.color_arity.is_some()
+                                    || !filter.required_keywords.is_empty()
+                                    || !filter.forbidden_keywords.is_empty()
+                                    || !filter.stat_bounds.is_empty()
+                                    || !filter.flags.is_empty()
+                                    || !filter.predicates.is_empty()
+                                    || filter.tapped.is_some()
+                                    || filter.token.is_some()
+                                    || filter.combat.is_some() =>
+                                {
+                                    ForEachDomain::EachPlayerWhoDidntMoveMatching {
+                                        player: p,
+                                        filter: filter.clone(),
+                                    }
+                                }
+                                _ => ForEachDomain::EachPlayerWhoCant(p),
+                            };
+                            return Ok(vec![Effect::ForEach { over, body }]);
                         }
                     }
                 }
@@ -2409,13 +2479,11 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 25. `If it wasn't (sacrificed | put onto the battlefield with this ability), <body>`
+    // 25. `If it wasn't sacrificed, <body>`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "it", "wasn't"])
-            && (ts.eat_word("sacrificed")
-                || (ts.eat_phrase(&["put", "onto", "the", "battlefield"])
-                    && ts.eat_phrase(&["with", "this", "ability"])))
+            && ts.eat_word("sacrificed")
             && ts.eat_comma()
             && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
@@ -5272,6 +5340,12 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
                     return false;
                 }
             }
+            Fp::ActivatedAbilityOnly | Fp::CouldNotAttack => {}
+            Fp::NotTargetedBy(inner) => {
+                if !substitute_you_in_filter(inner, target_player) {
+                    return false;
+                }
+            }
         }
     }
     true
@@ -5308,7 +5382,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
             substitute_you_in_filter(filter, target_player)
         }
         SubjectRef::OneOfThem(v) => substitute_you_in_value(v, target_player),
-        SubjectRef::TopCardOf(zr) => {
+        SubjectRef::TopCardOf(zr) | SubjectRef::BottomCardOf(zr) => {
             if zr.owner == crate::v2::ir::ZoneOwner::You {
                 zr.owner = player_to_zone_owner(target_player);
             }
@@ -5328,6 +5402,12 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
         SubjectRef::PlayerOtherThanController { player, of } => {
             sub_player(player);
             substitute_you_in_subject(of, target_player)
+        }
+        SubjectRef::LastDamageSourceController {
+            source, recipient, ..
+        } => {
+            sub_player(recipient);
+            substitute_you_in_filter(source, target_player)
         }
     }
 }

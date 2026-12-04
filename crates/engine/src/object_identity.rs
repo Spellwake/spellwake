@@ -656,6 +656,43 @@ impl GameObjects {
         self.current.values()
     }
 
+    /// CR 725: Restart the game by removing non-card objects (tokens, emblems, copies) and
+    /// returning every non-preserved card to its owner's library while leaving cards in
+    /// `preserved_exile` untouched in exile.
+    pub(crate) fn restart_game_objects(
+        &mut self,
+        preserved_exile: &BTreeSet<ObjectId>,
+    ) -> Result<(), ObjectIdentityError> {
+        let revision = self.next_revision(self.revision)?;
+        self.phased_out.clear();
+        self.current.retain(|_, object| object.card_id().is_some());
+        self.by_card.retain(|_, id| self.current.contains_key(id));
+        for zone_ids in self.ordered_zones.values_mut() {
+            zone_ids.retain(|id| self.current.contains_key(id));
+        }
+
+        let to_library: Vec<(ObjectId, ObjectDestination)> = self
+            .current
+            .iter()
+            .filter_map(|(&id, obj)| {
+                if preserved_exile.contains(&id) {
+                    return None;
+                }
+                if obj.zone() == ObjectZone::Library(obj.owner()) {
+                    return None;
+                }
+                Some((id, ObjectDestination::LibraryBottom))
+            })
+            .collect();
+
+        self.revision = revision;
+        if !to_library.is_empty() {
+            let (moved, _) = self.apply_zone_moves(self.revision, &to_library)?;
+            *self = moved;
+        }
+        Ok(())
+    }
+
     /// CR 800.4a removes owned objects in place, without a destination or new identity.
     pub(crate) fn remove_departed_owners(
         &mut self,
@@ -747,21 +784,50 @@ impl GameObjects {
         Ok(changed)
     }
 
+    /// All currently phased-out permanent object ids.
+    pub(crate) fn phased_out_ids(&self) -> Vec<ObjectId> {
+        self.phased_out.keys().copied().collect()
+    }
+
+    /// Phase in specific phased-out objects immediately (e.g. when a phasing-out source leaves).
+    pub(crate) fn phase_in(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<Vec<ObjectId>, ObjectIdentityError> {
+        let mut returned = Vec::new();
+        for &id in objects {
+            if self.phased_out.remove(&id).is_some() {
+                returned.push(id);
+            }
+        }
+        if !returned.is_empty() {
+            self.revision = self.next_revision(self.revision)?;
+        }
+        Ok(returned)
+    }
+
     /// Apply both sides of the untap phasing event from the same pre-event state.
     pub(crate) fn phase_at_untap(
         &mut self,
         active: SeatId,
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
+        locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, crate::targets::TargetRef>,
+        allow_phase_in: bool,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), ObjectIdentityError> {
-        let returned = self
-            .phased_out
-            .iter()
-            .filter_map(|(&id, &controller)| {
-                (controller == active || skipped_turns.contains(&controller)).then_some(id)
-            })
-            .collect::<Vec<_>>();
+        let returned = if allow_phase_in {
+            self.phased_out
+                .iter()
+                .filter_map(|(&id, &controller)| {
+                    (!locked.contains(&id)
+                        && (controller == active || skipped_turns.contains(&controller)))
+                    .then_some(id)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let departed = self.phase_out(roots, attachments)?;
         if !returned.is_empty() {
             if departed.is_empty() {
@@ -1329,6 +1395,7 @@ impl GameObjects {
             controller,
             default_controller: if before.zone == ObjectZone::Stack
                 && zone == ObjectZone::Battlefield
+                && controller == before.controller
             {
                 before.default_controller
             } else {

@@ -41,6 +41,7 @@ impl TriggerCauseMember {
             TriggerRelated::DamageSource(crate::damage::DamageSourceId::Object(id)) => Some(*id),
             TriggerRelated::DeclaredSubtypeAttackers(ids) => ids.first().copied(),
             TriggerRelated::AttackGroup { creatures, .. } => creatures.first().copied(),
+            TriggerRelated::ReflexiveTrigger { subject, .. } => *subject,
             _ => None,
         }
     }
@@ -50,6 +51,9 @@ impl TriggerCauseMember {
     pub(crate) fn event_count(&self) -> spellwake_contracts::RulesInteger {
         match &self.related {
             TriggerRelated::CounterDelta { delta, .. } => delta.clone(),
+            TriggerRelated::SpellCast(cast) if cast.matched_target_count > 0 => {
+                spellwake_contracts::RulesInteger::from_usize(cast.matched_target_count)
+            }
             TriggerRelated::DeclaredSubtypeAttackers(ids) => {
                 spellwake_contracts::RulesInteger::from_usize(ids.len())
             }
@@ -57,6 +61,9 @@ impl TriggerCauseMember {
                 spellwake_contracts::RulesInteger::from_usize(creatures.len())
             }
             TriggerRelated::LifeChanged(change) => change.amount.clone(),
+            TriggerRelated::LibraryAction(lib) => {
+                spellwake_contracts::RulesInteger::from_usize(lib.looked_top_first.len())
+            }
             TriggerRelated::DamageDealtToPermanent { amount, .. }
             | TriggerRelated::CombatDamageToPlayer { amount, .. }
             | TriggerRelated::CombatDamageToPlaneswalker { amount, .. }
@@ -172,7 +179,10 @@ pub(super) fn group_matches(
                 )?);
             }
         }
-        TriggerGrouping::OneOrMoreTogether | TriggerGrouping::OneOrMoreOnceEachTurn => {
+        TriggerGrouping::OneOrMoreTogether
+        | TriggerGrouping::OneOrMoreOnceEachTurn
+        | TriggerGrouping::MaxPerTurn(_)
+        | TriggerGrouping::OncePerInstance => {
             groups.push(TriggerCauseSet::new(
                 event,
                 TriggerCauseKey::Together,

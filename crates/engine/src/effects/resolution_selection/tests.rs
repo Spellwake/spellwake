@@ -1020,6 +1020,7 @@ fn current_evaluated_type_filter_is_independent_of_printed_types_and_zone_contro
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             }],

@@ -1314,7 +1314,8 @@ fn transfigure(card: &InventoryCard, vocabulary: &CreatureTypeVocabulary) -> Opt
         ),
     });
     program
-        .activation_restrictions
+        .activation_tables
+        .restrictions
         .insert(id, ActivationRestriction::Sorcery);
     program.validate(vocabulary).ok()?;
     Some(program)
@@ -1451,7 +1452,7 @@ fn creature_face(
     program.entry_counter_abilities = abilities.entry_counters;
     program.plot = abilities.plot;
     program.exile_action = abilities.exile_action;
-    program.madness = abilities.madness;
+    program.madness = abilities.madness.map(Into::into);
     program.printed_toxic = abilities.toxic;
     program.triggered = abilities.triggers;
     program.continuous = abilities.continuous;

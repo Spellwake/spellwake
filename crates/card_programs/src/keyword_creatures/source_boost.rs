@@ -145,8 +145,13 @@ pub(super) fn compile(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
-                rule: spellwake_engine::characteristics::StaticModifierRule::IgnoreLegendForSubtype(
-                    exempt,
+                rule: spellwake_engine::characteristics::StaticModifierRule::IgnoreLegendForSelector(
+                    Box::new(spellwake_engine::characteristics::PermanentSelector {
+                        controller:
+                            spellwake_engine::characteristics::ControllerSelector::SourceController,
+                        creature_subtype: Some(exempt),
+                        ..spellwake_engine::characteristics::PermanentSelector::default()
+                    }),
                 ),
             },
         );
@@ -190,7 +195,10 @@ pub(super) fn compile(
             body,
         });
         if let Some(restriction) = restriction {
-            program.activation_restrictions.insert(id, restriction);
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, restriction);
         }
         next = next.checked_add(1)?;
     }
@@ -242,6 +250,7 @@ pub(super) fn parse(
             SourceCost::GenericX {
                 symbols,
                 tap_source: true,
+                from_graveyard: false,
             },
             ExecutableBody::new(
                 BodyTarget::None,

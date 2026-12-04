@@ -23,19 +23,88 @@ pub enum EnchantRestriction {
     Player,
     /// General battlefield permanent filter (for example, "artifact or creature", "nonland permanent", "Forest", "tapped creature").
     Matching(ObjectFilter),
+    /// CR 702.5a / 303.4: Enchant a card matching `ObjectFilter` in a graveyard
+    /// (for example, "enchant creature card in a graveyard" on Animate Dead / Dance of the Dead,
+    /// or "enchant instant card in a graveyard" on Spellweaver Volute).
+    GraveyardCard(ObjectFilter),
+    /// CR 702.5a / 303.4: Enchant creature put onto the battlefield with this Aura
+    /// (Animate Dead, Dance of the Dead, Necromancy).
+    CreaturePutOntoBattlefieldBySource,
 }
 impl EnchantRestriction {
     pub(crate) fn target(self) -> BodyTarget {
         match self {
             Self::Player => BodyTarget::SINGLE_PLAYER,
             Self::Matching(filter) => BodyTarget::filtered_permanent(filter),
+            Self::GraveyardCard(filter) => {
+                let mut saw_any = false;
+                let mut all_own = true;
+                let mut all_opp = true;
+                let _ = filter.any_clause(|&clause| {
+                    saw_any = true;
+                    if !matches!(
+                        clause.owner,
+                        ControllerFilter::You | ControllerFilter::OwnerYou
+                    ) {
+                        all_own = false;
+                    }
+                    if !matches!(
+                        clause.owner,
+                        ControllerFilter::Opponent
+                            | ControllerFilter::NotYou
+                            | ControllerFilter::OwnerOpponent
+                    ) {
+                        all_opp = false;
+                    }
+                    false
+                });
+                if saw_any && all_own {
+                    BodyTarget::filtered_own_graveyard(filter)
+                } else if saw_any && all_opp {
+                    BodyTarget::filtered_any_graveyard(filter, true)
+                } else {
+                    BodyTarget::filtered_any_graveyard(filter, false)
+                }
+            }
             _ => BodyTarget::SINGLE_PERMANENT,
         }
     }
     pub(crate) fn permits(self, object: &ObjectCharacteristics, controller: SeatId) -> bool {
+        if let Self::GraveyardCard(filter) = self {
+            if !matches!(object.zone, ObjectZone::Graveyard(_)) {
+                return false;
+            }
+            let excluded = BTreeSet::new();
+            let matches_clause = |clause: ObjectClause| {
+                let owner_ok = match clause.owner {
+                    ControllerFilter::Any => true,
+                    ControllerFilter::You | ControllerFilter::OwnerYou => {
+                        object.owner == controller
+                    }
+                    ControllerFilter::Opponent
+                    | ControllerFilter::NotYou
+                    | ControllerFilter::OwnerOpponent => object.owner != controller,
+                    ControllerFilter::Player(seat) => object.owner == seat,
+                    ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
+                    ControllerFilter::RelatedPlayer
+                    | ControllerFilter::OpponentOf(None)
+                    | ControllerFilter::TargetPlayer
+                    | ControllerFilter::TargetOpponent
+                    | ControllerFilter::ActivePlayer
+                    | ControllerFilter::DefendingPlayer
+                    | ControllerFilter::FirstTargetController
+                    | ControllerFilter::EnchantedPlayer
+                    | ControllerFilter::PlayerToLeft
+                    | ControllerFilter::PlayerToRight => false,
+                };
+                let mv = || Some(object.defined.mana_value.clone());
+                owner_ok && clause.matches_static_characteristics(object, &excluded, mv)
+            };
+            return filter.any_clause(|&clause| matches_clause(clause));
+        }
         object.zone == ObjectZone::Battlefield
             && match self {
-                Self::Creature => object.is_creature(),
+                Self::Creature | Self::CreaturePutOntoBattlefieldBySource => object.is_creature(),
                 Self::NonblackCreature => {
                     object.is_creature()
                         && !object
@@ -63,15 +132,21 @@ impl EnchantRestriction {
                                 object.controller.is_some_and(|seat| seat != controller)
                             }
                             ControllerFilter::Player(seat) => object.controller == Some(seat),
+                            ControllerFilter::OpponentOf(Some(seat)) => {
+                                object.controller.is_some_and(|cand| cand != seat)
+                            }
                             ControllerFilter::OwnerYou
                             | ControllerFilter::OwnerOpponent
                             | ControllerFilter::RelatedPlayer
+                            | ControllerFilter::OpponentOf(None)
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
                             | ControllerFilter::FirstTargetController
-                            | ControllerFilter::EnchantedPlayer => false,
+                            | ControllerFilter::EnchantedPlayer
+                            | ControllerFilter::PlayerToLeft
+                            | ControllerFilter::PlayerToRight => false,
                         };
                         let owner_ok = match clause.owner {
                             ControllerFilter::Any => true,
@@ -82,13 +157,17 @@ impl EnchantRestriction {
                             | ControllerFilter::NotYou
                             | ControllerFilter::OwnerOpponent => object.owner != controller,
                             ControllerFilter::Player(seat) => object.owner == seat,
+                            ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
                             ControllerFilter::RelatedPlayer
+                            | ControllerFilter::OpponentOf(None)
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
                             | ControllerFilter::FirstTargetController
-                            | ControllerFilter::EnchantedPlayer => false,
+                            | ControllerFilter::EnchantedPlayer
+                            | ControllerFilter::PlayerToLeft
+                            | ControllerFilter::PlayerToRight => false,
                         };
                         let mv = || Some(object.defined.mana_value.clone());
                         controller_ok
@@ -97,6 +176,7 @@ impl EnchantRestriction {
                     };
                     filter.any_clause(|&clause| matches_clause(clause))
                 }
+                Self::GraveyardCard(_) => false,
             }
     }
 }

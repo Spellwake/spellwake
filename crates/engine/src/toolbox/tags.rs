@@ -67,6 +67,20 @@ impl ObjectTagStore {
         self.tags.remove(&object);
     }
 
+    /// Return all objects that carry any `TagKey::Label` starting with `prefix`.
+    #[must_use]
+    pub fn objects_with_label_prefix(&self, prefix: &str) -> Vec<ObjectId> {
+        self.tags
+            .iter()
+            .filter(|(_, entries)| {
+                entries
+                    .keys()
+                    .any(|k| matches!(k, TagKey::Label(s) if s.starts_with(prefix)))
+            })
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
     /// Read the value of `key` on `object`.
     #[must_use]
     pub fn get(&self, object: ObjectId, key: &TagKey) -> Option<&TagValue> {
@@ -186,6 +200,19 @@ impl StateTrackStore {
     /// Remove a track entry.
     pub fn clear(&mut self, key: &StateTrackKey) -> Option<StateTrackValue> {
         self.tracks.remove(key)
+    }
+
+    /// Remove all per-player track entries whose name starts with `prefix`.
+    pub fn clear_player_key_prefix(&mut self, prefix: &str) {
+        self.tracks.retain(
+            |key, _| !matches!(key, StateTrackKey::Player(_, name) if name.starts_with(prefix)),
+        );
+    }
+
+    /// Remove all per-object track entries with exact `name`.
+    pub fn clear_object_key(&mut self, name: &str) {
+        self.tracks
+            .retain(|key, _| !matches!(key, StateTrackKey::Object(_, k) if k == name));
     }
 }
 

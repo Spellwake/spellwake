@@ -24,10 +24,17 @@ pub(super) enum DamageProgressStep {
     ManaChoice(ManaColorChoice),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PendingOptionalRedirect {
+    pub(super) application: DamageApplication,
+    pub(super) chooser: SeatId,
+}
+
 pub(super) enum DamagePending {
     Damage(DamageDecision),
     Zone(ZoneReplacementFrame),
     GraveyardOrder(PileChoiceFrame),
+    Optional(Box<OptionalEffectFrame>),
 }
 
 impl DamagePending {
@@ -36,6 +43,7 @@ impl DamagePending {
             Self::Damage(frame) => EffectDecision::Damage(frame),
             Self::Zone(frame) => EffectDecision::ZoneReplacement(frame),
             Self::GraveyardOrder(frame) => EffectDecision::RevealedPiles(frame),
+            Self::Optional(frame) => EffectDecision::OptionalEffect(*frame),
         }
     }
 }
@@ -59,6 +67,8 @@ pub(super) enum DamageFollowup {
     },
     InlineBody {
         replacement: Box<super::event_replacement::EventBodyReplacement>,
+        subject: Option<ObjectId>,
+        target: Option<TargetRef>,
         prevented: RulesInteger,
     },
     LibraryTop {
@@ -139,6 +149,7 @@ impl EffectWindow {
             followups: VecDeque::new(),
             results_committed: false,
             followup_zone: None,
+            pending_optional_redirect: None,
         }));
         journal.append(append);
         Ok(())
@@ -994,6 +1005,32 @@ impl EffectWindow {
             }
         }
         let evaluated = self.evaluated_characteristics()?;
+        if matches!(origin, DamageOrigin::Resolution { .. }) && inputs.len() == 1 {
+            let cap = match inputs[0].target {
+                DamageRecipient::Player(seat) => self
+                    .life
+                    .get(seat)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+                    .max(0.into()),
+                DamageRecipient::Planeswalker(obj) => self
+                    .counters_of_kind(obj, CounterKind::Loyalty)
+                    .max(0.into()),
+                DamageRecipient::Creature(obj) => evaluated
+                    .objects
+                    .get(&obj)
+                    .and_then(|o| o.power_toughness.as_ref())
+                    .map_or_else(|| 0.into(), |pt| pt.derived.toughness.clone())
+                    .max(0.into()),
+                DamageRecipient::Battle(obj) => self
+                    .counters_of_kind(obj, CounterKind::Defense)
+                    .max(0.into()),
+            };
+            self.state_tracks.set(
+                crate::toolbox::StateTrackKey::Global("last_damage_target_cap".to_owned()),
+                crate::toolbox::StateTrackValue::Int(cap),
+            );
+        }
         let mut controllers = BTreeMap::new();
         for input in &inputs {
             controllers.insert(
@@ -1119,6 +1156,23 @@ impl EffectWindow {
         });
         if self.damage_state.prevention_disallowed_this_turn || static_no_prevent {
             batch.disallow_all_prevention();
+        } else {
+            let mut unpreventable_recipients = BTreeSet::new();
+            for active in &self.temporary_rules {
+                if let Some(crate::characteristics::StaticContinuousAbility::DamageRule {
+                    rule:
+                        crate::characteristics::StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(
+                            _,
+                        ),
+                    ..
+                }) = self.active_temporary_static(active, &evaluated)
+                {
+                    unpreventable_recipients.extend(active.resolved_objects.iter().copied());
+                }
+            }
+            if !unpreventable_recipients.is_empty() {
+                batch.disallow_prevention_to(&unpreventable_recipients);
+            }
         }
         batch.set_recipient_controllers(&controllers);
         let parent = match self.pending_work.take() {
@@ -1135,6 +1189,7 @@ impl EffectWindow {
             followups: VecDeque::new(),
             results_committed: false,
             followup_zone: None,
+            pending_optional_redirect: None,
         }));
         journal.append(append);
         Ok(())
@@ -1424,7 +1479,13 @@ impl EffectWindow {
                     | DamageEffectId::TemporaryPrevention(_)
                     | DamageEffectId::DoubleDamageFromEquippedCreature(_)
                     | DamageEffectId::DoubleDamageToEquippedCreature(_) => {
-                        next.apply_static_damage_modification(application, &mut append)?
+                        if let Some(pending) = next.optional_redirect_prompt_for(application)? {
+                            if let Some(PendingWork::Damage(work)) = &mut next.pending_work {
+                                work.pending_optional_redirect = Some(pending);
+                            }
+                        } else {
+                            next.apply_static_damage_modification(application, &mut append)?
+                        }
                     }
                     DamageEffectId::EmblemCap { .. } => {
                         next.apply_emblem_cap(application, &mut append)?
@@ -1462,12 +1523,78 @@ impl EffectWindow {
         }
         next.progress_rules(journal, vec![], vec![], DrawJournal::default(), append)
     }
+    pub(super) fn pending_optional_damage_redirect(&self) -> Option<PendingOptionalRedirect> {
+        match &self.pending_work {
+            Some(PendingWork::Damage(work)) => work.pending_optional_redirect.clone(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn resume_optional_damage_redirect(
+        &self,
+        expected: u64,
+        bound: &OptionalEffectFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let Some(pending) = self.pending_optional_damage_redirect() else {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        };
+        if bound.revision() != self.revision || bound.chooser() != pending.chooser {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        }
+        if actor != pending.chooser {
+            return Err(EffectError::WrongChooser);
+        }
+        let DecisionReply::OptionalEffect(choice) = reply else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if !bound.options().contains(&choice) {
+            return Err(EffectError::IllegalOptionalEffect);
+        }
+        let revision = self.next_revision(expected)?;
+        let mut next = self.clone();
+        next.revision = revision;
+        if let Some(PendingWork::Damage(work)) = &mut next.pending_work {
+            work.pending_optional_redirect = None;
+        }
+        let mut append = RulesJournal::default();
+        match choice {
+            OptionalEffectChoice::Take => {
+                next.apply_static_damage_modification(pending.application, &mut append)?;
+            }
+            OptionalEffectChoice::Decline => {
+                let Some(PendingWork::Damage(work)) = &mut next.pending_work else {
+                    return Err(EffectError::WrongDamageFrame);
+                };
+                work.batch
+                    .consume_declined_application(pending.application)?;
+            }
+            _ => return Err(EffectError::IllegalOptionalEffect),
+        }
+        next.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            append,
+        )
+    }
+
     pub(super) fn progress_damage(
         &mut self,
         journal: &mut DamageJournal,
         append: &mut RulesJournal,
     ) -> Result<DamageProgressStep, EffectError> {
         loop {
+            if let Some(pending) = self.pending_optional_damage_redirect() {
+                return Ok(DamageProgressStep::Pending(DamagePending::Optional(
+                    Box::new(OptionalEffectFrame::event_replacement(
+                        self.revision,
+                        pending.chooser,
+                    )),
+                )));
+            }
             if matches!(&self.pending_work, Some(PendingWork::Damage(work)) if work.results_committed)
             {
                 return self.progress_damage_followups(journal, append);
@@ -1490,7 +1617,27 @@ impl EffectWindow {
             else {
                 return self.commit_damage_results(journal, append);
             };
-            if applications.len() > 1 {
+            let same_unlimited_temp_prevention = applications.len() > 1
+                && match applications[0].effect {
+                    DamageEffectId::TemporaryPrevention(rule_id) => {
+                        applications
+                            .iter()
+                            .all(|a| a.effect == DamageEffectId::TemporaryPrevention(rule_id))
+                            && self.temporary_rules.iter().any(|active| {
+                                active.id == rule_id
+                                    && !active.consumed
+                                    && matches!(
+                                        &active.rule,
+                                        crate::program::TemporaryRuleKind::PreventDamageShield {
+                                            amount: None,
+                                            ..
+                                        }
+                                    )
+                            })
+                    }
+                    _ => false,
+                };
+            if applications.len() > 1 && !same_unlimited_temp_prevention {
                 return Ok(DamageProgressStep::Pending(DamagePending::Damage(
                     DamageDecision::Order(DamageOrderChoice {
                         revision: self.revision,
@@ -1524,6 +1671,18 @@ impl EffectWindow {
                 | DamageEffectId::TemporaryPrevention(_)
                 | DamageEffectId::DoubleDamageFromEquippedCreature(_)
                 | DamageEffectId::DoubleDamageToEquippedCreature(_) => {
+                    if let Some(pending) = self.optional_redirect_prompt_for(application)? {
+                        let chooser = pending.chooser;
+                        if let Some(PendingWork::Damage(work)) = &mut self.pending_work {
+                            work.pending_optional_redirect = Some(pending);
+                        }
+                        return Ok(DamageProgressStep::Pending(DamagePending::Optional(
+                            Box::new(OptionalEffectFrame::event_replacement(
+                                self.revision,
+                                chooser,
+                            )),
+                        )));
+                    }
                     self.apply_static_damage_modification(application, append)?
                 }
                 DamageEffectId::EmblemCap { .. } => self.apply_emblem_cap(application, append)?,
@@ -1593,6 +1752,119 @@ impl EffectWindow {
             after,
             contributions,
         }
+    }
+
+    fn has_heal_previous_damage_replacement(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        creature_id: ObjectId,
+        kind: DamageKind,
+    ) -> bool {
+        let Some(target_perm) = evaluated.get(creature_id) else {
+            return false;
+        };
+        let excluded_subtypes = BTreeSet::new();
+        let matches_rule = |rule: &crate::characteristics::StaticDamageRule,
+                            src_id: Option<ObjectId>,
+                            src_ctrl: SeatId|
+         -> bool {
+            let (cond, recipient, req_kind, op) = match rule {
+                crate::characteristics::StaticDamageRule::ModifyDamage {
+                    recipient,
+                    kind: req_kind,
+                    op,
+                    ..
+                } => (None, recipient, req_kind, op),
+                crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                    condition,
+                    recipient,
+                    kind: req_kind,
+                    op,
+                    ..
+                } => (Some(condition.as_ref()), recipient, req_kind, op),
+                _ => return false,
+            };
+            if !matches!(
+                op,
+                crate::characteristics::StaticDamageOp::HealPreviousDamage
+            ) {
+                return false;
+            }
+            let kind_ok = match req_kind {
+                crate::characteristics::StaticDamageKind::Any => true,
+                crate::characteristics::StaticDamageKind::CombatOnly => kind == DamageKind::Combat,
+                crate::characteristics::StaticDamageKind::NoncombatOnly => {
+                    kind == DamageKind::Noncombat
+                }
+                _ => false,
+            };
+            if !kind_ok {
+                return false;
+            }
+            let rec_ok = match recipient {
+                crate::characteristics::StaticDamageRecipient::SelfObject => {
+                    src_id == Some(creature_id)
+                }
+                crate::characteristics::StaticDamageRecipient::AttachedHost => src_id
+                    .and_then(|s| evaluated.get(s))
+                    .is_some_and(|s| s.attached_to == Some(TargetRef::Object(creature_id))),
+                crate::characteristics::StaticDamageRecipient::MatchingPermanent(filter) => self
+                    .matches_object_filter(
+                        *filter,
+                        target_perm,
+                        src_ctrl,
+                        src_id,
+                        &excluded_subtypes,
+                        evaluated,
+                    ),
+                _ => false,
+            };
+            if !rec_ok {
+                return false;
+            }
+            cond.is_none_or(|c| {
+                self.eval_static_source_condition_at(evaluated, c, src_id, src_ctrl, None)
+            })
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::DamageRule { rule, .. } = ab
+                    && matches_rule(rule, Some(perm.object), ctrl)
+                {
+                    return true;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::DamageRule {
+                rule, ..
+            }) = self.active_temporary_static(active, evaluated)
+                && matches_rule(rule, active.source_object, active.controller)
+            {
+                return true;
+            }
+        }
+        false
     }
 
     fn commit_damage_results(
@@ -1799,6 +2071,46 @@ impl EffectWindow {
                 }
             }
         }
+        if matches!(origin, DamageOrigin::Resolution { .. }) {
+            let damage_cursor = match self.pending_work.as_mut() {
+                Some(PendingWork::Damage(work)) => match &mut work.parent {
+                    DamageParent::Resolution(cursor) => Some(cursor),
+                    DamageParent::Combat | DamageParent::Mana(_) => None,
+                },
+                _ => self.resolution_cursor_mut(),
+            };
+            if let Some(cursor) = damage_cursor {
+                let mut damaged_players = Vec::new();
+                let mut damaged_objects = Vec::new();
+                for fact in &applied {
+                    if !fact.amount.is_positive() {
+                        continue;
+                    }
+                    match fact.target {
+                        DamageRecipient::Player(player) => {
+                            if !damaged_players.contains(&player) {
+                                damaged_players.push(player);
+                            }
+                        }
+                        DamageRecipient::Creature(id)
+                        | DamageRecipient::Planeswalker(id)
+                        | DamageRecipient::Battle(id) => {
+                            if !damaged_objects.contains(&id) {
+                                damaged_objects.push(id);
+                            }
+                        }
+                    }
+                }
+                cursor.env.bind(
+                    crate::toolbox::BindingId::LAST_DAMAGED_PLAYERS,
+                    crate::toolbox::ExecValue::Players(damaged_players),
+                );
+                cursor.env.bind(
+                    crate::toolbox::BindingId::LAST_DAMAGED_OBJECTS,
+                    crate::toolbox::ExecValue::Objects(damaged_objects),
+                );
+            }
+        }
         if exile_if_dies && let DamageOrigin::Resolution { entry, instruction } = origin {
             for fact in &applied {
                 if !fact.amount.is_positive() {
@@ -1868,6 +2180,7 @@ impl EffectWindow {
         }
         let prohibited = self.life_gain_prohibitions(&before.view().evaluated)?;
         let frozen_life = self.life_total_cant_change_players(&before.view().evaluated);
+        let no_damage_loss = self.damage_doesnt_cause_life_loss_players(&before.view().evaluated);
         gains
             .retain(|(_, player), _| !prohibited.contains(player) && !frozen_life.contains(player));
         // Enforce StaticRestriction::ControllerLifeTotalCantChange and StaticDamageRule::MinimumLifeTotal.
@@ -1875,7 +2188,7 @@ impl EffectWindow {
             if !loss.is_positive() {
                 continue;
             }
-            if frozen_life.contains(&player) {
+            if no_damage_loss.contains(&player) {
                 *loss = 0.into();
                 continue;
             }
@@ -1889,6 +2202,31 @@ impl EffectWindow {
                 }
                 if let Some(ability) =
                     self.active_temporary_static(active, &before.view().evaluated)
+                    && let crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::MinimumLifeTotal {
+                                floor,
+                                require_creature,
+                            },
+                        ..
+                    } = ability
+                {
+                    let creature_ok = !*require_creature
+                        || before.view().evaluated.objects.values().any(|c| {
+                            c.zone == ObjectZone::Battlefield
+                                && c.controller == Some(player)
+                                && c.is_creature()
+                        });
+                    if creature_ok {
+                        let f = RulesInteger::from(i64::from(*floor));
+                        if highest_floor.as_ref().is_none_or(|cur| f > *cur) {
+                            highest_floor = Some(f);
+                        }
+                    }
+                }
+            }
+            for (ctrl, ability) in &before.view().evaluated.emblem_rules {
+                if *ctrl == player
                     && let crate::characteristics::StaticContinuousAbility::DamageRule {
                         rule:
                             crate::characteristics::StaticDamageRule::MinimumLifeTotal {
@@ -1968,6 +2306,23 @@ impl EffectWindow {
                 }
             }
         }
+        let mut life_to_zero_replacements = Vec::new();
+        for (&player, loss) in &mut losses {
+            if !loss.is_positive() {
+                continue;
+            }
+            if let Some(current_life) = self.life.get(player)
+                && current_life.minus(loss) <= 0.into()
+                && let Some(rep) = self.find_life_to_zero_replacement(
+                    &before.view().evaluated,
+                    player,
+                    &BTreeSet::new(),
+                )?
+            {
+                *loss = 0.into();
+                life_to_zero_replacements.push(rep);
+            }
+        }
         losses.retain(|_, loss| loss.is_positive());
         let life_changes = self
             .life
@@ -2022,6 +2377,39 @@ impl EffectWindow {
                 });
             }
         }
+        // CR 614.1a / 120.3: Apply HealPreviousDamage replacement before marking positive
+        // incoming damage on a creature (e.g. Wolverine, Fierce Fighter).
+        let healed_creatures: BTreeSet<ObjectId> = applied
+            .iter()
+            .filter_map(|fact| {
+                if !fact.amount.is_positive() {
+                    return None;
+                }
+                match fact.target {
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id)
+                        if before
+                            .view()
+                            .evaluated
+                            .get(id)
+                            .is_some_and(|perm| perm.is_creature())
+                            && self.has_heal_previous_damage_replacement(
+                                &before.view().evaluated,
+                                id,
+                                kind,
+                            ) =>
+                    {
+                        Some(id)
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        for object in healed_creatures {
+            self.damage.remove(&object);
+            self.deathtouch_damage.remove(&object);
+        }
         self.deathtouch_damage.extend(deathtouch);
         for (&object, amount) in &marks {
             let previous = self
@@ -2032,13 +2420,50 @@ impl EffectWindow {
             self.damage.insert(object, previous.plus(amount));
         }
         let mut poison_results = Vec::new();
-        for (player, contributions) in poison {
+        for (player, mut contributions) in poison {
             if !self.player_counter_prevented(
                 &before.view().evaluated,
                 player,
                 CounterKind::Poison,
             )? {
-                poison_results.push(self.apply_poison(player, contributions));
+                let raw_total = contributions
+                    .iter()
+                    .fold(RulesInteger::from(0), |acc, c| acc.plus(&c.amount));
+                if let Some(effective_total) = self.apply_put_counters_event_replacement(
+                    &before.view().evaluated,
+                    None,
+                    player,
+                    CounterKind::Poison,
+                    &raw_total,
+                    EventCause::DamageResults { batch: id },
+                    append,
+                )? {
+                    if effective_total < raw_total {
+                        let mut remaining = effective_total;
+                        let mut trimmed = Vec::new();
+                        for mut c in contributions {
+                            if !remaining.is_positive() {
+                                break;
+                            }
+                            if c.amount <= remaining {
+                                remaining = remaining.minus(&c.amount);
+                                trimmed.push(c);
+                            } else {
+                                c.amount = remaining;
+                                remaining = 0.into();
+                                trimmed.push(c);
+                            }
+                        }
+                        contributions = trimmed;
+                    } else if effective_total > raw_total
+                        && let Some(first) = contributions.first_mut()
+                    {
+                        first.amount = first.amount.plus(&effective_total.minus(&raw_total));
+                    }
+                    if !contributions.is_empty() {
+                        poison_results.push(self.apply_poison(player, contributions));
+                    }
+                }
             }
         }
         let mut applied_minus_counters = false;
@@ -2154,10 +2579,23 @@ impl EffectWindow {
                 },
             )?;
         }
+        for rep in life_to_zero_replacements {
+            self.execute_inline_replacement_body(
+                &rep,
+                EventCause::DamageResults { batch: id },
+                append,
+            )?;
+        }
         let mut total_dealt = RulesInteger::from(0);
+        let mut damaged_players: Vec<SeatId> = Vec::new();
         for fact in &applied {
             if fact.amount.is_positive() {
                 total_dealt = total_dealt.plus(&fact.amount);
+                if let DamageRecipient::Player(player) = fact.target
+                    && !damaged_players.contains(&player)
+                {
+                    damaged_players.push(player);
+                }
             }
         }
         let any_dealt = total_dealt.is_positive();
@@ -2172,6 +2610,18 @@ impl EffectWindow {
                 .results
                 .damage_dealt_this_resolution
                 .plus(&total_dealt);
+            for player in damaged_players {
+                if !cursor
+                    .results
+                    .players_dealt_damage_this_resolution
+                    .contains(&player)
+                {
+                    cursor
+                        .results
+                        .players_dealt_damage_this_resolution
+                        .push(player);
+                }
+            }
         }
         work.results_committed = true;
         self.progress_damage_followups(journal, append)
@@ -2529,10 +2979,14 @@ impl EffectWindow {
                 }
                 DamageFollowup::InlineBody {
                     replacement,
+                    subject,
+                    target,
                     prevented,
                 } => {
-                    self.execute_inline_replacement_body_with_amount(
+                    self.execute_inline_replacement_body_with_target(
                         &replacement,
+                        subject,
+                        target,
                         Some(prevented),
                         cause,
                         append,

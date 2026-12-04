@@ -563,8 +563,21 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
 
     // `Exile ~` / `Exile the top [N] card(s) of <zone>` / `Exile <N> <filter> [from <zone>]` (including gerund `exiling ...` after `by`)
     if ts.eat_word("exile") || ts.eat_word("exiling") {
+        if ts.eat_phrase(&["granting", "source"]) {
+            return Ok(Cost::ExileGrantingSource);
+        }
         if ts.eat_tilde() || ts.eat_word("it") {
-            let _ = ts.eat_word("from") && try_parse(ts, parse_zone_ref).is_ok();
+            let from_zone = if ts.eat_word("from") {
+                try_parse(ts, parse_zone_ref).ok()
+            } else {
+                None
+            };
+            if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Graveyard) {
+                return Ok(Cost::ExileSelfFromGraveyard);
+            }
+            if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Hand) {
+                return Ok(Cost::ExileSelfFromHand);
+            }
             return Ok(Cost::ExileSelf);
         }
         if ts.eat_phrase(&["the", "top"]) {
@@ -917,13 +930,12 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         if let Some(kind) = try_eat_characteristic_kind(ts) {
             return Ok(Cost::ChooseCharacteristic(kind));
         }
-        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
-            let flt = ObjectFilter {
-                required_keywords: kws.into_iter().map(|k| k.kind).collect(),
-                keywords_match_any: is_or,
-                ..Default::default()
-            };
-            return Ok(Cost::ChooseObject(SubjectRef::Group(Box::new(flt))));
+        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list)
+            && (is_or || kws.len() == 1)
+        {
+            return Ok(Cost::ChooseKeyword(
+                kws.into_iter().map(|k| k.kind).collect(),
+            ));
         }
         {
             let col_cp = ts.checkpoint();

@@ -14,6 +14,13 @@ impl EmblemId {
         self.0
     }
 }
+/// An authored activated ability carried by a command-zone emblem (CR 114.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmblemActivatedAbility {
+    pub ability: crate::activated::ActivatedAbility,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
+}
+
 /// Authored static emblem semantics, independent of the creating permanent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmblemDefinition {
@@ -41,11 +48,16 @@ pub enum EmblemDefinition {
         power_toughness: PowerToughness,
         keywords: BTreeSet<KeywordAbility>,
     },
-    /// General authored emblem with orthogonal static and triggered abilities.
+    /// General authored emblem with orthogonal static, triggered, and activated abilities.
     Authored {
         label: String,
         continuous: Vec<crate::characteristics::StaticContinuousAbility>,
+        static_conditions: std::collections::BTreeMap<
+            crate::characteristics::StaticAbilityId,
+            crate::toolbox::ConditionExpr,
+        >,
         triggered: Vec<crate::program::TriggeredAbility>,
+        activated: Vec<EmblemActivatedAbility>,
     },
 }
 /// Retained emblem with an independent timestamp for continuous-effect ordering.

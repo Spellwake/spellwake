@@ -102,7 +102,7 @@ impl EffectWindow {
         batch: &ActiveDamageBatch,
     ) -> BTreeMap<DamageApplication, Vec<DamageAttemptId>> {
         let mut applications = BTreeMap::<_, Vec<_>>::new();
-        for component in batch.components() {
+        for component in batch.components().filter(|c| c.can_prevent_damage()) {
             let attempt = component.attempt();
             let colors = self.source_colors_for_damage(evaluated, &attempt.source);
             let id = match attempt.target {
@@ -168,6 +168,15 @@ impl EffectWindow {
                         .get(&player)
                         .into_iter()
                         .flatten()
+                        .map(|&kw| (None, kw))
+                        .chain(
+                            evaluated
+                                .player_sourced_keywords
+                                .get(&player)
+                                .into_iter()
+                                .flatten()
+                                .map(|&(grant_id, kw)| (Some(grant_id), kw)),
+                        )
                         .chain(
                             self.temporary_rules
                                 .iter()
@@ -181,15 +190,15 @@ impl EffectWindow {
                                         ..
                                     } = &active.rule
                                     {
-                                        Some(keywords.iter())
+                                        Some(keywords.iter().map(|&kw| (None, kw)))
                                     } else {
                                         None
                                     }
                                 })
                                 .flatten(),
                         );
-                    for kw in player_keywords {
-                        let matched_effect = match kw {
+                    for (grant_id, kw) in player_keywords {
+                        let matched_effect = match &kw {
                             KeywordAbility::ProtectionFromWhite
                                 if colors.contains(&Color::White) =>
                             {
@@ -214,10 +223,32 @@ impl EffectWindow {
                             KeywordAbility::ProtectionFromMulticolored if colors.len() >= 2 => {
                                 Some(DamageEffectId::ProtectionMulticolored)
                             }
+                            KeywordAbility::ProtectionFromSubtype(sub) => {
+                                let prot_source = self.damage_protection_source(
+                                    evaluated,
+                                    &attempt.source,
+                                    &colors,
+                                );
+                                sub.matches(&prot_source.creature_subtypes, prot_source.is_creature)
+                                    .then_some(DamageEffectId::ProtectionSubtype(*sub))
+                            }
                             KeywordAbility::ProtectionFrom(quality) => {
                                 let ok = match quality {
                                     crate::characteristics::ProtectionFromQuality::Everything => {
                                         true
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::WithCounter(
+                                        kind,
+                                    ) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        prot_source.is_permanent
+                                            && prot_source.object_id.is_some_and(|sid| {
+                                                self.counters_of_kind(sid, *kind).is_positive()
+                                            })
                                     }
                                     crate::characteristics::ProtectionFromQuality::Clause(
                                         clause,
@@ -231,7 +262,22 @@ impl EffectWindow {
                                             clause,
                                             &prot_source,
                                             Some(player),
-                                            None,
+                                            grant_id.and_then(|gid| evaluated.get(gid)),
+                                            evaluated,
+                                            Some(self),
+                                        )
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        Self::dynamic_protection_matches(
+                                            *dq,
+                                            &prot_source,
+                                            Some(player),
+                                            grant_id.and_then(|gid| evaluated.get(gid)),
                                             evaluated,
                                             Some(self),
                                         )
@@ -398,11 +444,31 @@ impl EffectWindow {
                     };
                     let source_is_creature = source_card_types.contains(&CardType::Creature);
                     let matched = match quality {
+                        crate::characteristics::ProtectionFromQuality::WithCounter(kind) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            prot_source.is_permanent
+                                && prot_source.object_id.is_some_and(|sid| {
+                                    self.counters_of_kind(sid, *kind).is_positive()
+                                })
+                        }
                         crate::characteristics::ProtectionFromQuality::Clause(clause) => {
                             let prot_source =
                                 self.damage_protection_source(evaluated, &attempt.source, &colors);
                             Self::protection_clause_matches(
                                 clause,
+                                &prot_source,
+                                target.controller,
+                                Some(target),
+                                evaluated,
+                                Some(self),
+                            )
+                        }
+                        crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            Self::dynamic_protection_matches(
+                                *dq,
                                 &prot_source,
                                 target.controller,
                                 Some(target),

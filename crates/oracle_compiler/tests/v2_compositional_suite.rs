@@ -965,6 +965,7 @@ fn v2_fails_closed_on_unparsed_trailing_tokens_and_unknown_grammar() {
             stat: StatKind::Power,
             op: CompareOp::Le,
             value: Box::new(ValueExpr::Const(1)),
+            total: false,
         },
         TokenSpec::CopyOf {
             source: Box::new(SubjectRef::SelfObject),
@@ -4083,7 +4084,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
         }]
     ));
 
-    // 11. Kaya, Intangible Slayer -> CopyException::SetBasePTAndTypes + AddKeywords(Flying)
+    // 11. Kaya, Intangible Slayer -> CopyException::SetColorWithKeep(White) + SetBasePTAndTypes + AddKeywords(Flying)
     let kaya = compile_v2_strict(
         "Kaya, Intangible Slayer",
         "Legendary Planeswalker - Kaya",
@@ -4104,6 +4105,10 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                         }] if matches!(
                             exceptions.as_slice(),
                             [
+                                CopyException::SetColorWithKeep {
+                                    colors,
+                                    keep_existing: false,
+                                },
                                 CopyException::SetBasePTAndTypes {
                                     power: Some(1),
                                     toughness: Some(1),
@@ -4111,7 +4116,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                                     ..
                                 },
                                 CopyException::AddKeywords(_),
-                            ]
+                            ] if *colors == ColorMask::WHITE
                         )
                     )
             )
@@ -5389,7 +5394,7 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
         s,
         StaticAbility::Compound(parts)
             if parts.iter().any(|p| matches!(p, StaticAbility::SetCardTypes { keep_existing: true, .. }))
-            && parts.iter().any(|p| matches!(p, StaticAbility::DynamicBasePT { power: Some(_), toughness: Some(_) }))
+            && parts.iter().any(|p| matches!(p, StaticAbility::DynamicBasePT { power: Some(_), toughness: Some(_), .. }))
     )));
 
     // 3. Lich's Tomb -> GlobalFlag(DontLoseForZeroLife)
@@ -7330,15 +7335,11 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                         ..
                     }] if matches!(
                         subject.as_ref(),
-                        SubjectRef::Group(f)
-                            if !f.any_permanent
-                                && f.token.is_none()
-                                && f.controller == Some(ControllerRelation::You)
-                                && f.predicates.contains(&FilterPredicate::AffectedByPriorAction(PriorActionKind::CreatedThisWay))
+                        SubjectRef::Anaphora(AnaphoraRef::TheCopies)
                     )
                 )
         ),
-        "Tempt with Mayhem must retarget spell copies CreatedThisWay (not any_permanent!), got: {:#?}",
+        "Tempt with Mayhem must retarget AnaphoraRef::TheCopies, got: {:#?}",
         tempt_mayhem.faces[0].spell_effects
     );
 

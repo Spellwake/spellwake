@@ -21,6 +21,40 @@ pub enum Step {
     Cleanup,
 }
 
+/// Step selector for delayed step triggers: either one concrete [`Step`] or any main phase
+/// (precombat or postcombat, whichever begins next).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepTarget {
+    Exact(Step),
+    AnyMainPhase,
+}
+
+impl StepTarget {
+    /// Whether `step` satisfies this target.
+    #[must_use]
+    pub fn matches(self, step: Step) -> bool {
+        match self {
+            Self::Exact(expected) => step == expected,
+            Self::AnyMainPhase => matches!(step, Step::PrecombatMain | Step::PostcombatMain),
+        }
+    }
+
+    /// Concrete representative step used when constructing synthetic validation contexts.
+    #[must_use]
+    pub const fn representative_step(self) -> Step {
+        match self {
+            Self::Exact(step) => step,
+            Self::AnyMainPhase => Step::PrecombatMain,
+        }
+    }
+}
+
+impl From<Step> for StepTarget {
+    fn from(step: Step) -> Self {
+        Self::Exact(step)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Beginning,
@@ -125,6 +159,7 @@ pub struct TurnScheduler {
     stage: TurnStage,
     skip_first_draw: bool,
     additional_damage_required: bool,
+    step_ordinal: u32,
 }
 impl TurnScheduler {
     /// Private operational fault at an already reached cleanup-priority cut.
@@ -154,6 +189,7 @@ impl TurnScheduler {
             stage: TurnStage::Priority,
             skip_first_draw,
             additional_damage_required: false,
+            step_ordinal: 0,
         };
         state.enter(start.step);
         Ok(state)
@@ -173,12 +209,27 @@ impl TurnScheduler {
         next.enter(Step::Cleanup);
         Ok(next)
     }
+    /// CR 721.2: End the combat phase and advance directly to the postcombat main phase.
+    pub(crate) fn jump_to_postcombat_main(&self) -> Self {
+        let mut next = self.clone();
+        next.additional_damage_required = false;
+        next.position.additional_damage = false;
+        next.enter(Step::PostcombatMain);
+        next
+    }
     pub(crate) fn begin_additional_combat(mut self) -> Self {
         self.enter(Step::BeginningCombat);
         self
     }
+    pub(crate) fn begin_additional_step(mut self, step: Step) -> Self {
+        self.enter(step);
+        self
+    }
     pub fn position(&self) -> TurnPosition {
         self.position
+    }
+    pub(crate) fn step_ordinal(&self) -> u32 {
+        self.step_ordinal
     }
     pub fn stage(&self) -> TurnStage {
         self.stage
@@ -198,6 +249,7 @@ impl TurnScheduler {
     }
     fn enter(&mut self, step: Step) {
         self.position.step = step;
+        self.step_ordinal = self.step_ordinal.wrapping_add(1);
         self.stage = match step {
             Step::Untap => TurnStage::Work(TurnWork::Untap),
             Step::Draw => TurnStage::Work(TurnWork::Draw),

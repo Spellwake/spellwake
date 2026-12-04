@@ -75,7 +75,7 @@ impl EffectWindow {
         }
 
         if let Some(emblem_players) = &spec.as_emblem {
-            let definition = match &spec.payload {
+            let mut definition = match &spec.payload {
                 ContinuousPayload::Emblem(def) => (**def).clone(),
                 ContinuousPayload::Static(rule) => {
                     let label = spec
@@ -85,11 +85,31 @@ impl EffectWindow {
                     EmblemDefinition::Authored {
                         label,
                         continuous: vec![(**rule).clone()],
+                        static_conditions: std::collections::BTreeMap::new(),
                         triggered: Vec::new(),
+                        activated: Vec::new(),
                     }
                 }
                 _ => return Err(EffectError::InconsistentProgram),
             };
+            if let Some(chosen_ct) = self.resolution_cursor().and_then(|c| {
+                c.values
+                    .get(&crate::program::CreatureTypeSlot::new(0))
+                    .copied()
+            }) && let EmblemDefinition::Authored { continuous, .. } = &mut definition
+            {
+                for ability in continuous.iter_mut() {
+                    if let crate::characteristics::StaticContinuousAbility::Battlefield {
+                        selector,
+                        ..
+                    } = ability
+                        && selector.matches_source_entry_type
+                    {
+                        selector.matches_source_entry_type = false;
+                        selector.creature_subtype = Some(chosen_ct);
+                    }
+                }
+            }
             let seats = self.eval_player_selector_at(
                 controller,
                 Some(entry),
@@ -100,6 +120,15 @@ impl EffectWindow {
                 let before = self.rules_snapshot(None)?;
                 let mut created = Vec::new();
                 for seat in seats {
+                    if let EmblemDefinition::Authored { label, .. } = &definition
+                        && label.starts_with("Paradigm: ")
+                        && self.characteristics.emblems.values().any(|e| {
+                            e.controller == seat
+                                && matches!(&e.definition, EmblemDefinition::Authored { label: existing, .. } if existing.as_str() == label.as_str())
+                        })
+                    {
+                        continue;
+                    }
                     let emblem = self
                         .characteristics
                         .create_emblem(seat, definition.clone())?;
@@ -128,6 +157,14 @@ impl EffectWindow {
             ),
             None => None,
         };
+        if let Some(objects) = &locked_objects
+            && let Some(cursor) = self.resolution_cursor_mut()
+        {
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_CONTINUOUS_AFFECTED,
+                crate::toolbox::ExecValue::Objects(objects.iter().copied().collect()),
+            );
+        }
 
         match &spec.payload {
             ContinuousPayload::Static(rule) => {
@@ -137,13 +174,37 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 };
                 if matches!(rule.as_ref(), StaticContinuousAbility::Battlefield { .. }) {
+                    let mut materialized = (**rule).clone();
+                    if let StaticContinuousAbility::Battlefield { parts, .. } = &mut materialized {
+                        for part in &mut parts.0 {
+                            if let crate::characteristics::StaticPart::CombatDeclarationTax(tax) =
+                                part
+                            {
+                                if let Some(expr) = tax.generic_mana.as_ref()
+                                    && expr.is_chosen_x()
+                                {
+                                    let v = self.resolve_value_expr(controller, expr)?;
+                                    tax.generic_mana = Some(ValueExpr::Literal(v));
+                                }
+                                if let Some(expr) = tax.life.as_ref()
+                                    && expr.is_chosen_x()
+                                {
+                                    let v = self.resolve_value_expr(controller, expr)?;
+                                    tax.life = Some(ValueExpr::Literal(v));
+                                }
+                            }
+                        }
+                    }
                     self.characteristics.add_temporary_static_locked(
                         controller,
                         source_object,
                         resolved_dur.clone(),
-                        (**rule).clone(),
+                        materialized,
                         locked_objects,
                     )?;
+                } else if locked_objects.as_ref().is_some_and(BTreeSet::is_empty) {
+                    // Selector was explicitly bound to specific objects but resolved to none;
+                    // do not register an unfiltered temporary static rule.
                 } else {
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
@@ -151,6 +212,7 @@ impl EffectWindow {
                         ability: rule.clone(),
                         condition: None,
                         one_shot: spec.one_shot,
+                        players: None,
                     };
                     let bound_target = self
                         .instruction_target(entry)
@@ -159,6 +221,52 @@ impl EffectWindow {
                     let second_bound_target =
                         entry.targets().targets().get(1).map(|t| t.choice().target);
                     let source_damage = self.resolution_damage_source(entry).ok();
+                    let mut resolved_players = BTreeSet::new();
+                    if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        event:
+                            crate::characteristics::ReplaceableEvent::LifeGain {
+                                player: crate::program::AffectedPlayers::One(rp),
+                            }
+                            | crate::characteristics::ReplaceableEvent::LifeLoss {
+                                player: crate::program::AffectedPlayers::One(rp),
+                            },
+                        ..
+                    } = rule.as_ref()
+                        && let Some(tref) = bound_target
+                    {
+                        match (rp, tref) {
+                            (
+                                crate::program::ResolvingPlayer::TargetPlayer
+                                | crate::program::ResolvingPlayer::TargetController,
+                                TargetRef::Player(tp),
+                            ) => {
+                                resolved_players.insert(tp);
+                            }
+                            (
+                                crate::program::ResolvingPlayer::TargetController,
+                                TargetRef::Object(obj),
+                            ) => {
+                                if let Some(ctrl) = self
+                                    .evaluated_characteristics()?
+                                    .get(obj)
+                                    .and_then(|v| v.controller)
+                                {
+                                    resolved_players.insert(ctrl);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if matches!(
+                        rule_kind,
+                        crate::program::TemporaryRuleKind::TemporaryStatic { .. }
+                    ) && let Some(src_id) = source_object
+                        && !self.departed_reflexive_sources.contains_key(&src_id)
+                        && let Ok(snap) = self.rules_snapshot(None)
+                        && let Some(app) = snap.view().appearance(src_id)
+                    {
+                        self.departed_reflexive_sources.insert(src_id, app);
+                    }
                     self.temporary_rules.push(super::ActiveTemporaryRule {
                         id,
                         controller,
@@ -167,32 +275,83 @@ impl EffectWindow {
                         source_entry: Some(entry.id()),
                         rule: rule_kind,
                         duration: resolved_dur.clone(),
-                        resolved_players: BTreeSet::new(),
+                        resolved_players,
                         resolved_objects: locked_objects.unwrap_or_default(),
                         target: bound_target,
                         second_target: second_bound_target,
                         consumed: false,
                         spell_cast_baselines: BTreeMap::new(),
+                        chosen_card_name: None,
                     });
                 }
             }
             ContinuousPayload::TemporaryRule(rule_kind) => {
+                if let TemporaryRuleKind::PreventDamageShield {
+                    source_chosen_object: true,
+                    source,
+                    ..
+                } = rule_kind.as_ref()
+                    && self
+                        .resolution_cursor()
+                        .and_then(|c| c.chosen_damage_source)
+                        .is_none()
+                {
+                    let filter = match source {
+                        Some(f) => crate::damage::DamageSourceChoiceFilter::Matching(Box::new(*f)),
+                        None => crate::damage::DamageSourceChoiceFilter::Any,
+                    };
+                    let sources =
+                        self.legal_damage_sources(&filter, entry.controller(), source_object)?;
+                    if !sources.is_empty() {
+                        let frame = EffectDecision::DamageSourceChoice(
+                            crate::effects::DamageSourceChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: entry.controller(),
+                                sources,
+                            },
+                        );
+                        return Ok(StepOutcome::Pending(frame));
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
                 self.install_temporary_rule(
                     entry,
                     index,
                     (**rule_kind).clone(),
                     spec.duration.clone(),
+                    locked_objects,
                 )?;
             }
             ContinuousPayload::ResolvedParts(parts_spec) => {
                 let affected = locked_objects.unwrap_or_default();
                 if !affected.is_empty() {
+                    let chosen_player_seat = spec
+                        .record_chosen_player
+                        .as_ref()
+                        .and_then(|sel| {
+                            self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                sel,
+                                self.resolution_cursor(),
+                            )
+                            .ok()
+                        })
+                        .and_then(|seats| seats.into_iter().next());
                     let locals = self
                         .resolution_state()
                         .ok_or(EffectError::WrongResolutionFrame)?
                         .locals()
                         .clone();
                     for obj_id in affected {
+                        if let Some(seat) = chosen_player_seat {
+                            self.characteristics
+                                .entry_player_choices
+                                .insert(obj_id, seat);
+                        }
                         let Some(card) = self.window.cards().get(obj_id).filter(|c| {
                             matches!(c.zone(), ObjectZone::Battlefield | ObjectZone::Stack)
                         }) else {
@@ -206,6 +365,9 @@ impl EffectWindow {
                             owner,
                             source_object,
                         )?;
+                        if parts.0.is_empty() {
+                            continue;
+                        }
                         self.modify_objects_for_duration(
                             entry,
                             index,
@@ -267,19 +429,28 @@ impl EffectWindow {
                     }
                 }
             }
-            ContinuousPayload::DoublePt { power, toughness } => {
+            ContinuousPayload::ScalePt {
+                power,
+                toughness,
+                factor,
+            } => {
                 if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
                     let affected = locked_objects.unwrap_or_default();
                     let evaluated = self.evaluated_characteristics()?;
+                    let mult: RulesInteger = i64::from(factor.saturating_sub(1)).into();
                     for object in affected {
                         if let Some(pt) = evaluated
                             .get(object)
                             .filter(|o| o.zone == ObjectZone::Battlefield)
                             .and_then(|o| o.power_toughness.clone())
                         {
-                            let dp = if *power { pt.derived.power } else { 0.into() };
+                            let dp = if *power {
+                                pt.derived.power.times(&mult)
+                            } else {
+                                0.into()
+                            };
                             let dt = if *toughness {
-                                pt.derived.toughness
+                                pt.derived.toughness.times(&mult)
                             } else {
                                 0.into()
                             };
@@ -294,6 +465,114 @@ impl EffectWindow {
                                             toughness: dt,
                                         },
                                     ),
+                                ]),
+                                resolved_dur.clone(),
+                                ctx.append,
+                            )?;
+                        }
+                    }
+                }
+            }
+            ContinuousPayload::OrderedIndexBoost {
+                binding,
+                power,
+                toughness,
+            } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let ordered: Vec<ObjectId> = self
+                        .resolution_cursor()
+                        .map(|cur| cur.env.objects(*binding).to_vec())
+                        .unwrap_or_default();
+                    let evaluated = self.evaluated_characteristics()?;
+                    for (pos, object) in ordered.into_iter().enumerate() {
+                        if pos == 0 {
+                            continue;
+                        }
+                        if !evaluated
+                            .get(object)
+                            .is_some_and(|o| o.zone == ObjectZone::Battlefield)
+                        {
+                            continue;
+                        }
+                        let scale = RulesInteger::from_usize(pos);
+                        let dp = power.times(&scale);
+                        let dt = toughness.times(&scale);
+                        if dp == RulesInteger::from(0) && dt == RulesInteger::from(0) {
+                            continue;
+                        }
+                        self.modify_objects_for_duration(
+                            entry,
+                            index,
+                            [object].into(),
+                            crate::characteristics::ResolvedParts(vec![
+                                crate::characteristics::ResolvedPart::ModifyPT(
+                                    crate::characteristics::PowerToughness {
+                                        power: dp,
+                                        toughness: dt,
+                                    },
+                                ),
+                            ]),
+                            resolved_dur.clone(),
+                            ctx.append,
+                        )?;
+                    }
+                }
+            }
+            ContinuousPayload::RotateControl {
+                from_left,
+                direction_binding,
+            } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let effective_from_left = direction_binding
+                        .and_then(|slot| {
+                            self.resolution_cursor()
+                                .and_then(|cur| cur.env.get(slot))
+                                .and_then(|v| match v {
+                                    crate::toolbox::ExecValue::OptionIndex(0) => Some(true),
+                                    crate::toolbox::ExecValue::OptionIndex(1) => Some(false),
+                                    _ => None,
+                                })
+                        })
+                        .unwrap_or(*from_left);
+                    let selected = match &spec.selector {
+                        Some(query) => self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            query,
+                            self.resolution_cursor(),
+                        )?,
+                        None => Vec::new(),
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    // Snapshot all current controllers before applying any control change so the
+                    // rotation is simultaneous per CR 613.1b.
+                    let mut by_new_controller: BTreeMap<SeatId, BTreeSet<ObjectId>> =
+                        BTreeMap::new();
+                    for obj in selected {
+                        let Some(cur_ctrl) = evaluated
+                            .get(obj)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.controller)
+                        else {
+                            continue;
+                        };
+                        // If each player gains control of objects controlled by the player to their
+                        // left (effective_from_left == true), each object controlled by `cur_ctrl`
+                        // moves to the player to `cur_ctrl`'s right (!effective_from_left).
+                        if let Some(new_ctrl) =
+                            self.window.seating_neighbor(cur_ctrl, !effective_from_left)
+                        {
+                            by_new_controller.entry(new_ctrl).or_default().insert(obj);
+                        }
+                    }
+                    for (new_ctrl, affected) in by_new_controller {
+                        if !affected.is_empty() {
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                affected,
+                                crate::characteristics::ResolvedParts(vec![
+                                    crate::characteristics::ResolvedPart::Control(new_ctrl),
                                 ]),
                                 resolved_dur.clone(),
                                 ctx.append,
@@ -346,6 +625,7 @@ impl EffectWindow {
                     }
                     _ => CardPlayDuration::WhileInZone,
                 };
+                let one_shot_group = spec.one_shot.then(|| self.alloc_play_permission_group());
                 for obj in locked_objects.unwrap_or_default() {
                     let Some(card) = self.window.cards().get(obj) else {
                         continue;
@@ -367,8 +647,8 @@ impl EffectWindow {
                         continue;
                     }
                     let permission = (obj, grantee);
-                    if let Some(imp_dur) = *impulse_duration {
-                        if imp_dur == crate::program::ImpulsePlayDuration::UntilNextFromSource
+                    if let Some(imp_dur) = impulse_duration.as_ref() {
+                        if *imp_dur == crate::program::ImpulsePlayDuration::UntilNextFromSource
                             && zone == CardPlayZone::Exile
                             && let Some(source) = exile_source
                         {
@@ -378,8 +658,9 @@ impl EffectWindow {
                             }
                             continue;
                         }
-                        let play_duration = self.map_impulse_play_duration(imp_dur, grantee);
-                        self.card_play_permissions.insert(CardPlayPermission {
+                        let play_duration =
+                            self.map_impulse_play_duration(imp_dur.clone(), grantee);
+                        self.grant_card_play_permission(CardPlayPermission {
                             zone,
                             object: obj,
                             player: grantee,
@@ -387,19 +668,21 @@ impl EffectWindow {
                             any_color: *any_color,
                             free: *free,
                             cast_only: *cast_only,
+                            one_shot_group,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
                         }
                     } else {
-                        self.card_play_permissions.insert(CardPlayPermission {
+                        self.grant_card_play_permission(CardPlayPermission {
                             zone,
                             object: obj,
                             player: grantee,
-                            duration: fallback_duration,
+                            duration: fallback_duration.clone(),
                             any_color: *any_color,
                             free: *free,
                             cast_only: *cast_only,
+                            one_shot_group,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -446,10 +729,46 @@ impl EffectWindow {
                     player,
                     self.resolution_cursor(),
                 )?;
-                for seat in seats {
-                    if self.window.participants().contains(&seat) {
-                        let rem = self.skip_steps_remaining.entry((seat, *step)).or_insert(0);
-                        *rem = rem.saturating_add(1);
+                if matches!(
+                    spec.duration,
+                    crate::characteristics::ResolvedDuration::NoStatedDuration
+                ) {
+                    for seat in seats {
+                        if self.window.participants().contains(&seat) {
+                            let rem = self.skip_steps_remaining.entry((seat, *step)).or_insert(0);
+                            *rem = rem.saturating_add(1);
+                        }
+                    }
+                } else if let Some(resolved_dur) =
+                    self.resolve_duration(entry, spec.duration.clone())?
+                {
+                    let min_turn = match &resolved_dur {
+                        crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                            created_in_turn,
+                            ..
+                        } => created_in_turn.saturating_add(1),
+                        _ => self.current_turn_number,
+                    };
+                    for seat in seats {
+                        if self.window.participants().contains(&seat) {
+                            let dur = match &resolved_dur {
+                                crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                    created_in_turn,
+                                    ..
+                                } => crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                    player: seat,
+                                    created_in_turn: *created_in_turn,
+                                },
+                                other => other.clone(),
+                            };
+                            self.timed_skip_steps.push(super::TimedSkipStep {
+                                player: seat,
+                                step: *step,
+                                duration: dur,
+                                one_shot: spec.one_shot,
+                                min_turn,
+                            });
+                        }
                     }
                 }
             }
@@ -495,11 +814,19 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 }
                 let before = self.rules_snapshot(None)?;
+                let (effect_target, source_filter) = if spec.selector.is_some() {
+                    (
+                        DamageEffectTarget::Any,
+                        DamageSourceFilter::Exact(crate::damage::DamageSourceId::Object(obj)),
+                    )
+                } else {
+                    (DamageEffectTarget::Permanent(obj), DamageSourceFilter::Any)
+                };
                 let multiplier = self.damage_state.add_multiplier(
                     entry.id(),
-                    DamageEffectTarget::Permanent(obj),
+                    effect_target,
                     factor.clone(),
-                    DamageSourceFilter::Any,
+                    source_filter,
                 )?;
                 let created = DamageEffectCreation::Multiplier {
                     multiplier,
@@ -517,58 +844,92 @@ impl EffectWindow {
                     |_, _, _| Ok(vec![RulesOccurrence::DamageEffectCreated(created.clone())]),
                 )?;
             }
-            ContinuousPayload::BlockDeclarations(rule) => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
-                if let Some(combat) = &mut self.combat {
-                    match rule {
-                        crate::program::BlockDeclarationRule::EachOpponentOneBlocker => {
-                            combat.one_blocker_for.extend(opponents)
-                        }
-                        crate::program::BlockDeclarationRule::ControllerChooses => {
-                            combat.blocking_chooser = Some(controller)
-                        }
+            ContinuousPayload::BlockDeclarations(rule) => match rule {
+                crate::program::BlockDeclarationRule::EachOpponentOneBlocker => {
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    if let Some(combat) = &mut self.combat {
+                        combat.one_blocker_for.extend(opponents);
                     }
                 }
-            }
+                crate::program::BlockDeclarationRule::ControllerChooses => {
+                    self.turn_blocking_chooser = Some(controller);
+                    if let Some(combat) = &mut self.combat {
+                        combat.blocking_chooser = Some(controller);
+                    }
+                }
+                crate::program::BlockDeclarationRule::ControllerChoosesAttackers => {
+                    self.turn_attacking_chooser = Some(controller);
+                }
+            },
             ContinuousPayload::ChosenColorProtection { recipients } => {
-                let Some(color) = self
-                    .resolution_cursor_mut()
-                    .and_then(|cursor| cursor.chosen_effect_color.take())
-                else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: controller,
-                        colors: mana_domains::colored_mana(),
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
+                use crate::characteristics::Color;
+                let vote_colors = self.resolution_cursor_mut().map_or(
+                    crate::program::ColorMask::EMPTY,
+                    |cursor| {
+                        std::mem::replace(
+                            &mut cursor.results.winning_vote_colors,
+                            crate::program::ColorMask::EMPTY,
+                        )
+                    },
+                );
+                let chosen_colors: Vec<Color> = if !vote_colors.is_empty() {
+                    [
+                        Color::White,
+                        Color::Blue,
+                        Color::Black,
+                        Color::Red,
+                        Color::Green,
+                    ]
+                    .into_iter()
+                    .filter(|c| vote_colors.contains(*c))
+                    .collect()
+                } else {
+                    let Some(color) = self
+                        .resolution_cursor_mut()
+                        .and_then(|cursor| cursor.chosen_effect_color.take())
+                    else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: controller,
+                                colors: mana_domains::colored_mana(),
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    let color = Color::from_mana(color).ok_or(EffectError::InconsistentProgram)?;
+                    vec![color]
                 };
+                let keywords: Vec<KeywordAbility> = chosen_colors
+                    .iter()
+                    .map(|color| match color {
+                        Color::White => KeywordAbility::ProtectionFromWhite,
+                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                        Color::Red => KeywordAbility::ProtectionFromRed,
+                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                    })
+                    .collect();
                 let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
                 else {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 };
-                use crate::characteristics::Color;
-                let color = Color::from_mana(color).ok_or(EffectError::InconsistentProgram)?;
-                let keyword = match color {
-                    Color::White => KeywordAbility::ProtectionFromWhite,
-                    Color::Blue => KeywordAbility::ProtectionFromBlue,
-                    Color::Black => KeywordAbility::ProtectionFromBlack,
-                    Color::Red => KeywordAbility::ProtectionFromRed,
-                    Color::Green => KeywordAbility::ProtectionFromGreen,
-                };
                 let parts = crate::characteristics::ResolvedParts(vec![
                     crate::characteristics::ResolvedPart::Abilities(
-                        crate::characteristics::AbilityChange::grant_keywords([keyword]),
+                        crate::characteristics::AbilityChange::grant_keywords(keywords),
                     ),
                 ]);
                 let affected: BTreeSet<ObjectId> = match recipients {
-                    crate::program::ProtectionRecipients::TargetPermanent => {
-                        match self.instruction_target(entry)?.choice().target {
+                    crate::program::ProtectionRecipients::TargetPermanent => entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .filter_map(|bound| match bound.choice().target {
                             TargetRef::Object(id)
                                 if self
                                     .window
@@ -576,11 +937,11 @@ impl EffectWindow {
                                     .get(id)
                                     .is_some_and(|c| c.zone() == ObjectZone::Battlefield) =>
                             {
-                                BTreeSet::from([id])
+                                Some(id)
                             }
-                            _ => BTreeSet::new(),
-                        }
-                    }
+                            _ => None,
+                        })
+                        .collect(),
                     crate::program::ProtectionRecipients::AbilitySource => match source_object {
                         Some(id)
                             if self
@@ -604,18 +965,23 @@ impl EffectWindow {
                         let effect = if affected.is_empty() {
                             None
                         } else {
-                            Some(self.characteristics.add_effect_for_objects(
+                            let eff = self.characteristics.add_effect_for_objects(
                                 entry.id(),
                                 affected,
                                 parts,
                                 resolved_dur.clone(),
-                            )?)
+                            )?;
+                            self.characteristics
+                                .set_effect_creator_controller(eff.id, controller);
+                            Some(eff)
                         };
-                        self.characteristics
-                            .player_color_protection
-                            .entry(controller)
-                            .or_default()
-                            .insert(color);
+                        for &c in &chosen_colors {
+                            self.characteristics
+                                .player_color_protection
+                                .entry(controller)
+                                .or_default()
+                                .insert(c);
+                        }
                         self.emit_from(
                             EventCause::Instruction {
                                 entry: entry.id(),
@@ -637,10 +1003,12 @@ impl EffectWindow {
                                         appearances,
                                     });
                                 }
-                                rows.push(RulesOccurrence::PlayerProtectionGranted {
-                                    player: controller,
-                                    color,
-                                });
+                                for &c in &chosen_colors {
+                                    rows.push(RulesOccurrence::PlayerProtectionGranted {
+                                        player: controller,
+                                        color: c,
+                                    });
+                                }
                                 Ok(rows)
                             },
                         )?;
@@ -696,33 +1064,37 @@ impl EffectWindow {
                         controller,
                         source_object,
                     )?;
-                    let before = self.rules_snapshot(None)?;
-                    let effect = self.characteristics.add_effect_for_objects(
-                        entry.id(),
-                        selected,
-                        materialized,
-                        spec.duration.clone(),
-                    )?;
-                    self.emit_from(
-                        EventCause::Instruction {
-                            entry: entry.id(),
-                            instruction: index,
-                        },
-                        &before,
-                        None,
-                        ctx.append,
-                        |old, new, _| {
-                            let appearances = characteristic_appearance_changes(
-                                old,
-                                new,
-                                effect.affected.iter().copied(),
-                            )?;
-                            Ok(vec![RulesOccurrence::ContinuousEffectCreated {
-                                effect,
-                                appearances,
-                            }])
-                        },
-                    )?;
+                    if !materialized.0.is_empty() {
+                        let before = self.rules_snapshot(None)?;
+                        let effect = self.characteristics.add_effect_for_objects(
+                            entry.id(),
+                            selected,
+                            materialized,
+                            spec.duration.clone(),
+                        )?;
+                        self.characteristics
+                            .set_effect_creator_controller(effect.id, controller);
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |old, new, _| {
+                                let appearances = characteristic_appearance_changes(
+                                    old,
+                                    new,
+                                    effect.affected.iter().copied(),
+                                )?;
+                                Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                                    effect,
+                                    appearances,
+                                }])
+                            },
+                        )?;
+                    }
                 }
             }
             ContinuousPayload::BecomeCopy { donor, exceptions } => {
@@ -819,6 +1191,136 @@ impl EffectWindow {
                     }
                 }
             }
+            ContinuousPayload::ExchangeStat {
+                other,
+                first_toughness,
+                second_toughness,
+            } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let first_id = locked_objects.and_then(|s| s.into_iter().next());
+                    let second_id = self
+                        .eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            other,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next();
+                    if let (Some(a), Some(b)) = (first_id, second_id) {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let pt_a = evaluated
+                            .get(a)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.power_toughness.clone());
+                        let pt_b = evaluated
+                            .get(b)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.power_toughness.clone());
+                        if let (Some(pt_a), Some(pt_b)) = (pt_a, pt_b) {
+                            let val_a = if *first_toughness {
+                                pt_a.derived.toughness
+                            } else {
+                                pt_a.derived.power
+                            };
+                            let val_b = if *second_toughness {
+                                pt_b.derived.toughness
+                            } else {
+                                pt_b.derived.power
+                            };
+                            let part_a = if *first_toughness {
+                                crate::characteristics::ResolvedPart::SetToughness(val_b)
+                            } else {
+                                crate::characteristics::ResolvedPart::SetPower(val_b)
+                            };
+                            let part_b = if *second_toughness {
+                                crate::characteristics::ResolvedPart::SetToughness(val_a)
+                            } else {
+                                crate::characteristics::ResolvedPart::SetPower(val_a)
+                            };
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [a].into(),
+                                crate::characteristics::ResolvedParts(vec![part_a]),
+                                resolved_dur.clone(),
+                                ctx.append,
+                            )?;
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [b].into(),
+                                crate::characteristics::ResolvedParts(vec![part_b]),
+                                resolved_dur,
+                                ctx.append,
+                            )?;
+                        }
+                    }
+                }
+            }
+            ContinuousPayload::ExchangeTextBox { other } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let (first_id, second_id) = if let Some(other_q) = other {
+                        let a = locked_objects.and_then(|s| s.into_iter().next());
+                        let b = self
+                            .eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                other_q,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next();
+                        (a, b)
+                    } else {
+                        let mut iter = locked_objects.into_iter().flatten();
+                        (iter.next(), iter.next())
+                    };
+                    if let (Some(a), Some(b)) = (first_id, second_id)
+                        && a != b
+                    {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let src_id = source_object;
+                        let eligible = |id: ObjectId| {
+                            evaluated
+                                .get(id)
+                                .filter(|o| o.zone == ObjectZone::Battlefield || src_id == Some(id))
+                        };
+                        if let (Some(ch_a), Some(ch_b)) = (eligible(a), eligible(b)) {
+                            let snap_a =
+                                crate::characteristics::TextBoxSnapshot::from_characteristics(ch_a);
+                            let snap_b =
+                                crate::characteristics::TextBoxSnapshot::from_characteristics(ch_b);
+                            let part_a = crate::characteristics::ResolvedPart::WordTextChange(
+                                crate::characteristics::WordTextChange::ReplaceTextBox(Box::new(
+                                    snap_b,
+                                )),
+                            );
+                            let part_b = crate::characteristics::ResolvedPart::WordTextChange(
+                                crate::characteristics::WordTextChange::ReplaceTextBox(Box::new(
+                                    snap_a,
+                                )),
+                            );
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [a].into(),
+                                crate::characteristics::ResolvedParts(vec![part_a]),
+                                resolved_dur.clone(),
+                                ctx.append,
+                            )?;
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [b].into(),
+                                crate::characteristics::ResolvedParts(vec![part_b]),
+                                resolved_dur,
+                                ctx.append,
+                            )?;
+                        }
+                    }
+                }
+            }
         }
 
         self.advance_instruction()?;
@@ -837,10 +1339,25 @@ impl EffectWindow {
         resolved_domain: &crate::toolbox::ResolvedPromptDomain,
         reply: crate::toolbox::PromptChoiceReply,
     ) -> Result<StepOutcome, EffectError> {
-        let chosen_option_for_splice = if !spec.option_branches.is_empty()
+        let chosen_options_for_splice: Option<Vec<u8>> = if !spec.option_branches.is_empty()
             && let crate::toolbox::PromptChoiceReply::Options(ref idxs) = reply
         {
-            Some(idxs.first().copied().unwrap_or(0))
+            if let crate::toolbox::PromptDomain::Options {
+                labels,
+                exclude_used_on_source: true,
+                ..
+            } = &spec.domain
+            {
+                let source_id = self.entry_source_object(Some(entry));
+                let avail = self.available_option_indices(source_id, labels, true);
+                Some(
+                    idxs.iter()
+                        .filter_map(|&idx| avail.get(usize::from(idx)).copied())
+                        .collect(),
+                )
+            } else {
+                Some(idxs.clone())
+            }
         } else {
             None
         };
@@ -853,19 +1370,25 @@ impl EffectWindow {
             reply,
             ctx.append,
         )?;
-        if let Some(chosen_idx) = chosen_option_for_splice {
-            let branch = spec
-                .option_branches
-                .get(usize::from(chosen_idx))
-                .ok_or(EffectError::InconsistentProgram)?;
-            let inserted = branch.instructions.len();
+        if let Some(chosen_idxs) = chosen_options_for_splice
+            && !chosen_idxs.is_empty()
+        {
             let base = isize::try_from(index).map_err(|_| EffectError::InconsistentProgram)?;
-            let mut spliced = Vec::with_capacity(inserted);
-            for op in &branch.instructions {
-                let mut cloned = op.clone();
-                cloned.shift_jumps(base, 0);
-                spliced.push(cloned);
+            let mut spliced = Vec::new();
+            for chosen_idx in chosen_idxs {
+                let branch = spec
+                    .option_branches
+                    .get(usize::from(chosen_idx))
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let branch_offset =
+                    isize::try_from(spliced.len()).map_err(|_| EffectError::InconsistentProgram)?;
+                for op in &branch.instructions {
+                    let mut cloned = op.clone();
+                    cloned.shift_jumps(base + branch_offset, 0);
+                    spliced.push(cloned);
+                }
             }
+            let inserted = spliced.len();
             let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id())
             else {
                 return Err(EffectError::InconsistentProgram);
@@ -956,8 +1479,37 @@ impl EffectWindow {
                             self.resolution_cursor(),
                             source_id,
                         )?;
+                        let exploited =
+                            key.name == "exploited" && !resolved_keys.is_empty() && v.is_positive();
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.set_object_state_track_int(
+                                    id,
+                                    name.clone(),
+                                    v.clone(),
+                                );
+                            }
                             self.state_tracks.set(k, StateTrackValue::Int(v.clone()));
+                        }
+                        if exploited {
+                            let snap = self.rules_snapshot(None)?;
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &snap,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                        player: controller,
+                                        action: crate::program::PlayerTriggerAction::Sacrificed(
+                                            crate::program::ObjectFilter::any(),
+                                        ),
+                                    }])
+                                },
+                            )?;
                         }
                     }
                     StateTrackOp::AddInt(expr) => {
@@ -968,6 +1520,13 @@ impl EffectWindow {
                             source_id,
                         )?;
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.add_object_state_track_int(
+                                    id,
+                                    name.clone(),
+                                    &delta,
+                                );
+                            }
                             self.state_tracks.add_int(k, &delta);
                         }
                     }
@@ -1000,6 +1559,9 @@ impl EffectWindow {
                     }
                     StateTrackOp::Clear => {
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.clear_object_state_track_int(id, name);
+                            }
                             self.state_tracks.clear(&k);
                         }
                     }
@@ -1225,6 +1787,42 @@ impl EffectWindow {
                             result,
                             next,
                         });
+                    if matches!(
+                        res_cond.left,
+                        crate::program::ValueExpr::EventValue(
+                            crate::program::EventValueKind::LastActionSucceeded
+                        )
+                    ) && let Some((source_id, keyword)) = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.upkeep_keyword.map(|kw| (t.source.object.id(), kw)))
+                        && matches!(
+                            keyword,
+                            crate::program::UpkeepKeyword::Echo
+                                | crate::program::UpkeepKeyword::CumulativeUpkeep
+                        )
+                    {
+                        let snapshot = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            crate::occurrence::EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &snapshot,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                                        object: source_id,
+                                        player: controller,
+                                        keyword,
+                                        paid: !result,
+                                    },
+                                ])
+                            },
+                        )?;
+                    }
                     return Ok(StepOutcome::Continue);
                 }
                 let holds = self.eval_condition_expr_at(
@@ -1309,6 +1907,80 @@ impl EffectWindow {
                     });
                 }
                 self.splice_replacing_current(entry.id(), index, &expanded)?;
+                Ok(StepOutcome::Continue)
+            }
+            Instruction::PromptChoice(spec)
+                if matches!(
+                    spec.domain,
+                    crate::toolbox::PromptDomain::SnowManaPayment { .. }
+                ) =>
+            {
+                let crate::toolbox::PromptDomain::SnowManaPayment {
+                    amount,
+                    paid_destination,
+                    declined_destination,
+                } = &spec.domain
+                else {
+                    unreachable!();
+                };
+                let payer = self
+                    .eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        &spec.chooser,
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next()
+                    .unwrap_or(controller);
+                let needed_val =
+                    self.resolve_value_expr_at(controller, amount, self.resolution_cursor())?;
+                let mut needed = needed_val.max(RulesInteger::from(0));
+                let mut spend = Vec::new();
+                for mana_type in crate::mana::ManaType::ALL {
+                    if !needed.is_positive() {
+                        break;
+                    }
+                    let available_unrestricted = self.unrestricted_mana(payer, mana_type);
+                    let snow_in_pool = self
+                        .floating_mana
+                        .source_traits
+                        .get(&(payer, mana_type))
+                        .map_or_else(
+                            || RulesInteger::from(0),
+                            |traits| {
+                                traits
+                                    .counts
+                                    .get(&crate::program::ManaSourceTrait::Snow)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0))
+                            },
+                        );
+                    let available_snow = snow_in_pool.min(available_unrestricted);
+                    if available_snow.is_positive() {
+                        let take = needed.clone().min(available_snow);
+                        spend.push(crate::mana::ManaSpend {
+                            mana_type,
+                            amount: take.clone(),
+                        });
+                        needed = needed.minus(&take);
+                    }
+                }
+                if needed.is_positive() {
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_succeeded = false;
+                    }
+                    self.set_instruction(*declined_destination)?;
+                } else {
+                    if !spend.is_empty() {
+                        self.spend_mana_lots(payer, &spend, &[], None)?;
+                        self.debit_mana(payer, &spend);
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_succeeded = true;
+                    }
+                    self.set_instruction(*paid_destination)?;
+                }
                 Ok(StepOutcome::Continue)
             }
             Instruction::PromptChoice(spec)
@@ -1443,7 +2115,23 @@ impl EffectWindow {
                         }
                     }
                 }
-                let resolved_domain = self.resolve_prompt_domain(entry, &spec.domain)?;
+                let mut resolved_domain = self.resolve_prompt_domain(entry, &spec.domain)?;
+                if spec.category == crate::toolbox::ChoiceCategory::VillainousChoice
+                    && let crate::toolbox::ResolvedPromptDomain::Options {
+                        min,
+                        max,
+                        allow_repeat,
+                        ..
+                    } = &mut resolved_domain
+                {
+                    let new_min = self.apply_villainous_choice_replacements(actor, *min)?;
+                    let new_max = self.apply_villainous_choice_replacements(actor, *max)?;
+                    if new_min > *min || new_max > *max {
+                        *min = new_min;
+                        *max = new_max;
+                        *allow_repeat = true;
+                    }
+                }
                 if let Some(reply) = self
                     .resolution_cursor_mut()
                     .and_then(|c| c.pending_prompt_reply.take())
@@ -1458,6 +2146,27 @@ impl EffectWindow {
                         reply,
                     );
                 }
+                if let (
+                    crate::toolbox::PromptDomain::Objects {
+                        min_total_power: Some(expr),
+                        ..
+                    },
+                    crate::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, max, ..
+                    },
+                ) = (&spec.domain, &resolved_domain)
+                    && !self.can_satisfy_min_total_power(entry, candidates, *max, expr)?
+                {
+                    return self.finish_prompt_choice_reply(
+                        ctx,
+                        entry,
+                        index,
+                        actor,
+                        &spec,
+                        &resolved_domain,
+                        crate::toolbox::PromptChoiceReply::Objects(Vec::new()),
+                    );
+                }
                 if spec.auto_resolve_trivial
                     && let Some(auto_reply) = Self::trivial_prompt_reply(&resolved_domain)
                 {
@@ -1466,6 +2175,7 @@ impl EffectWindow {
                             crate::toolbox::PromptDomain::Objects {
                                 constraint,
                                 max_total_power,
+                                min_total_power,
                                 ..
                             },
                             crate::toolbox::PromptChoiceReply::Objects(ids),
@@ -1480,7 +2190,11 @@ impl EffectWindow {
                                 Some(expr) => self.satisfies_max_total_power(entry, ids, expr)?,
                                 None => true,
                             };
-                            c_ok && p_ok
+                            let min_p_ok = match min_total_power {
+                                Some(expr) => self.satisfies_min_total_power(entry, ids, expr)?,
+                                None => true,
+                            };
+                            c_ok && p_ok && min_p_ok
                         }
                         _ => true,
                     };
@@ -1542,7 +2256,13 @@ impl EffectWindow {
             Instruction::StackOp(spec) if spec.is_keyword_cast_or_copy_op() => {
                 Ok(StepOutcome::Next(Instruction::StackOp(spec)))
             }
-            Instruction::StackOp(spec) if !spec.requires_stack_target() => {
+            Instruction::StackOp(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::StackOpKind::RetargetAtRandom { .. }
+                ) || (!spec.requires_stack_target()
+                    && !spec.is_interactive_copy_or_retarget()) =>
+            {
                 self.execute_non_targeted_stack_op(ctx, entry, index, &spec)
             }
             other => Ok(StepOutcome::Next(other)),
@@ -1563,12 +2283,30 @@ impl EffectWindow {
                 .supertypes
                 .remove(&crate::program::Supertype::Legendary);
         }
+        if let Some(loyalty) = &exceptions.override_starting_loyalty {
+            copied.printed_loyalty = Some(loyalty.clone());
+            copied.loyalty_is_x = false;
+        }
         copied
             .supertypes
             .extend(exceptions.extra_supertypes.iter().copied());
+        if let Some(name) = &exceptions.override_name
+            && let Ok(card_name) = spellwake_contracts::names::EnglishCardName::new(name.clone())
+        {
+            copied.names = spellwake_contracts::names::ObjectNames::single(card_name);
+        }
         if let Some(orig) = receiver_base {
-            if exceptions.keep_name {
+            if exceptions.keep_name && exceptions.override_name.is_none() {
                 copied.names = orig.names.clone();
+            }
+            if exceptions.keep_colors && exceptions.override_colors.is_none() {
+                let own_colors = orig.defined_colors();
+                copied.color_indicator = if own_colors.is_empty() {
+                    None
+                } else {
+                    Some(own_colors.clone())
+                };
+                copied.effect_defined_colors = Some(own_colors);
             }
             if exceptions.keep_types {
                 copied.card_types.extend(orig.card_types.iter().copied());
@@ -1694,6 +2432,14 @@ impl EffectWindow {
         copied
             .printed_keywords
             .extend(exceptions.extra_keywords.iter().copied());
+        if let Some(colors) = &exceptions.override_colors {
+            copied.color_indicator = Some(colors.clone());
+            copied.effect_defined_colors = Some(colors.clone());
+        } else if !exceptions.extra_colors.is_empty() {
+            let mut merged = copied.defined_colors();
+            merged.extend(exceptions.extra_colors.iter().copied());
+            copied.effect_defined_colors = Some(merged);
+        }
         if let Some(pt) = &exceptions.override_pt
             && let ProgramKind::Permanent(permanent) = &mut copied.kind
         {
@@ -1737,6 +2483,22 @@ impl EffectWindow {
                 cloned.id = crate::activated::ActivatedAbilityId(next_act);
                 next_act = next_act.saturating_add(1);
                 copied.activated.push(cloned);
+            }
+        }
+        if !exceptions.extra_statics.is_empty() {
+            let mut next_stat = copied
+                .continuous
+                .iter()
+                .chain(&copied.additional_battlefield_abilities)
+                .map(|ab| ab.id().0)
+                .max()
+                .map_or(0, |m| m.saturating_add(1));
+            for stat in &exceptions.extra_statics {
+                copied.additional_battlefield_abilities.push(
+                    stat.clone()
+                        .with_component_id(crate::characteristics::StaticAbilityId(next_stat)),
+                );
+                next_stat = next_stat.saturating_add(1);
             }
         }
     }

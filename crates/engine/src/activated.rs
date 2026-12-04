@@ -9,6 +9,16 @@ use crate::{
     stack_window::StackEntryId,
 };
 
+/// Dynamic mana cost equal to the printed mana cost of a referenced object
+/// (e.g. Back from the Brink, Merseine).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectManaCostSource {
+    /// Printed mana cost of the card exiled as part of this ability's activation cost.
+    ExiledCostCard,
+    /// Printed mana cost of the permanent this Aura/Equipment is attached to.
+    EnchantedObject,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ActivatedAbilityId(pub u64);
 
@@ -19,14 +29,23 @@ pub enum ActivationRestriction {
     AnyPlayer,
     /// Only opponents of this permanent's controller may activate this battlefield ability.
     OnlyOpponents,
+    /// CR 113.6m: Activate only while this card is in exile owned by the activator (e.g. Torrent Elemental).
+    OnlyFromExile,
     /// Activate only as a sorcery.
     Sorcery,
+    /// CR 605.3a: Activate only as an instant (requires priority; cannot activate during mana payment).
+    Instant,
+    /// Only the player resolved by `ResolvingPlayer` (e.g. source owner, enchanted permanent's controller, or defending player) may activate this ability.
+    OnlyPlayer(crate::program::ResolvingPlayer),
     /// Activate on your turn before the declare attackers step begins.
     OwnTurnBeforeAttackers,
     /// Activate only during your turn.
     DuringYourTurn,
     /// Activate at most `n` times each turn (CR 602.5b). `MaxPerTurn(1)` is once each turn.
     MaxPerTurn(u8),
+    /// Activate at most as many times each turn as a dynamically evaluated value expression
+    /// (CR 602.5b, e.g. Withering Wisps).
+    MaxPerTurnValue(Box<crate::program::ValueExpr>),
     /// CR 702.180 Exhaust: activate each exhaust ability only once per permanent instance.
     Exhaust,
     /// CR 702.193. Activate once; reduce the mana cost if this permanent entered this turn.
@@ -35,12 +54,25 @@ pub enum ActivationRestriction {
     DiscountLegendaryCreaturesAndPlaneswalkers,
     /// Spend only mana of this type to activate this ability (e.g. Crypt Rats).
     OnlySpendManaType(crate::mana::ManaType),
+    /// Spend only mana of the color chosen as this permanent entered (e.g. Throne of Eldraine).
+    OnlySpendEntryChosenColor,
     /// Activate only if announced X is strictly greater than zero.
     XNonZero,
+    /// This activated ability cannot be copied while on the stack (CR 707.10, e.g. Gogo, Master of Mimicry).
+    CantBeCopied,
+    /// Activate only if announced X equals this world-evaluable value expression
+    /// evaluated from some opponent's perspective (e.g. Bargaining Table).
+    XEqualsAnyOpponentValue(Box<crate::program::ValueExpr>),
     /// CR 702.142 Boast: activate only if this creature attacked this turn and only once each turn.
     Boast,
     /// Activate only if a composable [`crate::toolbox::ConditionExpr`] evaluates true at activation time.
     Condition(Box<crate::toolbox::ConditionExpr>),
+    /// Add dynamically evaluated generic mana to this ability's activation cost (e.g. Bludgeon Brawl's equip {X}).
+    ExtraGenericMana(Box<crate::program::ValueExpr>),
+    /// Convoke-style activation cost payment: for each mana in this ability's activation cost,
+    /// the activator may tap an untapped matching permanent they control rather than pay that mana
+    /// (e.g. Heirloom Epic).
+    TapToPayMana(Box<crate::program::ObjectFilter>),
     /// Activate only if every sub-restriction is satisfied.
     All(Vec<ActivationRestriction>),
 }
@@ -72,7 +104,11 @@ impl ActivationRestriction {
     /// Whether this restriction imposes any per-turn activation cap.
     #[must_use]
     pub fn has_turn_activation_cap(&self) -> bool {
-        self.max_per_turn().is_some()
+        match self {
+            Self::Boast | Self::MaxPerTurn(_) | Self::MaxPerTurnValue(_) => true,
+            Self::All(items) => items.iter().any(Self::has_turn_activation_cap),
+            _ => false,
+        }
     }
 
     /// Whether this restriction imposes a once-per-turn activation cap.
@@ -105,6 +141,16 @@ impl ActivationRestriction {
         }
     }
 
+    /// Whether this activated ability cannot be copied while on the stack.
+    #[must_use]
+    pub fn is_cant_be_copied(&self) -> bool {
+        match self {
+            Self::CantBeCopied => true,
+            Self::All(items) => items.iter().any(Self::is_cant_be_copied),
+            _ => false,
+        }
+    }
+
     /// Whether any player may activate this ability.
     #[must_use]
     pub fn is_any_player(&self) -> bool {
@@ -122,6 +168,24 @@ impl ActivationRestriction {
             Self::OnlyOpponents => true,
             Self::All(items) => items.iter().any(Self::is_only_opponents),
             _ => false,
+        }
+    }
+
+    pub fn is_only_from_exile(&self) -> bool {
+        match self {
+            Self::OnlyFromExile => true,
+            Self::All(items) => items.iter().any(Self::is_only_from_exile),
+            _ => false,
+        }
+    }
+
+    /// Return the specific resolving player permitted to activate this ability, if restricted.
+    #[must_use]
+    pub fn only_player(&self) -> Option<crate::program::ResolvingPlayer> {
+        match self {
+            Self::OnlyPlayer(rp) => Some(*rp),
+            Self::All(items) => items.iter().find_map(Self::only_player),
+            _ => None,
         }
     }
 
@@ -145,6 +209,26 @@ impl ActivationRestriction {
         }
     }
 
+    /// Return the dynamic extra generic mana expression if this restriction adds one.
+    #[must_use]
+    pub fn extra_generic_mana(&self) -> Option<&crate::program::ValueExpr> {
+        match self {
+            Self::ExtraGenericMana(expr) => Some(expr),
+            Self::All(items) => items.iter().find_map(Self::extra_generic_mana),
+            _ => None,
+        }
+    }
+
+    /// Return the permanent filter for Convoke-style tap-to-pay-mana activation payment, if any.
+    #[must_use]
+    pub fn tap_to_pay_mana_filter(&self) -> Option<&crate::program::ObjectFilter> {
+        match self {
+            Self::TapToPayMana(filter) => Some(filter),
+            Self::All(items) => items.iter().find_map(Self::tap_to_pay_mana_filter),
+            _ => None,
+        }
+    }
+
     /// Validate vocabulary references and unbound condition operands.
     pub(crate) fn validate(
         &self,
@@ -152,6 +236,12 @@ impl ActivationRestriction {
     ) -> Result<(), crate::program::DefinitionError> {
         match self {
             Self::MaxPerTurn(0) => Err(crate::program::DefinitionError::InvalidInstruction),
+            Self::MaxPerTurnValue(expr) => expr
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| crate::program::DefinitionError::InvalidInstruction),
+            Self::TapToPayMana(filter) => filter
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| crate::program::DefinitionError::InvalidInstruction),
             Self::Condition(cond) => cond.validate_in_context(
                 crate::program::BodyContext::Activated {
                     named_counter_cost: false,
@@ -308,8 +398,12 @@ pub enum SourceCost {
         tap_source: bool,
         sacrifice: Option<SelectedSacrificeFilter>,
     },
-    /// Pay the announced X generic mana once per printed X symbol, optionally tapping the source.
-    GenericX { symbols: u8, tap_source: bool },
+    /// Pay the announced X generic mana once per printed X symbol, optionally tapping the source or activating from graveyard.
+    GenericX {
+        symbols: u8,
+        tap_source: bool,
+        from_graveyard: bool,
+    },
     /// Add or remove counters on the ability source, optionally tapping and/or sacrificing it.
     Counter {
         kind: crate::effects::CounterKind,
@@ -473,6 +567,10 @@ impl SourceCost {
                     from_graveyard: true,
                     ..
                 }
+                | Self::GenericX {
+                    from_graveyard: true,
+                    ..
+                }
         )
     }
 
@@ -559,14 +657,7 @@ impl SourceCost {
                         | DiscardCostMode::MatchingTargetSpellManaValue
                         | DiscardCostMode::Filtered { .. },
                 }
-                | Self::TapPermanents {
-                    tap_source: true,
-                    ..
-                }
-                | Self::TapPermanents {
-                    filter: TapCostFilter::Artifact | TapCostFilter::Creature,
-                    ..
-                }
+                | Self::TapPermanents { .. } if !self.uses_contributors_origin()
         )
     }
 
@@ -928,9 +1019,60 @@ pub struct PutZoneActivationCost {
 pub enum CostExileZone {
     Battlefield,
     Graveyard,
+    /// Deterministically exile the top matching card(s) of the actor's graveyard (CR 404.2).
+    GraveyardTopMatching,
     Hand,
     /// Exile from among permanents the actor controls and/or cards in the actor's graveyard (CR 702.167 Craft).
     BattlefieldOrGraveyard,
+}
+
+/// Recipient of a life-gain cost (`ExtraActivationCost::HavePlayerGainLife`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifeGainCostRecipient {
+    /// One opponent of the player paying the cost (e.g. Invigorate).
+    AnOpponent,
+    /// Each other player (e.g. Reverent Silence, Skyshroud Cutter).
+    EachOtherPlayer,
+    /// The player paying the cost.
+    Controller,
+}
+
+/// Life amount paid as part of an [`ExtraActivationCost`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtraLifeCost {
+    /// Pay a fixed amount of life.
+    Fixed(u16),
+    /// Pay one life per distinct color in your commanders' combined color identity.
+    CommanderColors,
+    /// Pay life equal to the announced value of X.
+    ChosenX,
+    /// Pay half your life, rounded up.
+    HalfRoundedUp,
+    /// Pay life equal to a dynamically evaluated `ValueExpr`.
+    Expr(Box<crate::program::ValueExpr>),
+    /// CR 903.8: Rather than pay {2} for each previous time this spell was cast from the
+    /// command zone this game, pay `life` life that many times (e.g. Liesa, Shroud of Dusk).
+    CommanderTaxInstead { life: u8, optional: bool },
+}
+
+/// Target revealed as an activation cost (`ExtraActivationCost::RevealSource`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RevealCostTarget {
+    /// Reveal the ability source from hand as an activation cost.
+    SourceFromHand,
+    /// Reveal the player secretly chosen for the source permanent.
+    ChosenPlayer,
+}
+
+/// Source-object state or zone transition paid as an activation cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceActivationCost {
+    Untap,
+    ReturnToHand,
+    Discard,
+    Exert,
+    /// Choose a creature type as part of casting the spell or activating the ability.
+    ChooseCreatureType,
 }
 
 /// Additional non-mana cost paid atomically alongside an activated ability's `SourceCost`
@@ -938,19 +1080,25 @@ pub enum CostExileZone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtraActivationCost {
     TapSource,
-    UntapSource,
     SacrificeSource,
     ExileSource {
         from_graveyard: bool,
         from_hand: bool,
+        granting_source: bool,
     },
-    ReturnSourceToHand,
-    DiscardSource,
-    ExertSource,
-    PayLife(LifeCostAmount),
-    PayHalfLife,
-    PayEnergy(u16),
-    PayEnergyExpr(crate::program::ValueExpr),
+    SourceAction(SourceActivationCost),
+    /// Roll `count` `sides`-sided dice as an activation or additional cast cost (CR 706).
+    RollDie {
+        sides: std::num::NonZeroU8,
+        count: std::num::NonZeroU8,
+    },
+    PayLife(ExtraLifeCost),
+    PayEnergy(crate::program::ValueExpr),
+    /// Have an opponent or each other player gain `amount` life as a cost (Invigorate, Reverent Silence, Skyshroud Cutter).
+    HavePlayerGainLife {
+        recipient: LifeGainCostRecipient,
+        amount: u8,
+    },
     Mill(std::num::NonZeroU8),
     SourceCounter {
         kind: crate::effects::CounterKind,
@@ -970,11 +1118,14 @@ pub enum ExtraActivationCost {
     SacrificePermanent {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
+        distinct_names: bool,
+        count_expr: Option<Box<crate::program::ValueExpr>>,
     },
     TapPermanent {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
+        min_total_power: Option<u16>,
     },
     UntapPermanent {
         filter: crate::program::ObjectFilter,
@@ -983,7 +1134,7 @@ pub enum ExtraActivationCost {
     },
     BouncePermanent {
         filter: crate::program::ObjectFilter,
-        count: std::num::NonZeroU8,
+        count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
     },
     DiscardCards {
@@ -991,22 +1142,33 @@ pub enum ExtraActivationCost {
         count: Option<std::num::NonZeroU8>,
         whole_hand: bool,
         random: bool,
+        distinct_names: bool,
     },
     RevealHand {
         filter: crate::program::ObjectFilter,
-        count: std::num::NonZeroU8,
+        count: Option<std::num::NonZeroU8>,
         allow_controlled: bool,
+        whole_hand: bool,
+    },
+    /// Choose one object matching `filter` in one of `zones` without moving or tapping it.
+    ChooseObject {
+        filter: crate::program::ObjectFilter,
+        zones: Vec<crate::program::SourceZoneKind>,
     },
     ExileObjects {
         zone: CostExileZone,
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
+        count_expr: Option<Box<crate::program::ValueExpr>>,
     },
-    CollectEvidence(u16),
+    CollectEvidence(Box<crate::program::ValueExpr>),
     Forage,
-    Waterbend(ManaCost),
-    Blight(std::num::NonZeroU8),
+    Waterbend {
+        mana: ManaCost,
+        x_symbols: u8,
+    },
+    Blight(Option<std::num::NonZeroU8>),
     ProcessExiledCard,
     Unattach {
         self_source: bool,
@@ -1025,8 +1187,8 @@ pub enum ExtraActivationCost {
         count: Option<std::num::NonZeroU8>,
         face_down: bool,
     },
-    /// Reveal the ability source from hand as an activation cost.
-    RevealSource,
+    /// Reveal the ability source from hand or its secretly chosen player as an activation cost.
+    RevealSource(RevealCostTarget),
     /// Sacrifice any number of matching controlled permanents (binds X to count sacrificed).
     SacrificeAnyNumber(crate::program::ObjectFilter),
     /// Exile any number of matching objects from `zone` (optionally requiring at least one).
@@ -1065,47 +1227,62 @@ impl ExtraActivationCost {
                 filter.validate_vocabulary(vocabulary)
             }
             Self::DiscardCards { filter, .. } => filter.validate_vocabulary(vocabulary),
-            Self::SacrificePermanent { filter, .. }
-            | Self::SacrificeAnyNumber(filter)
+            Self::SacrificePermanent {
+                filter, count_expr, ..
+            }
+            | Self::ExileObjects {
+                filter, count_expr, ..
+            } => {
+                filter.validate_vocabulary(vocabulary)?;
+                if let Some(expr) = count_expr {
+                    expr.validate_world_condition(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::SacrificeAnyNumber(filter)
             | Self::TapPermanent { filter, .. }
             | Self::UntapPermanent { filter, .. }
             | Self::BouncePermanent { filter, .. }
             | Self::RevealHand { filter, .. }
-            | Self::ExileObjects { filter, .. }
+            | Self::ChooseObject { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.validate_vocabulary(vocabulary),
-            Self::PayEnergyExpr(expr) => {
+            Self::PayEnergy(expr) => {
                 if expr.is_chosen_x() {
                     Ok(())
                 } else {
                     expr.validate_world_condition(vocabulary)
                 }
             }
-            Self::Waterbend(cost) | Self::PayMana(cost) => {
+            Self::PayLife(ExtraLifeCost::Expr(expr)) => {
+                if expr.is_chosen_x() {
+                    Ok(())
+                } else {
+                    expr.validate_world_condition(vocabulary)
+                }
+            }
+            Self::Waterbend { mana: cost, .. } | Self::PayMana(cost) => {
                 if cost.valid() {
                     Ok(())
                 } else {
                     Err(crate::program::DefinitionError::CastingCost)
                 }
             }
+            Self::CollectEvidence(expr) => expr.validate_vocabulary(vocabulary),
             Self::Either(a, b) => {
                 a.validate(vocabulary)?;
                 b.validate(vocabulary)
             }
             Self::TapSource
-            | Self::UntapSource
             | Self::SacrificeSource
             | Self::ExileSource { .. }
-            | Self::ReturnSourceToHand
-            | Self::DiscardSource
-            | Self::RevealSource
-            | Self::ExertSource
+            | Self::SourceAction(_)
+            | Self::RollDie { .. }
+            | Self::RevealSource(_)
             | Self::PayLife(_)
-            | Self::PayHalfLife
-            | Self::PayEnergy(_)
+            | Self::HavePlayerGainLife { .. }
             | Self::PaySnowMana(_)
             | Self::ExileTopLibrary { .. }
             | Self::Mill(_)
-            | Self::CollectEvidence(_)
             | Self::Forage
             | Self::Blight(_)
             | Self::ProcessExiledCard
@@ -1130,9 +1307,11 @@ impl ExtraActivationCost {
             | Self::BouncePermanent { filter, .. }
             | Self::DiscardCards { filter, .. }
             | Self::RevealHand { filter, .. }
+            | Self::ChooseObject { filter, .. }
             | Self::ExileObjects { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.rewrite_creature_type(from, to),
-            Self::PayEnergyExpr(expr) => expr.rewrite_creature_type(from, to),
+            Self::PayEnergy(expr) => expr.rewrite_creature_type(from, to),
+            Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.rewrite_creature_type(from, to),
             Self::Either(a, b) => {
                 a.rewrite_creature_type(from, to);
                 b.rewrite_creature_type(from, to);
@@ -1150,7 +1329,7 @@ impl ExtraActivationCost {
     /// Whether this cost atom untaps the ability source itself.
     #[must_use]
     pub fn untaps_source(&self) -> bool {
-        matches!(self, Self::UntapSource)
+        matches!(self, Self::SourceAction(SourceActivationCost::Untap))
     }
 
     /// Whether this cost atom requires activating from the graveyard.
@@ -1170,8 +1349,8 @@ impl ExtraActivationCost {
     pub fn is_from_hand(&self) -> bool {
         matches!(
             self,
-            Self::DiscardSource
-                | Self::RevealSource
+            Self::SourceAction(SourceActivationCost::Discard)
+                | Self::RevealSource(RevealCostTarget::SourceFromHand)
                 | Self::ExileSource {
                     from_hand: true,
                     ..
@@ -1196,28 +1375,39 @@ impl ExtraActivationCost {
                 random: false,
                 ..
             }
-            | Self::RevealHand { .. }
-            | Self::ExileObjects { .. }
+            | Self::RevealHand {
+                whole_hand: false, ..
+            }
+            | Self::ChooseObject { .. }
+            | Self::ExileObjects {
+                zone:
+                    CostExileZone::Battlefield
+                    | CostExileZone::Graveyard
+                    | CostExileZone::Hand
+                    | CostExileZone::BattlefieldOrGraveyard,
+                ..
+            }
             | Self::ExileAnyNumber { .. }
             | Self::CollectEvidence(_)
             | Self::Forage
-            | Self::Waterbend(_)
+            | Self::Waterbend { .. }
             | Self::Blight(_)
             | Self::ProcessExiledCard
             | Self::Unattach { self_source: false } => true,
             Self::Either(a, b) => a.uses_selected_objects() || b.uses_selected_objects(),
             Self::TapSource
-            | Self::UntapSource
             | Self::SacrificeSource
             | Self::ExileSource { .. }
-            | Self::ReturnSourceToHand
-            | Self::DiscardSource
-            | Self::RevealSource
-            | Self::ExertSource
+            | Self::SourceAction(_)
+            | Self::RollDie { .. }
+            | Self::RevealSource(_)
             | Self::PayLife(_)
-            | Self::PayHalfLife
             | Self::PayEnergy(_)
-            | Self::PayEnergyExpr(_)
+            | Self::HavePlayerGainLife { .. }
+            | Self::ExileObjects {
+                zone: CostExileZone::GraveyardTopMatching,
+                ..
+            }
             | Self::PayMana(_)
             | Self::PaySnowMana(_)
             | Self::ExileTopLibrary { .. }
@@ -1227,6 +1417,9 @@ impl ExtraActivationCost {
                 whole_hand: true, ..
             }
             | Self::DiscardCards { random: true, .. }
+            | Self::RevealHand {
+                whole_hand: true, ..
+            }
             | Self::Unattach { self_source: true } => false,
         }
     }
@@ -1241,23 +1434,43 @@ impl ExtraActivationCost {
                 ..
             }
             | Self::RemoveCountersAmong { count: None, .. }
-            | Self::SacrificePermanent { count: None, .. }
+            | Self::SacrificePermanent {
+                count: None,
+                count_expr: None,
+                ..
+            }
             | Self::SacrificeAnyNumber(_)
-            | Self::TapPermanent { count: None, .. }
-            | Self::ExileObjects { count: None, .. }
+            | Self::TapPermanent {
+                count: None,
+                min_total_power: None,
+                ..
+            }
+            | Self::ExileObjects {
+                count: None,
+                count_expr: None,
+                ..
+            }
             | Self::ExileAnyNumber { .. }
             | Self::ExileTopLibrary { count: None, .. }
             | Self::SourceCounter {
                 delta: CounterCostDelta::RemoveX,
                 ..
             }
-            | Self::PayLife(LifeCostAmount::ChosenX)
+            | Self::PayLife(ExtraLifeCost::ChosenX)
             | Self::DiscardCards {
                 count: None,
                 whole_hand: false,
                 ..
-            } => true,
-            Self::PayEnergyExpr(expr) => expr.is_chosen_x(),
+            }
+            | Self::RevealHand {
+                count: None,
+                whole_hand: false,
+                ..
+            }
+            | Self::Blight(None) => true,
+            Self::Waterbend { x_symbols, .. } => *x_symbols > 0,
+            Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.is_chosen_x(),
+            Self::PayEnergy(expr) => expr.is_chosen_x(),
             Self::Either(a, b) => a.uses_chosen_x() || b.uses_chosen_x(),
             _ => false,
         }

@@ -14,7 +14,7 @@
 //! - `ExileLibraryTopLinked` + `CastPermissionRule::ExileMatchingExt` (Nightveil Specter flow)
 //! - `ZoneOpSpec::look_top_choose_instructions` (`keep_dest: LibraryTop` and `rest_dest: Hand`) and `ZoneOpSpec::reveal_until_match_instructions`
 //! - `CreateTokenCopyExt` (nonlegendary, override P/T, extra keywords, extra colors)
-//! - `Program.activation_cost_reductions`, `ActivationRestriction::{XNonZero, OnlySpendManaType}`,
+//! - `Program.activation_tables.cost_reductions`, `ActivationRestriction::{XNonZero, OnlySpendManaType}`,
 //!   and `ExtraActivationCost::{PaySnowMana, ExileTopLibrary, RevealSource, SacrificeAnyNumber}`
 //! - `StaticModifierRule::{CrewAndSaddlePowerBonus, ModifyMaxHandSize, ConvertUnspentMana}` and
 //!   `StaticRestriction::SkipStep`
@@ -1262,6 +1262,7 @@ fn create_token_copy_ext_applies_nonlegendary_pt_keywords_and_colors() {
                             extra_supertypes: BTreeSet::new(),
                             override_name: None,
                             attach_to: None,
+                            mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                         }),
                     ),
                 ))],
@@ -1324,7 +1325,7 @@ fn create_token_copy_ext_applies_nonlegendary_pt_keywords_and_colors() {
 }
 
 // ============================================================================
-// 11. activation_cost_reductions, ActivationRestrictions & ExtraActivationCosts
+// 11. activation_tables.cost_reductions, ActivationRestrictions & ExtraActivationCosts
 // ============================================================================
 
 // ============================================================================
@@ -1367,9 +1368,8 @@ fn crew_power_bonus_modify_max_hand_size_skip_step_and_convert_unspent_mana() {
                 required_types: BTreeSet::from([CardType::Creature]),
                 ..PermanentSelector::default()
             }),
-            crews: true,
-            saddles: false,
-            bonus: 2,
+            abilities: 1,
+            contribution: spellwake_engine::characteristics::PowerAbilityContribution::Bonus(2),
         },
     });
     rules_engine
@@ -1539,6 +1539,7 @@ fn zone_replacement_source_self_discard_by_opponent_matching_not_cast_and_exile_
         replace_with: PublicZoneDestination::Battlefield,
         choice: ZoneReplacementChoice::Mandatory,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     });
     let smiter = validated(smiter, &vocab);
@@ -1648,6 +1649,7 @@ fn zone_replacement_source_self_discard_by_opponent_matching_not_cast_and_exile_
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     });
     priest.zone_replacement_extras.insert(
@@ -1789,6 +1791,7 @@ fn entry_copy_matching_ext_keeps_name_grants_keywords_and_conditional_counters()
         zone: EntryCopyZone::Battlefield,
         filter: ObjectFilter::creature(),
         nonlegendary: true,
+        override_types: None,
         extra_types: BTreeSet::from([CardType::Artifact]),
         extra_creature_subtypes: BTreeSet::new(),
         extra_keywords: BTreeSet::from([KeywordAbility::Flying]),
@@ -1802,9 +1805,11 @@ fn entry_copy_matching_ext_keeps_name_grants_keywords_and_conditional_counters()
             CounterKind::PlusOne,
             2,
         )],
+        conditional_grants: vec![],
         override_colors: None,
         extra_artifact_subtypes: BTreeSet::new(),
         extra_enchantment_subtypes: BTreeSet::new(),
+        extra_land_subtypes: BTreeSet::new(),
         extra_supertypes: BTreeSet::new(),
         extra_activated: vec![],
         extra_triggered: vec![],
@@ -1815,6 +1820,15 @@ fn entry_copy_matching_ext_keeps_name_grants_keywords_and_conditional_counters()
         optional: true,
         enters_tapped: false,
         extra_mana: vec![],
+        on_copy_rider: None,
+        until_end_of_turn: false,
+        keep_own_other_abilities: false,
+        extra_counter_abilities: vec![],
+        condition: None,
+        keep_own_colors: false,
+        keep_own_pt: false,
+        no_mana_cost: false,
+        conditional_exceptions: vec![],
     })));
     let clone = validated(clone, &vocab);
 

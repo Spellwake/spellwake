@@ -45,10 +45,10 @@ use spellwake_engine::{
         TokenSize, TokenSubtype,
     },
     toolbox::{
-        AdjustLifeSpec, ApplyContinuousSpec, BindingId, CounterOp, DrawCardsSpec, MutateObjectSpec,
-        MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery, OrientationOp,
-        PlayerSelector, QuerySlice, QueryZone, StackOpSpec, TokenCopySpec,
-        ZoneDest as EngineZoneDest, ZoneOpSpec,
+        AdjustLifeSpec, ApplyContinuousSpec, BindingId, CopyPtTransform, CounterOp, DrawCardsSpec,
+        MutateObjectSpec, MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery,
+        OrientationOp, PlayerSelector, QuerySlice, QueryZone, StackOpSpec, TokenCopyModification,
+        TokenCopySpec, ZoneDest as EngineZoneDest, ZoneOpSpec,
     },
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
@@ -70,6 +70,34 @@ pub(crate) fn lower_token_creation(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if controller == v2::PlayerRef::EachPlayer
+        && !ctx.in_loop_player
+        && ctx.per_player_life_paid_track.is_some()
+        && matches!(
+            count,
+            v2::ValueExpr::PriorActionCount(v2::PriorActionKind::LifeLostThisWay)
+        )
+    {
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let mut sub_acc = BodyAcc::new();
+        let res = lower_token_creation(
+            v2::PlayerRef::ThatPlayer,
+            count,
+            spec,
+            modifiers,
+            &mut sub_acc,
+            ctx,
+        );
+        ctx.in_loop_player = prev_loop;
+        res?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, sub_acc.instructions)),
+        });
+        return Ok(());
+    }
     match spec {
         v2::TokenSpec::CopyOf { source, exceptions } => lower_copy_object_inner(
             controller, source, count, modifiers, exceptions, false, acc, ctx,
@@ -85,6 +113,8 @@ pub(crate) fn lower_token_creation(
             subtypes,
             keywords,
             abilities,
+            chosen_color,
+            chosen_creature_type,
         } => lower_custom_token_creation(
             controller,
             count,
@@ -95,6 +125,8 @@ pub(crate) fn lower_token_creation(
             subtypes,
             keywords,
             abilities,
+            *chosen_color,
+            *chosen_creature_type,
             modifiers,
             acc,
             ctx,
@@ -149,7 +181,48 @@ fn lower_copy_object_inner(
         None => None,
     };
 
-    let raw_source = atoms::lower_subject_to_query(subject, acc, ctx)?;
+    let raw_source = if let v2::SubjectRef::OneOfThem(val_expr) = subject {
+        let pool_q = if let Some(slot) = ctx.resolve_one_of_them_binding() {
+            ObjectQuery::Bound(slot)
+        } else if let Some(slot) = ctx.last_moved_binding {
+            ObjectQuery::Bound(slot)
+        } else if acc.target_set && atoms::target_is_object_like(&acc.target) {
+            ObjectQuery::Targets
+        } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+            ObjectQuery::TriggerSubject
+        } else if ctx.link_exiles_to_source {
+            ObjectQuery::LinkedExile { group: None }
+        } else {
+            return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
+        };
+        effect::register_value_expr_player_targets(val_expr, acc, ctx)?;
+        let amt = value::lower_value_expr(val_expr, ctx)?;
+        let chosen_slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(
+            spellwake_engine::toolbox::PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                    query: pool_q,
+                    min: Box::new(amt.clone()),
+                    max: Box::new(amt),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                bind_to: chosen_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            },
+        )));
+        ObjectQuery::Bound(chosen_slot)
+    } else {
+        atoms::lower_subject_to_query(subject, acc, ctx)?
+    };
     let source = if raw_source.to_move_subject().is_some() {
         raw_source
     } else {
@@ -190,6 +263,7 @@ fn lower_copy_object_inner(
         extra_supertypes: BTreeSet::new(),
         override_name: None,
         attach_to,
+        mod_ext: TokenCopyModification::default(),
     };
 
     if let Some((counter_kind, counter_count)) = &modifiers.with_counter {
@@ -241,6 +315,8 @@ pub(crate) fn lower_static_token_def(
             subtypes,
             keywords,
             abilities,
+            chosen_color,
+            chosen_creature_type,
         } => {
             let mut dummy_acc = BodyAcc::new();
             let (definition, base_size, is_aura) = build_custom_token_definition(
@@ -255,6 +331,9 @@ pub(crate) fn lower_static_token_def(
                 &mut dummy_acc,
                 ctx,
             )?;
+            let definition = definition
+                .with_source_chosen_color(*chosen_color)
+                .with_source_chosen_creature_type(*chosen_creature_type);
             if base_size.is_some()
                 || is_aura
                 || dummy_acc.target_set
@@ -309,6 +388,11 @@ pub(crate) fn lower_copy_exceptions(
                 out.extra_triggered
                     .extend(parts.ability_change.granted_triggers);
                 out.extra_triggered.extend(parts.extra_triggers);
+                if !parts.extra_activated_restricted.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:copy-exception-restricted-activated-keyword",
+                    ));
+                }
                 for (mut ab, restriction) in parts.extra_activated {
                     if restriction.is_some() {
                         return Err(LoweringError::Unsupported(
@@ -327,7 +411,20 @@ pub(crate) fn lower_copy_exceptions(
             }
             v2::CopyException::AddAbility(face) => {
                 let granted = card::lower_granted_face(face, ctx)?;
-                if !granted.statics.is_empty() || !granted.mana.is_empty() {
+                if !granted.static_conditions.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:granted:auxiliary-program-state",
+                    ));
+                }
+                if !granted.zone_replacements.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                }
+                if !granted.mana.is_empty()
+                    || !granted
+                        .statics
+                        .iter()
+                        .all(spellwake_engine::characteristics::StaticContinuousAbility::allowed_as_additional)
+                {
                     return Err(LoweringError::Unsupported(
                         "v2:copy-exception-static-or-mana-ability",
                     ));
@@ -335,6 +432,7 @@ pub(crate) fn lower_copy_exceptions(
                 out.extra_keywords.extend(granted.keywords);
                 out.extra_activated.extend(granted.activated);
                 out.extra_triggered.extend(granted.triggered);
+                out.extra_statics.extend(granted.statics);
             }
             v2::CopyException::KeepOwnName => {
                 out.keep_name = true;
@@ -412,8 +510,8 @@ pub(crate) fn lower_copy_exceptions(
                 out.extra_supertypes
                     .extend(atoms::lower_supertype_set(*supertypes));
             }
-            v2::CopyException::SetColor(_) => {
-                return Err(LoweringError::Unsupported("v2:copy-exception-set-color"));
+            v2::CopyException::SetColor(mask) => {
+                out.override_colors = Some(atoms::lower_color_set(*mask));
             }
             v2::CopyException::RemoveSubtypes(_) => {
                 return Err(LoweringError::Unsupported(
@@ -428,21 +526,85 @@ pub(crate) fn lower_copy_exceptions(
             v2::CopyException::NoManaCost => {
                 return Err(LoweringError::Unsupported("v2:copy-exception-no-mana-cost"));
             }
-            v2::CopyException::SetName(_) => {
-                return Err(LoweringError::Unsupported("v2:copy-exception-set-name"));
+            v2::CopyException::SetName(name) => {
+                out.override_name = Some(name.clone());
             }
-            v2::CopyException::SetColorWithKeep { .. } => {
-                return Err(LoweringError::Unsupported("v2:copy-exception-set-color"));
+            v2::CopyException::SetColorWithKeep {
+                colors,
+                keep_existing,
+            } => {
+                let lowered = atoms::lower_color_set(*colors);
+                if *keep_existing {
+                    if let Some(override_set) = &mut out.override_colors {
+                        override_set.extend(lowered);
+                    } else {
+                        out.extra_colors.extend(lowered);
+                    }
+                } else {
+                    out.extra_colors.clear();
+                    out.override_colors = Some(lowered);
+                }
             }
-            v2::CopyException::SetBasePTColorsAndTypes { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:copy-exception-set-pt-colors-types",
-                ));
+            v2::CopyException::SetBasePTColorsAndTypes {
+                power,
+                toughness,
+                colors,
+                keep_existing_colors,
+                subtypes,
+                types,
+                keep_existing_types,
+            } => {
+                match (power, toughness) {
+                    (Some(p), Some(t)) => {
+                        out.override_pt = Some(spellwake_engine::characteristics::PowerToughness {
+                            power: RulesInteger::from(i64::from(*p)),
+                            toughness: RulesInteger::from(i64::from(*t)),
+                        });
+                    }
+                    (None, None) => {}
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:copy-exception-set-pt-colors-types",
+                        ));
+                    }
+                }
+                let lowered_colors = atoms::lower_color_set(*colors);
+                if *keep_existing_colors {
+                    if let Some(override_set) = &mut out.override_colors {
+                        override_set.extend(lowered_colors);
+                    } else {
+                        out.extra_colors.extend(lowered_colors);
+                    }
+                } else {
+                    out.extra_colors.clear();
+                    out.override_colors = Some(lowered_colors);
+                }
+                if *keep_existing_types {
+                    out.keep_types = true;
+                }
+                if !types.is_empty() {
+                    if !*keep_existing_types {
+                        out.replace_types = true;
+                    }
+                    out.extra_types.extend(atoms::lower_card_type_set(*types));
+                }
+                if !subtypes.is_empty() && !*keep_existing_types {
+                    out.replace_subtypes = true;
+                }
+                for st in subtypes {
+                    if let Some(ct_id) = ctx.lookup_creature_type(st) {
+                        out.extra_creature_subtypes.insert(ct_id);
+                    } else if let Some(art_st) = LowerCtx::lookup_artifact_subtype(st) {
+                        out.extra_artifact_subtypes.insert(art_st);
+                    } else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:copy-exception-unknown-subtype",
+                        ));
+                    }
+                }
             }
             v2::CopyException::DontCopyColor => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:copy-exception-dont-copy-color",
-                ));
+                out.keep_colors = true;
             }
             v2::CopyException::KeepSelfPowerToughness => {
                 return Err(LoweringError::Unsupported(
@@ -513,6 +675,7 @@ fn lower_predefined_token_creation(
         .attacking
         .then_some(AttackingDefenderScope::AnyLegal);
 
+    ctx.bindings.has_created_tokens = true;
     emit_with_token_recipients(controller, acc, ctx, |recipients| {
         Instruction::CreateTokens {
             creations: vec![TokenCreation {
@@ -539,6 +702,8 @@ fn lower_custom_token_creation(
     subtypes: &[String],
     keywords: &[v2::KeywordSpec],
     abilities: &[v2::CompiledFaceV2],
+    chosen_color: bool,
+    chosen_creature_type: bool,
     modifiers: &v2::EntryModifiers,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -562,6 +727,9 @@ fn lower_custom_token_creation(
         acc,
         ctx,
     )?;
+    let definition = definition
+        .with_source_chosen_color(chosen_color)
+        .with_source_chosen_creature_type(chosen_creature_type);
 
     if let Some(host_subj) = &modifiers.attached_to {
         return lower_attached_aura_token(
@@ -575,6 +743,7 @@ fn lower_custom_token_creation(
         .attacking
         .then_some(AttackingDefenderScope::AnyLegal);
 
+    ctx.bindings.has_created_tokens = true;
     emit_with_token_recipients(controller, acc, ctx, |recipients| {
         Instruction::CreateTokens {
             creations: vec![TokenCreation {
@@ -668,6 +837,7 @@ fn build_custom_token_definition(
                             v2::StaticAbility::DynamicBasePT {
                                 power: Some(_),
                                 toughness: Some(_),
+                                ..
                             }
                         )
                     })
@@ -748,6 +918,7 @@ fn build_custom_token_definition(
         land_subtypes,
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment,
             printed_pt,
@@ -793,7 +964,33 @@ fn build_custom_token_definition(
                     ab.id = id;
                     program.activated.push(ab);
                     if let Some(restriction) = restriction {
-                        program.activation_restrictions.insert(id, restriction);
+                        program
+                            .activation_tables
+                            .restrictions
+                            .insert(id, restriction);
+                    }
+                }
+                for mut entry in parts.extra_activated_restricted {
+                    let id = ctx.alloc_activated_id();
+                    entry.ability.id = id;
+                    program.activated.push(entry.ability);
+                    if let Some(restriction) = entry.restriction {
+                        program
+                            .activation_tables
+                            .restrictions
+                            .insert(id, restriction);
+                    }
+                    if !entry.extra_costs.is_empty() {
+                        program
+                            .activation_tables
+                            .extra_costs
+                            .insert(id, entry.extra_costs);
+                    }
+                    if !entry.hybrid_symbols.is_empty() {
+                        program
+                            .activation_tables
+                            .hybrid_symbols
+                            .insert(id, entry.hybrid_symbols);
                     }
                 }
                 if let Some(toxic) = parts.ability_change.granted_toxic {
@@ -844,12 +1041,37 @@ fn build_custom_token_definition(
             face
         };
         let (granted, restricted) = card::lower_granted_face_with_restrictions(face_to_lower, ctx)?;
+        if !granted.static_conditions.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:granted:auxiliary-program-state",
+            ));
+        }
+        if !granted.zone_replacements.is_empty() {
+            return Err(LoweringError::Unsupported("v2:granted:replacements"));
+        }
         program.printed_keywords.extend(granted.keywords);
         program.activated.extend(granted.activated);
-        for (ab, restriction) in restricted {
-            let id = ab.id;
-            program.activated.push(ab);
-            program.activation_restrictions.insert(id, restriction);
+        for entry in restricted {
+            let id = entry.ability.id;
+            program.activated.push(entry.ability);
+            if let Some(restriction) = entry.restriction {
+                program
+                    .activation_tables
+                    .restrictions
+                    .insert(id, restriction);
+            }
+            if !entry.extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, entry.extra_costs);
+            }
+            if !entry.hybrid_symbols.is_empty() {
+                program
+                    .activation_tables
+                    .hybrid_symbols
+                    .insert(id, entry.hybrid_symbols);
+            }
         }
         program.triggered.extend(granted.triggered);
         program.mana.extend(granted.mana);
@@ -984,6 +1206,71 @@ fn emit_with_token_recipients(
     }
 }
 
+/// Collapses `ForEach(Object(cast this way), [Copy(ThatSpell, n)])` after an immediate cast
+/// into a single `StackOp(Copy { target: CastThisResolution, count: n })` rather than scanning
+/// the battlefield.
+pub(super) fn try_lower_for_each_copy_cast_spells(
+    over: &v2::ForEachDomain,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !ctx.cast_spell_in_body {
+        return Ok(false);
+    }
+    let v2::ForEachDomain::Object(flt) = over else {
+        return Ok(false);
+    };
+    let is_cast_spells = flt.any_spell
+        || flt.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(
+                    v2::PriorActionKind::CastThisWay | v2::PriorActionKind::PlayedOrCastThisWay
+                )
+            )
+        });
+    if !is_cast_spells {
+        return Ok(false);
+    }
+    let [
+        v2::Effect::CopyObject {
+            actor,
+            subject,
+            count,
+            modifiers,
+            exceptions,
+            ..
+        },
+    ] = body
+    else {
+        return Ok(false);
+    };
+    if !exceptions.is_empty() {
+        return Ok(false);
+    }
+    if let Some(spec) =
+        try_lower_stack_copy(*actor, subject, count, modifiers, exceptions, acc, ctx)?
+    {
+        acc.push(spellwake_engine::program::Instruction::StackOp(Box::new(
+            spec,
+        )));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn body_has_immediate_cast(instructions: &[spellwake_engine::program::Instruction]) -> bool {
+    use spellwake_engine::program::Instruction;
+    use spellwake_engine::toolbox::StackOpKind;
+    instructions.iter().any(|ins| match ins {
+        Instruction::StackOp(spec) => matches!(spec.op, StackOpKind::ImmediateCast(_)),
+        Instruction::RepeatLoop(spec) => body_has_immediate_cast(&spec.body.instructions),
+        Instruction::ForEach { body, .. } => body_has_immediate_cast(&body.instructions),
+        _ => false,
+    })
+}
+
 fn lower_stack_copy_controller(
     actor: v2::PlayerRef,
     acc: &mut BodyAcc,
@@ -1012,14 +1299,73 @@ fn try_lower_stack_copy(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<StackOpSpec>> {
+    let is_plain_spell_group = |f: &v2::ObjectFilter| {
+        f.any_spell
+            && !f.any_permanent
+            && !f.any_card
+            && f.all_types.is_empty()
+            && f.any_types.is_empty()
+            && f.forbidden_types.is_empty()
+            && f.subtypes.is_empty()
+            && f.predicates.is_empty()
+            && f.controller.is_none()
+            && f.owner.is_none()
+    };
     let is_stack_subject = match subject {
         v2::SubjectRef::TargetObject { filter, .. } => is_stack_only_filter(filter),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell) => true,
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
-            if ctx.in_trigger && ctx.trigger_is_spell_cast =>
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject | v2::AnaphoraRef::It)
+            if ctx.has_spell_target
+                || (acc.target_set
+                    && (matches!(
+                        acc.target,
+                        BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                    ) || matches!(
+                        &acc.target,
+                        BodyTarget::MultiTarget(spec)
+                            if spec.slots.iter().any(|s| matches!(
+                                s.kind,
+                                spellwake_engine::program::SingleTargetKind::Spell { .. }
+                                    | spellwake_engine::program::SingleTargetKind::StackEntry(_)
+                            ))
+                    ))) =>
         {
             true
         }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject)
+            if ctx.in_trigger && (ctx.trigger_is_spell_cast || ctx.trigger_is_stack_entry) =>
+        {
+            true
+        }
+        v2::SubjectRef::Compound(parts)
+            if ctx.in_trigger
+                && ctx.trigger_is_stack_entry
+                && parts.len() == 2
+                && parts.iter().all(|p| {
+                    matches!(
+                        p,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                }) =>
+        {
+            true
+        }
+        v2::SubjectRef::Group(f)
+            if is_plain_spell_group(f)
+                && (ctx.has_spell_target
+                    || (acc.target_set
+                        && matches!(
+                            acc.target,
+                            BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                        ))) =>
+        {
+            true
+        }
+        v2::SubjectRef::All(f) if f.any_spell || f.is_ability => true,
         v2::SubjectRef::SelfObject if !ctx.in_trigger && ctx.is_spell_body => true,
         _ => false,
     };
@@ -1079,6 +1425,51 @@ fn try_lower_stack_copy(
                 )))
             }
         }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject | v2::AnaphoraRef::It)
+            if ctx.has_spell_target
+                || (acc.target_set
+                    && (matches!(
+                        acc.target,
+                        BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                    ) || matches!(
+                        &acc.target,
+                        BodyTarget::MultiTarget(spec)
+                            if spec.slots.iter().any(|s| matches!(
+                                s.kind,
+                                spellwake_engine::program::SingleTargetKind::Spell { .. }
+                                    | spellwake_engine::program::SingleTargetKind::StackEntry(_)
+                            ))
+                    ))) =>
+        {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let copy_target = if matches!(
+                acc.target,
+                BodyTarget::Spell {
+                    include_abilities: true,
+                    ..
+                }
+            ) || matches!(
+                &acc.target,
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.iter().any(|s| matches!(
+                        s.kind,
+                        spellwake_engine::program::SingleTargetKind::Spell {
+                            include_abilities: true,
+                            ..
+                        } | spellwake_engine::program::SingleTargetKind::StackEntry(_)
+                    ))
+            ) {
+                StackCopyTarget::TargetSpellOrAbility
+            } else {
+                StackCopyTarget::TargetSpell
+            };
+            Ok(Some(StackOpSpec::copy_stack_for(
+                copy_target,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell) => {
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
             if ctx.in_trigger {
@@ -1101,18 +1492,109 @@ fn try_lower_stack_copy(
                     true,
                     copy_controller,
                 )))
+            } else if ctx.cast_spell_in_body || body_has_immediate_cast(&acc.instructions) {
+                Ok(Some(StackOpSpec::copy_stack_for(
+                    StackCopyTarget::CastThisResolution,
+                    amount,
+                    true,
+                    copy_controller,
+                )))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:copy-that-spell-outside-trigger",
                 ))
             }
         }
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
-            if ctx.in_trigger && ctx.trigger_is_spell_cast =>
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject)
+            if ctx.in_trigger && (ctx.trigger_is_spell_cast || ctx.trigger_is_stack_entry) =>
+        {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let target = if ctx.trigger_is_spell_cast {
+                StackCopyTarget::TriggeringSpell
+            } else {
+                StackCopyTarget::TriggeringAbility
+            };
+            Ok(Some(StackOpSpec::copy_stack_for(
+                target,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::Compound(parts)
+            if ctx.in_trigger
+                && ctx.trigger_is_stack_entry
+                && parts.len() == 2
+                && parts.iter().all(|p| {
+                    matches!(
+                        p,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                }) =>
+        {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let target = if ctx.trigger_is_spell_cast {
+                StackCopyTarget::TriggeringSpell
+            } else {
+                StackCopyTarget::TriggeringAbility
+            };
+            Ok(Some(StackOpSpec::copy_stack_for(
+                target,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::Group(f)
+            if is_plain_spell_group(f)
+                && (ctx.has_spell_target
+                    || (acc.target_set
+                        && matches!(
+                            acc.target,
+                            BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                        ))) =>
         {
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
             Ok(Some(StackOpSpec::copy_stack_for(
-                StackCopyTarget::TriggeringSpell,
+                StackCopyTarget::TargetSpell,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::All(f) if f.any_spell || f.is_ability => {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let opponents_only = matches!(
+                f.controller,
+                Some(
+                    spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                        | spellwake_oracle_compiler::ast::ControllerRelation::Opponents
+                )
+            );
+            let controlled_only = matches!(
+                f.controller,
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+            );
+            let mut stripped = f.as_ref().clone();
+            stripped.controller = None;
+            stripped.is_ability = false;
+            stripped.any_spell = false;
+            stripped.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+            let sf = super::filter::lower_spell_filter(&stripped, ctx)?;
+            let filter_opt =
+                (sf != spellwake_engine::program::SpellFilter::any()).then(|| Box::new(sf));
+            Ok(Some(StackOpSpec::copy_matching(
+                spellwake_engine::toolbox::StackTargetSelector::Matching {
+                    filter: filter_opt,
+                    include_spells: f.any_spell,
+                    include_abilities: f.is_ability,
+                    opponents_only,
+                    controlled_only,
+                },
                 amount,
                 true,
                 copy_controller,
@@ -1206,11 +1688,24 @@ fn apply_copy_exceptions_to_token_copy(
                     if let Some(restriction) = restriction {
                         self_static_parts.push(StaticPart::GrantActivatedRestricted {
                             ability: Box::new(ab),
-                            restriction: Box::new(restriction),
+                            restriction: Some(Box::new(restriction)),
+                            extra_costs: Vec::new(),
+                            hybrid_symbols: Vec::new(),
+                            cost_reduction: None,
                         });
                     } else {
                         spec.extra_activated.push(ab);
                     }
+                }
+                for mut entry in parts.extra_activated_restricted {
+                    entry.ability.id = ctx.alloc_activated_id();
+                    self_static_parts.push(StaticPart::GrantActivatedRestricted {
+                        ability: Box::new(entry.ability),
+                        restriction: entry.restriction.map(Box::new),
+                        extra_costs: entry.extra_costs,
+                        hybrid_symbols: entry.hybrid_symbols,
+                        cost_reduction: entry.cost_reduction.map(Box::new),
+                    });
                 }
                 if !self_static_parts.is_empty() {
                     spec.extra_static
@@ -1232,6 +1727,14 @@ fn apply_copy_exceptions_to_token_copy(
             }
             v2::CopyException::AddAbility(face) => {
                 let granted = card::lower_granted_face(face, ctx)?;
+                if !granted.static_conditions.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:granted:auxiliary-program-state",
+                    ));
+                }
+                if !granted.zone_replacements.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                }
                 spec.extra_keywords.extend(granted.keywords);
                 spec.extra_activated.extend(granted.activated);
                 spec.extra_triggered.extend(granted.triggered);
@@ -1284,23 +1787,7 @@ fn apply_copy_exceptions_to_token_copy(
                         return Err(LoweringError::Unsupported("v2:token-copy-partial-pt"));
                     }
                 }
-                if !types.is_empty() {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-types"));
-                    }
-                    spec.extra_types.extend(atoms::lower_card_type_set(*types));
-                }
-                for raw in subtypes {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-subtypes"));
-                    }
-                    let Some(ct) = ctx.lookup_creature_type(raw) else {
-                        return Err(LoweringError::Unsupported(
-                            "v2:token-copy-non-creature-subtype",
-                        ));
-                    };
-                    spec.extra_subtypes.insert(ct);
-                }
+                apply_copy_types_and_subtypes(spec, *types, subtypes, *keep_existing_types, ctx)?;
             }
             v2::CopyException::HasThisAbility => {
                 return Err(LoweringError::Unsupported("v2:token-copy-has-this-ability"));
@@ -1310,8 +1797,9 @@ fn apply_copy_exceptions_to_token_copy(
                     "v2:token-copy-conditional-keywords",
                 ));
             }
-            v2::CopyException::AddSupertypes { .. } => {
-                return Err(LoweringError::Unsupported("v2:token-copy-add-supertypes"));
+            v2::CopyException::AddSupertypes { supertypes, .. } => {
+                spec.extra_supertypes
+                    .extend(atoms::lower_supertype_set(*supertypes));
             }
             v2::CopyException::KeepOwnOtherAbilities => {
                 return Err(LoweringError::Unsupported(
@@ -1369,32 +1857,32 @@ fn apply_copy_exceptions_to_token_copy(
                     spec.extra_colors.clear();
                     spec.override_colors = Some(lowered_colors);
                 }
-                if !types.is_empty() {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-types"));
-                    }
-                    spec.extra_types.extend(atoms::lower_card_type_set(*types));
-                }
-                for raw in subtypes {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-subtypes"));
-                    }
-                    let Some(ct) = ctx.lookup_creature_type(raw) else {
-                        return Err(LoweringError::Unsupported(
-                            "v2:token-copy-non-creature-subtype",
-                        ));
-                    };
-                    spec.extra_subtypes.insert(ct);
-                }
+                apply_copy_types_and_subtypes(spec, *types, subtypes, *keep_existing_types, ctx)?;
             }
             v2::CopyException::RemoveSubtypes(_) => {
                 return Err(LoweringError::Unsupported("v2:token-copy-remove-subtypes"));
             }
-            v2::CopyException::RemoveKeywords(_) => {
-                return Err(LoweringError::Unsupported("v2:token-copy-remove-keywords"));
+            v2::CopyException::RemoveKeywords(kws) => {
+                for kw_spec in kws {
+                    if kw_spec.param.is_some() {
+                        return Err(LoweringError::Unsupported("v2:token-copy-remove-keywords"));
+                    }
+                    if let Ok(kw) = atoms::lower_keyword_kind_plain(kw_spec.kind) {
+                        spec.mod_ext.remove_keywords.insert(kw);
+                    } else if kw_spec.kind == v2::KeywordKind::Soulbond {
+                        spec.mod_ext
+                            .remove_keyword_tags
+                            .insert(spellwake_engine::program::KeywordTag::Soulbond);
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:token-copy-remove-keywords"));
+                    }
+                }
             }
-            v2::CopyException::SetName(_) => {
-                return Err(LoweringError::Unsupported("v2:token-copy-set-name"));
+            v2::CopyException::SetName(name) => {
+                if name.trim().is_empty() {
+                    return Err(LoweringError::Unsupported("v2:token-copy-set-name"));
+                }
+                spec.override_name = Some(name.clone().into_boxed_str());
             }
             v2::CopyException::DontCopyColor => {
                 return Err(LoweringError::Unsupported(
@@ -1406,20 +1894,43 @@ fn apply_copy_exceptions_to_token_copy(
                     "v2:stage4c:token-copy-keep-self-power-toughness",
                 ));
             }
-            v2::CopyException::HalfSourcePowerToughness { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:token-copy-half-source-power-toughness",
-                ));
+            v2::CopyException::HalfSourcePowerToughness { round_up } => {
+                spec.mod_ext.pt_transform = Some(if *round_up {
+                    CopyPtTransform::HalfRoundUp
+                } else {
+                    CopyPtTransform::HalfRoundDown
+                });
             }
-            v2::CopyException::TotalPowerToughnessOf(_) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:token-copy-total-power-toughness-of",
-                ));
+            v2::CopyException::TotalPowerToughnessOf(subj) => {
+                if matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::ThosePermanents
+                    )
+                ) && let Some(pool_slot) =
+                    ctx.resolve_one_of_them_binding().or(ctx.last_moved_binding)
+                {
+                    spec.mod_ext.pt_transform = Some(CopyPtTransform::TotalOfBinding(pool_slot));
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:token-copy-total-power-toughness-of",
+                    ));
+                }
             }
-            v2::CopyException::StartingLoyalty(_) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:token-copy-starting-loyalty",
-                ));
+            v2::CopyException::StartingLoyalty(val_expr) => {
+                let Some(n) = value::lower_value_const(val_expr) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:token-copy-starting-loyalty",
+                    ));
+                };
+                if n < 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:token-copy-starting-loyalty",
+                    ));
+                }
+                spec.mod_ext.override_starting_loyalty = Some(RulesInteger::from(i64::from(n)));
             }
             v2::CopyException::ConditionalExceptions { .. } => {
                 return Err(LoweringError::Unsupported(
@@ -1429,6 +1940,106 @@ fn apply_copy_exceptions_to_token_copy(
             v2::CopyException::EntersWithAdditionalCountersOfOtherPower => {
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:token-copy-enters-with-additional-counters-of-other-power",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Fuse `[CreateToken(Creature { power: None, toughness: None, .. }), MutateObject(It, SetDynamicBasePT { power, toughness, .. }, Permanent)]`
+/// so tokens whose P/T is stated in the following sentence enter with that dynamic P/T directly.
+pub(crate) fn try_fuse_token_dynamic_pt(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::CreateToken {
+        controller,
+        count,
+        spec:
+            v2::TokenSpec::Creature {
+                power: None,
+                toughness: None,
+                colors,
+                card_types,
+                subtypes,
+                keywords,
+                abilities,
+                chosen_color,
+                chosen_creature_type,
+            },
+        modifiers,
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::MutateObject {
+        subject:
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It | v2::AnaphoraRef::ThatToken | v2::AnaphoraRef::ThatCreature,
+            ),
+        mutation:
+            v2::ObjectMutation::SetDynamicBasePT {
+                power,
+                toughness,
+                add_types,
+                ..
+            },
+        duration: v2::Duration::Permanent | v2::Duration::Instant,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if !add_types.is_empty() {
+        return Ok(None);
+    }
+    let fused_spec = v2::TokenSpec::Creature {
+        power: Some(power.clone()),
+        toughness: Some(toughness.clone()),
+        colors: *colors,
+        card_types: *card_types,
+        subtypes: subtypes.clone(),
+        keywords: keywords.clone(),
+        abilities: abilities.clone(),
+        chosen_color: *chosen_color,
+        chosen_creature_type: *chosen_creature_type,
+    };
+    lower_token_creation(*controller, count, &fused_spec, modifiers, acc, ctx)?;
+    Ok(Some(i + 2))
+}
+
+fn apply_copy_types_and_subtypes(
+    spec: &mut TokenCopySpec,
+    types: ast::CardTypeMask,
+    subtypes: &[String],
+    keep_existing_types: bool,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<()> {
+    if !types.is_empty() {
+        let lowered = atoms::lower_card_type_set(types);
+        if !keep_existing_types {
+            spec.replace_types = true;
+            spec.extra_types = lowered;
+        } else {
+            spec.extra_types.extend(lowered);
+        }
+    }
+    if !subtypes.is_empty() {
+        if !keep_existing_types {
+            spec.replace_subtypes = true;
+        }
+        for raw in subtypes {
+            if let Some(ct) = ctx.lookup_creature_type(raw) {
+                spec.extra_subtypes.insert(ct);
+            } else if let Some(art) = LowerCtx::lookup_artifact_subtype(raw) {
+                spec.mod_ext.extra_artifact_subtypes.insert(art);
+            } else if let Some(ench) = LowerCtx::lookup_enchantment_subtype(raw) {
+                spec.mod_ext.extra_enchantment_subtypes.insert(ench);
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:token-copy-non-creature-subtype",
                 ));
             }
         }
@@ -1559,7 +2170,8 @@ fn build_predefined_token_program(
                     ),
                 }],
             );
-            p.activation_restrictions
+            p.activation_tables
+                .restrictions
                 .insert(act_id, ActivationRestriction::Sorcery);
             p.artifact_subtypes.insert(ArtifactSubtype::Map);
             p.effect_defined_colors = Some(BTreeSet::new());
@@ -1691,7 +2303,8 @@ fn build_predefined_token_program(
                     ),
                 }],
             );
-            p.activation_restrictions
+            p.activation_tables
+                .restrictions
                 .insert(act_id, ActivationRestriction::Sorcery);
             p.artifact_subtypes.insert(ArtifactSubtype::Junk);
             p.effect_defined_colors = Some(BTreeSet::new());
@@ -1789,7 +2402,8 @@ fn build_predefined_token_program(
                     ),
                 }],
             );
-            p.activation_restrictions
+            p.activation_tables
+                .restrictions
                 .insert(act_id, ActivationRestriction::Sorcery);
             p.artifact_subtypes.insert(ArtifactSubtype::Mutagen);
             p.effect_defined_colors = Some(BTreeSet::new());
@@ -1805,7 +2419,8 @@ fn build_predefined_token_program(
         | v2::PredefinedToken::RoyalRole
         | v2::PredefinedToken::SorcererRole
         | v2::PredefinedToken::CursedRole
-        | v2::PredefinedToken::YoungHeroRole => build_role_token_program(kind),
+        | v2::PredefinedToken::YoungHeroRole
+        | v2::PredefinedToken::VirtuousRole => build_role_token_program(kind),
         v2::PredefinedToken::Role => Err(LoweringError::Unsupported(
             "v2:predefined-token-generic-role",
         )),
@@ -1833,8 +2448,9 @@ fn build_predefined_token_program(
                     },
                 });
             }
-            let types_count =
-                EngineValueExpr::PlayerStat(PlayerStatExpr::AllGraveyardsDistinctCardTypes);
+            let types_count = EngineValueExpr::PlayerStat(
+                PlayerStatExpr::GraveyardDistinctCardTypes(AffectedPlayers::EachPlayer),
+            );
             let power_expr = NumericExpression::Eval(Box::new(types_count.clone()));
             let toughness_expr = NumericExpression::Add(
                 Box::new(NumericExpression::Eval(Box::new(types_count))),
@@ -2152,6 +2768,26 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                 parts: StaticParts(vec![StaticPart::GrantTrigger(Box::new(attack_trig))]),
             });
             "Young Hero"
+        }
+        v2::PredefinedToken::VirtuousRole => {
+            let ench_count = NumericExpression::Count {
+                selector: PermanentSelector {
+                    controller: ControllerSelector::SourceController,
+                    required_types: BTreeSet::from([CardType::Enchantment]),
+                    ..PermanentSelector::default()
+                },
+                multiplier: 1.into(),
+                offset: 0.into(),
+            };
+            p.continuous = Some(StaticContinuousAbility::Battlefield {
+                id: StaticAbilityId(1),
+                selector: attached_sel,
+                parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
+                    power: ench_count.clone(),
+                    toughness: ench_count,
+                })]),
+            });
+            "Virtuous"
         }
         _ => {
             return Err(LoweringError::Unsupported(

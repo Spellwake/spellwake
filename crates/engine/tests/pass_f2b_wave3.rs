@@ -110,6 +110,7 @@ fn source_entry_basic_land_type_grants_chosen_land_subtype_to_controlled_lands()
         BTreeSet::from([LandType::Forest]),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

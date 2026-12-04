@@ -1147,6 +1147,12 @@ fn parse_zone_verb_frame_inner(
                 None
             }
         };
+        let starts_indefinite_singular = return_count.is_none()
+            && ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("a")
+                    || w.eq_ignore_ascii_case("an")
+                    || w.eq_ignore_ascii_case("another")
+            });
         let first_subj = parse_subject_ref(ts)?;
         let subject = {
             let ccp = ts.checkpoint();
@@ -1163,6 +1169,14 @@ fn parse_zone_verb_frame_inner(
                 ts.restore(ccp);
                 first_subj
             }
+        };
+        let return_count = if return_count.is_none()
+            && starts_indefinite_singular
+            && matches!(subject, SubjectRef::Group(_))
+        {
+            Some(exact_count(ValueExpr::Const(1)))
+        } else {
+            return_count
         };
         let mut from = parse_from_zone_list(ts)?;
         let mut except = {
@@ -1859,6 +1873,11 @@ fn parse_zone_verb_frame_inner(
             }
         };
         let is_random_put = ts.eat_phrase(&["a", "random"]) || ts.eat_word("random");
+        let starts_indefinite_singular = !is_random_put
+            && put_count.is_none()
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"));
         let mut subject = if let Ok(mut s) = try_parse(ts, parse_subject_ref) {
             if is_random_put && let SubjectRef::Group(ref mut flt) = s {
                 flt.flags = flt.flags.union(crate::v2::ir::FilterFlags::AT_RANDOM);
@@ -1868,6 +1887,14 @@ fn parse_zone_verb_frame_inner(
             SubjectRef::OneOfThem(ValueExpr::Const(1))
         } else {
             return Err(ts.err("expected subject after `put`"));
+        };
+        let put_count = if put_count.is_none()
+            && starts_indefinite_singular
+            && matches!(subject, SubjectRef::Group(_))
+        {
+            Some(exact_count(ValueExpr::Const(1)))
+        } else {
+            put_count
         };
         if ts.eat_phrase(&["back", "in", "any", "order"]) {
             return Ok((
@@ -2549,6 +2576,20 @@ fn parse_zone_verb_frame_inner(
             }
             SubjectRef::Group(Box::new(flt))
         };
+        // CR 701.19b: searching for cards with no stated quality ("a card", "two cards")
+        // cannot fail to find unless the text explicitly says "up to" or "any number".
+        let unrestricted_card_search = !up_to
+            && !any_number
+            && !searched_pile
+            && matches!(
+                &search_subj,
+                SubjectRef::Group(f)
+                    if **f == ObjectFilter {
+                        any_card: true,
+                        ..Default::default()
+                    }
+            );
+        let exact = exact || unrestricted_card_search;
         let count_spec = Some(CountSpec {
             count,
             up_to: up_to || (!exact && !any_number),
@@ -3291,7 +3332,9 @@ fn parse_distribute_target_subject(ts: &mut TokenStream<'_>) -> PResult<SubjectR
                 if is_target {
                     return Ok(SubjectRef::TargetObject {
                         filter: Box::new(flt),
-                        count: crate::v2::ir::TargetCount::UpTo(
+                        count: crate::v2::ir::TargetCount::Range(
+                            u16::try_from(nums.iter().copied().min().unwrap_or(1).max(1))
+                                .unwrap_or(1),
                             u16::try_from(max_n.max(1)).unwrap_or(1),
                         ),
                         another,

@@ -2009,7 +2009,7 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::CounterSource(object) => {
             json!({"tag":"CounterSource","object":opaque(object)})
         }
-        TriggerRelated::CounterDelta { object, delta } => {
+        TriggerRelated::CounterDelta { object, delta, .. } => {
             json!({"tag":"CounterDelta","object":opaque(object),"delta":delta})
         }
         TriggerRelated::AttackGroup {
@@ -2130,6 +2130,8 @@ fn cast_resource(resource: spellwake_engine::mana::CastResource) -> Value {
         CastResource::Improvise(artifact) => json!({"tag":"Improvise","artifact":opaque(artifact)}),
         CastResource::Retrace(card) => json!({"tag":"Retrace","card":opaque(card)}),
         CastResource::Emerge(card) => json!({"tag":"Emerge","card":opaque(card)}),
+        CastResource::Offering(card) => json!({"tag":"Offering","card":opaque(card)}),
+        CastResource::Casualty(card) => json!({"tag":"Casualty","card":opaque(card)}),
         CastResource::Sneak(card) => json!({"tag":"Sneak","card":opaque(card)}),
         CastResource::TapCreatureForSpell(card) => {
             json!({"tag":"TapCreatureForSpell","card":opaque(card)})
@@ -2692,6 +2694,13 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
             }
             OpeningDecision::PregameBattlefield { player, eligible } => {
                 json!({"tag":"PregameBattlefield","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
+            }
+            OpeningDecision::PregameExile {
+                player,
+                count,
+                hand,
+            } => {
+                json!({"tag":"PregameExile","chooser":player.0,"count":count,"hand":hand.iter().map(opaque).collect::<Vec<_>>()})
             }
         },
         RuleFrame::CounterReplacement(frame) => json!({
@@ -3321,6 +3330,13 @@ fn zone_instance(value: spellwake_engine::effects::ZoneEffectInstance) -> Value 
             CreatedZoneEffect::TemporaryLeaveExile(id) => {
                 return json!({"source":opaque(value.source),"effect":"TemporaryLeaveExile","id":id});
             }
+            CreatedZoneEffect::DestroyReplacement {
+                ability,
+                is_regenerate,
+                ..
+            } => {
+                return json!({"source":opaque(value.source),"effect":"DestroyReplacement","ability":ability.0,"isRegenerate":is_regenerate});
+            }
         };
         return json!({"source":opaque(value.source),"effect":kind,"entry":opaque(entry),"instruction":instruction});
     }
@@ -3581,6 +3597,7 @@ fn zone_reason(value: ZoneReason) -> Value {
         ZoneReason::EscapeCost => json!({"tag":"EscapeCost"}),
         ZoneReason::DelveCost => json!({"tag":"DelveCost"}),
         ZoneReason::ExiledByEffect => json!({"tag":"ExiledByEffect"}),
+        ZoneReason::Champion { source } => json!({"tag":"Champion","source":opaque(source)}),
         ZoneReason::Destroyed => json!({"tag":"Destroyed"}),
         ZoneReason::ReturnToOwnersHand => json!({"tag":"ReturnToOwnersHand"}),
         ZoneReason::Countered => json!({"tag":"Countered"}),
@@ -4054,6 +4071,7 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             before,
             after,
             ability,
+            chosen_x: _,
         } => {
             json!({"tag":"TurnedFaceUp","before":appearance(before),"after":appearance(after),"ability":ability})
         }
@@ -4517,6 +4535,40 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         }
         RulesOccurrence::PermanentFought { object, opponent } => {
             json!({"tag":"PermanentFought","object":opaque(object),"opponent":opaque(opponent)})
+        }
+        RulesOccurrence::UpkeepKeywordOutcome {
+            object,
+            player,
+            keyword,
+            paid,
+        } => {
+            json!({"tag":"UpkeepKeywordOutcome","object":opaque(object),"player":player.0,"keyword":format!("{keyword:?}"),"paid":paid})
+        }
+        RulesOccurrence::KeywordCostResolved {
+            object,
+            player,
+            keyword,
+            paid,
+        } => {
+            json!({"tag":"KeywordCostResolved","object":opaque(object),"player":player.0,"keyword":format!("{keyword:?}"),"paid":paid})
+        }
+        RulesOccurrence::TriggeredAbilityPlaced {
+            entry,
+            ability_source,
+            ability_controller,
+            cause,
+            causing_permanent,
+        } => {
+            json!({"tag":"TriggeredAbilityPlaced","entry":opaque(entry),"ability_source":opaque(ability_source),"ability_controller":ability_controller.0,"cause":format!("{cause:?}"),"causing_permanent":opaque(causing_permanent)})
+        }
+        RulesOccurrence::CreatureEnlisted { object, controller } => {
+            json!({"tag":"CreatureEnlisted","object":opaque(object),"controller":controller.0})
+        }
+        RulesOccurrence::CreatureTrained { object, controller } => {
+            json!({"tag":"CreatureTrained","object":opaque(object),"controller":controller.0})
+        }
+        RulesOccurrence::RingBearerChosen { player, bearer } => {
+            json!({"tag":"RingBearerChosen","player":player.0,"bearer":opaque(bearer)})
         }
     }
 }

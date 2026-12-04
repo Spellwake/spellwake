@@ -1975,6 +1975,72 @@ fn parse_target_player_tail(
 /// Strictly-typed [`SubjectRef`] parser (handles `~`, `any target`, `target ...`, `up to N target ...`,
 /// `another target ...`, `all ...`, `each ...`, anaphoric references, and players).
 pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    // `the controller of the last <source filter> that dealt [combat] damage to <player> this turn` (e.g. Suffocation).
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "controller", "of", "the", "last"])
+            && let Ok(mut src_flt) = try_parse(ts, parse_object_filter)
+        {
+            let mut extracted: Option<(PlayerRef, bool)> = None;
+            if let Some(pos) = src_flt.predicates.iter().position(|p| {
+                matches!(
+                    p,
+                    FilterPredicate::DealtDamageToPlayer { .. }
+                        | FilterPredicate::DealtDamageToSubjectThisTurn(_)
+                )
+            }) {
+                match src_flt.predicates.remove(pos) {
+                    FilterPredicate::DealtDamageToPlayer {
+                        player,
+                        combat_only,
+                    } => {
+                        extracted = Some((player, combat_only));
+                    }
+                    FilterPredicate::DealtDamageToSubjectThisTurn(subj) => {
+                        if let SubjectRef::Player(p) = *subj {
+                            extracted = Some((p, false));
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                let dcp = ts.checkpoint();
+                if ts.eat_phrase(&["that", "dealt"]) {
+                    let combat_only = ts.eat_word("combat");
+                    if ts.eat_phrase(&["damage", "to"])
+                        && let Ok(p) = try_parse(ts, parse_player_ref)
+                        && ts.eat_phrase(&["this", "turn"])
+                    {
+                        extracted = Some((p, combat_only));
+                    } else {
+                        ts.restore(dcp);
+                    }
+                }
+            }
+            if let Some((recipient, combat_only)) = extracted {
+                return Ok(SubjectRef::LastDamageSourceController {
+                    source: Box::new(src_flt),
+                    recipient,
+                    combat_only,
+                });
+            }
+        }
+        ts.restore(cp);
+    }
+    // Definite plural `the cards from <zone>` (e.g. Head Games, Jester's Mask) denotes all cards in that zone.
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "cards", "from"])
+            && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        {
+            return Ok(SubjectRef::All(Box::new(ObjectFilter {
+                zones: vec![zone],
+                any_card: true,
+                ..ObjectFilter::default()
+            })));
+        }
+        ts.restore(cp);
+    }
     if ts.eat_tilde() {
         let cp = ts.checkpoint();
         if ts.eat_word("and") {
@@ -2111,19 +2177,25 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: true,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", "or", "two", "targets"],
-        &["up", "to", "two", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", "or", "two", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 2),
+            another: false,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "two", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(2),
             another: false,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", "or", "two", "other", "targets"],
-        &["up", "to", "two", "other", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", "or", "two", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 2),
+            another: true,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "two", "other", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(2),
             another: true,
@@ -2401,8 +2473,10 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     .map(TargetCount::UpTo)
             }
         } else if ts.eat_phrase(&["one", "or", "two"]) {
-            Some(TargetCount::UpTo(2))
-        } else if ts.eat_any_phrase(&[&["one", "or", "more"], &["any", "number", "of"]]) {
+            Some(TargetCount::Range(1, 2))
+        } else if ts.eat_phrase(&["one", "or", "more"]) {
+            Some(TargetCount::OneOrMore)
+        } else if ts.eat_phrase(&["any", "number", "of"]) {
             Some(TargetCount::AnyNumber)
         } else if ts
             .peek_word()

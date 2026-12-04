@@ -51,7 +51,7 @@ fn single_target_kind_is_at_random(kind: SingleTargetKind) -> bool {
     }
 }
 
-fn extract_related_player_from_causes(
+pub(super) fn extract_related_player_from_causes(
     causes: &crate::occurrence::TriggerCauseSet,
 ) -> Option<SeatId> {
     use crate::occurrence::TriggerRelated;
@@ -196,6 +196,7 @@ impl EffectWindow {
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
         is_min: bool,
     ) -> Result<usize, EffectError> {
         Ok(match bound {
@@ -203,7 +204,13 @@ impl EffectWindow {
             TargetBound::ChosenX => chosen_x.and_then(RulesInteger::to_usize).unwrap_or(0),
             TargetBound::KickerCount { base } => usize::from(*base).saturating_add(kicker_count),
             TargetBound::Dynamic(expr) => {
-                let val = self.eval_announcement_value_expr(expr, actor, chosen_x)?;
+                let val = self.eval_announcement_value_expr(
+                    expr,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?;
                 val.max(0.into()).to_usize().unwrap_or(0)
             }
             TargetBound::AnyNumber => {
@@ -221,6 +228,8 @@ impl EffectWindow {
         expr: &crate::program::ValueExpr,
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
+        kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
     ) -> Result<RulesInteger, EffectError> {
         use crate::program::{EventValueKind, ValueExpr};
         match expr {
@@ -228,12 +237,73 @@ impl EffectWindow {
             ValueExpr::EventValue(EventValueKind::ChosenX) => {
                 Ok(chosen_x.cloned().unwrap_or_else(|| 0.into()))
             }
+            ValueExpr::EventValue(EventValueKind::KickerCount(idx)) => {
+                let fallback = if *idx == 0 && kicker_counts.is_empty() {
+                    kicker_count
+                } else {
+                    0
+                };
+                let count = kicker_counts.get(idx).copied().unwrap_or(fallback);
+                Ok(RulesInteger::from(i64::try_from(count).unwrap_or(i64::MAX)))
+            }
             ValueExpr::Add(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x)?
-                .plus(&self.eval_announcement_value_expr(b, actor, chosen_x)?)),
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .plus(&self.eval_announcement_value_expr(
+                    b,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?)),
             ValueExpr::Sub(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x)?
-                .minus(&self.eval_announcement_value_expr(b, actor, chosen_x)?)),
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .minus(&self.eval_announcement_value_expr(
+                    b,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?)),
+            ValueExpr::Conditional {
+                left,
+                comparison,
+                right,
+                then_value,
+                else_value,
+            } => {
+                let lhs = self.eval_announcement_value_expr(
+                    left,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?;
+                let rhs = self.eval_announcement_value_expr(
+                    right,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?;
+                let cond = comparison.evaluate(&lhs, &rhs);
+                if cond {
+                    self.eval_announcement_value_expr(
+                        then_value,
+                        actor,
+                        chosen_x,
+                        kicker_count,
+                        kicker_counts,
+                    )
+                } else {
+                    self.eval_announcement_value_expr(
+                        else_value,
+                        actor,
+                        chosen_x,
+                        kicker_count,
+                        kicker_counts,
+                    )
+                }
+            }
             _ => self.resolve_value_expr(actor, expr),
         }
     }
@@ -246,21 +316,35 @@ impl EffectWindow {
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
     ) -> Result<Vec<ExpandedSlotClause>, EffectError> {
         let mut clauses = Vec::new();
         let mut next_clause_id: u32 = 0;
         for (slot_idx, slot) in spec.slots.iter().enumerate() {
             let spec_slot_index =
                 u8::try_from(slot_idx).map_err(|_| EffectError::InconsistentProgram)?;
-            let min = self.eval_target_bound(&slot.min, actor, chosen_x, kicker_count, true)?;
+            let min = self.eval_target_bound(
+                &slot.min,
+                actor,
+                chosen_x,
+                kicker_count,
+                kicker_counts,
+                true,
+            )?;
             let effective_max_bound = if kicker_count > 0 {
                 slot.kicker_widened_max.as_ref().unwrap_or(&slot.max)
             } else {
                 &slot.max
             };
-            let max =
-                self.eval_target_bound(effective_max_bound, actor, chosen_x, kicker_count, false)?;
-            let effective_kind = if kicker_count > 0 {
+            let max = self.eval_target_bound(
+                effective_max_bound,
+                actor,
+                chosen_x,
+                kicker_count,
+                kicker_counts,
+                false,
+            )?;
+            let mut effective_kind = if kicker_count > 0 {
                 slot.kicker_widened_kind
                     .as_deref()
                     .copied()
@@ -268,8 +352,56 @@ impl EffectWindow {
             } else {
                 slot.kind
             };
+            if let Some(x_val) = chosen_x {
+                let x_u32 = x_val.to_usize().unwrap_or(0).min(u32::MAX as usize) as u32;
+                let x_u16 = x_u32.min(u16::MAX as u32) as u16;
+                let bind_filter = |f: ObjectFilter| {
+                    f.bind_mana_value_at_most_x(x_u32)
+                        .bind_power_at_most_x(x_u16)
+                };
+                effective_kind = match effective_kind {
+                    SingleTargetKind::Object { zone, filter } => SingleTargetKind::Object {
+                        zone,
+                        filter: bind_filter(filter),
+                    },
+                    SingleTargetKind::PermanentOrPlayer {
+                        permanent,
+                        opponents_only,
+                    } => SingleTargetKind::PermanentOrPlayer {
+                        permanent: bind_filter(permanent),
+                        opponents_only,
+                    },
+                    SingleTargetKind::Spell {
+                        mut filter,
+                        include_abilities,
+                    } => {
+                        filter.object = bind_filter(filter.object);
+                        SingleTargetKind::Spell {
+                            filter,
+                            include_abilities,
+                        }
+                    }
+                    SingleTargetKind::SpellOrPermanent {
+                        mut spell,
+                        permanent,
+                    } => {
+                        spell.object = bind_filter(spell.object);
+                        SingleTargetKind::SpellOrPermanent {
+                            spell,
+                            permanent: bind_filter(permanent),
+                        }
+                    }
+                    other => other,
+                };
+            }
             if let Some(affected) = slot.per_player {
                 for seat in self.apnap_affected_seats(actor, affected)? {
+                    if let Some(ref cond) = slot.per_player_condition {
+                        let cursor = super::ResolutionCursor::for_loop_player(seat);
+                        if !self.eval_condition_expr_at(actor, None, cond, Some(&cursor))? {
+                            continue;
+                        }
+                    }
                     clauses.push(ExpandedSlotClause {
                         clause_id: TargetClauseId(next_clause_id),
                         spec_slot_index,
@@ -507,6 +639,17 @@ impl EffectWindow {
                     .iter()
                     .any(|&(_, prev)| prev == TargetRef::Player(owner))
             }
+            TargetSlotRelation::OwnedByControllerOfSlot(_) => {
+                if earlier_slot_targets.is_empty() {
+                    return true;
+                }
+                let Some(owner) = self.target_owner_live(candidate) else {
+                    return false;
+                };
+                earlier_slot_targets.iter().all(|&(tid, prev)| {
+                    self.target_controller_with_lki(tid, prev, evaluated, lki_map) == Some(owner)
+                })
+            }
             TargetSlotRelation::DifferentControllerFromSlot(_) => {
                 if earlier_slot_targets.is_empty() {
                     return true;
@@ -565,14 +708,33 @@ impl EffectWindow {
         &self,
         chooser: TargetChooser,
         actor: SeatId,
+        source_ctx: TargetSourceContext<'_>,
         trigger_entry: Option<StackEntryId>,
+        prior_slot_target: Option<TargetRef>,
+        evaluated: &EvaluatedCharacteristics,
     ) -> Result<Option<SeatId>, EffectError> {
         match chooser {
             TargetChooser::Opponent => Ok(self
                 .apnap_affected_seats(actor, AffectedPlayers::EachOpponent)?
                 .into_iter()
                 .next()),
-            TargetChooser::RelatedPlayer => Ok(self.active_trigger_related_player(trigger_entry)),
+            TargetChooser::RelatedPlayer => Ok(source_ctx
+                .related_player
+                .or_else(|| self.active_trigger_related_player(trigger_entry))),
+            TargetChooser::ControllerOfSlot(_) => match prior_slot_target {
+                Some(TargetRef::Player(seat)) => Ok(Some(seat)),
+                Some(TargetRef::Object(id)) => Ok(evaluated
+                    .get(id)
+                    .and_then(|v| v.controller)
+                    .or_else(|| self.window.cards().get(id).map(GameObject::owner))),
+                Some(TargetRef::Stack(entry_id)) => Ok(self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry_id)
+                    .map(StackEntry::controller)),
+                None => Ok(None),
+            },
         }
     }
 
@@ -605,6 +767,23 @@ impl EffectWindow {
                             .opponents(self.window.participants(), actor)
                             .is_ok_and(|ops| ops.contains(&seat))
                 }
+                PlayerTargetFilter::OpponentWhoseTurnItIs => {
+                    seat == self.window.active_player()
+                        && !crate::variants::are_teammates(&self.seat_teams, actor, seat)
+                        && self
+                            .combat_rules
+                            .opponents(self.window.participants(), actor)
+                            .is_ok_and(|ops| ops.contains(&seat))
+                }
+                PlayerTargetFilter::LostLifeThisTurn => self
+                    .characteristics
+                    .life_lost_this_turn
+                    .get(&seat)
+                    .is_some_and(RulesInteger::is_positive),
+                PlayerTargetFilter::ExcludeSourceOwner => source_ctx
+                    .id
+                    .and_then(|src| self.window.cards().get(src))
+                    .is_some_and(|card| card.owner() != seat),
                 PlayerTargetFilter::DealtCombatDamageBySourceThisTurn => {
                     source_ctx.id.is_some_and(|src| {
                         self.combat_damaged_players_by_source
@@ -613,11 +792,19 @@ impl EffectWindow {
                     })
                 }
                 PlayerTargetFilter::ExcludeRelated => {
-                    self.active_trigger_related_player(trigger_entry) != Some(seat)
+                    source_ctx
+                        .related_player
+                        .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        != Some(seat)
                 }
                 PlayerTargetFilter::MoreLifeThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     self.combat_rules
                         .opponents(self.window.participants(), related)
@@ -628,8 +815,13 @@ impl EffectWindow {
                             .is_some_and(|(seat_life, rel_life)| seat_life > rel_life)
                 }
                 PlayerTargetFilter::MoreLandsThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let count_lands = |player: SeatId| {
                         self.window
@@ -654,8 +846,13 @@ impl EffectWindow {
                         && count_lands(seat) > count_lands(related)
                 }
                 PlayerTargetFilter::MoreCreaturesThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let count_creatures = |player: SeatId| {
                         self.window
@@ -680,8 +877,13 @@ impl EffectWindow {
                         && count_creatures(seat) > count_creatures(related)
                 }
                 PlayerTargetFilter::MoreCardsInHandThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let hand_count = |player: SeatId| {
                         self.window
@@ -696,8 +898,13 @@ impl EffectWindow {
                         && hand_count(seat) > hand_count(related)
                 }
                 PlayerTargetFilter::FewerCreaturesInGyThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let gy_creatures = |player: SeatId| {
                         self.window
@@ -858,6 +1065,28 @@ impl EffectWindow {
                         seen_names.push(names);
                     }
                 }
+                TargetRelationConstraint::NoSharedCreatureType => {
+                    let mut seen_subtypes: Vec<
+                        &std::collections::BTreeSet<
+                            spellwake_contracts::creature_types::CreatureTypeId,
+                        >,
+                    > = Vec::new();
+                    for &t in targets {
+                        let TargetRef::Object(oid) = t else {
+                            return false;
+                        };
+                        let Some(proj) = evaluated.get(oid) else {
+                            return false;
+                        };
+                        if seen_subtypes.iter().any(|prev| {
+                            prev.iter()
+                                .any(|st| proj.current_creature_subtypes.contains(st))
+                        }) {
+                            return false;
+                        }
+                        seen_subtypes.push(&proj.current_creature_subtypes);
+                    }
+                }
                 TargetRelationConstraint::MaxTotalPower(_)
                 | TargetRelationConstraint::MinTotalPower(_) => {}
             }
@@ -882,7 +1111,13 @@ impl EffectWindow {
         for constraint in constraints {
             match constraint {
                 TargetRelationConstraint::MaxTotalPower(expr) => {
-                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x)?;
+                    let limit = self.eval_announcement_value_expr(
+                        expr,
+                        actor,
+                        chosen_x,
+                        0,
+                        &BTreeMap::new(),
+                    )?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
                         if let Some(power) = Self::target_power_live(t, evaluated) {
@@ -894,7 +1129,13 @@ impl EffectWindow {
                     }
                 }
                 TargetRelationConstraint::MinTotalPower(expr) => {
-                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x)?;
+                    let limit = self.eval_announcement_value_expr(
+                        expr,
+                        actor,
+                        chosen_x,
+                        0,
+                        &BTreeMap::new(),
+                    )?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
                         if let Some(power) = Self::target_power_live(t, evaluated) {
@@ -910,7 +1151,8 @@ impl EffectWindow {
                 | TargetRelationConstraint::DifferentManaValues
                 | TargetRelationConstraint::DifferentCardTypes
                 | TargetRelationConstraint::SharedCardType
-                | TargetRelationConstraint::DifferentNames => {}
+                | TargetRelationConstraint::DifferentNames
+                | TargetRelationConstraint::NoSharedCreatureType => {}
             }
         }
         Ok(true)
@@ -1279,13 +1521,15 @@ impl EffectWindow {
         protection: &protection::ProtectionSource,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<Option<Vec<TargetSlotDomain>>, EffectError> {
-        let clauses = self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count)?;
+        let clauses =
+            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
         let division_total = if let Some((div_slot, expr)) = &spec.division_slot {
             let total = self
-                .eval_announcement_value_expr(expr, actor, chosen_x)?
+                .eval_announcement_value_expr(expr, actor, chosen_x, kicker_count, kicker_counts)?
                 .max(0.into())
                 .to_usize()
                 .and_then(|n| u16::try_from(n).ok())
@@ -1294,13 +1538,27 @@ impl EffectWindow {
         } else {
             None
         };
-        let mut candidates_per_clause = Vec::with_capacity(clauses.len());
+        let mut candidates_per_clause: Vec<Vec<TargetRef>> = Vec::with_capacity(clauses.len());
         let mut resolved_choosers = Vec::with_capacity(clauses.len());
         for clause in &clauses {
+            let prior_target = match clause.chooser {
+                Some(TargetChooser::ControllerOfSlot(ref_slot)) => clauses
+                    .iter()
+                    .enumerate()
+                    .find(|(_, c)| c.spec_slot_index == ref_slot)
+                    .and_then(|(idx, _)| candidates_per_clause.get(idx))
+                    .and_then(|cands| cands.first().copied()),
+                _ => None,
+            };
             let chooser_seat = match clause.chooser {
-                Some(chooser) => {
-                    self.resolve_slot_chooser(chooser, actor, excluding_stack_entry)?
-                }
+                Some(chooser) => self.resolve_slot_chooser(
+                    chooser,
+                    actor,
+                    source_ctx,
+                    excluding_stack_entry,
+                    prior_target,
+                    evaluated,
+                )?,
                 None => None,
             };
             if clause.chooser.is_some() && chooser_seat.is_none() && clause.min > 0 {
@@ -1369,10 +1627,12 @@ impl EffectWindow {
         protection: &protection::ProtectionSource,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<CapturedMultiTargets, EffectError> {
-        let expanded = self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count)?;
+        let expanded =
+            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
 
         // Normalize `slot_targets` to 1 Vec<TargetRef> per expanded clause.
         let per_clause_targets: Vec<Vec<TargetRef>> = if slot_targets.len() == expanded.len() {
@@ -1430,10 +1690,21 @@ impl EffectWindow {
         let mut next_target_id: u32 = 0;
 
         for (clause, picked) in expanded.iter().zip(per_clause_targets.iter()) {
+            let prior_target = match clause.chooser {
+                Some(TargetChooser::ControllerOfSlot(ref_slot)) => chosen_by_spec_slot
+                    .get(&ref_slot)
+                    .and_then(|v| v.first().map(|(_, t)| *t)),
+                _ => None,
+            };
             let chooser_seat = match clause.chooser {
-                Some(chooser) => {
-                    self.resolve_slot_chooser(chooser, actor, excluding_stack_entry)?
-                }
+                Some(chooser) => self.resolve_slot_chooser(
+                    chooser,
+                    actor,
+                    source_ctx,
+                    excluding_stack_entry,
+                    prior_target,
+                    evaluated,
+                )?,
                 None => None,
             };
             if clause.chooser.is_some() && chooser_seat.is_none() && clause.min > 0 {
@@ -1579,18 +1850,33 @@ impl EffectWindow {
         }
 
         let mut division_map = BTreeMap::new();
-        if let Some((_, total_expr)) = &spec.division_slot {
+        if let Some((div_slot_idx, total_expr)) = &spec.division_slot {
             let total_int = self
-                .eval_announcement_value_expr(total_expr, actor, chosen_x)?
+                .eval_announcement_value_expr(
+                    total_expr,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?
                 .max(0.into());
             let total = total_int
                 .to_usize()
                 .and_then(|n| u16::try_from(n).ok())
                 .ok_or(EffectError::InvalidCastResource)?;
+            let unkicked_single_target = kicker_count == 0
+                && division_choice_ids.len() == 1
+                && target_division.is_empty()
+                && spec
+                    .slots
+                    .get(usize::from(*div_slot_idx))
+                    .is_some_and(|s| s.kicker_widened_max.is_some());
             if division_choice_ids.is_empty() {
                 if !target_division.is_empty() {
                     return Err(EffectError::InvalidCastResource);
                 }
+            } else if unkicked_single_target {
+                division_map.insert(division_choice_ids[0], total);
             } else {
                 let sum: usize = target_division.iter().map(|&s| usize::from(s)).sum();
                 if target_division.len() != division_choice_ids.len()
@@ -1648,6 +1934,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: entry_source,
             names: trigger_source_names,
+            related_player: None,
         };
         let clause_by_id: BTreeMap<TargetClauseId, &ExpandedSlotClause> = payload
             .slot_clauses
@@ -2504,8 +2791,12 @@ mod tests {
                             without_paying_mana_cost: true,
                             allow_lands: false,
                             extra_mana_cost: None,
+                            cost_reduction: None,
+                            copy_card: false,
                             pay_life_equal_to_mv: false,
+                            pay_suspend_cost: false,
                             exile_if_would_go_to_graveyard: true,
+                            bind_succeeded: None,
                         },
                     )))],
                 ),
@@ -2599,8 +2890,12 @@ mod tests {
                             without_paying_mana_cost: true,
                             allow_lands: false,
                             extra_mana_cost: None,
+                            cost_reduction: None,
+                            copy_card: false,
                             pay_life_equal_to_mv: false,
+                            pay_suspend_cost: false,
                             exile_if_would_go_to_graveyard: false,
+                            bind_succeeded: None,
                         },
                     )))],
                 ),

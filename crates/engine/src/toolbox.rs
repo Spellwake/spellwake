@@ -31,17 +31,22 @@ pub use env::{BindingId, ExecEnv, ExecValue, ObjectSnapshot};
 pub use expr::ConditionExpr;
 pub use life_damage::{
     AdjustLifeSpec, DamageSourceQuery, DamageTargetQuery, DealDamageSpec, LibraryTopAction, LifeOp,
-    MutatePlayerSpec, PlayerDesignationOp, PlayerGameOutcome, PlayerKeywordAction, PlayerMutation,
-    RandomEventOp, TurnFlowOp,
+    MutatePlayerSpec, NoteCharacteristicAction, PlayerDesignationOp, PlayerGameOutcome,
+    PlayerKeywordAction, PlayerMutation, RandomEventOp, SecretChoiceDomain, TurnControlScope,
+    TurnFlowOp, VoteDomain,
 };
 pub use mutate::{
-    AttachOp, ControlOp, CounterOp, DrawCardsSpec, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp,
-    ObjectMutation, ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
-    TokenCopySpec,
+    AttachOp, ControlOp, CopyPtTransform, CounterOp, DrawCardsSpec, EachCounterKindOp,
+    GraveyardGrantedKeyword, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp, ObjectMutation,
+    ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
+    TokenCopyModification, TokenCopySpec,
 };
-pub use query::{ObjectQuery, PlayerSelector, QuerySlice, QueryZone};
+pub use query::{
+    ObjectQuery, PlayerDesignation, PlayerExtremumStat, PlayerSelector, QuerySlice, QueryZone,
+};
 pub use stack_op::{
-    CounterDestination, ImmediateCastSpec, StackOpKind, StackOpSpec, StackTargetSelector,
+    CounterDestination, ImmediateCastSpec, NamedCardCopySpec, StackOpKind, StackOpSpec,
+    StackTargetSelector,
 };
 pub use tags::{
     ObjectTagStore, SideDeck, SideDeckKind, SideDeckOpKind, SideDeckOpSpec, SideDeckStore,

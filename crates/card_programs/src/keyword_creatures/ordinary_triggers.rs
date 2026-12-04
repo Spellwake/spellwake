@@ -45,7 +45,7 @@ pub(super) fn compile(
         creation.amount = spellwake_engine::program::ValueExpr::object_stat(spellwake_engine::program::ValueObjectRef::TriggerSource, spellwake_engine::program::ObjectStatKind::Power);
         program.triggered.push(TriggeredAbility {
             id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Targeted { subject: spellwake_engine::program::ObjectFilter::self_object(), by_opponent: false, spell_only: true, instant_or_sorcery_only: false }),
+            condition: spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Targeted { subject: spellwake_engine::program::ObjectFilter::self_object(), by_opponent: false, source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly, source_filter: None, only_target: false }),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(BodyTarget::None, vec![
                 Instruction::MutateObject(Box::new(
@@ -104,7 +104,7 @@ pub(super) fn compile(
             Some((condition, minimum, maximum, distinct_targets))
         });
         if line=="Myriad" {
-            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::myriad())),Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::Step::EndCombat, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) }])));
+            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::myriad())),Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::EndCombat), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) }])));
         } else if line == "Whenever you cast a planeswalker spell, you may return this card from your graveyard to the battlefield." {
             triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(spellwake_engine::program::PlayerRelation::Controller, spellwake_engine::program::SpellFilter::of_type(spellwake_engine::program::CardType::Planeswalker)).in_zone(spellwake_engine::program::TriggerZone::Graveyard),ExecutableBody::new(BodyTarget::None,vec![
                 Instruction::OptionalSequence { chooser:ResolvingPlayer::Controller, instructions: 1 },crate::keyword_creatures::toolbox_emit::return_source_graveyard_to_battlefield(false),
@@ -216,7 +216,7 @@ pub(super) fn compile(
                     spellwake_engine::program::StateThresholdKind::SourceCounters {
                         kind: spellwake_engine::effects::CounterKind::Page,
                         comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
-                        amount: minimum,
+                        amount: u16::from(minimum),
                     },
                 ),
                 ExecutableBody::new(
@@ -233,6 +233,10 @@ pub(super) fn compile(
                                 bind_succeeded: Some(spellwake_engine::toolbox::BindingId(1)),
                                 tag_moved: None,
                                 shuffle_library: None,
+                                attacking_defender: None,
+                                blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
                             },
                         ),
                         Instruction::BranchCondition {
@@ -316,8 +320,10 @@ pub(super) fn compile(
             }
             triggers.push((condition, ExecutableBody::with_triggered_modes(spellwake_engine::program::TriggeredModes {
                 minimum, maximum, distinct_targets, allow_repeat: false, uniqueness: spellwake_engine::program::ModalUniqueness::None, prefix: None, suffix: None, options: modes,
-                            up_to_x: false,
+                up_to_x: false,
                 random: false,
+                dynamic_max: None,
+                optional: false,
             })));
         } else if let Some(effect) = line.strip_prefix("Magecraft — Whenever you cast or copy an instant or sorcery spell, ") {
             triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::SpellCast { caster: spellwake_engine::program::TriggerPlayerScope::Relation(spellwake_engine::program::PlayerRelation::Controller), filter: spellwake_engine::program::SpellFilter::instant_or_sorcery(), self_cast: false, include_copy: true, min_mana_value: None }), body(effect, &card.name, vocabulary)?));
@@ -1614,7 +1620,9 @@ pub(super) fn body(
             vec![
                 Instruction::CreateTokens { creations },
                 Instruction::ScheduleDelayedStepTrigger {
-                    step: spellwake_engine::turn::Step::End,
+                    step: spellwake_engine::turn::StepTarget::Exact(
+                        spellwake_engine::turn::Step::End,
+                    ),
                     own_step_only: false,
                     step_owner: None,
                     skip_current_turn: false,

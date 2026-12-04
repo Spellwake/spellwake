@@ -39,6 +39,68 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         condition: Box<crate::toolbox::ConditionExpr>,
     },
+    /// Players from `base` tied for the highest (`highest: true`) or lowest (`highest: false`)
+    /// value of `stat`.
+    StatExtremum {
+        base: Box<PlayerSelector>,
+        stat: PlayerExtremumStat,
+        highest: bool,
+    },
+    /// Players from `base` who were dealt combat damage this game by an object with `source_name`.
+    DealtCombatDamageByNameThisGame {
+        base: Box<PlayerSelector>,
+        source_name: String,
+    },
+    /// Ordered deduplicated union of multiple player selectors (e.g. "you and another target player").
+    Union(Vec<PlayerSelector>),
+    /// Every player currently being attacked by a creature controlled by the resolving controller (CR 508.1).
+    AttackedByController,
+    /// Filter players produced by `base` to those holding the specified game-wide designation.
+    WithDesignation {
+        base: Box<PlayerSelector>,
+        designation: PlayerDesignation,
+    },
+    /// Active seating neighbor of each seat produced by `base`: `left == true` selects the
+    /// player to their left (next in turn order), `left == false` selects the player to their
+    /// right (previous in turn order).
+    SeatingNeighbor {
+        base: Box<PlayerSelector>,
+        left: bool,
+    },
+    /// Each voter who cast a vote for the given choice index in the most recent `Vote` during
+    /// this resolution, in vote order (repeating a seat if they cast multiple votes for it).
+    VotersFor(u8),
+    /// Controller of the most recent source matching `source_filter` that dealt damage
+    /// (combat-only when `combat_only`) to a player in `recipient` this turn (e.g. Suffocation).
+    LastDamageSourceController {
+        source_filter: Box<ObjectFilter>,
+        recipient: Box<PlayerSelector>,
+        combat_only: bool,
+    },
+}
+
+/// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerDesignation {
+    /// The player is the monarch (CR 724).
+    Monarch,
+    /// The player has the initiative (CR 725).
+    Initiative,
+}
+
+/// Player metric compared by [`PlayerSelector::StatExtremum`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerExtremumStat {
+    /// Player's current life total.
+    LifeTotal,
+    /// Number of cards in the player's hand.
+    CardsInHand,
+    /// Number of battlefield permanents controlled by the player matching `filter`.
+    ControlledObjects(Box<ObjectFilter>),
+    /// Most recent die-roll result recorded for the player (e.g. Chaos Dragon).
+    LastDieRoll,
+    /// Greatest mana value among pre-move snapshots owned by the player in `ExecEnv` slot (e.g. Timesifter).
+    BoundSnapshotsMaxManaValue(BindingId),
 }
 
 impl PlayerSelector {
@@ -62,6 +124,28 @@ impl PlayerSelector {
             Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.uses_target(),
             Self::Filtered { base, condition } => base.uses_target() || condition.uses_target(),
+            Self::StatExtremum { base, stat, .. } => {
+                base.uses_target()
+                    || matches!(
+                        stat,
+                        PlayerExtremumStat::ControlledObjects(f)
+                            if f.has_target_player() || f.uses_target_permanent()
+                    )
+            }
+            Self::DealtCombatDamageByNameThisGame { base, .. }
+            | Self::WithDesignation { base, .. } => base.uses_target(),
+            Self::AttackedByController | Self::VotersFor(_) => false,
+            Self::Union(sels) => sels.iter().any(Self::uses_target),
+            Self::SeatingNeighbor { base, .. } => base.uses_target(),
+            Self::LastDamageSourceController {
+                source_filter,
+                recipient,
+                ..
+            } => {
+                source_filter.has_target_player()
+                    || source_filter.uses_target_permanent()
+                    || recipient.uses_target()
+            }
         }
     }
 
@@ -83,6 +167,35 @@ impl PlayerSelector {
             Self::Filtered { base, condition } => {
                 base.validate_vocabulary(vocabulary)?;
                 condition.validate_vocabulary(vocabulary)
+            }
+            Self::StatExtremum { base, stat, .. } => {
+                base.validate_vocabulary(vocabulary)?;
+                if let PlayerExtremumStat::ControlledObjects(f) = stat {
+                    f.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                Ok(())
+            }
+            Self::DealtCombatDamageByNameThisGame { base, .. }
+            | Self::WithDesignation { base, .. } => base.validate_vocabulary(vocabulary),
+            Self::AttackedByController => Ok(()),
+            Self::Union(sels) => {
+                for sel in sels {
+                    sel.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::SeatingNeighbor { base, .. } => base.validate_vocabulary(vocabulary),
+            Self::VotersFor(_) => Ok(()),
+            Self::LastDamageSourceController {
+                source_filter,
+                recipient,
+                ..
+            } => {
+                source_filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                recipient.validate_vocabulary(vocabulary)
             }
         }
     }
@@ -146,14 +259,20 @@ pub enum QuerySlice {
     Top(Box<ValueExpr>),
     /// Last `N` objects from the bottom of the ordered zone (filtered after slicing).
     Bottom(Box<ValueExpr>),
-    /// Scan from the top until `count` objects match `filter`.
+    /// All objects from the top of the ordered zone except the bottom `N` objects.
+    AllButBottom(Box<ValueExpr>),
+    /// Scan from the top until `count` objects match `filter` (or `max_cards` total objects
+    /// have been scanned, whichever comes first, when `max_cards` is `Some`).
     /// When `include_non_matches` is true, returns all scanned objects up through the final match;
     /// otherwise returns only the matched objects.
     UntilMatch {
         filter: Box<ObjectFilter>,
         count: Box<ValueExpr>,
         include_non_matches: bool,
+        max_cards: Option<Box<ValueExpr>>,
     },
+    /// Scan from the top until the cumulative mana value of scanned objects is at least `total`.
+    UntilTotalManaValue(Box<ValueExpr>),
 }
 
 impl QuerySlice {
@@ -161,9 +280,19 @@ impl QuerySlice {
     pub fn uses_target(&self) -> bool {
         match self {
             Self::All => false,
-            Self::Top(expr) | Self::Bottom(expr) => expr.uses_target(),
-            Self::UntilMatch { filter, count, .. } => {
-                filter_uses_target(filter) || count.uses_target()
+            Self::Top(expr)
+            | Self::Bottom(expr)
+            | Self::AllButBottom(expr)
+            | Self::UntilTotalManaValue(expr) => expr.uses_target(),
+            Self::UntilMatch {
+                filter,
+                count,
+                max_cards,
+                ..
+            } => {
+                filter_uses_target(filter)
+                    || count.uses_target()
+                    || max_cards.as_ref().is_some_and(|m| m.uses_target())
             }
         }
     }
@@ -174,16 +303,30 @@ impl QuerySlice {
     ) -> Result<(), DefinitionError> {
         match self {
             Self::All => Ok(()),
-            Self::Top(expr) | Self::Bottom(expr) => expr
+            Self::Top(expr)
+            | Self::Bottom(expr)
+            | Self::AllButBottom(expr)
+            | Self::UntilTotalManaValue(expr) => expr
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
-            Self::UntilMatch { filter, count, .. } => {
+            Self::UntilMatch {
+                filter,
+                count,
+                max_cards,
+                ..
+            } => {
                 filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 count
                     .validate_vocabulary(vocabulary)
-                    .map_err(|_| DefinitionError::InvalidInstruction)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(max_expr) = max_cards {
+                    max_expr
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                Ok(())
             }
         }
     }
@@ -225,6 +368,9 @@ pub enum ObjectQuery {
     TargetsWithPairedPartner,
     /// The resolving spell or ability's source object.
     Source,
+    /// The permanent that granted a Layer 6 activated ability (e.g. an Equipment granting an
+    /// ability to its equipped creature), falling back to [`Self::Source`] when not granted.
+    GrantingSource,
     /// Triggering subject object(s) of the resolving triggered ability.
     TriggerSubject,
     /// Permanent or player-attached host of the resolving source.
@@ -298,6 +444,7 @@ impl ObjectQuery {
             MoveSubjectRef::RevealedCard => Self::Revealed,
             MoveSubjectRef::RememberedFirst => Self::LinkedTarget { index: 0 },
             MoveSubjectRef::RememberedSecond => Self::LinkedTarget { index: 1 },
+            MoveSubjectRef::Bound(slot) => Self::Bound(slot),
         }
     }
 
@@ -329,6 +476,7 @@ impl ObjectQuery {
             | Self::Fixed(_)
             | Self::Bound(_)
             | Self::Source
+            | Self::GrantingSource
             | Self::TriggerSubject
             | Self::AttachedHost
             | Self::LastMoved
@@ -387,7 +535,7 @@ impl ObjectQuery {
             )
         };
         match self {
-            Self::Empty | Self::Source | Self::AttachedHost => true,
+            Self::Empty | Self::Source | Self::AttachedHost | Self::LinkedExile { .. } => true,
             Self::ZoneScan {
                 zone,
                 filter,
@@ -432,6 +580,7 @@ impl ObjectQuery {
             | Self::Targets
             | Self::TargetsWithPairedPartner
             | Self::Source
+            | Self::GrantingSource
             | Self::TriggerSubject
             | Self::AttachedHost
             | Self::LastMoved

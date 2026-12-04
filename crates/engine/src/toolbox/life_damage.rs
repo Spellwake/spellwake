@@ -40,6 +40,11 @@ pub enum LifeOp {
         object: Box<ObjectQuery>,
         stat: crate::program::ObjectStatKind,
     },
+    /// Redistribute life totals among `spec.players` according to the ordered player permutation
+    /// bound at `assignment`: `players[i]` receives the current life total of `assigned[i]` (CR 701.10, 119.5).
+    RedistributeTotals {
+        assignment: BindingId,
+    },
 }
 
 impl LifeOp {
@@ -50,7 +55,7 @@ impl LifeOp {
             Self::Drain {
                 amount, gain_to, ..
             } => amount.uses_target() || gain_to.uses_target(),
-            Self::LoseHalf { .. } => false,
+            Self::LoseHalf { .. } | Self::RedistributeTotals { .. } => false,
             Self::ExchangeTotals { other } => other.uses_target(),
             Self::ExchangeWithStat { object, .. } => object.uses_target(),
         }
@@ -72,7 +77,7 @@ impl LifeOp {
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 gain_to.validate_vocabulary(vocabulary)
             }
-            Self::LoseHalf { .. } => Ok(()),
+            Self::LoseHalf { .. } | Self::RedistributeTotals { .. } => Ok(()),
             Self::ExchangeTotals { other } => other.validate_vocabulary(vocabulary),
             Self::ExchangeWithStat { object, .. } => object.validate_vocabulary(vocabulary),
         }
@@ -251,8 +256,29 @@ pub enum DamageTargetQuery {
         first: Box<ObjectQuery>,
         second: Box<ObjectQuery>,
     },
+    /// CR 701.12: Pair each creature in `first` 1-to-1 with a distinct creature in `second` and fight simultaneously.
+    FightPairwise {
+        first: Box<ObjectQuery>,
+        second: Box<ObjectQuery>,
+    },
+    /// CR 120.4: Divide `total` damage evenly, rounded down, among all resolved recipients in `objects`.
+    DividedEvenly {
+        objects: Box<ObjectQuery>,
+        total: Box<ValueExpr>,
+    },
+    /// CR 120.4: Divide `total` damage as `chooser` chooses among any number of resolved objects in `objects`.
+    DividedAmong {
+        objects: Box<ObjectQuery>,
+        chooser: PlayerSelector,
+        total: Box<ValueExpr>,
+    },
     /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
     BoundTargets(BindingId),
+    /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a).
+    ExcessToController {
+        inner: Box<DamageTargetQuery>,
+        require_trample: bool,
+    },
 }
 
 impl DamageTargetQuery {
@@ -268,7 +294,16 @@ impl DamageTargetQuery {
             | Self::Divided { .. } => true,
             Self::FromPower(_) => true,
             Self::FromGrantingPermanent | Self::BoundTargets(_) => false,
-            Self::Fight { first, second } => first.uses_target() || second.uses_target(),
+            Self::ExcessToController { inner, .. } => inner.uses_target(),
+            Self::Fight { first, second } | Self::FightPairwise { first, second } => {
+                first.uses_target() || second.uses_target()
+            }
+            Self::DividedEvenly { objects, total } => objects.uses_target() || total.uses_target(),
+            Self::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => objects.uses_target() || chooser.uses_target() || total.uses_target(),
             Self::Objects(q) => q.uses_target(),
             Self::Players(p) => p.uses_target(),
             Self::Both { objects, players } => objects.uses_target() || players.uses_target(),
@@ -307,9 +342,27 @@ impl DamageTargetQuery {
             | Self::DivideThree
             | Self::FromGrantingPermanent
             | Self::BoundTargets(_) => Ok(()),
-            Self::Fight { first, second } => {
+            Self::ExcessToController { inner, .. } => inner.validate_vocabulary(vocabulary),
+            Self::Fight { first, second } | Self::FightPairwise { first, second } => {
                 first.validate_vocabulary(vocabulary)?;
                 second.validate_vocabulary(vocabulary)
+            }
+            Self::DividedEvenly { objects, total } => {
+                objects.validate_vocabulary(vocabulary)?;
+                total
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
+            }
+            Self::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                objects.validate_vocabulary(vocabulary)?;
+                chooser.validate_vocabulary(vocabulary)?;
+                total
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::Divided { total, .. } => total
                 .validate_vocabulary(vocabulary)
@@ -365,6 +418,15 @@ impl DealDamageSpec {
             amount,
             exile_if_dies: false,
         }
+    }
+
+    /// Wrap this spec's recipients so excess damage to a creature overflows to its controller (CR 120.4a).
+    pub fn wrap_excess_to_controller(&mut self, require_trample: bool) {
+        let inner = std::mem::replace(&mut self.recipients, DamageTargetQuery::Targets);
+        self.recipients = DamageTargetQuery::ExcessToController {
+            inner: Box::new(inner),
+            require_trample,
+        };
     }
 
     #[must_use]
@@ -468,6 +530,55 @@ impl DealDamageSpec {
         )
     }
 
+    /// CR 701.12: Pair each creature in `first` 1-to-1 with a distinct creature in `second` and fight simultaneously.
+    #[must_use]
+    pub fn fight_pairwise(first: ObjectQuery, second: ObjectQuery) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::FightPairwise {
+                first: Box::new(first),
+                second: Box::new(second),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 120.4: Deal `total` damage divided evenly, rounded down, among all resolved objects in `objects`.
+    #[must_use]
+    pub fn divided_evenly(
+        source: DamageSourceQuery,
+        objects: ObjectQuery,
+        total: ValueExpr,
+    ) -> Self {
+        Self::new(
+            source,
+            DamageTargetQuery::DividedEvenly {
+                objects: Box::new(objects),
+                total: Box::new(total),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 120.4: Deal `total` damage divided as `chooser` chooses among any number of resolved objects in `objects`.
+    #[must_use]
+    pub fn divided_among(
+        source: DamageSourceQuery,
+        objects: ObjectQuery,
+        chooser: PlayerSelector,
+        total: ValueExpr,
+    ) -> Self {
+        Self::new(
+            source,
+            DamageTargetQuery::DividedAmong {
+                objects: Box::new(objects),
+                chooser,
+                total: Box::new(total),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
     #[must_use]
     pub fn uses_target(&self) -> bool {
         self.source.uses_target()
@@ -497,19 +608,54 @@ pub enum PlayerGameOutcome {
     Draw,
 }
 
-/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+/// Scope of a CR 718 player-control override ("you control target player during their next ...").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnControlScope {
+    /// Control the target player during their next turn (Mindslaver, Sorin Markov, Worst Fears).
+    NextTurn,
+    /// Control the target player during their next combat phase (Secret of Bloodbending).
+    NextCombatPhase,
+}
+
+/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnFlowOp {
     TakeExtraTurn,
     EndTurn,
+    /// CR 721.2: End the combat phase (remove all attackers/blockers, exile stack, advance to postcombat main).
+    EndCombatPhase,
     /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap;
     /// `followed_by_main` distinguishes combat+main from combat-only).
     AdditionalCombat {
         untap: CombatUntapGroup,
         followed_by_main: bool,
     },
-    /// Grant an additional loyalty ability activation this turn.
+    /// Grant an additional loyalty ability activation this turn for all planeswalkers controlled by the player.
     AdditionalLoyaltyActivation,
+    /// Grant an additional loyalty ability activation this turn specifically for the resolving ability's source planeswalker.
+    AdditionalLoyaltyActivationForSource,
+    /// CR 718: `controller` controls the target player(s) during their next turn or combat phase.
+    ControlPlayerTurn {
+        controller: PlayerSelector,
+        scope: TurnControlScope,
+    },
+    /// CR 500.8: Schedule `count` additional steps (or additional beginning phases when `is_beginning_phase` is true).
+    AdditionalStep {
+        step: crate::turn::Step,
+        is_beginning_phase: bool,
+        after_phase: bool,
+        count: ValueExpr,
+    },
+    /// Reverse the game's turn order (CR 800.4 / Aeon Engine).
+    ReverseTurnOrder,
+    /// CR 725: Restart the game, optionally keeping exiled cards matching `keep_exiled` in exile
+    /// and binding their object IDs to `bind_preserved` (e.g. Karn Liberated).
+    RestartGame {
+        keep_exiled: Option<Box<crate::program::ObjectFilter>>,
+        bind_preserved: Option<crate::toolbox::BindingId>,
+    },
+    /// CR 705.1: The selected player chooses how each player votes this turn (e.g. Illusion of Choice).
+    ChooseHowPlayersVote,
 }
 
 /// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].
@@ -523,6 +669,10 @@ pub enum PlayerDesignationOp {
     TakeInitiative,
     /// The Ring tempts you (CR 701.52).
     RingTemptsYou,
+    /// Planeswalk to a new plane (CR 701.25).
+    Planeswalk,
+    /// Trigger chaos ensues on the current plane (CR 701.25 / Planechase).
+    ChaosEnsues,
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].
@@ -550,6 +700,7 @@ pub enum RandomEventOp {
         sides: std::num::NonZeroU16,
         count: ValueExpr,
         mode: DieRollMode,
+        bonus: Option<ValueExpr>,
         bands: Vec<DieRollBand>,
     },
     /// Flip coins using `mode` with optional win/lose bodies or lose jump destination (CR 705).
@@ -559,6 +710,35 @@ pub enum RandomEventOp {
         lose_body: Option<Box<ExecutableBody>>,
         lose_destination: Option<usize>,
     },
+    /// Choose a counter kind at random from `kinds` that `subject` does not already have on it
+    /// and put one counter of that kind on `subject` (e.g. Crystalline Giant).
+    PutRandomMissingCounter {
+        subject: Box<super::ObjectQuery>,
+        kinds: Vec<crate::effects::CounterKind>,
+    },
+}
+
+/// Domain for [`PlayerKeywordAction::SecretChoice`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecretChoiceDomain {
+    /// Each chooser secretly picks one of the named `options`.
+    NamedOptions(Vec<String>),
+    /// Each chooser secretly picks a number `>= min`.
+    Number { min: u16 },
+    /// Each chooser secretly picks one object from `query`; the union is bound to `bind_to`.
+    Object {
+        query: Box<super::ObjectQuery>,
+        bind_to: super::BindingId,
+    },
+}
+
+/// Characteristic-noting action executed by [`PlayerKeywordAction::NoteCharacteristic`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteCharacteristicAction {
+    /// Copy the activation mana spent on the source permanent into its noted mana slots.
+    ActivationMana,
+    /// Note one creature type of the triggering spell that has not yet been noted on the source.
+    UnnotedCreatureTypeFromTrigger,
 }
 
 /// Keyword actions executed by [`PlayerMutation::KeywordAction`].
@@ -592,6 +772,40 @@ pub enum PlayerKeywordAction {
     ExtortDrain,
     /// Learn (CR 701.45a): reveal a Lesson from outside the game into hand, or discard a card to draw a card, or do nothing.
     Learn,
+    /// Emit a [`RulesOccurrence::KeywordCostResolved`] event for the resolving ability's source object.
+    EmitKeywordCostOutcome {
+        keyword: crate::program::KeywordCostKind,
+        paid: bool,
+    },
+    /// Run a CR turn-order life-bidding auction among `spec.players` (optionally including target's controller).
+    BidLife {
+        initial_bid: u16,
+        any_initial: bool,
+        include_target_controller: bool,
+    },
+    /// Note a characteristic on the resolving ability's source object.
+    NoteCharacteristic(NoteCharacteristicAction),
+    /// Conduct a simultaneous secret choice among `spec.players` (optionally including target player).
+    SecretChoice {
+        domain: SecretChoiceDomain,
+        include_target_player: bool,
+    },
+    /// Force each selected player to activate a mana ability of each untapped land they control (Drain Power, Pygmy Hippo).
+    ForceActivateAllLandManaAbilities,
+    /// Add to each selected player's mana pool the mana most recently emptied by `EmptyManaPool` (Drain Power).
+    AddManaLostThisWay,
+    /// CR 107.3c: Double the chosen value of X on the triggering spell currently on the stack (Unbound Flourishing).
+    DoubleTriggerSpellX,
+    /// Pay a waterbend cost during effect resolution (optionally tapping untapped artifacts and
+    /// creatures controlled by the player to pay {1} generic each, then paying remaining mana and
+    /// emitting `PlayerTriggerAction::Waterbended`).
+    PayWaterbend {
+        mana: crate::mana::ManaCost,
+        x_symbols: u8,
+        optional: bool,
+        helpers: Option<super::BindingId>,
+        bind_paid: Option<super::BindingId>,
+    },
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -617,6 +831,8 @@ pub enum PlayerMutation {
     RandomEvent(RandomEventOp),
     /// Add mana to the selected player's mana pool.
     AddMana(EffectManaYield),
+    /// Empty all unspent mana from the selected player's mana pool (Worldpurge, Power Sink, Mana Short).
+    EmptyManaPool,
     /// Player keyword action (proliferate, clash, bolster, populate, amass, blight, etc.).
     KeywordAction(PlayerKeywordAction),
     /// Watch the next spell or loyalty ability (`loyalty_only`: next loyalty only vs spell or loyalty twice).
@@ -634,7 +850,12 @@ pub enum PlayerMutation {
         optional: bool,
     },
     /// Vote on `options` (`secret` hides votes until reveal).
-    Vote { options: Vec<String>, secret: bool },
+    /// Conduct a council/secret vote among selected players over named options or a typed [`VoteDomain`].
+    Vote {
+        options: Vec<String>,
+        domain: Option<Box<VoteDomain>>,
+        secret: bool,
+    },
     /// Offer controller to place `amount` counters on source, branching to `placed_destination` or `declined_destination`.
     OfferSourceCounters {
         amount: spellwake_contracts::RulesInteger,
@@ -704,7 +925,14 @@ impl PlayerMutation {
                 | PlayerKeywordAction::Demonstrate
                 | PlayerKeywordAction::Ripple(_)
                 | PlayerKeywordAction::ExtortDrain
-                | PlayerKeywordAction::Learn,
+                | PlayerKeywordAction::Learn
+                | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
+                | PlayerKeywordAction::BidLife { .. }
+                | PlayerKeywordAction::NoteCharacteristic(_)
+                | PlayerKeywordAction::SecretChoice { .. }
+                | PlayerKeywordAction::ForceActivateAllLandManaAbilities
+                | PlayerKeywordAction::AddManaLostThisWay
+                | PlayerKeywordAction::PayWaterbend { .. },
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -724,6 +952,9 @@ impl PlayerMutation {
                             .iter()
                             .any(crate::program::Instruction::uses_mode_target)
                     })
+            }
+            Self::RandomEvent(RandomEventOp::PutRandomMissingCounter { subject, .. }) => {
+                subject.uses_target()
             }
             Self::RandomEvent(RandomEventOp::FlipCoins {
                 mode,
@@ -768,6 +999,9 @@ impl PlayerMutation {
                     })
             }
             Self::BindResolutionX(expr) => expr.uses_target(),
+            Self::EmptyManaPool | Self::KeywordAction(PlayerKeywordAction::DoubleTriggerSpellX) => {
+                false
+            }
         }
     }
 
@@ -815,9 +1049,36 @@ impl PlayerMutation {
                 }
                 Ok(())
             }
+            Self::Vote {
+                domain: Some(domain),
+                ..
+            } => {
+                if let VoteDomain::Objects { query, .. } = domain.as_ref() {
+                    query.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
+}
+
+/// Candidate domain for `PlayerMutation::Vote` (CR 701.32).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoteDomain {
+    /// Fixed named choices (e.g. "time" or "money").
+    Named(Vec<String>),
+    /// Objects returned by `query` (e.g. Council's Judgment, Custodi Squire, Vault 11, Trap the Trespassers).
+    Objects {
+        query: Box<crate::toolbox::ObjectQuery>,
+        allow_abstain: bool,
+        bind_most: Option<crate::toolbox::BindingId>,
+        bind_any: Option<crate::toolbox::BindingId>,
+    },
+    /// Players in the game (optionally excluding each voter themselves: Círdan, Mob Verdict).
+    Players { exclude_self: bool },
+    /// Colors in `ColorMask` (Council Guardian).
+    Colors(crate::program::ColorMask),
 }
 
 /// Specification for `Instruction::MutatePlayer`.
@@ -981,6 +1242,13 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::Blight { .. }
                         | PlayerKeywordAction::CollectEvidence { .. }
                         | PlayerKeywordAction::Learn
+                        | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
+                        | PlayerKeywordAction::BidLife { .. }
+                        | PlayerKeywordAction::NoteCharacteristic(_)
+                        | PlayerKeywordAction::SecretChoice { .. }
+                        | PlayerKeywordAction::ForceActivateAllLandManaAbilities
+                        | PlayerKeywordAction::AddManaLostThisWay
+                        | PlayerKeywordAction::PayWaterbend { .. }
                 )
         )
     }
@@ -1121,7 +1389,23 @@ impl MutatePlayerSpec {
     pub fn vote(options: Vec<String>, secret: bool) -> Self {
         Self::new(
             PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
-            PlayerMutation::Vote { options, secret },
+            PlayerMutation::Vote {
+                options,
+                domain: None,
+                secret,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn vote_domain(players: PlayerSelector, domain: VoteDomain, secret: bool) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::Vote {
+                options: Vec::new(),
+                domain: Some(Box::new(domain)),
+                secret,
+            },
         )
     }
 
@@ -1268,6 +1552,7 @@ impl MutatePlayerSpec {
                 sides,
                 count,
                 mode,
+                bonus: None,
                 bands,
             }),
         )

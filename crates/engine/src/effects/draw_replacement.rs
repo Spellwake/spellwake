@@ -14,6 +14,11 @@ pub enum DrawReplacementDomain {
     Miracle { card: ObjectId },
     /// All of these publicly revealed cards go to the bottom in the player's order.
     Bottom(Vec<ObjectId>),
+    /// Choose which opponent's library to exile the top card from (Shared Fate).
+    OpponentLibrary(Vec<SeatId>),
+    /// Another player may pay `life_cost` life to put the revealed card into its owner's graveyard
+    /// instead of the drawing player drawing it (Zur's Weirding).
+    RevealOpponentPayLife { card: ObjectId, life_cost: u8 },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawReplacementFrame {
@@ -29,6 +34,18 @@ pub enum DrawReplacementChoice {
     Land,
     Nonland,
     Bottom(Vec<ObjectId>),
+    OpponentLibrary(SeatId),
+    PayLifeToMill(bool),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingWeirding {
+    source: ObjectId,
+    ability: crate::characteristics::StaticAbilityId,
+    card: ObjectId,
+    life_cost: u8,
+    current_payer: SeatId,
+    remaining_payers: VecDeque<SeatId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +74,9 @@ pub(super) struct DrawReplacement {
     miracle: Option<ObjectId>,
     body_decision: Option<OptionalEffectFrame>,
     pending_body: Option<event_replacement::EventBodyReplacement>,
+    pending_exile_pile: Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
+    pending_skip_draw: Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
+    pending_weirding: Option<PendingWeirding>,
     body_reply: Option<OptionalEffectChoice>,
     declined_body: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
 }
@@ -74,6 +94,9 @@ impl DrawReplacement {
             miracle: None,
             body_decision: None,
             pending_body: None,
+            pending_exile_pile: None,
+            pending_skip_draw: None,
+            pending_weirding: None,
             body_reply: None,
             declined_body: BTreeSet::new(),
         }
@@ -178,6 +201,14 @@ impl EffectWindow {
                             && order.iter().copied().collect::<BTreeSet<_>>()
                                 == domain.iter().copied().collect()
                     }
+                    (
+                        DrawReplacementDomain::OpponentLibrary(seats),
+                        DrawReplacementChoice::OpponentLibrary(seat),
+                    ) => seats.contains(seat),
+                    (
+                        DrawReplacementDomain::RevealOpponentPayLife { .. },
+                        DrawReplacementChoice::PayLifeToMill(_),
+                    ) => true,
                     _ => false,
                 };
                 if !valid {
@@ -307,6 +338,11 @@ impl EffectWindow {
                             rule,
                             crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::SplitOpponentsMultipleDraw, .. }
                                 | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::ReplaceWithLandKind, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. }, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::ExileDrawn { .. }, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::DrawFromExiledPile { .. }, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::RevealOptionalOpponentPayLife { .. }, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::OptionalSkipDraw { .. }, .. }
                         )
                     })
             })
@@ -360,6 +396,150 @@ impl EffectWindow {
                 player,
                 origin: work.origin,
             };
+            if let Some((source_id, ability_id)) = work.pending_skip_draw.take() {
+                let Some(choice) = work.body_reply.take() else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                match choice {
+                    OptionalEffectChoice::Take => {
+                        work.spend_one()?;
+                    }
+                    OptionalEffectChoice::Decline => {
+                        work.declined_body.insert((Some(source_id), ability_id));
+                    }
+                    _ => return Err(EffectError::WrongDecisionKind),
+                }
+                continue;
+            }
+            if let Some((source_id, ability_id)) = work.pending_exile_pile.take() {
+                let Some(choice) = work.body_reply.take() else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                match choice {
+                    OptionalEffectChoice::Take => {
+                        let top_exiled = self
+                            .characteristics
+                            .linked_exiles
+                            .get(&source_id)
+                            .and_then(|list| {
+                                list.iter().copied().find(|&id| {
+                                    self.window
+                                        .cards()
+                                        .get(id)
+                                        .is_some_and(|obj| obj.zone() == ObjectZone::Exile)
+                                })
+                            });
+                        if let Some(card_id) = top_exiled {
+                            if let Some(list) =
+                                self.characteristics.linked_exiles.get_mut(&source_id)
+                            {
+                                list.retain(|&id| id != card_id);
+                            }
+                            self.face_down_exile.remove(&card_id);
+                            self.characteristics
+                                .linked_exile_no_auto_return
+                                .remove(&card_id);
+                            self.characteristics.linked_exile_actors.remove(&card_id);
+                            let before = self.rules_snapshot(None)?;
+                            let (window, movements) =
+                                self.window.record_linked_return_moves(&[(
+                                    card_id,
+                                    ObjectDestination::Hand,
+                                )])?;
+                            self.window = window;
+                            if !movements.is_empty() {
+                                self.emit_from(
+                                    cause.clone(),
+                                    &before,
+                                    None,
+                                    append,
+                                    |old, new, controllers| {
+                                        movements
+                                            .iter()
+                                            .map(|m| {
+                                                zone_occurrence_at(
+                                                    old,
+                                                    new,
+                                                    m,
+                                                    ZoneReason::LookTopToHand,
+                                                    controllers,
+                                                )
+                                            })
+                                            .collect()
+                                    },
+                                )?;
+                            }
+                        }
+                        work.spend_one()?;
+                    }
+                    OptionalEffectChoice::Decline => {
+                        work.declined_body.insert((Some(source_id), ability_id));
+                    }
+                    _ => return Err(EffectError::IllegalOptionalEffect),
+                }
+                continue;
+            }
+            if let Some(mut weirding) = work.pending_weirding.take() {
+                let Some(DrawReplacementChoice::PayLifeToMill(pay)) = work.reply.take() else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                if pay {
+                    self.pay_life_at_cut(
+                        weirding.current_payer,
+                        RulesInteger::from(i64::from(weirding.life_cost)),
+                        cause.clone(),
+                        None,
+                        append,
+                    )?;
+                    if self.window.cards().library(player).first() == Some(&weirding.card) {
+                        let before = self.rules_snapshot(None)?;
+                        let (window, movements) = self.window.record_linked_return_moves(&[(
+                            weirding.card,
+                            ObjectDestination::Graveyard,
+                        )])?;
+                        self.window = window;
+                        if !movements.is_empty() {
+                            self.emit_from(
+                                cause.clone(),
+                                &before,
+                                None,
+                                append,
+                                |old, new, controllers| {
+                                    movements
+                                        .iter()
+                                        .map(|m| {
+                                            zone_occurrence_at(
+                                                old,
+                                                new,
+                                                m,
+                                                ZoneReason::Mill { player },
+                                                controllers,
+                                            )
+                                        })
+                                        .collect()
+                                },
+                            )?;
+                        }
+                    }
+                    work.spend_one()?;
+                } else if let Some(next_payer) = weirding.remaining_payers.pop_front() {
+                    weirding.current_payer = next_payer;
+                    let frame = work.prompt(
+                        self.revision,
+                        next_payer,
+                        DrawReplacementDomain::RevealOpponentPayLife {
+                            card: weirding.card,
+                            life_cost: weirding.life_cost,
+                        },
+                    );
+                    work.pending_weirding = Some(weirding);
+                    return Ok(Some(frame));
+                } else {
+                    work.declined_body
+                        .insert((Some(weirding.source), weirding.ability));
+                }
+                continue;
+            }
             if let Some(rep) = work.pending_body.take() {
                 let Some(choice) = work.body_reply.take() else {
                     return Err(EffectError::WrongDecisionKind);
@@ -517,6 +697,157 @@ impl EffectWindow {
             }
             if !matches!(work.origin, DrawOrigin::Opening) {
                 let current = self.evaluated_characteristics()?;
+                if let Some((source_id, from_opponent_library, face_down)) =
+                    self.find_exile_drawn_rule(&current, player)
+                {
+                    let library_owner = if from_opponent_library {
+                        let opponents = self
+                            .combat_rules
+                            .opponents(self.window.participants(), player)?;
+                        if opponents.is_empty() {
+                            work.spend_one()?;
+                            continue;
+                        } else if opponents.len() == 1 {
+                            opponents[0]
+                        } else if let Some(DrawReplacementChoice::OpponentLibrary(seat)) =
+                            work.reply.take()
+                        {
+                            seat
+                        } else {
+                            return Ok(Some(work.prompt(
+                                self.revision,
+                                player,
+                                DrawReplacementDomain::OpponentLibrary(opponents),
+                            )));
+                        }
+                    } else {
+                        player
+                    };
+                    if let Some(&top_card) = self.window.cards().library(library_owner).first() {
+                        let before = self.rules_snapshot(None)?;
+                        let (window, movements) = self
+                            .window
+                            .record_linked_return_moves(&[(top_card, ObjectDestination::Exile)])?;
+                        self.window = window;
+                        for mv in &movements {
+                            let exiled_id = mv.after.id();
+                            let linked = self
+                                .characteristics
+                                .linked_exiles
+                                .entry(source_id)
+                                .or_default();
+                            if !linked.contains(&exiled_id) {
+                                linked.push(exiled_id);
+                            }
+                            self.characteristics
+                                .linked_exile_no_auto_return
+                                .insert(exiled_id);
+                            self.characteristics
+                                .linked_exile_actors
+                                .insert(exiled_id, player);
+                            self.object_tags.set(
+                                exiled_id,
+                                crate::toolbox::TagKey::LinkedSource(source_id),
+                                crate::toolbox::TagValue::Object(source_id),
+                            );
+                            if face_down {
+                                self.face_down_exile.insert(exiled_id, player);
+                            }
+                        }
+                        if !movements.is_empty() {
+                            self.emit_from(
+                                cause.clone(),
+                                &before,
+                                None,
+                                append,
+                                |old, new, controllers| {
+                                    movements
+                                        .iter()
+                                        .map(|m| {
+                                            zone_occurrence_at(
+                                                old,
+                                                new,
+                                                m,
+                                                ZoneReason::ExiledByEffect,
+                                                controllers,
+                                            )
+                                        })
+                                        .collect()
+                                },
+                            )?;
+                        }
+                    }
+                    work.spend_one()?;
+                    continue;
+                }
+                if let Some((source_id, ability_id)) =
+                    self.find_optional_skip_draw_rule(&current, player, &work.declined_body)
+                {
+                    let frame = OptionalEffectFrame::event_replacement(self.revision, player);
+                    work.pending_skip_draw = Some((source_id, ability_id));
+                    work.body_decision = Some(frame.clone());
+                    return Ok(Some(EffectDecision::OptionalEffect(frame)));
+                }
+                if let Some((source_id, ability_id)) =
+                    self.find_draw_from_exiled_pile_rule(&current, player, &work.declined_body)
+                {
+                    let frame = OptionalEffectFrame::event_replacement(self.revision, player);
+                    work.pending_exile_pile = Some((source_id, ability_id));
+                    work.body_decision = Some(frame.clone());
+                    return Ok(Some(EffectDecision::OptionalEffect(frame)));
+                }
+                if let Some((source_id, ability_id, life_cost)) =
+                    self.find_reveal_opponent_pay_life_rule(&current, player, &work.declined_body)
+                {
+                    if let Some(&top_card) = self.window.cards().library(player).first() {
+                        let card_obj = self
+                            .window
+                            .cards()
+                            .get(top_card)
+                            .ok_or(EffectError::UnknownObject)?
+                            .clone();
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::LibraryCardRevealed {
+                                object: card_obj,
+                            }])
+                        })?;
+                        let req = RulesInteger::from(i64::from(life_cost));
+                        let cant_change = self.life_total_cant_change_players(&current);
+                        let cant_lose = self.life_loss_prohibitions();
+                        let mut payers: VecDeque<SeatId> = self
+                            .window
+                            .apnap_players()?
+                            .filter(|&seat| {
+                                seat != player
+                                    && self.life.get(seat).is_some_and(|l| *l >= req)
+                                    && !cant_change.contains(&seat)
+                                    && !cant_lose.contains(&seat)
+                            })
+                            .collect();
+                        if let Some(first_payer) = payers.pop_front() {
+                            let frame = work.prompt(
+                                self.revision,
+                                first_payer,
+                                DrawReplacementDomain::RevealOpponentPayLife {
+                                    card: top_card,
+                                    life_cost,
+                                },
+                            );
+                            work.pending_weirding = Some(PendingWeirding {
+                                source: source_id,
+                                ability: ability_id,
+                                card: top_card,
+                                life_cost,
+                                current_payer: first_payer,
+                                remaining_payers: payers,
+                            });
+                            return Ok(Some(frame));
+                        }
+                    }
+                    work.declined_body.insert((Some(source_id), ability_id));
+                    continue;
+                }
                 if let Some(rep) = self.find_event_body_replacement(
                     &current,
                     event_replacement::ReplacementEventKind::Draw,
@@ -633,6 +964,176 @@ impl EffectWindow {
         }
         Ok(None)
     }
+    fn draw_rule_applies(
+        affected: &crate::program::AffectedPlayers,
+        controller: SeatId,
+        player: SeatId,
+    ) -> bool {
+        match affected {
+            crate::program::AffectedPlayers::One(crate::program::ResolvingPlayer::Controller) => {
+                player == controller
+            }
+            crate::program::AffectedPlayers::EachOpponent
+            | crate::program::AffectedPlayers::EachOtherPlayer => player != controller,
+            crate::program::AffectedPlayers::EachPlayer
+            | crate::program::AffectedPlayers::One(_)
+            | crate::program::AffectedPlayers::OpponentsOf(_)
+            | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+            crate::program::AffectedPlayers::BoundSlot(_) => false,
+        }
+    }
+
+    fn find_exile_drawn_rule(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> Option<(ObjectId, bool, bool)> {
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::DrawRule {
+                    rule:
+                        crate::characteristics::StaticDrawRule::ExileDrawn {
+                            player: affected,
+                            from_opponent_library,
+                            face_down,
+                        },
+                    ..
+                } = ab
+                    && Self::draw_rule_applies(affected, ctrl, player)
+                {
+                    return Some((perm.object, *from_opponent_library, *face_down));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_optional_skip_draw_rule(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    ) -> Option<(ObjectId, crate::characteristics::StaticAbilityId)> {
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::DrawRule {
+                    id,
+                    rule:
+                        crate::characteristics::StaticDrawRule::OptionalSkipDraw { player: affected },
+                } = ab
+                    && !declined.contains(&(Some(perm.object), *id))
+                    && Self::draw_rule_applies(affected, ctrl, player)
+                {
+                    return Some((perm.object, *id));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_draw_from_exiled_pile_rule(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    ) -> Option<(ObjectId, crate::characteristics::StaticAbilityId)> {
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::DrawRule {
+                    id,
+                    rule:
+                        crate::characteristics::StaticDrawRule::DrawFromExiledPile { player: affected },
+                } = ab
+                    && !declined.contains(&(Some(perm.object), *id))
+                    && Self::draw_rule_applies(affected, ctrl, player)
+                {
+                    return Some((perm.object, *id));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_reveal_opponent_pay_life_rule(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    ) -> Option<(ObjectId, crate::characteristics::StaticAbilityId, u8)> {
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::DrawRule {
+                    id,
+                    rule:
+                        crate::characteristics::StaticDrawRule::RevealOptionalOpponentPayLife {
+                            player: affected,
+                            life_cost,
+                        },
+                } = ab
+                    && !declined.contains(&(Some(perm.object), *id))
+                    && Self::draw_rule_applies(affected, ctrl, player)
+                {
+                    return Some((perm.object, *id, *life_cost));
+                }
+            }
+        }
+        None
+    }
+
+    fn has_reveal_first_card_drawn(&self, player: SeatId) -> bool {
+        let Ok(current) = self.evaluated_characteristics() else {
+            return false;
+        };
+        current.controlled_rules(player, |rule| {
+            matches!(
+                rule,
+                crate::characteristics::StaticContinuousAbility::DrawRule {
+                    rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. },
+                    ..
+                }
+            )
+        }) > 0
+            || self.temporary_rules.iter().any(|active| {
+                active.controller == player
+                    && self.active_temporary_static(active, &current).is_some_and(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. },
+                                ..
+                            }
+                        )
+                    })
+            })
+    }
     fn offer_miracle(&self, player: SeatId, work: &mut DrawReplacement) -> Option<EffectDecision> {
         if matches!(work.origin, DrawOrigin::Opening)
             || self.cards_drawn_this_turn.contains_key(&player)
@@ -640,7 +1141,12 @@ impl EffectWindow {
             return None;
         }
         let &card = self.window.cards().library(player).first()?;
-        self.copiable_program(card)?.miracle.as_ref()?;
+        let has_miracle = self
+            .copiable_program(card)
+            .is_some_and(|program| program.miracle.is_some());
+        if !has_miracle && !self.has_reveal_first_card_drawn(player) {
+            return None;
+        }
         work.miracle = Some(card);
         Some(work.prompt(
             self.revision,

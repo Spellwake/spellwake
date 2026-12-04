@@ -6,10 +6,10 @@ use std::num::NonZeroU16;
 use spellwake_contracts::RulesInteger;
 use spellwake_engine::{
     program::{
-        BodyTarget, Comparison, CounterSubjectRef, EventValueKind,
+        AffectedPlayers, BodyTarget, Comparison, CounterSubjectRef, EventValueKind,
         ObjectFilter as EngineObjectFilter, ObjectStatKind, PlayerStatExpr, ResolvingPlayer,
-        SourceStateExpr, SourceZoneFilter, StatAggregate, ValueExpr as EngineValueExpr,
-        ValueObjectRef, ValueZone,
+        SourceStateExpr, SourceZoneFilter, SourceZoneKind, StatAggregate, TurnEventAggregate,
+        TurnEventMetric, TurnEventQuery, ValueExpr as EngineValueExpr, ValueObjectRef, ValueZone,
     },
     toolbox::ObjectQuery,
 };
@@ -45,7 +45,9 @@ fn scan_zone_owner_target(owner: v2::ZoneOwner) -> Option<BodyTarget> {
 pub(crate) fn scan_subject_player_target(subject: &v2::SubjectRef) -> Option<BodyTarget> {
     match subject {
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => scan_player_ref_target(*p),
-        v2::SubjectRef::TopCardOf(z) => scan_zone_owner_target(z.owner),
+        v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z) => {
+            scan_zone_owner_target(z.owner)
+        }
         v2::SubjectRef::TargetPlayer { opponent_only, .. } => Some(if *opponent_only {
             BodyTarget::SINGLE_OPPONENT
         } else {
@@ -305,6 +307,8 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::TargetObject)
                 } else if let Some(slot) = ctx.last_moved_binding {
                     Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.in_trigger && ctx.trigger_is_saga_final_chapter {
+                    Ok(ValueObjectRef::FinalSaga)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.is_spell_body && ctx.self_antecedent {
@@ -313,7 +317,13 @@ pub(crate) fn lower_value_object_ref(
                     Err(LoweringError::Unsupported("v2:value:that-spell-unbound"))
                 }
             }
-            v2::AnaphoraRef::SameTarget => Ok(ValueObjectRef::TargetObject),
+            v2::AnaphoraRef::SameTarget => {
+                if ctx.is_spell_body && ctx.has_revealed_cost_card {
+                    Ok(ValueObjectRef::RevealedCostCard)
+                } else {
+                    Ok(ValueObjectRef::TargetObject)
+                }
+            }
             v2::AnaphoraRef::ThatSource => Ok(ValueObjectRef::AbilitySource),
             v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
@@ -340,6 +350,8 @@ pub(crate) fn lower_value_object_ref(
                 } else if matches!(anaph, v2::AnaphoraRef::ThatCard) && ctx.last_zone_put.is_some()
                 {
                     Ok(ValueObjectRef::LastMoved)
+                } else if ctx.in_trigger && ctx.trigger_is_saga_final_chapter {
+                    Ok(ValueObjectRef::FinalSaga)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.in_trigger {
@@ -361,6 +373,10 @@ pub(crate) fn lower_value_object_ref(
                 } else if ctx.is_spell_body {
                     if ctx.last_zone_put.is_some() {
                         Ok(ValueObjectRef::LastMoved)
+                    } else if ctx.has_exiled_cost_card {
+                        Ok(ValueObjectRef::ExiledCostCreature)
+                    } else if ctx.has_revealed_cost_card {
+                        Ok(ValueObjectRef::RevealedCostCard)
                     } else {
                         Err(LoweringError::Unsupported(
                             "v2:value:unbound-spell-object-stat",
@@ -372,8 +388,45 @@ pub(crate) fn lower_value_object_ref(
             }
             _ => Err(LoweringError::Unsupported("v2:value:object-stat-anaphora")),
         },
+        v2::SubjectRef::Compound(_) if ctx.is_spell_body && ctx.has_revealed_cost_card => {
+            Ok(ValueObjectRef::RevealedCostCard)
+        }
         _ => Err(LoweringError::Unsupported("v2:value:object-stat-subject")),
     }
+}
+
+/// Lower a graveyard distinct-card-types count for any supported [`v2::ZoneOwner`].
+pub(crate) fn lower_graveyard_distinct_card_types(
+    owner: v2::ZoneOwner,
+    ctx: &LowerCtx<'_>,
+) -> Option<EngineValueExpr> {
+    let players = match owner {
+        v2::ZoneOwner::Default | v2::ZoneOwner::You => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::Controller)
+        }
+        v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
+            spellwake_engine::program::AffectedPlayers::EachPlayer
+        }
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+            spellwake_engine::program::AffectedPlayers::EachOpponent
+        }
+        v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+        }
+        v2::ZoneOwner::DefendingPlayer => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::DefendingPlayer)
+        }
+        v2::ZoneOwner::EnchantedPlayer => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::EnchantedPlayer)
+        }
+        v2::ZoneOwner::ThatPlayer => spellwake_engine::program::AffectedPlayers::One(
+            lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx).ok()?,
+        ),
+        _ => return None,
+    };
+    Some(EngineValueExpr::PlayerStat(
+        PlayerStatExpr::GraveyardDistinctCardTypes(players),
+    ))
 }
 
 /// Lower a [`v2::ValueExpr`] into an engine [`EngineValueExpr`].
@@ -399,26 +452,21 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::PlayerCounterCount { player, kind } => {
             lower_player_counter_count_expr(*player, kind, ctx)
         }
-        v2::ValueExpr::DistinctCardTypes(zone) => match (zone.zone, zone.owner) {
-            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Default | v2::ZoneOwner::You) => Ok(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::OwnGraveyardDistinctCardTypes),
-            ),
-            (
-                v2::ZoneKind::Graveyard,
-                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
-            ) => Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::AllGraveyardsDistinctCardTypes,
-            )),
-            _ => Err(LoweringError::Unsupported(
-                "v2:value:distinct-card-types-zone",
-            )),
-        },
-        v2::ValueExpr::DomainCount(player) => {
-            if *player == v2::PlayerRef::You {
-                Ok(EngineValueExpr::DomainCount)
+        v2::ValueExpr::DistinctCardTypes(zone) => {
+            if zone.zone == v2::ZoneKind::Graveyard
+                && let Some(expr) = lower_graveyard_distinct_card_types(zone.owner, ctx)
+            {
+                Ok(expr)
             } else {
-                Err(LoweringError::Unsupported("v2:value:domain-other-player"))
+                Err(LoweringError::Unsupported(
+                    "v2:value:distinct-card-types-zone",
+                ))
             }
+        }
+        v2::ValueExpr::DomainCount(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:domain-other-player"))?;
+            Ok(EngineValueExpr::DomainCount(rp))
         }
         v2::ValueExpr::Devotion(colors) => Ok(EngineValueExpr::Devotion(lower_color_mask(*colors))),
         v2::ValueExpr::PartySize(player) => {
@@ -453,6 +501,33 @@ pub(crate) fn lower_value_expr(
         },
         v2::ValueExpr::ObjectStat { subject, stat } => {
             let stat_kind = lower_stat_kind(*stat);
+            if matches!(subject.as_ref(), v2::SubjectRef::ExiledCardsUsedToCraft) {
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
+            if let v2::SubjectRef::Group(flt) = subject.as_ref()
+                && flt
+                    .predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::UsedToCraft))
+            {
+                let mut stripped = flt.clone();
+                stripped
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::UsedToCraft));
+                stripped.zones.clear();
+                let ef = lower_object_filter(&stripped, ctx)?;
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(ef),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
             if let Some(binding) = ctx.in_loop_object
                 && matches!(
                     subject.as_ref(),
@@ -475,10 +550,44 @@ pub(crate) fn lower_value_expr(
             }
             if let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
                 subject.as_ref()
-                && let Some(agg) =
-                    try_lower_prior_set_aggregate(f, stat_kind, StatAggregate::Sum, ctx)?
             {
-                return Ok(agg);
+                if let Some(agg) =
+                    try_lower_prior_set_aggregate(f, stat_kind, StatAggregate::Sum, ctx)?
+                {
+                    return Ok(agg);
+                }
+                // Multi-zone commander stat lookup (e.g. Stinging Study: "the mana value of a
+                // commander you own on the battlefield or in the command zone").
+                if f.zones.len() == 2
+                    && f.zones.iter().any(|z| z.zone == v2::ZoneKind::Battlefield)
+                    && f.zones.iter().any(|z| z.zone == v2::ZoneKind::CommandZone)
+                {
+                    let mut bf_flt = f.clone();
+                    bf_flt.zones.clear();
+                    let bf_ef = lower_object_filter(&bf_flt, ctx)?;
+                    let bf_expr = EngineValueExpr::Aggregate {
+                        filter: Box::new(bf_ef),
+                        stat: stat_kind,
+                        op: StatAggregate::Max,
+                    };
+                    let cmd_expr = EngineValueExpr::QueryAggregate {
+                        query: Box::new(ObjectQuery::zone(
+                            spellwake_engine::toolbox::QueryZone::Command,
+                            bf_ef,
+                        )),
+                        op: spellwake_engine::program::QueryAggregateOp::Stat {
+                            stat: stat_kind,
+                            op: StatAggregate::Max,
+                        },
+                    };
+                    return Ok(EngineValueExpr::conditional(
+                        bf_expr.clone(),
+                        Comparison::GreaterOrEqual,
+                        cmd_expr.clone(),
+                        bf_expr,
+                        cmd_expr,
+                    ));
+                }
             }
             if matches!(
                 subject.as_ref(),
@@ -492,12 +601,25 @@ pub(crate) fn lower_value_expr(
                     });
                 }
                 let cost_subject = match stat_kind {
-                    ObjectStatKind::ManaValue | ObjectStatKind::ColorCount => {
+                    ObjectStatKind::ManaValue
+                    | ObjectStatKind::ColorCount
+                    | ObjectStatKind::MutatedCount
+                    | ObjectStatKind::TimesAttackedThisTurn
+                    | ObjectStatKind::EntryChosenNumber
+                    | ObjectStatKind::ColoredManaSymbols
+                    | ObjectStatKind::ManaSymbolsOfColor(_)
+                    | ObjectStatKind::TimesRegeneratedThisTurn
+                    | ObjectStatKind::TotalToxic
+                    | ObjectStatKind::ModesChosen
+                    | ObjectStatKind::SharedCardTypesWithSourceExiled
+                    | ObjectStatKind::SharedColorsWithSourceChosen
+                    | ObjectStatKind::ExcessDamageDealtThisResolution => {
                         ValueObjectRef::SacrificedPermanent
                     }
-                    ObjectStatKind::Power | ObjectStatKind::Toughness => {
-                        ValueObjectRef::SacrificedCreature
-                    }
+                    ObjectStatKind::Power
+                    | ObjectStatKind::Toughness
+                    | ObjectStatKind::BasePower
+                    | ObjectStatKind::BaseToughness => ValueObjectRef::SacrificedCreature,
                     ObjectStatKind::Loyalty => {
                         return Err(LoweringError::Unsupported("v2:value:sacrificed-loyalty"));
                     }
@@ -505,6 +627,42 @@ pub(crate) fn lower_value_expr(
                 return Ok(EngineValueExpr::ObjectStat {
                     subject: cost_subject,
                     stat: stat_kind,
+                });
+            }
+            if matches!(subject.as_ref(), v2::SubjectRef::ExiledCardsUsedToCraft)
+                || matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Group(f)
+                        if f.predicates
+                            .iter()
+                            .any(|p| matches!(p, v2::FilterPredicate::UsedToCraft))
+                )
+            {
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(EngineObjectFilter::any()),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
+            if ctx.last_moved_binding.is_none()
+                && ctx.in_loop_object.is_none()
+                && ctx.last_zone_put.is_none()
+                && !ctx.has_exiled_cost_card
+                && !ctx.is_spell_body
+                && ctx.link_exiles_to_source
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                    )
+                )
+            {
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(EngineObjectFilter::any()),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
                 });
             }
             if let Some(binding) = ctx.last_moved_binding
@@ -564,7 +722,10 @@ pub(crate) fn lower_value_expr(
                     stat: stat_kind,
                 });
             }
-            let subj = lower_value_object_ref(subject, ctx)?;
+            let subj = match lower_value_object_ref(subject, ctx)? {
+                ValueObjectRef::SacrificedCreature => ValueObjectRef::SacrificedPermanent,
+                other => other,
+            };
             Ok(EngineValueExpr::ObjectStat {
                 subject: subj,
                 stat: stat_kind,
@@ -582,19 +743,16 @@ pub(crate) fn lower_value_expr(
         } => lower_event_count_this_turn(*event, *player, *exclude_first, ctx),
         v2::ValueExpr::ManaSpentFromFilter(filter) => lower_mana_spent_from_filter(filter, ctx),
         v2::ValueExpr::Speed(player) => {
-            if *player == v2::PlayerRef::You {
-                Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpeed))
-            } else {
-                Err(LoweringError::Unsupported("v2:value:speed-other-player"))
-            }
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:speed-other-player"))?;
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(rp)))
         }
-        v2::ValueExpr::SnowManaSpent => {
-            Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-                EventValueKind::TriggeringSpellSnowManaSpent
-            } else {
-                EventValueKind::SnowManaSpentToCast
-            }))
-        }
+        v2::ValueExpr::SnowManaSpent => Ok(EngineValueExpr::EventValue(
+            EventValueKind::ManaSpentFromTrait {
+                source: spellwake_engine::program::ManaSourceTrait::Snow,
+                triggering_spell: ctx.trigger_is_spell_cast,
+            },
+        )),
         v2::ValueExpr::DistinctManaValues(zone) => {
             if zone.zone == v2::ZoneKind::Graveyard {
                 let single_player = match zone.owner {
@@ -646,46 +804,95 @@ pub(crate) fn lower_value_expr(
                 PlayerStatExpr::CommanderCastCount(rp),
             ))
         }
-        v2::ValueExpr::DamageDealtToOpponentsThisTurn { .. } => Err(LoweringError::Unsupported(
-            "v2:value:damage-dealt-to-opponents",
-        )),
-        v2::ValueExpr::MutatedCount => Err(LoweringError::Unsupported("v2:value:mutated-count")),
-        v2::ValueExpr::DistinctCounterKinds(_) => Err(LoweringError::Unsupported(
-            "v2:value:distinct-counter-kinds",
-        )),
+        v2::ValueExpr::DamageDealtToOpponentsThisTurn { noncombat_only } => {
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: false,
+                    noncombat_only: *noncombat_only,
+                    source_filter: None,
+                    any_recipient: false,
+                },
+                AffectedPlayers::EachOpponent,
+                TurnEventAggregate::Sum,
+            ))))
+        }
+        v2::ValueExpr::MutatedCount => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::AbilitySource,
+            stat: ObjectStatKind::MutatedCount,
+        }),
+        v2::ValueExpr::DistinctCounterKinds(filter) => {
+            if filter
+                .zones
+                .iter()
+                .any(|z| z.zone != v2::ZoneKind::Battlefield)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:distinct-counter-kinds",
+                ));
+            }
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    ef,
+                )),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctCounterKinds,
+            })
+        }
         v2::ValueExpr::DistinctCardTypesAmong(filter) => {
             lower_distinct_card_types_among(filter, ctx)
         }
         v2::ValueExpr::PlayersWhoDidThisTurn {
-            event: v2::TurnEventKind::CardDrawn,
-            opponents_only: true,
-        } => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsDrewAtLeastThisTurn(1),
-        )),
-        v2::ValueExpr::PlayersWhoDidThisTurn {
-            event: v2::TurnEventKind::CardDrawn,
-            opponents_only: false,
+            event,
+            opponents_only,
         } => {
-            let you_drew = EngineValueExpr::conditional(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::CardsDrawnThisTurn),
-                Comparison::GreaterOrEqual,
-                EngineValueExpr::literal(1),
-                EngineValueExpr::literal(1),
-                EngineValueExpr::literal(0),
-            );
-            Ok(EngineValueExpr::Add(
-                Box::new(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OpponentsDrewAtLeastThisTurn(1),
-                )),
-                Box::new(you_drew),
-            ))
+            let players = if *opponents_only {
+                AffectedPlayers::EachOpponent
+            } else {
+                AffectedPlayers::EachPlayer
+            };
+            let metric = match event {
+                v2::TurnEventKind::SpellCast => TurnEventMetric::SpellsCast {
+                    filter: None,
+                    from_zone: None,
+                },
+                v2::TurnEventKind::CardDrawn => TurnEventMetric::CardsDrawn,
+                v2::TurnEventKind::CardDiscarded => TurnEventMetric::CardsDiscarded,
+                v2::TurnEventKind::LifeGained => TurnEventMetric::LifeGained,
+                v2::TurnEventKind::LifeLost => TurnEventMetric::LifeLost,
+                v2::TurnEventKind::CreatureDied => TurnEventMetric::GraveyardArrivals {
+                    filter: Some(Box::new(EngineObjectFilter::creature())),
+                    from_zones: vec![SourceZoneKind::Battlefield],
+                },
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                metric,
+                players,
+                TurnEventAggregate::CountAtLeast(1),
+            ))))
         }
-        v2::ValueExpr::PlayersWhoDidThisTurn { .. } => Err(LoweringError::Unsupported(
-            "v2:value:players-who-did-this-turn",
-        )),
-        v2::ValueExpr::DamageDealtToPlayerThisTurn(_) => Err(LoweringError::Unsupported(
-            "v2:value:damage-dealt-to-player",
-        )),
+        v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+            let (players, aggregate) = match player {
+                v2::PlayerRef::AnyOpponent => {
+                    (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                }
+                v2::PlayerRef::AnyPlayer => (AffectedPlayers::EachPlayer, TurnEventAggregate::Max),
+                other => (
+                    lower_world_affected_players(*other, ctx)?,
+                    TurnEventAggregate::Sum,
+                ),
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: false,
+                    noncombat_only: false,
+                    source_filter: None,
+                    any_recipient: false,
+                },
+                players,
+                aggregate,
+            ))))
+        }
         v2::ValueExpr::StatDifference(subject) => {
             let power = lower_value_expr(
                 &v2::ValueExpr::ObjectStat {
@@ -720,14 +927,50 @@ pub(crate) fn lower_value_expr(
                 opp,
             ))
         }
-        v2::ValueExpr::ConvokedCount => Err(LoweringError::Unsupported("v2:value:convoked-count")),
+        v2::ValueExpr::ConvokedCount => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "convoked_count".to_owned(),
+            },
+        ))),
         v2::ValueExpr::VisitedAttractionsThisTurn => {
             Err(LoweringError::Unsupported("v2:value:visited-attractions"))
         }
         v2::ValueExpr::DifferenceBetween(a, b) => {
-            // Identical plural operands represent two distinct objects or players from the same
-            // group (e.g. "those creatures' powers") and must stay fail-closed.
             if a == b {
+                if let v2::ValueExpr::ObjectStat { subject, stat } = a.as_ref()
+                    && let Some(binding) = ctx.last_moved_binding
+                    && matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::Them
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::ThoseCreatures
+                                | v2::AnaphoraRef::ThosePermanents
+                                | v2::AnaphoraRef::ThoseCards
+                                | v2::AnaphoraRef::ChosenObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                {
+                    let stat_kind = lower_stat_kind(*stat);
+                    return Ok(EngineValueExpr::Sub(
+                        Box::new(EngineValueExpr::BoundStat {
+                            binding,
+                            stat: stat_kind,
+                            op: StatAggregate::Max,
+                        }),
+                        Box::new(EngineValueExpr::BoundStat {
+                            binding,
+                            stat: stat_kind,
+                            op: StatAggregate::Min,
+                        }),
+                    ));
+                }
                 return Err(LoweringError::Unsupported("v2:value:difference-between"));
             }
             let va = lower_value_expr(a, ctx)?;
@@ -743,7 +986,7 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::CountPlayersWithCondition {
             opponents_only,
             condition,
-        } => lower_count_players_with_condition(*opponents_only, condition),
+        } => lower_count_players_with_condition(*opponents_only, condition, ctx),
         v2::ValueExpr::Add(a, b) => Ok(EngineValueExpr::Add(
             Box::new(lower_value_expr(a, ctx)?),
             Box::new(lower_value_expr(b, ctx)?),
@@ -776,11 +1019,11 @@ pub(crate) fn lower_value_expr(
                 .ok()
                 .and_then(NonZeroU16::new)
                 .ok_or(LoweringError::Unsupported("v2:value:invalid-divisor"))?;
-            Ok(EngineValueExpr::DivConst {
-                expr: Box::new(lower_value_expr(inner, ctx)?),
-                divisor: d,
-                round_up: matches!(rounding, ast::Rounding::Up),
-            })
+            Ok(EngineValueExpr::div_const(
+                lower_value_expr(inner, ctx)?,
+                d,
+                matches!(rounding, ast::Rounding::Up),
+            ))
         }
         // --- Stage 4B Pillar 5 ---
         v2::ValueExpr::StartingLifeTotal(player) => {
@@ -797,9 +1040,9 @@ pub(crate) fn lower_value_expr(
         }
         v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
             let rp = match player {
-                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent => {
-                    ResolvingPlayer::TargetPlayer
-                }
+                v2::PlayerRef::TargetPlayer
+                | v2::PlayerRef::TargetOpponent
+                | v2::PlayerRef::Targeted { .. } => ResolvingPlayer::TargetPlayer,
                 v2::PlayerRef::ThatPlayer => ctx
                     .last_player_target
                     .unwrap_or(ResolvingPlayer::TargetPlayer),
@@ -810,13 +1053,11 @@ pub(crate) fn lower_value_expr(
                 Some(v) => v,
                 None => unreachable!(),
             };
-            Ok(EngineValueExpr::DivConst {
-                expr: Box::new(EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
-                    rp,
-                ))),
-                divisor: TWO,
-                round_up: matches!(rounding, ast::Rounding::Up),
-            })
+            Ok(EngineValueExpr::div_const(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(rp)),
+                TWO,
+                matches!(rounding, ast::Rounding::Up),
+            ))
         }
         v2::ValueExpr::CoinsHeadsCount => {
             Ok(EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon))
@@ -845,9 +1086,29 @@ pub(crate) fn lower_value_expr(
                     PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
                 ))
             } else {
-                Err(LoweringError::Unsupported(
-                    "v2:value:counters-put-this-turn",
-                ))
+                let players = match player {
+                    None => AffectedPlayers::EachPlayer,
+                    Some(v2::PlayerRef::AnyOpponent) => AffectedPlayers::EachOpponent,
+                    Some(v2::PlayerRef::AnyPlayer) => AffectedPlayers::EachPlayer,
+                    Some(other) => lower_world_affected_players(*other, ctx)?,
+                };
+                let ck = match kind {
+                    v2::CounterKind::Any => None,
+                    other => Some(lower_counter_kind(other)?),
+                };
+                let obj_filter = if filter.is_empty() {
+                    None
+                } else {
+                    Some(Box::new(lower_object_filter(filter, ctx)?))
+                };
+                Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::CountersPlaced {
+                        kind: ck,
+                        filter: obj_filter,
+                    },
+                    players,
+                    TurnEventAggregate::Sum,
+                ))))
             }
         }
         v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter } => {
@@ -884,15 +1145,14 @@ pub(crate) fn lower_value_expr(
             ))
         }
         v2::ValueExpr::PlayersBeingAttackedCount { opponents_only } => {
-            if *opponents_only {
-                Err(LoweringError::Unsupported(
-                    "v2:value:opponents-being-attacked-count",
-                ))
+            let players = if *opponents_only {
+                spellwake_engine::program::AffectedPlayers::EachOpponent
             } else {
-                Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::PlayersBeingAttacked,
-                ))
-            }
+                spellwake_engine::program::AffectedPlayers::EachPlayer
+            };
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::PlayersBeingAttacked(players),
+            ))
         }
         v2::ValueExpr::TokensCreatedThisTurn { player, filter } => {
             if *player == v2::PlayerRef::You && filter.is_none() {
@@ -900,20 +1160,30 @@ pub(crate) fn lower_value_expr(
                     PlayerStatExpr::CreatedTokensThisTurn,
                 ))
             } else {
-                Err(LoweringError::Unsupported(
-                    "v2:value:tokens-created-this-turn",
-                ))
+                let (players, aggregate) = match player {
+                    v2::PlayerRef::AnyOpponent => {
+                        (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                    }
+                    v2::PlayerRef::AnyPlayer => {
+                        (AffectedPlayers::EachPlayer, TurnEventAggregate::Max)
+                    }
+                    other => (
+                        lower_world_affected_players(*other, ctx)?,
+                        TurnEventAggregate::Sum,
+                    ),
+                };
+                let obj_filter = filter
+                    .as_ref()
+                    .map(|f| lower_object_filter(f, ctx).map(Box::new))
+                    .transpose()?;
+                Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::TokensCreated { filter: obj_filter },
+                    players,
+                    aggregate,
+                ))))
             }
         }
         v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
-            if matches!(
-                player,
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
-            ) {
-                return Err(LoweringError::Unsupported(
-                    "v2:value:permanents-sacrificed-quantifier",
-                ));
-            }
             let players = lower_world_affected_players(*player, ctx)?;
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(EngineValueExpr::PlayerStat(
@@ -935,6 +1205,19 @@ pub(crate) fn lower_value_expr(
                 return Ok(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::CardsEnteredGraveyardThisTurn,
                 ));
+            }
+            if matches!(*zone_owner, v2::ZoneOwner::Opponent)
+                && from.is_none()
+                && exclude_from.is_none()
+            {
+                return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::GraveyardArrivals {
+                        filter: None,
+                        from_zones: Vec::new(),
+                    },
+                    AffectedPlayers::EachOpponent,
+                    TurnEventAggregate::Max,
+                ))));
             }
             let controller = match *zone_owner {
                 v2::ZoneOwner::You | v2::ZoneOwner::Default => Some(ResolvingPlayer::Controller),
@@ -985,6 +1268,32 @@ pub(crate) fn lower_value_expr(
                         },
                     )),
                 )),
+                (Some(z), None) => {
+                    let from_zone = match z {
+                        v2::ZoneKind::Battlefield => SourceZoneKind::Battlefield,
+                        v2::ZoneKind::Graveyard => SourceZoneKind::Graveyard,
+                        v2::ZoneKind::Hand => SourceZoneKind::Hand,
+                        v2::ZoneKind::Library => SourceZoneKind::Library,
+                        v2::ZoneKind::Exile => SourceZoneKind::Exile,
+                        v2::ZoneKind::CommandZone => SourceZoneKind::Command,
+                        v2::ZoneKind::Stack => SourceZoneKind::Stack,
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:value:cards-put-into-graveyard-this-turn",
+                            ));
+                        }
+                    };
+                    let players =
+                        controller.map_or(AffectedPlayers::EachPlayer, AffectedPlayers::One);
+                    Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::GraveyardArrivals {
+                            filter: None,
+                            from_zones: vec![from_zone],
+                        },
+                        players,
+                        TurnEventAggregate::Sum,
+                    ))))
+                }
                 _ => Err(LoweringError::Unsupported(
                     "v2:value:cards-put-into-graveyard-this-turn",
                 )),
@@ -992,9 +1301,9 @@ pub(crate) fn lower_value_expr(
         }
         v2::ValueExpr::PlayersAttackedThisCombat {
             attacker,
-            opponents_only,
+            opponents_only: _,
         } => {
-            if *attacker == v2::PlayerRef::You && *opponents_only {
+            if *attacker == v2::PlayerRef::You {
                 Ok(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::OpponentsAttackedThisCombat,
                 ))
@@ -1017,7 +1326,14 @@ pub(crate) fn lower_value_expr(
             }
         }
         v2::ValueExpr::DungeonsCompleted { player, distinct } => {
-            if *player == v2::PlayerRef::You && !*distinct {
+            if *distinct {
+                let rp = super::atoms::lower_world_resolving_player(*player, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:value:dungeons-completed"))?;
+                Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::DistinctCompletedDungeons,
+                )))
+            } else if *player == v2::PlayerRef::You {
                 Ok(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::CompletedDungeons,
                 ))
@@ -1031,10 +1347,57 @@ pub(crate) fn lower_value_expr(
             your_filter,
         } => lower_excess_over_your_count(*player, filter, your_filter, ctx),
         v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
-            if source.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:value:damage-dealt-to-subject-filtered",
-                ));
+            if let Some(src_flt) = source {
+                let (players, cleaned_src) = match src_flt.controller {
+                    Some(ast::ControllerRelation::ThatPlayer) => {
+                        let mut f = src_flt.as_ref().clone();
+                        f.controller = Some(ast::ControllerRelation::You);
+                        let rp = lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?;
+                        (AffectedPlayers::One(rp), f)
+                    }
+                    _ => (
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        src_flt.as_ref().clone(),
+                    ),
+                };
+                let eng_src = lower_object_filter(&cleaned_src, ctx)?;
+                if let v2::SubjectRef::Player(p) = target.as_ref() {
+                    let target_players = lower_world_affected_players(*p, ctx)?;
+                    return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::DamageDealtToPlayer {
+                            combat_only: false,
+                            noncombat_only: false,
+                            source_filter: Some(Box::new(eng_src)),
+                            any_recipient: false,
+                        },
+                        target_players,
+                        TurnEventAggregate::Sum,
+                    ))));
+                }
+                let vr = lower_value_object_ref(target, ctx)?;
+                return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::DamageDealtToObject {
+                        subject: vr,
+                        combat_only: false,
+                        noncombat_only: false,
+                        source_filter: Some(Box::new(eng_src)),
+                    },
+                    players,
+                    TurnEventAggregate::Sum,
+                ))));
+            }
+            if let v2::SubjectRef::Player(p) = target.as_ref() {
+                let target_players = lower_world_affected_players(*p, ctx)?;
+                return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::DamageDealtToPlayer {
+                        combat_only: false,
+                        noncombat_only: false,
+                        source_filter: None,
+                        any_recipient: false,
+                    },
+                    target_players,
+                    TurnEventAggregate::Sum,
+                ))));
             }
             let vr = lower_value_object_ref(target, ctx)?;
             Ok(EngineValueExpr::PlayerStat(
@@ -1133,6 +1496,21 @@ pub(crate) fn lower_value_expr(
                 .ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
             Ok(EngineValueExpr::EventValue(EventValueKind::VoteCount(idx)))
         }
+        v2::ValueExpr::VotesCount {
+            option_name: None,
+            for_player: Some(player),
+        } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "vote_count".to_owned(),
+                },
+            )))
+        }
         v2::ValueExpr::PlayersWhoLostGame => {
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                 ResolvingPlayer::Controller,
@@ -1161,7 +1539,12 @@ pub(crate) fn lower_value_expr(
             target,
             include_players,
         } => {
-            if *include_players && source.is_empty() && target.is_empty() {
+            let is_unconstrained = |f: &v2::ObjectFilter| {
+                let mut stripped = f.clone();
+                stripped.any_permanent = false;
+                stripped.is_empty()
+            };
+            if *include_players && is_unconstrained(source) && is_unconstrained(target) {
                 Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                     ResolvingPlayer::Controller,
                     spellwake_engine::program::TrackedPlayerStat::MaxDamageDealtBySingleSourceThisTurn,
@@ -1170,27 +1553,210 @@ pub(crate) fn lower_value_expr(
                 Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
             }
         }
+        v2::ValueExpr::TimesAttackedThisTurn(subj) => {
+            let subject = lower_value_object_ref(subj, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject,
+                stat: ObjectStatKind::TimesAttackedThisTurn,
+            })
+        }
+        v2::ValueExpr::PriorDifference => {
+            if let Some((high, low)) = ctx.prior_compare_diff.clone() {
+                Ok(EngineValueExpr::Sub(Box::new(high), Box::new(low)))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
+        v2::ValueExpr::ManaByPlayerThisWay { lost: false, .. } => {
+            if let Some(binding) = ctx.last_paid_mana_binding {
+                Ok(EngineValueExpr::BoundInt(binding))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
+        v2::ValueExpr::ManaGroupSpentToCast(mana) => {
+            let mut single: Option<(spellwake_engine::mana::ManaType, u16)> = None;
+            let mut valid = !mana.symbols.is_empty();
+            for sym in &mana.symbols {
+                let mt = match sym {
+                    v2::ManaSymbol::White => Some(spellwake_engine::mana::ManaType::White),
+                    v2::ManaSymbol::Blue => Some(spellwake_engine::mana::ManaType::Blue),
+                    v2::ManaSymbol::Black => Some(spellwake_engine::mana::ManaType::Black),
+                    v2::ManaSymbol::Red => Some(spellwake_engine::mana::ManaType::Red),
+                    v2::ManaSymbol::Green => Some(spellwake_engine::mana::ManaType::Green),
+                    v2::ManaSymbol::Colorless => Some(spellwake_engine::mana::ManaType::Colourless),
+                    _ => None,
+                };
+                match (mt, single) {
+                    (Some(t), None) => single = Some((t, 1)),
+                    (Some(t), Some((prev, n))) if t == prev => single = Some((prev, n + 1)),
+                    _ => {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if valid && let Some((mt, count)) = single {
+                let base = EngineValueExpr::SourceState(SourceStateExpr::ManaSpentFromTrait(
+                    spellwake_engine::program::ManaSourceTrait::ManaType(mt),
+                ));
+                if count == 1 {
+                    Ok(base)
+                } else if let Some(divisor) = NonZeroU16::new(count) {
+                    Ok(EngineValueExpr::div_const(base, divisor, false))
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+                }
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
+        v2::ValueExpr::ManaSymbolSpentOnX(sym) => {
+            let tag = match sym {
+                v2::ManaSymbol::White => "W",
+                v2::ManaSymbol::Blue => "U",
+                v2::ManaSymbol::Black => "B",
+                v2::ManaSymbol::Red => "R",
+                v2::ManaSymbol::Green => "G",
+                _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                    )),
+                    name: format!("mana_spent_on_x_{tag}"),
+                },
+            )))
+        }
+        v2::ValueExpr::MatchingChosenColorsCount(subject) => {
+            let obj_ref = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatPermanent,
+                ) => ValueObjectRef::TriggerSubject,
+                other => lower_value_object_ref(other, ctx)?,
+            };
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::SharedColorsWithSourceChosen,
+            })
+        }
+        v2::ValueExpr::ModesChosenCount(subject) => {
+            let obj_ref = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatObject,
+                ) if ctx.in_trigger && ctx.trigger_has_object_subject => {
+                    ValueObjectRef::TriggerSubject
+                }
+                other => lower_value_object_ref(other, ctx)?,
+            };
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::ModesChosen,
+            })
+        }
         v2::ValueExpr::VotesCount { .. }
-        | v2::ValueExpr::ModesChosenCount(_)
-        | v2::ValueExpr::ManaSymbolSpentOnX(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
-        | v2::ValueExpr::PriorDifference
-        | v2::ValueExpr::HighBid
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
-        | v2::ValueExpr::SharedCardTypesWithExiledBySelf
-        | v2::ValueExpr::GreatestNotedNumber
-        | v2::ValueExpr::ExtremeChosenNumber(_)
-        | v2::ValueExpr::ManaGroupSpentToCast(_)
-        | v2::ValueExpr::TimesAttackedThisTurn(_)
-        | v2::ValueExpr::MatchingChosenColorsCount(_)
-        | v2::ValueExpr::KeywordNumericValue { .. }
-        | v2::ValueExpr::ManaColorsSpentThisWay(_)
-        | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
         | v2::ValueExpr::DevotionToChosenColor
-        | v2::ValueExpr::MinimumDeckSize
-        | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
+        | v2::ValueExpr::MinimumDeckSize => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::GreatestNotedNumber => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "noted_number_this_turn".to_owned(),
+            },
+        ))),
+        v2::ValueExpr::ManaByPlayerThisWay { lost: true, .. } => {
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name: "mana_lost_this_way".to_owned(),
+                },
+            )))
+        }
+        v2::ValueExpr::SharedCardTypesWithExiledBySelf => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::TriggerSubject,
+            stat: ObjectStatKind::SharedCardTypesWithSourceExiled,
+        }),
+        v2::ValueExpr::KeywordNumericValue {
+            subject,
+            keyword: v2::KeywordKind::Toxic,
+        } => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::TotalToxic,
+            })
+        }
+        v2::ValueExpr::KeywordNumericValue { .. } => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::ExtremeChosenNumber(op) => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: match op {
+                    v2::AggregateOp::Max => "secret_number_max".to_owned(),
+                    v2::AggregateOp::Min => "secret_number_min".to_owned(),
+                    _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
+                },
+            },
+        ))),
+        v2::ValueExpr::HighBid => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "high_bid".to_owned(),
+            },
+        ))),
+        v2::ValueExpr::ManaColorsSpentThisWay(mask) => {
+            const BITS: [(u8, &str); 5] = [
+                (1, "upkeep_mana_W"),
+                (2, "upkeep_mana_U"),
+                (4, "upkeep_mana_B"),
+                (8, "upkeep_mana_R"),
+                (16, "upkeep_mana_G"),
+            ];
+            let mut acc: Option<EngineValueExpr> = None;
+            for (bit, name) in BITS {
+                if (mask.0 & bit) != 0 {
+                    let term = EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                                ObjectQuery::Source,
+                            )),
+                            name: name.to_owned(),
+                        },
+                    ));
+                    acc = Some(match acc {
+                        None => term,
+                        Some(prev) => EngineValueExpr::Add(Box::new(prev), Box::new(term)),
+                    });
+                }
+            }
+            acc.ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::OpponentsDealtDamageThisWay { combat_only } => {
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: *combat_only,
+                    noncombat_only: false,
+                    source_filter: None,
+                    any_recipient: false,
+                },
+                AffectedPlayers::EachOpponent,
+                TurnEventAggregate::CountAtLeast(1),
+            ))))
         }
         v2::ValueExpr::EnergyTurnCount {
             player,
@@ -1315,11 +1881,36 @@ pub(crate) fn lower_value_expr(
             )))
         }
         v2::ValueExpr::ChromaInManaCost { color, subject } => {
-            let q = lower_subject_to_value_object_query(subject, ctx)?;
-            Ok(EngineValueExpr::QueryAggregate {
-                query: Box::new(q),
-                op: spellwake_engine::program::QueryAggregateOp::Chroma(lower_color_mask(*color)),
-            })
+            if let Ok(q) = lower_subject_to_value_object_query(subject, ctx) {
+                return Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(q),
+                    op: spellwake_engine::program::QueryAggregateOp::Chroma(lower_color_mask(
+                        *color,
+                    )),
+                });
+            }
+            let subj = lower_value_object_ref(subject, ctx)?;
+            let mask = lower_color_mask(*color);
+            let mut sum: Option<EngineValueExpr> = None;
+            for c in [
+                spellwake_engine::characteristics::Color::White,
+                spellwake_engine::characteristics::Color::Blue,
+                spellwake_engine::characteristics::Color::Black,
+                spellwake_engine::characteristics::Color::Red,
+                spellwake_engine::characteristics::Color::Green,
+            ] {
+                if mask.contains(c) {
+                    let term = EngineValueExpr::ObjectStat {
+                        subject: subj,
+                        stat: ObjectStatKind::ManaSymbolsOfColor(c),
+                    };
+                    sum = Some(match sum {
+                        None => term,
+                        Some(prev) => EngineValueExpr::Add(Box::new(prev), Box::new(term)),
+                    });
+                }
+            }
+            sum.ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
         v2::ValueExpr::ChromaInZone { color, filter } => {
             let q = lower_filter_to_value_object_query(filter, ctx)?;
@@ -1400,6 +1991,16 @@ pub(crate) fn lower_value_expr(
             removed: true,
             filter: None,
         } => lower_prior_action_count(v2::PriorActionKind::CountersRemovedThisWay, ctx),
+        v2::ValueExpr::CountersChangedThisWay { removed: false, .. }
+            if ctx.bindings.last_counters_placed_key.is_some() =>
+        {
+            let key = ctx
+                .bindings
+                .last_counters_placed_key
+                .clone()
+                .expect("checked is_some above");
+            Ok(EngineValueExpr::StateTrackInt(Box::new(key)))
+        }
         v2::ValueExpr::CountersChangedThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:value:counters-changed",
         )),
@@ -1416,8 +2017,37 @@ pub(crate) fn lower_value_expr(
         }
         v2::ValueExpr::CappedBy { expr: inner, caps } => {
             let mut acc = lower_value_expr(inner, ctx)?;
+            let mut emitted_damage_target_cap = false;
+            let has_damage_target_cap_bundle = caps
+                .iter()
+                .any(|c| matches!(c, v2::ValueExpr::LifeTotalBeforeDamage(_)))
+                && caps
+                    .iter()
+                    .any(|c| matches!(c, v2::ValueExpr::LoyaltyBeforeDamage(_)));
             for cap_expr in caps {
-                let cap = lower_value_expr(cap_expr, ctx)?;
+                let cap = if has_damage_target_cap_bundle
+                    && matches!(
+                        cap_expr,
+                        v2::ValueExpr::LifeTotalBeforeDamage(_)
+                            | v2::ValueExpr::LoyaltyBeforeDamage(_)
+                            | v2::ValueExpr::ObjectStat {
+                                stat: ast::StatKind::Toughness,
+                                ..
+                            }
+                    ) {
+                    if emitted_damage_target_cap {
+                        continue;
+                    }
+                    emitted_damage_target_cap = true;
+                    EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                            name: "last_damage_target_cap".to_owned(),
+                        },
+                    ))
+                } else {
+                    lower_value_expr(cap_expr, ctx)?
+                };
                 acc = EngineValueExpr::conditional(
                     acc.clone(),
                     Comparison::LessOrEqual,
@@ -1436,7 +2066,8 @@ pub(crate) fn lower_value_expr(
             {
                 return Ok(EngineValueExpr::literal(RulesInteger::from(val)));
             }
-            Err(LoweringError::Unsupported("v2:stage4c:value"))
+            let exp_expr = lower_value_expr(exp, ctx)?;
+            Ok(EngineValueExpr::pow_base(*base, exp_expr))
         }
         v2::ValueExpr::PlayerStatDifferenceFromMax { player, stat } => {
             let rp = lower_world_resolving_player(*player, ctx)?;
@@ -1492,30 +2123,156 @@ pub(crate) fn lower_value_expr(
                 }
             }
         }
-        v2::ValueExpr::UniqueVowelsOnSticker
-        | v2::ValueExpr::LetterCountInNameStickers { .. }
-        | v2::ValueExpr::StickerStatTotal { .. }
+        v2::ValueExpr::UniqueVowelsOnSticker => Ok(EngineValueExpr::QueryAggregate {
+            query: Box::new(ObjectQuery::Source),
+            op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                spellwake_engine::program::StickerMetadataQuery::UniqueVowels,
+            ),
+        }),
+        v2::ValueExpr::LetterCountInNameStickers { subject, letter } => {
+            if !letter.is_ascii_alphabetic() {
+                return Err(LoweringError::Unsupported("v2:stage4c:value"));
+            }
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                    spellwake_engine::program::StickerMetadataQuery::LetterCount(*letter as u8),
+                ),
+            })
+        }
+        v2::ValueExpr::StickerCountOn {
+            subject,
+            kind: v2::StickerKind::Name,
+            min_letters,
+            max_letters,
+            starts_with_chosen_letter: false,
+        } => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                    spellwake_engine::program::StickerMetadataQuery::NameStickerCount {
+                        min_letters: *min_letters,
+                        max_letters: *max_letters,
+                    },
+                ),
+            })
+        }
+        v2::ValueExpr::LifeTotalAtTurnStart(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:value"))?;
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "life_at_turn_start".to_owned(),
+                },
+            )))
+        }
+        v2::ValueExpr::LifeLostWhenEntered(_) => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    ObjectQuery::Source,
+                )),
+                name: "life_lost_on_entry".to_owned(),
+            },
+        ))),
+        v2::ValueExpr::AdditionalCostPaidCount(_) => {
+            Ok(EngineValueExpr::EventValue(EventValueKind::KickerCount(0)))
+        }
+        v2::ValueExpr::DieRollResultIndex(idx) => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: format!("last_roll_index_{idx}"),
+            },
+        ))),
+        v2::ValueExpr::DieRollMatchingCount { parity_even, exact } => {
+            let name = match (parity_even, exact) {
+                (Some(true), None) => "last_roll_even_count".to_owned(),
+                (Some(false), None) => "last_roll_odd_count".to_owned(),
+                (None, Some(v)) => format!("last_roll_value_{v}"),
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name,
+                },
+            )))
+        }
+        v2::ValueExpr::StickerStatTotal { .. }
         | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
         | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
-        | v2::ValueExpr::DieRollResultIndex(_)
-        | v2::ValueExpr::DieRollMatchingCount { .. }
-        | v2::ValueExpr::LifeTotalAtTurnStart(_)
-        | v2::ValueExpr::LifeLostWhenEntered(_)
-        | v2::ValueExpr::LastNotedLifeTotal
-        | v2::ValueExpr::ManaProducedBySubject(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::ItemsRevealed(_)
         | v2::ValueExpr::NumberGuessed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
-        | v2::ValueExpr::AdditionalCostPaidCount(_)
-        | v2::ValueExpr::TimesRegeneratedThisTurn(_)
-        | v2::ValueExpr::ThoseCardTypesCount
-        | v2::ValueExpr::NotedTypesCount { .. }
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
+        }
+        v2::ValueExpr::ManaProducedBySubject(subject) => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject => ObjectQuery::Source,
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                    name: "last_mana_produced".to_owned(),
+                },
+            )))
+        }
+        v2::ValueExpr::NotedTypesCount { subject, .. } => {
+            let query = match subject.as_deref() {
+                None | Some(v2::SubjectRef::SelfObject) => ObjectQuery::Source,
+                Some(v2::SubjectRef::TargetObject { .. }) => ObjectQuery::Targets,
+                Some(v2::SubjectRef::Anaphora(_)) => ObjectQuery::Targets,
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                    name: "noted_creature_types".to_owned(),
+                },
+            )))
+        }
+        v2::ValueExpr::ThoseCardTypesCount => match ctx.bindings.prior_zone_card_types {
+            Some(v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner,
+            }) => lower_graveyard_distinct_card_types(owner, ctx)
+                .ok_or(LoweringError::Unsupported("v2:stage4c:value")),
+            _ => Err(LoweringError::Unsupported("v2:stage4c:value")),
+        },
+        v2::ValueExpr::LastNotedLifeTotal => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "noted_life_total".to_string(),
+            },
+        ))),
+        v2::ValueExpr::TimesRegeneratedThisTurn(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::TimesRegeneratedThisTurn,
+            })
         }
     }
 }
@@ -1727,15 +2484,52 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
+            if ctx.had_counters_target {
+                return Ok(EngineValueExpr::CounterCount {
+                    subject: CounterSubjectRef::TargetObject,
+                    kind: None,
+                });
+            }
+            if let Some(slot) = ctx.vote_loop_object_binding {
+                return Ok(EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                            ObjectQuery::Bound(slot),
+                        )),
+                        name: "vote_count".to_owned(),
+                    },
+                )));
+            }
             if ctx.last_moved_binding.is_none() {
-                if let Some(ev) = ctx.trigger_damage_event {
+                if ctx.trigger_life_paid_to_activate {
+                    Ok(EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                            name: "last_activated_ability_life_paid".to_owned(),
+                        },
+                    )))
+                } else if let Some(color) = ctx.trigger_spell_color_mana_symbols {
+                    Ok(EngineValueExpr::ObjectStat {
+                        subject: spellwake_engine::program::ValueObjectRef::TriggerSubject,
+                        stat: spellwake_engine::program::ObjectStatKind::ManaSymbolsOfColor(color),
+                    })
+                } else if let Some(ev) = ctx.trigger_damage_event {
                     Ok(EngineValueExpr::EventValue(ev))
                 } else if ctx.last_energy_paid {
                     Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
-                } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::Counter)) {
+                } else if matches!(
+                    ctx.trigger_event_kind,
+                    Some(TriggerEventKind::Counter | TriggerEventKind::SpellCast)
+                ) {
                     Ok(EngineValueExpr::EventValue(
                         EventValueKind::TriggerEventCount,
                     ))
+                } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::LifeChange)) {
+                    Ok(EngineValueExpr::EventValue(
+                        EventValueKind::TriggeringLifeChange,
+                    ))
+                } else if let Some(slot) = ctx.bindings.last_chosen_number {
+                    Ok(EngineValueExpr::BoundInt(slot))
                 } else {
                     Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
                 }
@@ -1805,6 +2599,19 @@ fn lower_prior_action_count(
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::TriggerSpellManaSpent,
                 ))
+            } else if let Some(eng_flt) = ctx.excess_damage_filter {
+                Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(ObjectQuery::filtered(
+                        ObjectQuery::Bound(
+                            spellwake_engine::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                        ),
+                        eng_flt,
+                    )),
+                    op: spellwake_engine::program::QueryAggregateOp::Stat {
+                        stat: ObjectStatKind::ExcessDamageDealtThisResolution,
+                        op: StatAggregate::Sum,
+                    },
+                })
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",
@@ -1818,19 +2625,45 @@ fn lower_prior_action_count(
             Err(LoweringError::Unsupported("v2:value:prior-cast-count"))
         }
         v2::PriorActionKind::ExcessDamageThisWay => {
-            if ctx.last_damage_was_self || ctx.trigger_damage_event.is_none() {
+            if let Some(eng_flt) = ctx.excess_damage_filter {
+                Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(ObjectQuery::filtered(
+                        ObjectQuery::Bound(
+                            spellwake_engine::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                        ),
+                        eng_flt,
+                    )),
+                    op: spellwake_engine::program::QueryAggregateOp::Stat {
+                        stat: ObjectStatKind::ExcessDamageDealtThisResolution,
+                        op: StatAggregate::Sum,
+                    },
+                })
+            } else if ctx.last_damage_was_self || ctx.trigger_damage_event.is_none() {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::ExcessDamageDealtThisResolution,
+                ))
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::DamageReceivedThisTurn {
+                        subject: ValueObjectRef::TriggerSubject,
+                        excess_only: true,
+                    },
                 ))
             } else {
                 Err(LoweringError::Unsupported("v2:value:prior-excess-damage"))
             }
         }
         v2::PriorActionKind::LookedAtScryingThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-scry-count"))
+            if ctx.in_trigger {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-scry-count"))
+            }
         }
         v2::PriorActionKind::CountersRemovedThisWay => {
-            if ctx.last_moved_binding.is_some() {
+            if ctx.last_moved_binding.is_some() || ctx.last_counter_removed_in_body {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             } else if ctx.last_counter_removed_cost
                 || (!ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent)
@@ -1848,9 +2681,10 @@ fn lower_prior_action_count(
                 ))
             }
         }
-        v2::PriorActionKind::LifePaidAsEntered => {
-            Err(LoweringError::Unsupported("v2:value:life-paid-as-entered"))
-        }
+        v2::PriorActionKind::LifePaidAsEntered => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::AbilitySource,
+            stat: ObjectStatKind::EntryChosenNumber,
+        }),
         v2::PriorActionKind::LifeGainedThisWay => {
             if ctx.in_trigger
                 && !ctx.trigger_is_spell_cast
@@ -1865,7 +2699,20 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::LifeLostThisWay => {
-            if ctx.in_trigger
+            if ctx.in_loop_player
+                && let Some(ref track_name) = ctx.per_player_life_paid_track
+            {
+                Ok(EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::LoopPlayer,
+                            ),
+                        )),
+                        name: track_name.clone(),
+                    },
+                )))
+            } else if ctx.in_trigger
                 && !ctx.trigger_is_spell_cast
                 && ctx.trigger_damage_event.is_none()
                 && ctx.last_moved_binding.is_none()
@@ -1878,10 +2725,21 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::DifferenceThisWay => {
-            Err(LoweringError::Unsupported("v2:value:difference-this-way"))
+            if let Some((high, low)) = ctx.prior_compare_diff.clone() {
+                Ok(EngineValueExpr::Sub(Box::new(high), Box::new(low)))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:difference-this-way"))
+            }
         }
         v2::PriorActionKind::DieRollResult => {
-            Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
+            if ctx.use_unchosen_die_roll {
+                Ok(EngineValueExpr::BoundCount {
+                    binding: spellwake_engine::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
+                    filter: None,
+                })
+            } else {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
+            }
         }
         v2::PriorActionKind::ChosenThisWay => {
             if let Some(binding) = ctx.last_moved_binding {
@@ -1920,7 +2778,7 @@ fn lower_prior_action_count(
     }
 }
 
-fn is_plain_land_filter(f: &v2::ObjectFilter) -> bool {
+pub(crate) fn is_plain_land_filter(f: &v2::ObjectFilter) -> bool {
     let is_land = (f.all_types == ast::CardTypeMask::LAND && f.any_types.is_empty())
         || (f.any_types == ast::CardTypeMask::LAND && f.all_types.is_empty());
     let zone_ok =
@@ -2030,6 +2888,7 @@ fn is_plain_land_filter_for_ctrl(f: &v2::ObjectFilter, expected: ast::Controller
 fn lower_count_players_with_condition(
     opponents_only: bool,
     condition: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
     match (opponents_only, condition) {
         (
@@ -2192,7 +3051,7 @@ fn lower_count_players_with_condition(
                 kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: false },
             },
         ) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsDealtDamageThisTurn,
+            PlayerStatExpr::OpponentsDealtDamageThisTurn(ResolvingPlayer::Controller),
         )),
         (
             true,
@@ -2221,7 +3080,9 @@ fn lower_count_players_with_condition(
                 min_count: 1,
             },
         ) if is_plain_attacking_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::PlayersBeingAttacked,
+            PlayerStatExpr::PlayersBeingAttacked(
+                spellwake_engine::program::AffectedPlayers::EachPlayer,
+            ),
         )),
         (
             opponents_only,
@@ -2276,100 +3137,208 @@ fn lower_count_players_with_condition(
                 Ok(EngineValueExpr::Add(Box::new(opp), Box::new(you)))
             }
         }
-        (
-            true,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Ge,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerStat {
-                player: v2::PlayerRef::ThatPlayer,
-                stat: ast::PlayerStatKind::CardsInHand,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
+        (opponents_only, v2::ConditionExpr::Compare { lhs, op, rhs })
+            if lower_value_const(rhs)
+                .and_then(|v| u8::try_from(v).ok())
+                .is_some()
+                && matches!(
+                    lhs.as_ref(),
+                    v2::ValueExpr::PlayerStat {
+                        player: v2::PlayerRef::ThatPlayer,
+                        stat: ast::PlayerStatKind::CardsInHand
+                            | ast::PlayerStatKind::CardsInGraveyard,
+                    } | v2::ValueExpr::PlayerCounterCount {
+                        player: v2::PlayerRef::ThatPlayer,
+                        kind: v2::CounterKind::Poison,
+                    }
+                ) =>
         {
-            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            let threshold =
+                u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            let metric = match lhs.as_ref() {
+                v2::ValueExpr::PlayerStat {
+                    stat: ast::PlayerStatKind::CardsInHand,
+                    ..
+                } => spellwake_engine::program::PlayerCountMetric::HandSize,
+                v2::ValueExpr::PlayerStat {
+                    stat: ast::PlayerStatKind::CardsInGraveyard,
+                    ..
+                } => spellwake_engine::program::PlayerCountMetric::GraveyardSize,
+                v2::ValueExpr::PlayerCounterCount {
+                    kind: v2::CounterKind::Poison,
+                    ..
+                } => spellwake_engine::program::PlayerCountMetric::Counter(
+                    spellwake_engine::effects::CounterKind::Poison,
+                ),
+                _ => unreachable!(),
+            };
+            let comparison = match op {
+                ast::CompareOp::Eq => Comparison::Equal,
+                ast::CompareOp::Lt => Comparison::Less,
+                ast::CompareOp::Le => Comparison::LessOrEqual,
+                ast::CompareOp::Gt => Comparison::Greater,
+                ast::CompareOp::Ge => Comparison::GreaterOrEqual,
+            };
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                 ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::OpponentsWithHandAtLeast(min),
-            )))
-        }
-        (
-            true,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Le,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerStat {
-                player: v2::PlayerRef::ThatPlayer,
-                stat: ast::PlayerStatKind::CardsInHand,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
-        {
-            let max = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
-            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::OpponentsWithHandAtMost(max),
-            )))
-        }
-        (
-            opponents_only,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Ge,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerStat {
-                player: v2::PlayerRef::ThatPlayer,
-                stat: ast::PlayerStatKind::CardsInGraveyard,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
-        {
-            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
-            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::PlayersWithGraveyardAtLeast {
+                spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
                     opponents_only,
-                    min,
+                    metric,
+                    comparison,
+                    threshold,
                 },
             )))
         }
         (
-            true,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Ge,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerCounterCount {
+            opponents_only,
+            v2::ConditionExpr::PlayerHasCounters {
                 player: v2::PlayerRef::ThatPlayer,
-                kind: v2::CounterKind::Poison,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
-        {
-            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+                kind,
+                min_count,
+            },
+        ) => {
+            let threshold = u8::try_from(*min_count)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            let counter_kind = lower_counter_kind(kind)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                 ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::OpponentsWithPoisonAtLeast(min),
+                spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
+                    opponents_only,
+                    metric: spellwake_engine::program::PlayerCountMetric::Counter(counter_kind),
+                    comparison: Comparison::GreaterOrEqual,
+                    threshold,
+                },
             )))
+        }
+        (
+            opponents_only,
+            v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::ThatPlayer,
+                kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only },
+            },
+        ) => {
+            let players = if opponents_only {
+                AffectedPlayers::EachOpponent
+            } else {
+                AffectedPlayers::EachPlayer
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: *combat_only,
+                    noncombat_only: false,
+                    source_filter: None,
+                    any_recipient: false,
+                },
+                players,
+                TurnEventAggregate::CountAtLeast(1),
+            ))))
+        }
+        (opponents_only, v2::ConditionExpr::SubjectMatches { subject, filter })
+            if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+            ) && filter.predicates.len() == 1 =>
+        {
+            let metric = match &filter.predicates[0] {
+                v2::FilterPredicate::TappedLandForManaThisTurn => {
+                    Some(TurnEventMetric::TappedLandForMana)
+                }
+                v2::FilterPredicate::VotedSameChoiceAsYou => {
+                    Some(TurnEventMetric::VotedRelativeToController { same_choice: true })
+                }
+                v2::FilterPredicate::VotedDifferentChoiceFromYou => {
+                    Some(TurnEventMetric::VotedRelativeToController { same_choice: false })
+                }
+                _ => None,
+            };
+            if let Some(metric) = metric {
+                let players = if opponents_only {
+                    AffectedPlayers::EachOpponent
+                } else {
+                    AffectedPlayers::EachPlayer
+                };
+                Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    metric,
+                    players,
+                    TurnEventAggregate::CountAtLeast(1),
+                ))))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:count-players-with-condition",
+                ))
+            }
+        }
+        (
+            opponents_only,
+            v2::ConditionExpr::Controls {
+                player: v2::PlayerRef::ThatPlayer,
+                filter,
+                min_count: 1,
+            },
+        ) => {
+            let ef = lower_object_filter(filter, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            let players = if opponents_only {
+                AffectedPlayers::EachOpponent
+            } else {
+                AffectedPlayers::EachPlayer
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::ControlsMatching {
+                    filter: Box::new(ef),
+                },
+                players,
+                TurnEventAggregate::Sum,
+            ))))
+        }
+        (opponents_only, v2::ConditionExpr::Not(inner))
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::Controls {
+                    player: v2::PlayerRef::ThatPlayer,
+                    min_count: 1,
+                    ..
+                }
+            ) =>
+        {
+            let v2::ConditionExpr::Controls { filter, .. } = inner.as_ref() else {
+                unreachable!()
+            };
+            let ef = lower_object_filter(filter, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            let (players, total) = if opponents_only {
+                (
+                    AffectedPlayers::EachOpponent,
+                    EngineValueExpr::OpponentsCount,
+                )
+            } else {
+                (
+                    AffectedPlayers::EachPlayer,
+                    EngineValueExpr::Add(
+                        Box::new(EngineValueExpr::OpponentsCount),
+                        Box::new(EngineValueExpr::literal(1)),
+                    ),
+                )
+            };
+            let matching = EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::ControlsMatching {
+                    filter: Box::new(ef),
+                },
+                players,
+                TurnEventAggregate::Sum,
+            )));
+            Ok(EngineValueExpr::Sub(Box::new(total), Box::new(matching)))
+        }
+        (_, v2::ConditionExpr::EventCheck(v2::EventCheckKind::PriorObjectEvent(_)))
+            if ctx.bindings.last_player_action_count_key.is_some() =>
+        {
+            let key = ctx
+                .bindings
+                .last_player_action_count_key
+                .clone()
+                .expect("checked is_some above");
+            Ok(EngineValueExpr::StateTrackInt(Box::new(key)))
         }
         _ => Err(LoweringError::Unsupported(
             "v2:value:count-players-with-condition",
@@ -2463,7 +3432,12 @@ fn lower_distinct_mana_values_count(
         .predicates
         .retain(|p| !is_distinct_mana_value_predicate(p));
 
-    let vz = if cleaned.zones.is_empty() {
+    let vz = if cleaned.zones.is_empty()
+        && cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+    {
+        cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+        ValueZone::LinkedExile
+    } else if cleaned.zones.is_empty() {
         ValueZone::Battlefield
     } else if cleaned.zones.len() == 1 {
         let zone = cleaned.zones.remove(0);
@@ -2747,15 +3721,25 @@ fn try_lower_spells_cast_this_turn_count(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<EngineValueExpr>> {
-    let cast_pos = filter
-        .predicates
-        .iter()
-        .position(|p| matches!(p, v2::FilterPredicate::CastByPlayerThisTurn(_)));
+    let cast_pos = filter.predicates.iter().position(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::CastByPlayerThisTurn(_)
+                | v2::FilterPredicate::CastBeforeThisTurn(_)
+        )
+    });
     let Some(cast_pos) = cast_pos else {
         return Ok(None);
     };
-    let v2::FilterPredicate::CastByPlayerThisTurn(player) = filter.predicates[cast_pos] else {
-        unreachable!();
+    let (player, subtract_triggering) = match filter.predicates[cast_pos] {
+        v2::FilterPredicate::CastByPlayerThisTurn(p) => (p, false),
+        v2::FilterPredicate::CastBeforeThisTurn(p)
+            if ctx.in_trigger && ctx.trigger_is_spell_cast =>
+        {
+            (p, true)
+        }
+        v2::FilterPredicate::CastBeforeThisTurn(_) => return Ok(None),
+        _ => unreachable!(),
     };
     if !filter.any_spell && filter.any_types.is_empty() && filter.all_types.is_empty() {
         return Ok(None);
@@ -2778,6 +3762,9 @@ fn try_lower_spells_cast_this_turn_count(
         _ => return Ok(None),
     };
     let is_other = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
+    if subtract_triggering {
+        cleaned.flags = v2::FilterFlags(cleaned.flags.0 & !v2::FilterFlags::EXCLUDE_SELF.0);
+    }
     let is_unrestricted_spell = cleaned.all_types.is_empty()
         && cleaned.any_types.is_empty()
         && cleaned.forbidden_types.is_empty()
@@ -2794,7 +3781,7 @@ fn try_lower_spells_cast_this_turn_count(
         && cleaned.predicates.is_empty()
         && from_zone.is_none();
     if is_unrestricted_spell && player == v2::PlayerRef::You {
-        if is_other {
+        if is_other || subtract_triggering {
             return Ok(Some(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OtherSpellsCastThisTurn,
             )));
@@ -2806,13 +3793,22 @@ fn try_lower_spells_cast_this_turn_count(
     cleaned.controller = None;
     let players = lower_world_affected_players(player, ctx)?;
     let obj_filter = lower_object_filter(&cleaned, ctx)?;
-    Ok(Some(EngineValueExpr::PlayerStat(
-        PlayerStatExpr::SpellsCastMatchingThisTurn {
-            players,
-            filter: Box::new(obj_filter),
-            from_zone,
-        },
-    )))
+    let count_expr = EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
+        players,
+        filter: Box::new(obj_filter),
+        from_zone,
+    });
+    if subtract_triggering {
+        Ok(Some(EngineValueExpr::conditional(
+            count_expr.clone(),
+            Comparison::Greater,
+            EngineValueExpr::literal(0),
+            EngineValueExpr::Sub(Box::new(count_expr), Box::new(EngineValueExpr::literal(1))),
+            EngineValueExpr::literal(0),
+        )))
+    } else {
+        Ok(Some(count_expr))
+    }
 }
 
 fn lower_count_expr(
@@ -2847,10 +3843,97 @@ fn lower_count_expr(
     {
         return Ok(arrivals);
     }
-    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    if filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Hand
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        })
+    {
+        return Ok(EngineValueExpr::BoundInt(
+            spellwake_engine::toolbox::BindingId::LAST_SEARCH_MOVED_FROM_HAND,
+        ));
+    }
+    if let Some(hand_slot) = ctx.last_put_into_hand_binding
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::PutIntoHandThisWay {
+                    actor: None | Some(v2::PlayerRef::You)
+                }
+            )
+        })
+        && (filter.zones.is_empty()
+            || (filter.zones.len() == 1
+                && filter.zones[0].zone == v2::ZoneKind::Hand
+                && matches!(
+                    filter.zones[0].owner,
+                    v2::ZoneOwner::Default | v2::ZoneOwner::You
+                )))
+    {
+        let mut cleaned = filter.clone();
+        cleaned.zones.clear();
+        cleaned.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::PutIntoHandThisWay {
+                    actor: None | Some(v2::PlayerRef::You)
+                }
+            )
+        });
+        let ef = if cleaned.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&cleaned, ctx)?
+        };
+        return Ok(EngineValueExpr::Count {
+            zone: ValueZone::Bound(hand_slot),
+            filter: Box::new(ef),
+            controller_scope: None,
+        });
+    }
+    let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()
     {
+        if stripped_prior
+            .flags
+            .contains(v2::FilterFlags::DIFFERENT_NAMES)
+        {
+            stripped_prior.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            let base_query = if prior.affected_is_not_chosen {
+                let Some(slot) = ctx.last_unchosen_binding else {
+                    return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+                };
+                ObjectQuery::Bound(slot)
+            } else if let Some(slot) = ctx.last_moved_binding {
+                ObjectQuery::Bound(slot)
+            } else {
+                ObjectQuery::Revealed
+            };
+            let is_plain_card = stripped_prior.all_types.is_empty()
+                && stripped_prior.any_types.is_empty()
+                && stripped_prior.forbidden_types.is_empty()
+                && stripped_prior.subtypes.is_empty()
+                && stripped_prior.predicates.is_empty()
+                && stripped_prior.flags.is_empty()
+                && stripped_prior.controller.is_none();
+            let query = if stripped_prior.is_empty() || (stripped_prior.any_card && is_plain_card) {
+                base_query
+            } else {
+                let ef = lower_object_filter(&stripped_prior, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(base_query),
+                    filter: Box::new(ef),
+                }
+            };
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+            });
+        }
         let ef = if stripped_prior.is_empty() {
             EngineObjectFilter::any()
         } else {
@@ -2909,6 +3992,33 @@ fn lower_count_expr(
         stripped
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
+        if stripped.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+            stripped.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            let base_query = ctx
+                .last_moved_binding
+                .map(ObjectQuery::Bound)
+                .unwrap_or(ObjectQuery::Revealed);
+            let is_plain_card = stripped.all_types.is_empty()
+                && stripped.any_types.is_empty()
+                && stripped.forbidden_types.is_empty()
+                && stripped.subtypes.is_empty()
+                && stripped.predicates.is_empty()
+                && stripped.flags.is_empty()
+                && stripped.controller.is_none();
+            let query = if stripped.is_empty() || (stripped.any_card && is_plain_card) {
+                base_query
+            } else {
+                let obj = lower_object_filter(&stripped, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(base_query),
+                    filter: Box::new(obj),
+                }
+            };
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+            });
+        }
         let obj = if stripped.is_empty() {
             EngineObjectFilter::any()
         } else {
@@ -2952,6 +4062,28 @@ fn lower_count_expr(
                     },
                 ));
             }
+        } else if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES)
+            && filter.controller.is_none()
+            && let [v2::FilterPredicate::AnyOf(branches)] = filter.predicates.as_slice()
+            && !branches.is_empty()
+            && branches
+                .iter()
+                .all(|b| b.controller == Some(ast::ControllerRelation::You))
+        {
+            let mut cleaned = filter.clone();
+            cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            if let [v2::FilterPredicate::AnyOf(mut_branches)] = cleaned.predicates.as_mut_slice() {
+                for b in mut_branches.iter_mut() {
+                    b.controller = None;
+                }
+            }
+            let obj = lower_object_filter(&cleaned, ctx)?;
+            return Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ControlledDistinctNames {
+                    player: ResolvingPlayer::Controller,
+                    filter: Box::new(obj),
+                },
+            ));
         }
         if matches!(
             filter.controller,
@@ -2964,6 +4096,16 @@ fn lower_count_expr(
                 zone: ValueZone::Battlefield,
                 filter: Box::new(obj),
                 controller_scope: Some(ResolvingPlayer::TargetPlayer),
+            });
+        }
+        if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
+            let mut cleaned = filter.clone();
+            cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            let obj = lower_object_filter(&cleaned, ctx)?;
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::LinkedExile,
+                filter: Box::new(obj),
+                controller_scope: None,
             });
         }
         let obj = lower_object_filter(filter, ctx)?;
@@ -3104,17 +4246,26 @@ fn lower_counter_count_expr(
             }
         }
         v2::SubjectRef::Player(player) => {
-            let concrete =
-                engine_kind.ok_or(LoweringError::Unsupported("v2:value:player-any-counter"))?;
-            return lower_player_counter_subject_expr(*player, concrete, ctx);
+            return lower_player_counter_subject_expr(*player, engine_kind, ctx);
         }
         v2::SubjectRef::TargetPlayer { .. } => {
-            let concrete =
-                engine_kind.ok_or(LoweringError::Unsupported("v2:value:player-any-counter"))?;
-            return Ok(EngineValueExpr::CounterCount {
-                subject: CounterSubjectRef::PlayerCounter(ResolvingPlayer::TargetPlayer, concrete),
-                kind: Some(concrete),
-            });
+            return match engine_kind {
+                Some(concrete) => Ok(EngineValueExpr::CounterCount {
+                    subject: CounterSubjectRef::PlayerCounter(
+                        ResolvingPlayer::TargetPlayer,
+                        concrete,
+                    ),
+                    kind: Some(concrete),
+                }),
+                None => Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayerCounterTotal {
+                        players: spellwake_engine::program::AffectedPlayers::One(
+                            ResolvingPlayer::TargetPlayer,
+                        ),
+                        kind: None,
+                    },
+                )),
+            };
         }
         v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) => {
             if flt
@@ -3147,31 +4298,41 @@ fn lower_player_counter_count_expr(
     kind: &v2::CounterKind,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
-    let concrete = lower_counter_kind(kind)?;
-    lower_player_counter_subject_expr(player, concrete, ctx)
+    let engine_kind = if matches!(kind, v2::CounterKind::Any) {
+        None
+    } else {
+        Some(lower_counter_kind(kind)?)
+    };
+    lower_player_counter_subject_expr(player, engine_kind, ctx)
 }
 
 fn lower_player_counter_subject_expr(
     player: v2::PlayerRef,
-    concrete: spellwake_engine::effects::CounterKind,
+    engine_kind: Option<spellwake_engine::effects::CounterKind>,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
-    if !ctx.in_loop_player
-        && matches!(
-            player,
-            v2::PlayerRef::EachOpponent
-                | v2::PlayerRef::EachPlayer
-                | v2::PlayerRef::EachOtherPlayer
-        )
+    if engine_kind.is_none()
+        || (!ctx.in_loop_player
+            && matches!(
+                player,
+                v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOtherPlayer
+            ))
     {
-        let players = lower_world_affected_players(player, ctx)?;
+        let players = if ctx.in_loop_player && player == v2::PlayerRef::ThatPlayer {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::LoopPlayer)
+        } else {
+            lower_world_affected_players(player, ctx)?
+        };
         return Ok(EngineValueExpr::PlayerStat(
             PlayerStatExpr::PlayerCounterTotal {
                 players,
-                kind: concrete,
+                kind: engine_kind,
             },
         ));
     }
+    let concrete = engine_kind.expect("handled None above");
     let subject = if player == v2::PlayerRef::You {
         match concrete {
             spellwake_engine::effects::CounterKind::Energy => CounterSubjectRef::ControllerEnergy,
@@ -3323,12 +4484,24 @@ fn try_lower_prior_set_aggregate(
             agg_op,
         )));
     }
-    if prior.had_affected {
+    if prior.had_affected
+        || (prior.had_among
+            && !ctx.in_trigger
+            && !ctx.is_spell_body
+            && ctx.last_zone_put.is_none()
+            && ctx.link_exiles_to_source)
+    {
+        let zone = if !ctx.in_trigger
+            && !ctx.is_spell_body
+            && ctx.last_zone_put.is_none()
+            && ctx.link_exiles_to_source
+        {
+            ValueZone::LinkedExile
+        } else {
+            ValueZone::LastMoved
+        };
         return Ok(Some(EngineValueExpr::zone_aggregate(
-            ValueZone::LastMoved,
-            ef,
-            stat_kind,
-            agg_op,
+            zone, ef, stat_kind, agg_op,
         )));
     }
     Err(LoweringError::Unsupported(
@@ -3352,6 +4525,36 @@ fn lower_aggregate_stat_expr(
     let filter = &simplified;
     if let Some(agg) = try_lower_prior_set_aggregate(filter, stat_kind, agg_op, ctx)? {
         return Ok(agg);
+    }
+    if filter
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::TargetOfSpell))
+    {
+        let mut stripped = filter.clone();
+        stripped
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::TargetOfSpell));
+        let target_query = if stripped.any_permanent
+            && stripped.all_types.is_empty()
+            && stripped.any_types.is_empty()
+            && stripped.forbidden_types.is_empty()
+            && stripped.subtypes.is_empty()
+            && stripped.predicates.is_empty()
+            && stripped.controller.is_none()
+        {
+            ObjectQuery::Targets
+        } else {
+            let ef = lower_object_filter(&stripped, ctx)?;
+            ObjectQuery::filtered(ObjectQuery::Targets, ef)
+        };
+        return Ok(EngineValueExpr::QueryAggregate {
+            query: Box::new(target_query),
+            op: spellwake_engine::program::QueryAggregateOp::Stat {
+                stat: stat_kind,
+                op: agg_op,
+            },
+        });
     }
     let obj_filter = lower_object_filter(filter, ctx)?;
 
@@ -3558,6 +4761,44 @@ fn lower_player_stat_expr(
     stat: ast::PlayerStatKind,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
+    if stat == ast::PlayerStatKind::CardsInHand
+        && player == v2::PlayerRef::OpponentWithMostCardsInHand
+    {
+        return Ok(EngineValueExpr::OpponentMaxCount {
+            zone: ValueZone::Hand(ResolvingPlayer::Controller),
+            filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+        });
+    }
+    if stat == ast::PlayerStatKind::LifeTotal {
+        match player {
+            v2::PlayerRef::OpponentWithMostLife => {
+                return Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife));
+            }
+            v2::PlayerRef::LowestLifePlayer => {
+                let you = EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife);
+                let opp = EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMinLife);
+                return Ok(EngineValueExpr::conditional(
+                    you.clone(),
+                    Comparison::LessOrEqual,
+                    opp.clone(),
+                    you,
+                    opp,
+                ));
+            }
+            v2::PlayerRef::HighestLifePlayer => {
+                let you = EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife);
+                let opp = EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife);
+                return Ok(EngineValueExpr::conditional(
+                    you.clone(),
+                    Comparison::GreaterOrEqual,
+                    opp.clone(),
+                    you,
+                    opp,
+                ));
+            }
+            _ => {}
+        }
+    }
     let rp = if ctx.attached_host_antecedent
         && !ctx.has_object_target
         && matches!(
@@ -3593,11 +4834,25 @@ fn lower_event_count_this_turn(
         (v2::TurnEventKind::SpellCast, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpellsCastThisTurn)
         }
-        (
-            v2::TurnEventKind::SpellCast,
-            Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer),
-        ) => {
-            return Err(LoweringError::Unsupported("v2:value:event-count-this-turn"));
+        (v2::TurnEventKind::SpellCast, Some(v2::PlayerRef::AnyOpponent)) => {
+            EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::SpellsCast {
+                    filter: None,
+                    from_zone: None,
+                },
+                AffectedPlayers::EachOpponent,
+                TurnEventAggregate::Max,
+            )))
+        }
+        (v2::TurnEventKind::SpellCast, Some(v2::PlayerRef::AnyPlayer)) => {
+            EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::SpellsCast {
+                    filter: None,
+                    from_zone: None,
+                },
+                AffectedPlayers::EachPlayer,
+                TurnEventAggregate::Max,
+            )))
         }
         (v2::TurnEventKind::SpellCast, Some(p)) => {
             let players = lower_world_affected_players(p, ctx)?;
@@ -3678,6 +4933,30 @@ fn lower_event_count_this_turn(
                 controller: Some(rp),
             })
         }
+        (
+            ev @ (v2::TurnEventKind::CardDiscarded
+            | v2::TurnEventKind::LifeGained
+            | v2::TurnEventKind::LifeLost),
+            Some(p),
+        ) => {
+            let (players, aggregate) = match p {
+                v2::PlayerRef::AnyOpponent => {
+                    (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                }
+                v2::PlayerRef::AnyPlayer => (AffectedPlayers::EachPlayer, TurnEventAggregate::Max),
+                other => (
+                    lower_world_affected_players(other, ctx)?,
+                    TurnEventAggregate::Sum,
+                ),
+            };
+            let metric = match ev {
+                v2::TurnEventKind::CardDiscarded => TurnEventMetric::CardsDiscarded,
+                v2::TurnEventKind::LifeGained => TurnEventMetric::LifeGained,
+                v2::TurnEventKind::LifeLost => TurnEventMetric::LifeLost,
+                _ => unreachable!(),
+            };
+            EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(metric, players, aggregate)))
+        }
         _ => {
             return Err(LoweringError::Unsupported("v2:value:event-count-this-turn"));
         }
@@ -3696,6 +4975,51 @@ fn lower_event_count_this_turn(
     } else {
         Ok(base)
     }
+}
+
+/// Map a clean source filter (no extra predicates/zones/controllers) to a tracked engine [`ManaSourceTrait`].
+pub(crate) fn extract_mana_source_trait_from_clean_filter(
+    filter: &v2::ObjectFilter,
+) -> Option<spellwake_engine::program::ManaSourceTrait> {
+    use spellwake_engine::program::ManaSourceTrait;
+    let types = filter.all_types.union(filter.any_types);
+    if filter.subtypes.len() == 1 && filter.required_supertypes.is_empty() {
+        let sub = &filter.subtypes[0];
+        if sub.eq_ignore_ascii_case("treasure")
+            && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
+        {
+            return Some(ManaSourceTrait::Treasure);
+        }
+        if sub.eq_ignore_ascii_case("cave")
+            && (types.is_empty() || types == ast::CardTypeMask::LAND)
+        {
+            return Some(ManaSourceTrait::Cave);
+        }
+        if sub.eq_ignore_ascii_case("desert")
+            && (types.is_empty() || types == ast::CardTypeMask::LAND)
+        {
+            return Some(ManaSourceTrait::Desert);
+        }
+    }
+    if filter.subtypes.is_empty() {
+        if filter.required_supertypes == ast::SupertypeMask::SNOW && types.is_empty() {
+            return Some(ManaSourceTrait::Snow);
+        }
+        if filter.required_supertypes == ast::SupertypeMask::BASIC
+            && types == ast::CardTypeMask::LAND
+        {
+            return Some(ManaSourceTrait::BasicLand);
+        }
+        if filter.required_supertypes.is_empty() {
+            if types == ast::CardTypeMask::CREATURE {
+                return Some(ManaSourceTrait::Creature);
+            }
+            if types == ast::CardTypeMask::ARTIFACT {
+                return Some(ManaSourceTrait::Artifact);
+            }
+        }
+    }
+    None
 }
 
 fn lower_mana_spent_from_filter(
@@ -3735,37 +5059,13 @@ fn lower_mana_spent_from_filter(
         ));
     }
 
-    let types = filter.all_types.union(filter.any_types);
-    if filter.subtypes.len() == 1
-        && filter.subtypes[0].eq_ignore_ascii_case("treasure")
-        && filter.required_supertypes.is_empty()
-        && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
-    {
-        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-            EventValueKind::TriggeringSpellTreasureManaSpent
-        } else {
-            EventValueKind::TreasureManaSpentToCast
-        }));
-    }
-    if filter.subtypes.is_empty()
-        && filter.required_supertypes == ast::SupertypeMask::SNOW
-        && types.is_empty()
-    {
-        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-            EventValueKind::TriggeringSpellSnowManaSpent
-        } else {
-            EventValueKind::SnowManaSpentToCast
-        }));
-    }
-    if filter.subtypes.is_empty()
-        && filter.required_supertypes.is_empty()
-        && types == ast::CardTypeMask::CREATURE
-    {
-        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-            EventValueKind::TriggeringSpellCreatureManaSpent
-        } else {
-            EventValueKind::CreatureManaSpentToCast
-        }));
+    if let Some(source) = extract_mana_source_trait_from_clean_filter(filter) {
+        return Ok(EngineValueExpr::EventValue(
+            EventValueKind::ManaSpentFromTrait {
+                source,
+                triggering_spell: ctx.trigger_is_spell_cast,
+            },
+        ));
     }
 
     Err(LoweringError::Unsupported(
@@ -3860,26 +5160,67 @@ fn lower_distinct_card_types_among(
         && filter.controller.is_none()
         && filter.flags.is_empty()
         && filter.predicates.is_empty();
-    if plain_gy && filter.zones.len() == 1 && filter.zones[0].zone == v2::ZoneKind::Graveyard {
-        match filter.zones[0].owner {
-            v2::ZoneOwner::Default | v2::ZoneOwner::You => {
-                return Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OwnGraveyardDistinctCardTypes,
-                ));
-            }
-            v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
-                return Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::AllGraveyardsDistinctCardTypes,
-                ));
-            }
-            _ => {}
-        }
+    if plain_gy
+        && filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Graveyard
+        && let Some(expr) = lower_graveyard_distinct_card_types(filter.zones[0].owner, ctx)
+    {
+        return Ok(expr);
     }
 
-    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    if filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Hand
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        })
+    {
+        return Ok(EngineValueExpr::BoundInt(
+            spellwake_engine::toolbox::BindingId::LAST_SEARCH_MOVED_FROM_HAND,
+        ));
+    }
+    let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()
     {
+        if stripped_prior
+            .flags
+            .contains(v2::FilterFlags::DIFFERENT_NAMES)
+        {
+            stripped_prior.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            let base_query = if prior.affected_is_not_chosen {
+                let Some(slot) = ctx.last_unchosen_binding else {
+                    return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+                };
+                ObjectQuery::Bound(slot)
+            } else if let Some(slot) = ctx.last_moved_binding {
+                ObjectQuery::Bound(slot)
+            } else {
+                ObjectQuery::Revealed
+            };
+            let is_plain_card = stripped_prior.all_types.is_empty()
+                && stripped_prior.any_types.is_empty()
+                && stripped_prior.forbidden_types.is_empty()
+                && stripped_prior.subtypes.is_empty()
+                && stripped_prior.predicates.is_empty()
+                && stripped_prior.flags.is_empty()
+                && stripped_prior.controller.is_none();
+            let query = if stripped_prior.is_empty() || (stripped_prior.any_card && is_plain_card) {
+                base_query
+            } else {
+                let ef = lower_object_filter(&stripped_prior, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(base_query),
+                    filter: Box::new(ef),
+                }
+            };
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+            });
+        }
         let ef = if stripped_prior.is_empty() {
             EngineObjectFilter::any()
         } else {
@@ -4045,7 +5386,7 @@ pub(crate) fn lower_pt_delta(
     }
 }
 
-fn lower_filter_to_value_object_query(
+pub(crate) fn lower_filter_to_value_object_query(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
@@ -4067,11 +5408,23 @@ fn lower_filter_to_value_object_query(
                     spellwake_engine::program::AffectedPlayers::EachPlayer,
                 )))
             }
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::DefendingPlayer) => QueryZone::Graveyard(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer)),
+            ),
             (v2::ZoneKind::Graveyard, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
                 QueryZone::Graveyard(Box::new(PlayerSelector::Group(
                     spellwake_engine::program::AffectedPlayers::EachOpponent,
                 )))
             }
+            (v2::ZoneKind::Hand, v2::ZoneOwner::DefendingPlayer) => QueryZone::Hand(Box::new(
+                PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer),
+            )),
+            (v2::ZoneKind::Library, v2::ZoneOwner::DefendingPlayer) => QueryZone::Library(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer)),
+            ),
+            (v2::ZoneKind::Exile, v2::ZoneOwner::DefendingPlayer) => QueryZone::ExileOwnedBy(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer)),
+            ),
             (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default) => QueryZone::Hand(
                 Box::new(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
             ),

@@ -29,7 +29,9 @@ import {
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
+import type { WelcomeMilestones } from "@spellwake/application-contracts";
 import { QuestStrip } from "./QuestStrip";
+import { WelcomeMilestoneBar } from "./WelcomeMilestoneBar";
 import * as s from "./deck-shelf.css";
 
 const ALL_FORMATS = ALL_FORMATS_LABEL;
@@ -72,6 +74,7 @@ export function DeckShelfPage({
   source,
   play,
   quests,
+  welcomeMilestones,
 }: {
   mode: PlayMode;
   source: DeckShelfSource;
@@ -79,6 +82,8 @@ export function DeckShelfPage({
   play: (props: PlayProps) => ReactElement;
   /** Today's quests, shown along the bottom edge. Absent where there are none to read. */
   quests?: QuestsSource;
+  /** Progressive Welcome Milestone tracker for new Collection Play accounts. */
+  welcomeMilestones?: WelcomeMilestones | null;
 }): ReactElement {
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
@@ -268,7 +273,10 @@ export function DeckShelfPage({
               </motion.article>
             ))}
           </div>
-          {/* Where the dock floats over the page, the quests end the list. */}
+          {/* Where the dock floats over the page, milestones & quests end the list. */}
+          {welcomeMilestones && (
+            <WelcomeMilestoneBar milestones={welcomeMilestones} place="list" />
+          )}
           {quests && <QuestStrip source={quests} place="list" />}
         </div>
       ) : (
@@ -316,7 +324,10 @@ export function DeckShelfPage({
               ]
         }
       />
-      {/* On a wide screen the quests stay along the bottom edge, under the decks. */}
+      {/* On a wide screen milestones & quests stay along the bottom edge, under the decks. */}
+      {welcomeMilestones && (
+        <WelcomeMilestoneBar milestones={welcomeMilestones} place="edge" />
+      )}
       {quests && <QuestStrip source={quests} place="edge" />}
       {playing &&
         play({

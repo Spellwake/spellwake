@@ -95,7 +95,9 @@ pub struct ExileCastOffer {
 pub(super) struct ImmediateCastOverride {
     pub(super) without_paying_mana_cost: bool,
     pub(super) extra_mana_cost: Option<ManaCost>,
+    pub(super) cost_reduction: Option<ManaCost>,
     pub(super) pay_life_equal_to_mv: bool,
+    pub(super) pay_suspend_cost: bool,
     pub(super) exile_if_would_go_to_graveyard: bool,
 }
 
@@ -644,7 +646,13 @@ impl EffectWindow {
                 let entwine_index = program
                     .additional_cast_costs
                     .iter()
-                    .position(|cost| matches!(cost, crate::program::AdditionalCastCost::Entwine(_)))
+                    .position(|cost| {
+                        matches!(
+                            cost,
+                            crate::program::AdditionalCastCost::Entwine(_)
+                                | crate::program::AdditionalCastCost::EntwineExtra { .. }
+                        )
+                    })
                     .map(u16::try_from)
                     .transpose()
                     .map_err(|_| EffectError::InconsistentProgram)?;
@@ -803,7 +811,9 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: Some(card.id()),
                 names: Some(&current_spell.current_names),
+                related_player: None,
             };
+            let empty_kicker_counts = BTreeMap::new();
             let domains = self.multi_target_slot_domains(
                 multi_spec,
                 caster,
@@ -811,6 +821,7 @@ impl EffectWindow {
                 &protection,
                 None,
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 None,
             )?;
@@ -858,8 +869,10 @@ impl EffectWindow {
                 Some(
                     program
                         .madness
-                        .clone()
-                        .ok_or(EffectError::InconsistentProgram)?,
+                        .as_ref()
+                        .ok_or(EffectError::InconsistentProgram)?
+                        .mana
+                        .clone(),
                 )
             } else {
                 None
@@ -875,6 +888,14 @@ impl EffectWindow {
                     .miracle
                     .as_ref()
                     .is_some_and(|price| price.x_symbols != 0))
+                || (ability == ExileCastAbility::Madness
+                    && program.madness.as_ref().is_some_and(|price| {
+                        price.x_symbols != 0
+                            || price
+                                .extra_costs
+                                .iter()
+                                .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                    }))
                 || (ability == ExileCastAbility::Impulse && program.x_mana_symbols != 0)
                 || program.x_mana_symbols == 0
                     && (program

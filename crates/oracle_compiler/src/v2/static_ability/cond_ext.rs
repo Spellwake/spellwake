@@ -522,6 +522,7 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
                     subject: Box::new(SubjectRef::SelfObject),
                     stat: StatKind::Power,
                 }),
+                total: false,
             });
         }
         if ts.eat_word("also") {

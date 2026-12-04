@@ -85,11 +85,13 @@ impl EffectWindow {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
         self.window.validate_action_actor(actor)?;
-        let current = self
-            .current_characteristics(object)?
-            .ok_or(EffectError::UnknownObject)?;
+        let evaluated = self.evaluated_characteristics()?;
+        let current = evaluated.get(object).ok_or(EffectError::UnknownObject)?;
         if current.zone != ObjectZone::Battlefield || current.controller != Some(actor) {
             return Err(EffectError::NotAbilitySource);
+        }
+        if self.transform_or_face_up_prohibited(&evaluated, object, true) {
+            return Err(EffectError::ActivationConditionNotMet);
         }
         let prospective = self
             .face_up_preview(object)?
@@ -99,12 +101,62 @@ impl EffectWindow {
             .face_up_abilities
             .get(ability)
             .filter(|_| prospective.abilities.face_up.contains(&ability));
-        let price = if ability == prospective.printed_text.face_up_abilities.len() {
+        let base_price = if ability == prospective.printed_text.face_up_abilities.len() {
             self.manifest_face_up_cost(object)
         } else {
             rule.map(FaceUpAbility::cost)
         }
         .ok_or(EffectError::UnknownActivatedAbility)?;
+        let morph_delta = if rule.is_some_and(|r| r.kind() == crate::face_down::FaceDownKind::Morph)
+        {
+            self.keyword_special_action_cost_modifier(
+                &evaluated,
+                actor,
+                crate::characteristics::CastKeywordCostKind::Morph,
+            )
+            .0
+        } else {
+            0
+        };
+        let mut adjusted_price = base_price.clone();
+        if morph_delta != 0 {
+            let next_generic = adjusted_price.generic.plus(&morph_delta.into());
+            adjusted_price.generic = if next_generic.is_positive() {
+                next_generic
+            } else {
+                0.into()
+            };
+        }
+        let chosen_x = if let Some(FaceUpAbility::VariableX { x_count, .. }) = rule {
+            let x_mult = usize::from((*x_count).max(1));
+            if let Some(pay) = payment {
+                let offered = pay
+                    .spend
+                    .iter()
+                    .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount));
+                let required_base = adjusted_price
+                    .required
+                    .values()
+                    .fold(adjusted_price.generic.clone(), |acc, v| acc.plus(v));
+                let extra = offered.minus(&required_base);
+                let extra_usize = extra.to_usize().ok_or(EffectError::InsufficientMana)?;
+                if extra_usize % x_mult != 0 {
+                    return Err(EffectError::InsufficientMana);
+                }
+                let x = extra_usize / x_mult;
+                if extra_usize > 0 {
+                    adjusted_price.generic = adjusted_price
+                        .generic
+                        .plus(&RulesInteger::from_usize(extra_usize));
+                }
+                Some(RulesInteger::from_usize(x))
+            } else {
+                Some(RulesInteger::from(0))
+            }
+        } else {
+            None
+        };
+        let price = &adjusted_price;
         let extra_costs = rule.map_or(&[][..], FaceUpAbility::extra_costs);
         if extra_costs.is_empty() && !selected_objects.is_empty() {
             return Err(EffectError::InvalidCastResource);
@@ -178,6 +230,59 @@ impl EffectWindow {
         if mega && counters.valid_placement() {
             next.characteristics.place_counters(object, &counters)?;
         }
+        // CR 614.1c/e, 708.8: apply "As this creature is turned face up, put N <kind> counters on it"
+        // replacement effects immediately before SBAs are checked.
+        let turn_up_counters: Vec<(crate::effects::CounterKind, RulesInteger)> =
+            next.window
+                .cards()
+                .get(object)
+                .and_then(|c| c.card_id())
+                .and_then(|cid| next.programs.get(&cid))
+                .map(|prog| {
+                    prog.entry_counter_abilities
+                        .iter()
+                        .filter_map(|eca| match eca {
+                            crate::program::EntryCounterAbility::TurnFaceUpFixed {
+                                kind,
+                                amount,
+                            } if amount.is_positive() => Some((*kind, amount.clone())),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        if !turn_up_counters.is_empty() {
+            let current = next.evaluated_characteristics()?;
+            let mut pt_add = PowerToughnessCounters::default();
+            for (kind, amount) in turn_up_counters {
+                match kind {
+                    crate::effects::CounterKind::PlusOne => {
+                        pt_add.plus_one = pt_add.plus_one.plus(&amount);
+                    }
+                    crate::effects::CounterKind::MinusOne => {
+                        pt_add.minus_one = pt_add.minus_one.plus(&amount);
+                    }
+                    other => {
+                        let mult =
+                            super::permanent_counters::effect_counter_multiplier(&current, object);
+                        let adj = amount.times(&mult);
+                        if adj.is_positive()
+                            && let Some(map) =
+                                next.characteristics.named_permanent_counters_mut(other)
+                        {
+                            let slot = map.entry(object).or_insert_with(|| 0.into());
+                            *slot = slot.plus(&adj);
+                        }
+                    }
+                }
+            }
+            if pt_add.plus_one.is_positive() || pt_add.minus_one.is_positive() {
+                let adj = next.adjusted_pt_counters(&current, object, pt_add, None)?;
+                if adj.valid_placement() {
+                    next.characteristics.place_counters(object, &adj)?;
+                }
+            }
+        }
         next.revision = revision;
         next.emit_from(cause, &before, turn, &mut append, |old, new, _| {
             let prior = old
@@ -201,6 +306,7 @@ impl EffectWindow {
                 before: Box::new(prior),
                 after: Box::new(after),
                 ability,
+                chosen_x: chosen_x.clone(),
             });
             Ok(records)
         })?;
@@ -218,7 +324,7 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        use crate::activated::{CostExileZone, ExtraActivationCost, LifeCostAmount};
+        use crate::activated::{CostExileZone, ExtraActivationCost, ExtraLifeCost};
         use crate::object_identity::ObjectDestination;
         use crate::occurrence::{RulesOccurrence, ZoneReason};
 
@@ -241,7 +347,7 @@ impl EffectWindow {
 
         for cost in extra_costs {
             match cost {
-                ExtraActivationCost::PayLife(LifeCostAmount::Fixed(n)) => {
+                ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(n)) => {
                     let life = RulesInteger::from(i64::from(*n));
                     if life.is_positive() {
                         // CR 116.2b / CR 702.37e: turning a face-down creature face up is a
@@ -249,7 +355,7 @@ impl EffectWindow {
                         self.pay_life_at_cut(actor, life, cause.clone(), turn, append)?;
                     }
                 }
-                ExtraActivationCost::PayHalfLife => {
+                ExtraActivationCost::PayLife(ExtraLifeCost::HalfRoundedUp) => {
                     let total = self
                         .life
                         .get(actor)
@@ -266,8 +372,10 @@ impl EffectWindow {
                         self.pay_life_at_cut(actor, half, cause.clone(), turn, append)?;
                     }
                 }
-                ExtraActivationCost::PayEnergy(n) => {
-                    let needed = RulesInteger::from(i64::from(*n));
+                ExtraActivationCost::PayEnergy(expr) => {
+                    let needed = self
+                        .resolve_value_expr(actor, expr)?
+                        .max(RulesInteger::from(0));
                     if needed.is_positive() {
                         let before_energy =
                             self.player_counters_of_kind(actor, CounterKind::Energy);
@@ -357,6 +465,8 @@ impl EffectWindow {
                 ExtraActivationCost::SacrificePermanent {
                     filter,
                     count: Some(nz),
+                    distinct_names,
+                    count_expr: None,
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;
@@ -380,6 +490,9 @@ impl EffectWindow {
                             return Err(EffectError::InvalidCastResource);
                         }
                     }
+                    if *distinct_names && !self.objects_have_distinct_names(&ids, &evaluated) {
+                        return Err(EffectError::InvalidCastResource);
+                    }
                     let moves: Vec<_> = ids
                         .iter()
                         .map(|&id| (id, ObjectDestination::Graveyard))
@@ -401,7 +514,10 @@ impl EffectWindow {
                     count,
                     exclude_source: _,
                 } => {
-                    let ids = take_unique(&mut cursor, usize::from(count.get()))?;
+                    let Some(nz) = count else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     for &id in &ids {
@@ -449,6 +565,7 @@ impl EffectWindow {
                     count,
                     whole_hand,
                     random,
+                    distinct_names: _,
                 } => {
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
@@ -531,12 +648,63 @@ impl EffectWindow {
                         })?;
                     }
                 }
+                ExtraActivationCost::ChooseObject { filter, zones } => {
+                    let ids = take_unique(&mut cursor, 1)?;
+                    let id = ids[0];
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                    let in_zone = zones.iter().any(|z| match z {
+                        crate::program::SourceZoneKind::Battlefield => {
+                            view.zone == ObjectZone::Battlefield
+                        }
+                        crate::program::SourceZoneKind::Hand => {
+                            view.zone == ObjectZone::Hand(actor)
+                        }
+                        crate::program::SourceZoneKind::Graveyard => {
+                            matches!(view.zone, ObjectZone::Graveyard(_))
+                        }
+                        crate::program::SourceZoneKind::Exile => view.zone == ObjectZone::Exile,
+                        crate::program::SourceZoneKind::Library => {
+                            matches!(view.zone, ObjectZone::Library(_))
+                        }
+                        crate::program::SourceZoneKind::Stack => view.zone == ObjectZone::Stack,
+                        crate::program::SourceZoneKind::Command => view.zone == ObjectZone::Command,
+                    });
+                    if !in_zone
+                        || !self.matches_object_filter(
+                            *filter,
+                            view,
+                            actor,
+                            Some(source),
+                            &excluded,
+                            &evaluated,
+                        )
+                    {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
                 ExtraActivationCost::RevealHand {
                     filter,
                     count,
                     allow_controlled,
+                    whole_hand,
                 } => {
-                    let ids = take_unique(&mut cursor, usize::from(count.get()))?;
+                    let ids: Vec<ObjectId> = if *whole_hand {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|c| {
+                                c.zone() == ObjectZone::Hand(actor) && c.card_id().is_some()
+                            })
+                            .map(GameObject::id)
+                            .collect()
+                    } else {
+                        let needed = count
+                            .map(|n| usize::from(n.get()))
+                            .ok_or(EffectError::InvalidCastResource)?;
+                        take_unique(&mut cursor, needed)?
+                    };
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     let mut revealed = Vec::new();
@@ -585,6 +753,7 @@ impl EffectWindow {
                     filter,
                     count: Some(nz),
                     exclude_source: _,
+                    count_expr: None,
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;
@@ -596,7 +765,9 @@ impl EffectWindow {
                         let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
                         let zone_ok = match zone {
                             CostExileZone::Hand => view.zone == ObjectZone::Hand(actor),
-                            CostExileZone::Graveyard => view.zone == ObjectZone::Graveyard(actor),
+                            CostExileZone::Graveyard | CostExileZone::GraveyardTopMatching => {
+                                view.zone == ObjectZone::Graveyard(actor)
+                            }
                             CostExileZone::Battlefield => {
                                 view.zone == ObjectZone::Battlefield
                                     && view.controller == Some(actor)

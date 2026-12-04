@@ -74,7 +74,7 @@ fn value_expr_uses_damage_pairs(expr: &crate::program::ValueExpr) -> bool {
             | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
             | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. },
         ) => filter_uses_damage_pairs(**filter),
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             value_expr_uses_damage_pairs(expr)
         }
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
@@ -272,14 +272,19 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
         }
         StaticContinuousAbility::DamageRule { rule, .. } => match rule {
             StaticDamageRule::ModifyDamage {
-                op: StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e),
+                op:
+                    StaticDamageOp::AddExpr(e)
+                    | StaticDamageOp::FloorToExpr(e)
+                    | StaticDamageOp::PreventUpToExpr(e),
                 ..
             } => value_expr_uses_damage_pairs(e),
             StaticDamageRule::ConditionalModifyDamage { condition, op, .. } => {
                 condition_expr_uses_damage_pairs(condition)
                     || matches!(
                         op,
-                        StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e)
+                        StaticDamageOp::AddExpr(e)
+                        | StaticDamageOp::FloorToExpr(e)
+                        | StaticDamageOp::PreventUpToExpr(e)
                             if value_expr_uses_damage_pairs(e)
                     )
             }
@@ -295,7 +300,9 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
             _ => false,
         },
         StaticContinuousAbility::CastPermission {
-            permission: CastPermissionRule::GraveyardSelfConditional { condition },
+            permission:
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
+                | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => condition_uses_damage_pairs(condition),
         StaticContinuousAbility::Battlefield { parts, .. } => {
@@ -343,7 +350,7 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
             .activated
             .iter()
             .any(|ability| body_uses_damage_pairs(&ability.body))
-            || p.activation_modes.values().any(|modes| {
+            || p.activation_tables.modes.values().any(|modes| {
                 modes.prefix.as_deref().is_some_and(body_uses_damage_pairs)
                     || modes.suffix.as_deref().is_some_and(body_uses_damage_pairs)
                     || modes.additional.iter().any(body_uses_damage_pairs)
@@ -366,7 +373,8 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
             || p.static_conditions
                 .values()
                 .any(condition_expr_uses_damage_pairs)
-            || p.activation_restrictions
+            || p.activation_tables
+                .restrictions
                 .values()
                 .any(restriction_uses_damage_pairs)
             || p.conditional_cost.as_ref().is_some_and(|cc| match cc {
@@ -421,7 +429,7 @@ fn value_expr_uses_damage_dealt_by(expr: &crate::program::ValueExpr) -> bool {
     use crate::program::{PlayerStatExpr, ValueExpr};
     match expr {
         ValueExpr::PlayerStat(PlayerStatExpr::DamageDealtThisTurn { .. }) => true,
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             value_expr_uses_damage_dealt_by(expr)
         }
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
@@ -487,14 +495,19 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
         },
         StaticContinuousAbility::DamageRule { rule, .. } => match rule {
             StaticDamageRule::ModifyDamage {
-                op: StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e),
+                op:
+                    StaticDamageOp::AddExpr(e)
+                    | StaticDamageOp::FloorToExpr(e)
+                    | StaticDamageOp::PreventUpToExpr(e),
                 ..
             } => value_expr_uses_damage_dealt_by(e),
             StaticDamageRule::ConditionalModifyDamage { condition, op, .. } => {
                 condition_expr_uses_damage_dealt_by(condition)
                     || matches!(
                         op,
-                        StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e)
+                        StaticDamageOp::AddExpr(e)
+                        | StaticDamageOp::FloorToExpr(e)
+                        | StaticDamageOp::PreventUpToExpr(e)
                             if value_expr_uses_damage_dealt_by(e)
                     )
             }
@@ -510,7 +523,9 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
             _ => false,
         },
         StaticContinuousAbility::CastPermission {
-            permission: CastPermissionRule::GraveyardSelfConditional { condition },
+            permission:
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
+                | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => condition_uses_damage_dealt_by(condition),
         StaticContinuousAbility::Battlefield { parts, .. } => {
@@ -567,7 +582,8 @@ fn body_uses_damage_dealt_by(body: &crate::program::ExecutableBody) -> bool {
             | crate::toolbox::LifeOp::Drain { amount: v, .. } => value_expr_uses_damage_dealt_by(v),
             crate::toolbox::LifeOp::LoseHalf { .. }
             | crate::toolbox::LifeOp::ExchangeTotals { .. }
-            | crate::toolbox::LifeOp::ExchangeWithStat { .. } => false,
+            | crate::toolbox::LifeOp::ExchangeWithStat { .. }
+            | crate::toolbox::LifeOp::RedistributeTotals { .. } => false,
         },
         Instruction::DealDamage(spec) => {
             matches!(
@@ -635,7 +651,7 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
             .activated
             .iter()
             .any(|ability| body_uses_damage_dealt_by(&ability.body))
-            || p.activation_modes.values().any(|modes| {
+            || p.activation_tables.modes.values().any(|modes| {
                 modes
                     .prefix
                     .as_deref()
@@ -670,12 +686,18 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
             || p.static_conditions
                 .values()
                 .any(condition_expr_uses_damage_dealt_by)
-            || p.activation_restrictions
+            || p.activation_tables
+                .restrictions
                 .values()
                 .any(restriction_uses_damage_dealt_by)
-            || p.activation_cost_reductions
+            || p.activation_tables
+                .cost_reductions
                 .values()
                 .any(value_expr_uses_damage_dealt_by)
+            || p.activation_tables
+                .mana_cost_reductions
+                .values()
+                .any(|(_, cond)| cond.as_ref().is_some_and(condition_uses_damage_dealt_by))
             || p.zone_replacement_extras.values().any(|extra| {
                 extra
                     .followup_body
@@ -848,6 +870,7 @@ impl EffectWindow {
         &mut self,
         object: ObjectId,
         before: &RulesSnapshot,
+        chosen_x: Option<&RulesInteger>,
     ) -> Result<bool, EffectError> {
         use crate::land::EntryTap;
         let has_entry_tap = self
@@ -954,9 +977,28 @@ impl EffectWindow {
                                                     .insert(object, color);
                                             }
                                         }
+                                        crate::program::EntryOptionEffect::ChooseColorMask(
+                                            mask,
+                                        ) => {
+                                            self.characteristics
+                                                .entry_color_masks
+                                                .insert(object, *mask);
+                                        }
                                         crate::program::EntryOptionEffect::ChooseCreatureType(
                                             ct,
                                         ) => {
+                                            self.entry_creature_type_choices.insert(object, *ct);
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
+                                            mana,
+                                            ct,
+                                        ) => {
+                                            self.entry_color_choices.insert(object, *mana);
+                                            if let Some(color) = mana.color() {
+                                                self.characteristics
+                                                    .entry_color_choices
+                                                    .insert(object, color);
+                                            }
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
                                         crate::program::EntryOptionEffect::PutCounters(_)
@@ -1018,6 +1060,8 @@ impl EffectWindow {
                             _ => return Err(EffectError::SelectionRequired),
                         };
                         if let Some(chosen_id) = chosen {
+                            self.characteristics
+                                .record_entry_chosen_permanent(object, chosen_id);
                             self.object_tags.set(
                                 object,
                                 crate::toolbox::TagKey::Label("as_enters_chosen".to_owned()),
@@ -1090,9 +1134,28 @@ impl EffectWindow {
                                                     .insert(object, color);
                                             }
                                         }
+                                        crate::program::EntryOptionEffect::ChooseColorMask(
+                                            mask,
+                                        ) => {
+                                            self.characteristics
+                                                .entry_color_masks
+                                                .insert(object, *mask);
+                                        }
                                         crate::program::EntryOptionEffect::ChooseCreatureType(
                                             ct,
                                         ) => {
+                                            self.entry_creature_type_choices.insert(object, *ct);
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
+                                            mana,
+                                            ct,
+                                        ) => {
+                                            self.entry_color_choices.insert(object, *mana);
+                                            if let Some(color) = mana.color() {
+                                                self.characteristics
+                                                    .entry_color_choices
+                                                    .insert(object, color);
+                                            }
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
                                         crate::program::EntryOptionEffect::PutCounters(_)
@@ -1214,10 +1277,10 @@ impl EffectWindow {
                             reveal_condition_met = true;
                             false
                         } else {
-                            let Some(crate::land::EntryChoice::Reveal(revealed)) =
-                                self.entry_choices.remove(&object)
-                            else {
-                                return Err(EffectError::SelectionRequired);
+                            let revealed = match self.entry_choices.remove(&object) {
+                                Some(crate::land::EntryChoice::Reveal(revealed)) => revealed,
+                                None if self.entry_color_choices.contains_key(&object) => None,
+                                _ => return Err(EffectError::SelectionRequired),
                             };
                             if let Some(revealed) = revealed {
                                 let card = previous
@@ -1343,6 +1406,41 @@ impl EffectWindow {
         {
             tapped = true;
         }
+        if let Some(amount) = self
+            .copiable_program(object)
+            .and_then(Program::permanent)
+            .and_then(|p| p.entry_tap_unless_pay_life)
+        {
+            let pay = self.entry_pay_life_choices.remove(&object).unwrap_or(false);
+            if pay {
+                let controller = self
+                    .window
+                    .cards()
+                    .get(object)
+                    .and_then(GameObject::controller)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let cost: RulesInteger = i64::from(amount).into();
+                if !cost.is_positive()
+                    || self.life.get(controller).is_none_or(|total| total < &cost)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                self.life
+                    .apply_adjustments(&BTreeMap::from([(
+                        controller,
+                        crate::life::LifeAdjustment::Lose(cost.clone()),
+                    )]))
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                let lost = self
+                    .characteristics
+                    .life_lost_this_turn
+                    .entry(controller)
+                    .or_insert_with(|| 0.into());
+                *lost = lost.plus(&cost);
+            } else {
+                tapped = true;
+            }
+        }
         let granted_taps = self.granted_entry_taps(before, object)?;
         for granted in &granted_taps {
             match *granted {
@@ -1399,8 +1497,13 @@ impl EffectWindow {
                 trigger_subject: None,
                 related_player: None,
                 defending_player: None,
+                mana: Some(&self.mana),
             };
-            if !crate::characteristics::eval_world_condition(&ctx, &cond) {
+            let resolved_cond = match chosen_x {
+                Some(x) => cond.substitute_chosen_x(x),
+                None => cond.substitute_chosen_x(&RulesInteger::from(0)),
+            };
+            if !crate::characteristics::eval_world_condition(&ctx, &resolved_cond) {
                 tapped = true;
             }
         }
@@ -1601,7 +1704,34 @@ impl EffectWindow {
         if let Some(count) = self.prospective_devour_counters.remove(&object) {
             placement.plus_one = placement.plus_one.plus(&RulesInteger::from_usize(count));
         }
-        let reveal_condition_met = self.apply_entry_status(object, before)?;
+        if let Some(staged) = self.prospective_as_enters_counters.remove(&object) {
+            for (kind, amount) in staged {
+                if !amount.is_positive() {
+                    continue;
+                }
+                match kind {
+                    CounterKind::PlusOne => {
+                        placement.plus_one = placement.plus_one.plus(&amount);
+                    }
+                    CounterKind::MinusOne => {
+                        placement.minus_one = placement.minus_one.plus(&amount);
+                    }
+                    other => {
+                        if let Some(map) = self.characteristics.named_permanent_counters_mut(other)
+                        {
+                            let next = map
+                                .get(&object)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into())
+                                .plus(&amount);
+                            map.insert(object, next);
+                        }
+                    }
+                }
+            }
+        }
+        let reveal_condition_met =
+            self.apply_entry_status(object, before, spell.and_then(|entry| entry.chosen_x()))?;
         if self
             .copiable_program(object)
             .is_some_and(|program| program.enters_prepared)
@@ -1614,6 +1744,35 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         let extra_counters = self.copy_entry_counters.remove(&object).unwrap_or(0)
             + usize::from(return_with_counters);
+        if let Some((rider_body, donor)) = self.pending_copy_riders.remove(&object) {
+            let rider_entry = spell
+                .map(crate::stack_window::StackEntry::id)
+                .or_else(|| {
+                    self.window
+                        .resolving()
+                        .map(crate::stack_window::StackEntry::id)
+                })
+                .unwrap_or_else(StackEntryId::entry_replacement_creator);
+            let rep = super::event_replacement::EventBodyReplacement {
+                source: Some(object),
+                ability: crate::characteristics::StaticAbilityId(0),
+                controller,
+                affected_player: controller,
+                optional: false,
+                body: *rider_body,
+            };
+            let mut rider_append = RulesJournal::default();
+            self.execute_inline_replacement_body_with_subject(
+                &rep,
+                Some(donor),
+                None,
+                crate::occurrence::EventCause::Instruction {
+                    entry: rider_entry,
+                    instruction: 0,
+                },
+                &mut rider_append,
+            )?;
+        }
         if extra_counters > 0
             && self
                 .current_characteristics(object)?
@@ -1729,6 +1888,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             let val = crate::characteristics::eval_world_value_expr(&ctx, amount)
                                 .max(0.into());
@@ -1973,7 +2133,8 @@ impl EffectWindow {
                             charge = charge.plus(times);
                         }
                     }
-                    EntryCounterAbility::Devour(_) => {} // Counters bound to the completed sacrifices are staged before movement.
+                    EntryCounterAbility::Devour(_) | EntryCounterAbility::DevourFiltered { .. } => {
+                    } // Counters bound to the completed sacrifices are staged before movement.
                     EntryCounterAbility::ChosenXPlusOne => {
                         if let Some(x) = spell.and_then(|entry| entry.chosen_x()) {
                             placement.plus_one = placement.plus_one.plus(x);
@@ -2014,6 +2175,7 @@ impl EffectWindow {
                             )?;
                         }
                     }
+                    EntryCounterAbility::TurnFaceUpFixed { .. } => {}
                     EntryCounterAbility::FixedPlusOne(n) => {
                         placement.plus_one = placement.plus_one.plus(n)
                     }
@@ -2022,16 +2184,38 @@ impl EffectWindow {
                     }
                     EntryCounterAbility::DynamicCounter { kind, amount }
                     | EntryCounterAbility::ConditionalCounter { kind, amount, .. } => {
+                        let chosen_x = spell
+                            .and_then(|entry| entry.chosen_x().cloned())
+                            .unwrap_or_else(|| 0.into());
                         if let EntryCounterAbility::ConditionalCounter { condition, .. } = ability {
-                            let left = self.resolve_value_expr_with_source(
-                                controller,
-                                &condition.left,
-                                None,
-                                Some(object),
-                            )?;
+                            let left = if let (
+                                Some(entry),
+                                crate::program::ValueExpr::SourceState(
+                                    crate::program::SourceStateExpr::WasCast {
+                                        by_controller,
+                                        from_hand,
+                                    },
+                                ),
+                            ) = (spell, &condition.left)
+                            {
+                                let was_cast = matches!(entry.kind(), StackKind::CardSpell(_));
+                                let ctrl_ok = !*by_controller || entry.controller() == controller;
+                                let hand_ok =
+                                    !*from_hand || entry.cast_from_hand_of(entry.controller());
+                                i64::from(was_cast && ctrl_ok && hand_ok).into()
+                            } else {
+                                let left_expr = condition.left.substitute_chosen_x(&chosen_x);
+                                self.resolve_value_expr_with_source(
+                                    controller,
+                                    &left_expr,
+                                    None,
+                                    Some(object),
+                                )?
+                            };
+                            let right_expr = condition.right.substitute_chosen_x(&chosen_x);
                             let right = self.resolve_value_expr_with_source(
                                 controller,
-                                &condition.right,
+                                &right_expr,
                                 None,
                                 Some(object),
                             )?;
@@ -2039,18 +2223,13 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        let resolved = if amount.is_chosen_x() {
-                            spell
-                                .and_then(|entry| entry.chosen_x().cloned())
-                                .unwrap_or_else(|| 0.into())
-                        } else {
-                            self.resolve_value_expr_with_source(
-                                controller,
-                                amount,
-                                None,
-                                Some(object),
-                            )?
-                        };
+                        let resolved_expr = amount.substitute_chosen_x(&chosen_x);
+                        let resolved = self.resolve_value_expr_with_source(
+                            controller,
+                            &resolved_expr,
+                            None,
+                            Some(object),
+                        )?;
                         if resolved.is_positive() {
                             match *kind {
                                 CounterKind::PlusOne => {
@@ -2198,7 +2377,12 @@ impl EffectWindow {
                                     )?;
                                 }
                                 crate::program::EntryOptionEffect::ChooseColor(_)
-                                | crate::program::EntryOptionEffect::ChooseCreatureType(_) => {}
+                                | crate::program::EntryOptionEffect::ChooseColorMask(_)
+                                | crate::program::EntryOptionEffect::ChooseCreatureType(_)
+                                | crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
+                                    _,
+                                    _,
+                                ) => {}
                             }
                         }
                     }
@@ -2343,7 +2527,7 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
             || p.activated
                 .iter()
                 .any(|a| body_grants_next_spell_storm(&a.body))
-            || p.activation_modes.values().any(|modes| {
+            || p.activation_tables.modes.values().any(|modes| {
                 modes
                     .prefix
                     .as_deref()
@@ -2375,10 +2559,10 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
                 p.conditional_cost,
                 Some(
                     crate::program::ConditionalCastCost::Prowl(_)
-                        | crate::program::ConditionalCastCost::Freerunning(_)
+                        | crate::program::ConditionalCastCost::Freerunning { .. }
                         | crate::program::ConditionalCastCost::Mayhem(_)
                         | crate::program::ConditionalCastCost::MayhemHybrid(_)
-                        | crate::program::ConditionalCastCost::Surge(_)
+                        | crate::program::ConditionalCastCost::Surge { .. }
                         | crate::program::ConditionalCastCost::Spectacle(_)
                 )
             )

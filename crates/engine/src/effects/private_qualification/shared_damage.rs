@@ -77,6 +77,8 @@ impl EffectWindow {
             env: crate::toolbox::ExecEnv::new(),
             pending_prompt_frame: None,
             pending_prompt_reply: None,
+            pending_zone_op_selected: None,
+            pending_zone_op_replacement_answers: Vec::new(),
             impulse: ImpulseState::default(),
             entry,
             instruction,

@@ -246,6 +246,7 @@ impl Projection<'_, '_> {
         rule: spellwake_engine::land::EntryTap,
         candidates: &[ObjectId],
         names: &[spellwake_contracts::names::EnglishCardName],
+        program_labels: &[String],
     ) -> Result<(DecisionKind, PlayerDomain), NativeProjectionError> {
         Ok(match rule {
             spellwake_engine::land::EntryTap::ReadAhead { final_chapter } => (
@@ -413,6 +414,35 @@ impl Projection<'_, '_> {
                         options,
                         query: None,
                     },
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseProgramOptions { .. } => {
+                let options = program_labels
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, label)| {
+                        let idx_u8 = u8::try_from(idx)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        self.option(NativeReference::OptionIndex(idx_u8), label.clone())
+                    })
+                    .collect::<Result<_, _>>()?;
+                (
+                    DecisionKind::Modes,
+                    PlayerDomain::Options {
+                        options,
+                        query: None,
+                    },
+                )
+            }
+            spellwake_engine::land::EntryTap::ChoosePermanent { optional, .. } => {
+                let min = if optional || candidates.is_empty() {
+                    0
+                } else {
+                    1
+                };
+                (
+                    DecisionKind::EntryReveal,
+                    self.objects_range(candidates, min, candidates.len().min(1))?,
                 )
             }
             spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
@@ -1313,7 +1343,8 @@ impl Projection<'_, '_> {
                             },
                         )
                     }
-                    DrawReplacementDomain::Collector(seats) => {
+                    DrawReplacementDomain::Collector(seats)
+                    | DrawReplacementDomain::OpponentLibrary(seats) => {
                         let targets = seats
                             .iter()
                             .map(|&seat| self.target(TargetRef::Player(seat)))
@@ -1321,6 +1352,26 @@ impl Projection<'_, '_> {
                         (
                             DecisionKind::OpponentChoice,
                             PlayerDomain::Targets { targets },
+                        )
+                    }
+                    DrawReplacementDomain::RevealOpponentPayLife { card, life_cost } => {
+                        let name = self.revealed_library_card_name(*card)?;
+                        let options = vec![
+                            self.option(
+                                NativeReference::MiracleReveal(true),
+                                format!("Pay {life_cost} life to put {name} into graveyard"),
+                            )?,
+                            self.option(
+                                NativeReference::MiracleReveal(false),
+                                "Let player draw".to_owned(),
+                            )?,
+                        ];
+                        (
+                            DecisionKind::OptionalEffect,
+                            PlayerDomain::Options {
+                                options,
+                                query: None,
+                            },
                         )
                     }
                     DrawReplacementDomain::Bottom(objects) => {
@@ -1883,6 +1934,10 @@ impl Projection<'_, '_> {
                 DecisionKind::SelectResolution,
                 self.objects_range(eligible, 0, eligible.len())?,
             ),
+            RuleFrame::Opening(OpeningDecision::PregameExile { count, hand, .. }) => (
+                DecisionKind::SelectResolution,
+                self.objects_domain(hand, *count)?,
+            ),
             RuleFrame::CopyTargets(frame) => {
                 let number = frame.target_ordinal() + 1;
                 let ordering = false;
@@ -2121,15 +2176,24 @@ impl Projection<'_, '_> {
                     },
                 )
             }
-            RuleFrame::EntryChoice(frame) => self.entry_choice_domain(
-                frame.rule(),
-                frame.eligible_reveals(),
-                frame.card_names(),
-            )?,
+            RuleFrame::EntryChoice(frame) => {
+                let program_labels = source
+                    .execution()
+                    .copiable_program(frame.object())
+                    .or_else(|| source.execution().base_program(frame.object()))
+                    .map_or(&[][..], |p| p.entry_choice_labels.as_slice());
+                self.entry_choice_domain(
+                    frame.rule(),
+                    frame.eligible_reveals(),
+                    frame.card_names(),
+                    program_labels,
+                )?
+            }
             RuleFrame::TokenEntryChoice(frame) => self.entry_choice_domain(
                 frame.rule(),
                 frame.eligible_reveals(),
                 frame.card_names(),
+                frame.preview().definition.entry_choice_labels.as_slice(),
             )?,
             RuleFrame::CastRecovery(frame) => {
                 let cost = frame.mana_cost();
@@ -2394,6 +2458,16 @@ impl Projection<'_, '_> {
                             min_per_pile: *min_per_pile,
                         }
                     }
+                    ResolvedPromptDomain::Distribute { candidates, total } => {
+                        let handles = candidates
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        PlayerPromptDomain::Distribute {
+                            candidates: handles,
+                            total: *total,
+                        }
+                    }
                 };
                 (
                     DecisionKind::PromptChoice,
@@ -2477,6 +2551,12 @@ impl Projection<'_, '_> {
                     spellwake_engine::effects::DrawReplacementDomain::Bottom(_) => {
                         "Order the revealed cards from top to bottom on the bottom of your library."
                     }
+                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
+                        "Choose an opponent whose library you will exile the top card from."
+                    }
+                    spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife {
+                        ..
+                    } => "Pay life to put the revealed card into its owner's graveyard instead of letting it be drawn.",
                 }
                 .into(),
             ),
@@ -2632,6 +2712,9 @@ impl Projection<'_, '_> {
             }
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }) => {
                 Some("Choose opening-hand cards to begin the game on the battlefield.".into())
+            }
+            RuleFrame::Opening(OpeningDecision::PregameExile { .. }) => {
+                Some("Choose card(s) from your hand to exile.".into())
             }
             _ => None,
         };

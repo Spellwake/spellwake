@@ -289,7 +289,7 @@ fn parse_token_creation_named(
         } else if ts.eat_phrase(&["young", "hero", "role"]) {
             Some(PredefinedToken::YoungHeroRole)
         } else if ts.eat_phrase(&["virtuous", "role"]) {
-            Some(PredefinedToken::Role)
+            Some(PredefinedToken::VirtuousRole)
         } else if ts.eat_phrase(&["spellgorger", "weird"]) {
             Some(PredefinedToken::SpellgorgerWeird)
         } else if let Some(w) = ts.next_word() {
@@ -434,9 +434,16 @@ fn parse_token_creation_named(
     }
 
     // Optional `of the chosen color [and type]` / `of the chosen type`
-    let _ = ts.eat_phrase(&["of", "the", "chosen", "color", "and", "type"])
-        || ts.eat_phrase(&["of", "the", "chosen", "color"])
-        || ts.eat_phrase(&["of", "the", "chosen", "type"]);
+    let (chosen_color, chosen_creature_type) =
+        if ts.eat_phrase(&["of", "the", "chosen", "color", "and", "type"]) {
+            (true, true)
+        } else if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
+            (true, false)
+        } else if ts.eat_phrase(&["of", "the", "chosen", "type"]) {
+            (false, true)
+        } else {
+            (false, false)
+        };
 
     let token_face_name = explicit_name.or(inline_name.as_deref()).unwrap_or("~");
     let mut keywords = Vec::new();
@@ -662,6 +669,8 @@ fn parse_token_creation_named(
             subtypes,
             keywords,
             abilities,
+            chosen_color,
+            chosen_creature_type,
         },
         mods,
     ))
@@ -1175,7 +1184,22 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
                 }
             }
             let inline_name = eat_optional_named_clause(ts);
-            let keep_existing_types = ts.eat_in_addition_to_other_types()
+            let keep_existing_colors = ts.eat_any_phrase(&[
+                &[
+                    "in", "addition", "to", "its", "other", "colors", "and", "types",
+                ],
+                &[
+                    "in", "addition", "to", "their", "other", "colors", "and", "types",
+                ],
+                &[
+                    "in", "addition", "to", "his", "other", "colors", "and", "types",
+                ],
+                &[
+                    "in", "addition", "to", "her", "other", "colors", "and", "types",
+                ],
+            ]);
+            let keep_existing_types = keep_existing_colors
+                || ts.eat_in_addition_to_other_types()
                 || ts.eat_any_phrase(&[
                     &["in", "addition", "to", "his", "other", "types"],
                     &["in", "addition", "to", "her", "other", "types"],
@@ -1190,6 +1214,11 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
                 }
                 if is_colorless && colors.is_empty() {
                     exceptions.push(CopyException::SetColor(ColorMask::EMPTY));
+                } else if !colors.is_empty() {
+                    exceptions.push(CopyException::SetColorWithKeep {
+                        colors,
+                        keep_existing: keep_existing_colors,
+                    });
                 }
                 exceptions.push(CopyException::SetBasePTAndTypes {
                     power: pt.map(|(p, _)| p),

@@ -117,6 +117,10 @@ impl LifeState {
     pub(crate) fn get(&self, player: SeatId) -> Option<&RulesInteger> {
         self.current.get(&player)
     }
+    /// CR 725.2: Reset every player's life total back to their starting life total.
+    pub(crate) fn reset_to_starting(&mut self) {
+        self.current = self.starting.clone();
+    }
     pub(crate) fn starting_total(&self, player: SeatId) -> Option<&RulesInteger> {
         self.starting.get(&player)
     }

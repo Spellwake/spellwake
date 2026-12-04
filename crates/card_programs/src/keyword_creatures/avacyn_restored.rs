@@ -339,7 +339,7 @@ fn spell(name: &str, rules: &str, vocabulary: &CreatureTypeVocabulary) -> Option
                         "three 1/1 red Human creature tokens with haste",
                         vocabulary,
                     )?,
-                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::Step::End, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice })))])) },
+                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::End), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice })))])) },
                 ],
             )
         }
@@ -723,8 +723,9 @@ fn aura(cost: ManaCost, rules: &str, vocabulary: &CreatureTypeVocabulary) -> Opt
                     spellwake_engine::program::TriggerEvent::Targeted {
                         subject: spellwake_engine::program::ObjectFilter::any().attached_to_self(),
                         by_opponent: false,
-                        spell_only: true,
-                        instant_or_sorcery_only: false,
+                        source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+                        source_filter: None,
+                        only_target: false,
                     },
                 ),
                 BodyTarget::None,
@@ -895,8 +896,9 @@ fn enchantment(
                     spellwake_engine::program::TriggerEvent::Targeted {
                         subject: spellwake_engine::program::ObjectFilter::creature().controlled(),
                         by_opponent: false,
-                        spell_only: true,
-                        instant_or_sorcery_only: true,
+                        source_kind: spellwake_engine::program::TargetSourceKind::InstantOrSorcery,
+                        source_filter: None,
+                        only_target: false,
                     },
                 ),
                 BodyTarget::None,
@@ -1474,7 +1476,7 @@ fn creature(
         {
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitLifeAndCreatureCosts });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitLifeAndCreatureCosts(spellwake_engine::characteristics::ProhibitedCostScope::LifeAndCreatures) });
             super::army_grants::add_battlefield_ability(
                 &mut program,
                 PermanentSelector {
@@ -1511,7 +1513,7 @@ fn creature(
                     ),
                 ))],
             ));
-            program.activation_restrictions.insert(
+            program.activation_tables.restrictions.insert(
                 ActivatedAbilityId(0),
                 spellwake_engine::activated::ActivationRestriction::Sorcery,
             );

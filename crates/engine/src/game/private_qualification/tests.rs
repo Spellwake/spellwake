@@ -148,6 +148,7 @@ fn standalone_error_observations_keep_the_actual_constructor_and_primitive_domai
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

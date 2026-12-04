@@ -70,6 +70,7 @@ fn shield(amount: i64) -> Instruction {
         one_shot: true,
         as_emblem: None,
         emblem_label: None,
+        record_chosen_player: None,
     }))
 }
 
@@ -1090,7 +1091,7 @@ fn copied_shields_are_independent_effects_and_survive_copy_cessation() {
                     A,
                     ExecutableBody::new(
                         BodyTarget::SINGLE_CREATURE,
-                        vec![Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: exact(HUGE) }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None }))],
+                        vec![Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: exact(HUGE) }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None, record_chosen_player: None }))],
                     ),
                 ),
                 (
@@ -1254,6 +1255,7 @@ fn zero_and_negative_literal_programs_reject_without_restricting_huge_positive_a
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))],
             ),

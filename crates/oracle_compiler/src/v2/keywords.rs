@@ -948,6 +948,7 @@ fn mana_value_filter_param(op: CompareOp, value: ValueExpr) -> KeywordParam {
             stat: StatKind::ManaValue,
             op,
             value: Box::new(value),
+            total: false,
         }],
         ..Default::default()
     }))

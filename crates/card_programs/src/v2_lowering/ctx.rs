@@ -58,23 +58,64 @@ pub(crate) struct LowerCtx<'a> {
     pub in_trigger: bool,
     pub trigger_has_participant: bool,
     pub trigger_has_object_subject: bool,
+    pub intervening_died_card_filter: Option<spellwake_engine::program::ObjectFilter>,
     pub trigger_is_spell_cast: bool,
+    pub trigger_is_saga_final_chapter: bool,
+    /// True while lowering an ability granted to another permanent by a spell or ability.
+    pub in_granted_ability: bool,
+    pub trigger_is_stack_entry: bool,
+    pub trigger_life_paid_to_activate: bool,
     pub trigger_damage_event: Option<EventValueKind>,
+    pub trigger_spell_color_mana_symbols: Option<spellwake_engine::characteristics::Color>,
     pub has_object_target: bool,
     pub last_player_target: Option<ResolvingPlayer>,
     pub in_loop_player: bool,
     pub in_loop_object: Option<BindingId>,
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
+    pub per_player_life_paid_track: Option<String>,
+    /// Most recent binding of cards moved into a player's hand (survives subsequent "put the rest into your graveyard" moves).
+    pub last_put_into_hand_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
+    pub source_is_aura: bool,
+    pub source_is_equipment: bool,
+    /// Most recent exiled-pool binding (survives partial moves from the exiled pool, e.g. Aminatou's Augury).
+    pub last_exiled_pool_binding: Option<BindingId>,
+    /// Full scanned-card binding from `ExileUntilReveal` (including non-matching revealed cards).
+    pub last_scanned_binding: Option<BindingId>,
+    /// Source object filter from a preceding `BindVariable(ColorCount(filter))` ("those colors").
+    pub last_color_source_filter: Option<spellwake_oracle_compiler::v2::ir::ObjectFilter>,
+    /// Multi-chooser target bindings `(chooser, binding_id)` (e.g. Mogg Assassin).
+    pub chosen_target_slots: Vec<(spellwake_oracle_compiler::v2::ir::PlayerRef, BindingId)>,
+    pub last_guess_binding: Option<BindingId>,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
+    /// Override expression for `ChoiceCount::UpToThatMany` inside a reflexive modal body (e.g. Tranquil Frillback).
+    pub that_many_override: Option<spellwake_engine::program::ValueExpr>,
+    pub exact_remove_counters: bool,
     pub self_antecedent: bool,
     pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
+    /// Reference for a paired-partner anaphora inside `BranchCondition(SubjectState(Paired))`.
+    pub paired_partner_antecedent: Option<spellwake_engine::program::RelationReference>,
+    /// Recipient filter introduced by `BranchCondition(PriorActionMatched(ExcessDamageThisWay, filter))`.
+    pub excess_damage_filter: Option<spellwake_engine::program::ObjectFilter>,
+    /// True after an immediate-cast instruction has been lowered earlier in the current body.
+    pub cast_spell_in_body: bool,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
+    /// Player stat compared by an enclosing strict-unique-extremum intervening-if (e.g. Wild Mammoth, Sokenzan Renegade).
+    pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
+    /// Battlefield object filter introduced by an enclosing trigger's intervening-if (e.g. Haphazard Bombardment, Quicksilver Fountain).
+    pub intervening_if_object_filter: Option<spellwake_engine::program::ObjectFilter>,
+    /// True when an enclosing trigger's intervening-if counts cards exiled with this source (e.g. Colfenor's Urn).
+    pub intervening_if_linked_exile: bool,
     pub is_spell_body: bool,
     pub last_damage_was_self: bool,
+    pub has_chosen_number: bool,
+    /// Binding holding the amount of mana paid in a `PayAnyAmountMana` prompt (`ManaByPlayerThisWay`).
+    pub last_paid_mana_binding: Option<BindingId>,
+    pub use_unchosen_die_roll: bool,
+    pub has_prior_damage: bool,
     /// True only when the current face has strictly one top-level ability and zero printed
     /// keywords, static abilities, or replacements, so `CopyException::HasThisAbility` is
     /// exact with `CopyExceptions::keep_abilities`.
@@ -82,6 +123,10 @@ pub(crate) struct LowerCtx<'a> {
     /// Binding holding the boolean result (`true` if a card was put into `zone`, `false` otherwise)
     /// for downstream `"If you didn't put a card into <zone> this way"` checks.
     pub last_zone_put: Option<(spellwake_oracle_compiler::v2::ir::ZoneKind, ZonePutTracker)>,
+    /// Per-destination-zone binding of the most recent objects moved into that zone during this
+    /// body, preserved across subsequent `"put the rest on the bottom of your library"` moves so
+    /// `"If you put fewer than N <filter> onto <zone> this way"` reads the right batch.
+    pub last_moved_to_zone: Vec<(spellwake_oracle_compiler::v2::ir::ZoneKind, BindingId)>,
     /// Nesting depth inside structured control flow (`BranchCondition`, etc.) where
     /// `lower_step_with_target_dispatch` must NOT promote `acc` into `FixedTargetClause`.
     pub inside_control_flow_depth: usize,
@@ -89,6 +134,7 @@ pub(crate) struct LowerCtx<'a> {
     /// (CR 607 linked abilities, e.g. Imprint / Chrome Mox / Pit of Offerings), so exile ops
     /// emit `link_to_source: true`.
     pub link_exiles_to_source: bool,
+    pub has_entry_chosen_permanent: bool,
     /// Ordered printed kicker costs on this face, used to map `KickedWith(cost)` conditions
     /// to deterministic `SourceStateExpr::KickedIndex(idx)`.
     pub kicker_costs: Vec<spellwake_oracle_compiler::v2::ir::Cost>,
@@ -97,15 +143,25 @@ pub(crate) struct LowerCtx<'a> {
     pub last_amassed_army: bool,
     /// True when the current body targets a spell or stack entry (`BodyTarget::Spell` / `StackEntry`).
     pub has_spell_target: bool,
+    /// True when the resolving spell has an additional cost that exiles a card/object (e.g. Draconic Intervention).
+    pub has_exiled_cost_card: bool,
+    /// True when the resolving spell has an additional cost that reveals/chooses a card/permanent (e.g. Dragon's Fire, Monstrous Emergence).
+    pub has_revealed_cost_card: bool,
     /// True when an activation or additional cost removed counters from a permanent.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_counter_removed_cost: bool,
+    /// True after an inline RemoveCounters instruction ran in the current body.
+    pub last_counter_removed_in_body: bool,
     /// True when an activation or additional cost tapped permanent(s).
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_tapped_cost: bool,
+    /// True when an activation cost exiled object(s) (e.g. Primordial Mist).
+    pub last_exiled_cost: bool,
     /// True after an inline energy payment ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_energy_paid: bool,
+    /// True after lowering a `HadCountersOnIt` check on a target object, so `ThatMany` resolves to that target's counter count.
+    pub had_counters_target: bool,
     /// True after a damage-prevention instruction ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_prevented_damage: bool,
@@ -115,9 +171,14 @@ pub(crate) struct LowerCtx<'a> {
     /// Ordered as-enters choice labels (`ChooseNamedOptions`) on this face, for `ChosenModeLabel`.
     #[allow(dead_code)] // Populated in card.rs and consumed in condition.rs/replacement.rs.
     pub entry_choice_labels: Vec<String>,
+    /// Combinations of keywords offered by an as-enters `ChooseAbilitiesFromList` replacement.
+    pub entry_chosen_ability_combos: Vec<Vec<spellwake_engine::characteristics::KeywordAbility>>,
     /// Ordered vote option labels from the most recent `Vote` effect in the current body.
     #[allow(dead_code)] // Populated in effect.rs and consumed in condition.rs/value.rs.
     pub vote_option_labels: Vec<String>,
+    pub vote_most_binding: Option<BindingId>,
+    pub vote_any_binding: Option<BindingId>,
+    pub vote_loop_object_binding: Option<BindingId>,
     /// Captured `(lhs, rhs)` from an enclosing comparison for `ValueExpr::PriorDifference`.
     #[allow(dead_code)] // Populated in effect.rs and consumed in value.rs.
     pub prior_compare_diff: Option<(EngineValueExpr, EngineValueExpr)>,
@@ -127,6 +188,59 @@ pub(crate) struct LowerCtx<'a> {
     /// Active binding for an enclosing `RepeatLoopSpec::counter_kind_loop` iteration.
     #[allow(dead_code)] // Populated and consumed by effect.rs / mutation.rs loop lowering.
     pub counter_kind_binding: Option<BindingId>,
+    /// True when a subsequent effect in the enclosing sequence reads `CountPlayersWithCondition`
+    /// over a prior player action (e.g. Wernog, Tempt with Mayhem).
+    pub track_player_action_count: bool,
+    /// True when `as_enters_body` on this face includes a sacrifice whose count was recorded into
+    /// the source permanent's `"v2:as_enters_sacrificed"` object state track.
+    pub has_as_enters_sacrifice: bool,
+    /// Printed name of this card's meld partner when lowering a `layout == "meld"` part (CR 701.37).
+    pub meld_partner_name: Option<String>,
+    /// Explicit scope-carried binding environment for anaphora, player references, and pairs.
+    pub bindings: BindingEnv,
+}
+
+/// Explicit scope-carried anaphora and binding environment propagated across sequential
+/// effects, branches, loops, and replacement bodies.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BindingEnv {
+    /// Enclosing `ZoneMetric { kind: DistinctCardTypes }` zone ref for `ValueExpr::ThoseCardTypesCount`.
+    pub prior_zone_card_types: Option<spellwake_oracle_compiler::v2::ir::ZoneRef>,
+    /// Most recent `SeparateIntoPiles` partition: `(tag_key, pile_count)`.
+    pub last_partition: Option<(TagKey, u8)>,
+    /// Most recent chosen/other pile pair `(chosen_pile, other_pile)` from `ChoosePile` or `OnePile`.
+    pub last_chosen_pile: Option<(BindingId, BindingId)>,
+    pub last_explicit_piles: Option<(BindingId, BindingId)>,
+    /// Count expression of the most recent multi-coin flip (`CoinFlipMode::Count`), used by
+    /// `ForEachDomain::CoinFlipOutcome { won: false }` to compute `total - CoinFlipsWon`.
+    pub last_coin_flip_count: Option<EngineValueExpr>,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Color))` binding in the current body.
+    pub last_chosen_color: Option<BindingId>,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Direction))` binding in the current body.
+    pub last_chosen_direction: Option<BindingId>,
+    /// True while lowering a delayed trigger inside a player-scoped duration (e.g. "until the end
+    /// of defending player's next turn, whenever that player casts a spell..."), so `ThatPlayer`
+    /// in the delayed trigger's event lowers to `TriggerPlayerScope::Specific(None)`.
+    pub in_bound_player_delayed_trigger: bool,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Number*))` binding in the current body.
+    pub last_chosen_number: Option<BindingId>,
+    /// Explicit `PlayerSelector` override for `v2::PlayerRef::ThatPlayer` when a prior effect
+    /// referenced a seating-order player (e.g. Barroom Brawl).
+    pub that_player_selector: Option<PlayerSelector>,
+    /// True after a `CreateTokens` instruction ran in the current body (for nested `OneOfThem`).
+    pub has_created_tokens: bool,
+    /// Controller-scoped `StateTrackKeySpec` counting how many players accepted/succeeded in
+    /// the most recent multi-player optional loop.
+    pub last_player_action_count_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Source-scoped `StateTrackKeySpec` counting cumulative counters placed across a repeated
+    /// counter-placement sequence (e.g. Kathril, Aspect Warper).
+    pub last_counters_placed_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Multi-target player slot bindings for `PlayerRef::FirstPlayer` and `PlayerRef::SecondPlayer`
+    /// (e.g. "Choose target player and another target player. The first player ... the second player ...").
+    pub first_player_binding: Option<BindingId>,
+    pub second_player_binding: Option<BindingId>,
+    /// Binding holding the chosen option index from the most recent `ChooseFromNamedOptions`.
+    pub last_option_choice_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -167,40 +281,82 @@ impl<'a> LowerCtx<'a> {
             in_trigger: false,
             trigger_has_participant: true,
             trigger_has_object_subject: true,
+            intervening_died_card_filter: None,
             trigger_is_spell_cast: false,
+            trigger_is_saga_final_chapter: false,
+            in_granted_ability: false,
+            trigger_is_stack_entry: false,
+            trigger_life_paid_to_activate: false,
             trigger_damage_event: None,
+            trigger_spell_color_mana_symbols: None,
             has_object_target: false,
             last_player_target: None,
             in_loop_player: false,
             in_loop_object: None,
             bound_x_slot: None,
             last_moved_binding: None,
+            per_player_life_paid_track: None,
+            last_put_into_hand_binding: None,
             last_unchosen_binding: None,
+            source_is_aura: false,
+            source_is_equipment: false,
+            last_exiled_pool_binding: None,
+            last_scanned_binding: None,
+            last_color_source_filter: None,
+            chosen_target_slots: Vec::new(),
+            last_guess_binding: None,
             one_of_them_pool: None,
             last_succeeded_binding: None,
+            that_many_override: None,
+            exact_remove_counters: false,
             self_antecedent: false,
             last_antecedent_is_source: false,
             attached_host_antecedent: false,
+            paired_partner_antecedent: None,
+            excess_damage_filter: None,
+            cast_spell_in_body: false,
             delayed_tag_key: None,
+            extremum_player_stat: None,
+            intervening_if_object_filter: None,
+            intervening_if_linked_exile: false,
             is_spell_body: false,
             last_damage_was_self: false,
+            has_chosen_number: false,
+            last_paid_mana_binding: None,
+            use_unchosen_die_roll: false,
+            has_prior_damage: false,
             has_only_single_ability: false,
             last_zone_put: None,
+            last_moved_to_zone: Vec::new(),
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
+            has_entry_chosen_permanent: false,
             kicker_costs: Vec::new(),
             last_amassed_army: false,
             has_spell_target: false,
+            has_exiled_cost_card: false,
+            has_revealed_cost_card: false,
             last_counter_removed_cost: false,
+            last_counter_removed_in_body: false,
             last_tapped_cost: false,
+            last_exiled_cost: false,
             last_energy_paid: false,
+            had_counters_target: false,
             last_prevented_damage: false,
             trigger_event_kind: None,
             entry_choice_labels: Vec::new(),
+            entry_chosen_ability_combos: Vec::new(),
             vote_option_labels: Vec::new(),
+            vote_most_binding: None,
+            vote_any_binding: None,
+            vote_loop_object_binding: None,
             prior_compare_diff: None,
             color_loop_binding: None,
             counter_kind_binding: None,
+            track_player_action_count: false,
+            has_as_enters_sacrifice: false,
+            meld_partner_name: None,
+            bindings: BindingEnv::default(),
         }
     }
 
@@ -229,22 +385,59 @@ impl<'a> LowerCtx<'a> {
         self.has_spell_target = false;
         self.last_player_target = None;
         self.trigger_damage_event = None;
+        self.trigger_spell_color_mana_symbols = None;
         self.self_antecedent = false;
         self.last_antecedent_is_source = false;
         self.attached_host_antecedent = false;
         self.one_of_them_pool = None;
         self.delayed_tag_key = None;
         self.last_damage_was_self = false;
+        self.has_chosen_number = false;
+        self.last_paid_mana_binding = None;
+        self.use_unchosen_die_roll = false;
+        self.has_prior_damage = false;
         self.last_zone_put = None;
+        self.last_moved_to_zone.clear();
         self.inside_control_flow_depth = 0;
         self.last_amassed_army = false;
         self.last_counter_removed_cost = false;
+        self.last_counter_removed_in_body = false;
+        self.bindings = BindingEnv::default();
         self.last_tapped_cost = false;
+        self.last_exiled_cost = false;
         self.last_energy_paid = false;
+        self.had_counters_target = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;
         self.color_loop_binding = None;
         self.counter_kind_binding = None;
+        self.last_exiled_pool_binding = None;
+        self.last_put_into_hand_binding = None;
+        self.last_scanned_binding = None;
+        self.last_color_source_filter = None;
+        self.chosen_target_slots.clear();
+    }
+
+    pub fn record_zone_move(
+        &mut self,
+        zone: spellwake_oracle_compiler::v2::ir::ZoneKind,
+        binding: BindingId,
+    ) {
+        if let Some((_, slot)) = self.last_moved_to_zone.iter_mut().find(|(z, _)| *z == zone) {
+            *slot = binding;
+        } else {
+            self.last_moved_to_zone.push((zone, binding));
+        }
+    }
+
+    #[must_use]
+    pub fn last_moved_to_zone(
+        &self,
+        zone: spellwake_oracle_compiler::v2::ir::ZoneKind,
+    ) -> Option<BindingId> {
+        self.last_moved_to_zone
+            .iter()
+            .find_map(|(z, slot)| (*z == zone).then_some(*slot))
     }
 
     /// Resolve the active `OneOfThem` pool binding: when the prior instruction was itself a
@@ -277,6 +470,7 @@ impl<'a> LowerCtx<'a> {
         inner.next_binding_slot = self.next_binding_slot;
         inner.has_only_single_ability = self.has_only_single_ability;
         inner.self_antecedent = self_antecedent;
+        inner.in_granted_ability = true;
         let res = f(&mut inner);
         self.next_mana_id = inner.next_mana_id;
         self.next_activated_id = inner.next_activated_id;
@@ -296,6 +490,10 @@ impl<'a> LowerCtx<'a> {
 
     pub fn alloc_activated_id(&mut self) -> ActivatedAbilityId {
         self.reset_body_target_state();
+        self.last_moved_binding = None;
+        self.last_unchosen_binding = None;
+        self.last_succeeded_binding = None;
+        self.that_many_override = None;
         let id = ActivatedAbilityId(self.next_activated_id);
         self.next_activated_id += 1;
         id
@@ -303,6 +501,10 @@ impl<'a> LowerCtx<'a> {
 
     pub fn alloc_triggered_id(&mut self) -> TriggeredAbilityId {
         self.reset_body_target_state();
+        self.last_moved_binding = None;
+        self.last_unchosen_binding = None;
+        self.last_succeeded_binding = None;
+        self.that_many_override = None;
         let id = TriggeredAbilityId(self.next_triggered_id);
         self.next_triggered_id += 1;
         id
@@ -405,7 +607,9 @@ impl<'a> LowerCtx<'a> {
     #[must_use]
     pub fn lookup_enchantment_subtype(raw: &str) -> Option<EnchantmentSubtype> {
         match raw.to_ascii_lowercase().as_str() {
+            "aura" => Some(EnchantmentSubtype::Aura),
             "background" => Some(EnchantmentSubtype::Background),
+            "plan" => Some(EnchantmentSubtype::Plan),
             "cartouche" => Some(EnchantmentSubtype::Cartouche),
             "case" => Some(EnchantmentSubtype::Case),
             "class" => Some(EnchantmentSubtype::Class),
@@ -450,6 +654,7 @@ pub(crate) struct BodyAcc {
     pub up_to_one: bool,
     pub x_target_count: bool,
     pub up_to_x_target_count: bool,
+    pub resolves_if_target_illegal: bool,
     pub instructions: Vec<Instruction>,
 }
 
@@ -469,12 +674,45 @@ impl BodyAcc {
             up_to_one: false,
             x_target_count: false,
             up_to_x_target_count: false,
+            resolves_if_target_illegal: false,
             instructions: Vec::new(),
         }
     }
 
     /// Push one instruction into the body.
     pub fn push(&mut self, ins: Instruction) {
+        // Fuse adjacent `[ApplyContinuous(sel, BecomeCopy, dur), ApplyContinuous(same sel, pure keyword grant, dur)]`
+        // into `BecomeCopy.exceptions.extra_keywords` so objects that stop matching their pre-copy filter after copying
+        // still receive the simultaneous keyword grant (CR 707.2 / 608.2c, e.g. March from Velis Vel).
+        if let Instruction::ApplyContinuous(ref last_spec) = ins
+            && let Some(Instruction::ApplyContinuous(prev_spec)) = self.instructions.last_mut()
+            && prev_spec.selector.is_some()
+            && prev_spec.selector == last_spec.selector
+            && prev_spec.duration == last_spec.duration
+            && prev_spec.condition == last_spec.condition
+            && !prev_spec.one_shot
+            && !last_spec.one_shot
+            && prev_spec.as_emblem.is_none()
+            && last_spec.as_emblem.is_none()
+            && let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { exceptions, .. } =
+                &mut prev_spec.payload
+            && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) =
+                &last_spec.payload
+            && let [spellwake_engine::characteristics::ResolvedPartSpec::Abilities(ab)] =
+                parts.0.as_slice()
+            && !ab.granted_keywords.is_empty()
+        {
+            let pure = spellwake_engine::characteristics::AbilityChange {
+                granted_keywords: ab.granted_keywords.clone(),
+                ..Default::default()
+            };
+            if *ab == pure {
+                exceptions
+                    .extra_keywords
+                    .extend(ab.granted_keywords.iter().copied());
+                return;
+            }
+        }
         self.instructions.push(ins);
     }
 
@@ -535,6 +773,12 @@ impl BodyAcc {
             TargetCount::UpTo(n) if n > 1 => {
                 self.target_bounds = Some((0, n));
             }
+            TargetCount::Range(min, max) if max >= min && max > 0 => {
+                self.target_bounds = Some((min, max));
+            }
+            TargetCount::OneOrMore => {
+                self.target_bounds = Some((1, u16::MAX));
+            }
             TargetCount::VariableX => {
                 self.x_target_count = true;
             }
@@ -557,6 +801,10 @@ impl BodyAcc {
             TargetCount::UpTo(n) if n > 0 => Ok((TargetBound::Fixed(0), TargetBound::Fixed(n))),
             TargetCount::VariableX => Ok((TargetBound::ChosenX, TargetBound::ChosenX)),
             TargetCount::UpToX => Ok((TargetBound::Fixed(0), TargetBound::ChosenX)),
+            TargetCount::Range(min, max) if max >= min && max > 0 => {
+                Ok((TargetBound::Fixed(min), TargetBound::Fixed(max)))
+            }
+            TargetCount::OneOrMore => Ok((TargetBound::Fixed(1), TargetBound::AnyNumber)),
             TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
             _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
         }
@@ -722,6 +970,21 @@ impl BodyAcc {
             SingleTargetKind::Player { opponents_only },
             TargetBound::Fixed(0),
             TargetBound::AnyNumber,
+            bind_to,
+        ))
+    }
+
+    pub fn register_filtered_player_slot(
+        &mut self,
+        filter: spellwake_engine::program::PlayerTargetFilter,
+        min: TargetBound,
+        max: TargetBound,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        self.register_multi_slot(TargetSlotSpec::new(
+            SingleTargetKind::PlayerFiltered(filter),
+            min,
+            max,
             bind_to,
         ))
     }
@@ -967,6 +1230,9 @@ impl BodyAcc {
         if self.up_to_x_target_count {
             body = body.with_up_to_x_target_count();
         }
+        if self.resolves_if_target_illegal {
+            body = body.with_resolves_if_target_illegal();
+        }
         Ok(body)
     }
 }
@@ -1148,6 +1414,11 @@ fn rewrite_object_query_legacy_player_target(q: &mut ObjectQuery, bind_to: Bindi
                     AffectedPlayers::BoundSlot(bind_to),
                 )));
                 c = true;
+            } else if matches!(zone, QueryZone::BattlefieldControlledBy(_))
+                && filter_uses_target_player_controller(filter)
+            {
+                clear_target_player_controller(filter);
+                c = true;
             }
             c
         }
@@ -1201,6 +1472,9 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
                     spellwake_engine::toolbox::ControlOp::Gain {
                         controller: player, ..
                     },
+                )
+                | spellwake_engine::toolbox::ObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(player),
                 ) => {
                     c |= rewrite_player_selector_legacy_target(player, bind_to);
                 }
@@ -1227,6 +1501,9 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
         Instruction::DealDamage(spec) => match &mut spec.recipients {
             DamageTargetQuery::Players(p) => rewrite_player_selector_legacy_target(p, bind_to),
             DamageTargetQuery::Objects(q) => rewrite_object_query_legacy_player_target(q, bind_to),
+            DamageTargetQuery::DividedEvenly { objects, .. } => {
+                rewrite_object_query_legacy_player_target(objects, bind_to)
+            }
             DamageTargetQuery::Both { objects, players } => {
                 let a = rewrite_object_query_legacy_player_target(objects, bind_to);
                 let b = rewrite_player_selector_legacy_target(players, bind_to);
@@ -1257,10 +1534,14 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
         }
         Instruction::PromptChoice(spec) => {
             let mut c = rewrite_player_selector_legacy_target(&mut spec.chooser, bind_to);
-            if let spellwake_engine::toolbox::PromptDomain::Players { selector, .. } =
-                &mut spec.domain
-            {
-                c |= rewrite_player_selector_legacy_target(selector, bind_to);
+            match &mut spec.domain {
+                spellwake_engine::toolbox::PromptDomain::Players { selector, .. } => {
+                    c |= rewrite_player_selector_legacy_target(selector, bind_to);
+                }
+                spellwake_engine::toolbox::PromptDomain::Objects { query, .. } => {
+                    c |= rewrite_object_query_legacy_player_target(query, bind_to);
+                }
+                _ => {}
             }
             for branch in &mut spec.option_branches {
                 c |= rewrite_instructions_legacy_player_target(&mut branch.instructions, bind_to);
@@ -1384,7 +1665,7 @@ fn rewrite_value_expr_target_player_to_loop(expr: &mut EngineValueExpr) -> bool 
             let y = rewrite_value_expr_target_player_to_loop(b);
             x || y
         }
-        EngineValueExpr::Scale { expr, .. } | EngineValueExpr::DivConst { expr, .. } => {
+        EngineValueExpr::Scale { expr, .. } | EngineValueExpr::UnaryMath { expr, .. } => {
             rewrite_value_expr_target_player_to_loop(expr)
         }
         EngineValueExpr::Conditional {
@@ -1505,6 +1786,13 @@ fn rewrite_instruction_target_player_to_loop_player(ins: &mut Instruction) -> bo
             | spellwake_engine::toolbox::LifeOp::Set(v)
             | spellwake_engine::toolbox::LifeOp::Pay(v)
             | spellwake_engine::toolbox::LifeOp::Drain { amount: v, .. } => {
+                rewrite_value_expr_target_player_to_loop(v)
+            }
+            _ => false,
+        },
+        Instruction::MutatePlayer(spec) => match &mut spec.op {
+            spellwake_engine::toolbox::PlayerMutation::BindResolutionX(v)
+            | spellwake_engine::toolbox::PlayerMutation::Counter { amount: v, .. } => {
                 rewrite_value_expr_target_player_to_loop(v)
             }
             _ => false,
@@ -1707,10 +1995,14 @@ fn rewrite_damage_target_legacy_object_target(
         DamageTargetQuery::Objects(q) | DamageTargetQuery::Both { objects: q, .. } => {
             rewrite_object_query_legacy_object_target(q, bind_to)
         }
-        DamageTargetQuery::Fight { first, second } => {
+        DamageTargetQuery::Fight { first, second }
+        | DamageTargetQuery::FightPairwise { first, second } => {
             let a = rewrite_object_query_legacy_object_target(first, bind_to);
             let b = rewrite_object_query_legacy_object_target(second, bind_to);
             a || b
+        }
+        DamageTargetQuery::DividedEvenly { objects, .. } => {
+            rewrite_object_query_legacy_object_target(objects, bind_to)
         }
         _ => false,
     }
@@ -1826,7 +2118,16 @@ fn collect_player_sel_bindings(sel: &PlayerSelector, out: &mut BTreeSet<BindingI
         PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
             collect_obj_query_bindings(q, out);
         }
-        PlayerSelector::Filtered { base, .. } => collect_player_sel_bindings(base, out),
+        PlayerSelector::Filtered { base, .. }
+        | PlayerSelector::StatExtremum { base, .. }
+        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
+            collect_player_sel_bindings(base, out);
+        }
+        PlayerSelector::Union(sels) => {
+            for sel in sels {
+                collect_player_sel_bindings(sel, out);
+            }
+        }
         _ => {}
     }
 }
@@ -1880,6 +2181,9 @@ fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
                     spellwake_engine::toolbox::ControlOp::Gain {
                         controller: player, ..
                     },
+                )
+                | spellwake_engine::toolbox::ObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(player),
                 ) => collect_player_sel_bindings(player, out),
                 spellwake_engine::toolbox::ObjectMutation::Control(
                     spellwake_engine::toolbox::ControlOp::Exchange { other },
@@ -1920,9 +2224,13 @@ fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
                     collect_obj_query_bindings(objects, out);
                     collect_player_sel_bindings(players, out);
                 }
-                DamageTargetQuery::Fight { first, second } => {
+                DamageTargetQuery::Fight { first, second }
+                | DamageTargetQuery::FightPairwise { first, second } => {
                     collect_obj_query_bindings(first, out);
                     collect_obj_query_bindings(second, out);
+                }
+                DamageTargetQuery::DividedEvenly { objects, .. } => {
+                    collect_obj_query_bindings(objects, out);
                 }
                 _ => {}
             }
@@ -2050,9 +2358,13 @@ fn rebind_instructions_slot_id(instructions: &mut [Instruction], from: BindingId
                         rebind_obj_query(objects, from, to);
                         rebind_player_sel(players, from, to);
                     }
-                    DamageTargetQuery::Fight { first, second } => {
+                    DamageTargetQuery::Fight { first, second }
+                    | DamageTargetQuery::FightPairwise { first, second } => {
                         rebind_obj_query(first, from, to);
                         rebind_obj_query(second, from, to);
+                    }
+                    DamageTargetQuery::DividedEvenly { objects, .. } => {
+                        rebind_obj_query(objects, from, to);
                     }
                     _ => {}
                 }
@@ -2084,18 +2396,35 @@ fn rebind_instructions_slot_id(instructions: &mut [Instruction], from: BindingId
 pub(crate) fn build_kicker_widened_body(
     base: ExecutableBody,
     widened: ExecutableBody,
+    extra_cond: Option<spellwake_engine::toolbox::ConditionExpr>,
 ) -> Option<ExecutableBody> {
-    if base.instructions != widened.instructions {
+    let extra_suffix: &[Instruction] = if base.instructions == widened.instructions {
+        &[]
+    } else if widened.instructions.len() > base.instructions.len()
+        && widened.instructions[..base.instructions.len()] == base.instructions
+        && extra_cond.is_some()
+        && !widened.instructions[base.instructions.len()..]
+            .iter()
+            .any(Instruction::uses_mode_target)
+    {
+        &widened.instructions[base.instructions.len()..]
+    } else {
         return None;
-    }
+    };
     let base_kind = body_target_to_single_kind(&base.target)?;
     let widened_kind = body_target_to_single_kind(&widened.target)?;
-    if base_kind == widened_kind {
+    let (min_b, max_b) = body_bounds_to_target_bounds(&base);
+    let (_, w_max_b) = body_bounds_to_target_bounds(&widened);
+    if base_kind == widened_kind && max_b == w_max_b {
         return None;
     }
-    let (min_b, max_b) = body_bounds_to_target_bounds(&base);
-    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, PROMOTED_SLOT_BINDING)
-        .with_kicker_widened_kind(widened_kind);
+    let mut slot = TargetSlotSpec::new(base_kind, min_b, max_b.clone(), PROMOTED_SLOT_BINDING);
+    if base_kind != widened_kind {
+        slot = slot.with_kicker_widened_kind(widened_kind);
+    }
+    if max_b != w_max_b {
+        slot = slot.with_kicker_widened_max(w_max_b);
+    }
     let mut instructions = base.instructions;
     let rewrote = if is_player_single_kind(&slot.kind) {
         rewrite_instructions_legacy_player_target(&mut instructions, PROMOTED_SLOT_BINDING)
@@ -2104,6 +2433,19 @@ pub(crate) fn build_kicker_widened_body(
     };
     if !rewrote {
         return None;
+    }
+    if !extra_suffix.is_empty()
+        && let Some(cond_expr) = extra_cond
+    {
+        let end_idx = instructions.len() + 1 + extra_suffix.len();
+        instructions.push(Instruction::BranchCondition {
+            condition: Box::new(cond_expr),
+            destination: end_idx,
+        });
+        for mut op in extra_suffix.iter().cloned() {
+            op.shift_jumps(1, 0);
+            instructions.push(op);
+        }
     }
     Some(ExecutableBody::new(
         BodyTarget::multi(MultiTargetSpec::new(vec![slot])),
@@ -2148,31 +2490,64 @@ pub(crate) fn build_kicker_widened_divided_damage_body(
     let DamageAmountSpec::Expr(base_amt) = &base_dmg.amount else {
         return None;
     };
-    let BodyTarget::MultiTarget(kicked_spec) = &kicked.target else {
-        return None;
-    };
-    if kicked_spec.slots.len() != 1 {
-        return None;
-    }
-    let (0, kicked_total) = kicked_spec.division_slot.as_ref()? else {
-        return None;
-    };
-    let kicked_slot = &kicked_spec.slots[0];
     let (min_b, max_b) = body_bounds_to_target_bounds(&base);
-    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, kicked_slot.bind_to)
-        .with_kicker_widened_kind(kicked_slot.kind)
-        .with_kicker_widened_max(kicked_slot.max.clone());
+    if let BodyTarget::MultiTarget(kicked_spec) = &kicked.target {
+        if kicked_spec.slots.len() != 1 {
+            return None;
+        }
+        let (0, kicked_total) = kicked_spec.division_slot.as_ref()? else {
+            return None;
+        };
+        let kicked_slot = &kicked_spec.slots[0];
+        let slot = TargetSlotSpec::new(base_kind, min_b, max_b, kicked_slot.bind_to)
+            .with_kicker_widened_kind(kicked_slot.kind)
+            .with_kicker_widened_max(kicked_slot.max.clone());
+        let total_expr = EngineValueExpr::Conditional {
+            left: Box::new(EngineValueExpr::EventValue(EventValueKind::KickerCount(0))),
+            comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+            then_value: Box::new(kicked_total.clone()),
+            else_value: Box::new(base_amt.clone()),
+        };
+        let spec = MultiTargetSpec::new(vec![slot]).with_division_slot(0, total_expr);
+        return Some(ExecutableBody::new(
+            BodyTarget::multi(spec),
+            kicked.instructions,
+        ));
+    }
+    let kicked_kind = body_target_to_single_kind(&kicked.target)?;
+    let [Instruction::DealDamage(kicked_dmg)] = kicked.instructions.as_slice() else {
+        return None;
+    };
+    let DamageTargetQuery::Divided {
+        total: kicked_total,
+        max_targets,
+    } = &kicked_dmg.recipients
+    else {
+        return None;
+    };
+    let kicked_max = max_targets
+        .map(TargetBound::Fixed)
+        .unwrap_or(TargetBound::AnyNumber);
+    let slot = TargetSlotSpec::new(base_kind, min_b, max_b.clone(), PROMOTED_SLOT_BINDING)
+        .with_kicker_widened_kind(kicked_kind)
+        .with_kicker_widened_max(kicked_max);
     let total_expr = EngineValueExpr::Conditional {
         left: Box::new(EngineValueExpr::EventValue(EventValueKind::KickerCount(0))),
         comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
         right: Box::new(EngineValueExpr::literal(1)),
-        then_value: Box::new(kicked_total.clone()),
+        then_value: Box::new(kicked_total.as_ref().clone()),
         else_value: Box::new(base_amt.clone()),
+    };
+    let mut updated_dmg = kicked_dmg.clone();
+    updated_dmg.recipients = DamageTargetQuery::Divided {
+        total: Box::new(total_expr.clone()),
+        max_targets: *max_targets,
     };
     let spec = MultiTargetSpec::new(vec![slot]).with_division_slot(0, total_expr);
     Some(ExecutableBody::new(
         BodyTarget::multi(spec),
-        kicked.instructions,
+        vec![Instruction::DealDamage(updated_dmg)],
     ))
 }
 
@@ -2225,16 +2600,39 @@ pub(crate) fn merge_independent_bodies_into_multi(
                 let (min_b, max_b) = legacy_bounds;
                 let new_id = BindingId(next_bind_raw);
                 next_bind_raw = next_bind_raw.checked_add(1)?;
-                let slot = TargetSlotSpec::new(kind, min_b, max_b, new_id);
-                let rewrote = if is_player_single_kind(&slot.kind) {
-                    rewrite_instructions_legacy_player_target(&mut ins, new_id)
+                let divided_info = ins.iter().find_map(|op| match op {
+                    Instruction::DealDamage(spec) => match &spec.recipients {
+                        DamageTargetQuery::Divided { total, max_targets } => {
+                            Some((total.as_ref().clone(), *max_targets))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                if let Some((total_expr, max_targets)) = divided_info {
+                    if division_slot.is_some() {
+                        return None;
+                    }
+                    let slot_idx = u8::try_from(all_slots.len()).ok()?;
+                    let div_min = min_b;
+                    let div_max = max_targets
+                        .map(TargetBound::Fixed)
+                        .unwrap_or(TargetBound::AnyNumber);
+                    let slot = TargetSlotSpec::new(kind, div_min, div_max, new_id);
+                    division_slot = Some((slot_idx, total_expr));
+                    all_slots.push(slot);
                 } else {
-                    rewrite_instructions_legacy_object_target(&mut ins, new_id)
-                };
-                if !rewrote {
-                    return None;
+                    let slot = TargetSlotSpec::new(kind, min_b, max_b, new_id);
+                    let rewrote = if is_player_single_kind(&slot.kind) {
+                        rewrite_instructions_legacy_player_target(&mut ins, new_id)
+                    } else {
+                        rewrite_instructions_legacy_object_target(&mut ins, new_id)
+                    };
+                    if !rewrote {
+                        return None;
+                    }
+                    all_slots.push(slot);
                 }
-                all_slots.push(slot);
             }
         }
         for op in &mut ins {
@@ -2300,4 +2698,20 @@ fn rebind_player_sel(sel: &mut PlayerSelector, from: BindingId, to: BindingId) {
         PlayerSelector::Filtered { base, .. } => rebind_player_sel(base, from, to),
         _ => {}
     }
+}
+
+/// Append instructions lowered inside an isolated `BodyAcc::new()` onto `acc`,
+/// relocating all internal jump/branch destinations by `acc.instructions.len()`.
+pub(crate) fn extend_shifted_instructions(
+    acc: &mut BodyAcc,
+    mut added: Vec<spellwake_engine::program::Instruction>,
+) {
+    if let Ok(delta) = isize::try_from(acc.instructions.len())
+        && delta > 0
+    {
+        for ins in &mut added {
+            ins.shift_jumps(delta, 0);
+        }
+    }
+    acc.instructions.extend(added);
 }

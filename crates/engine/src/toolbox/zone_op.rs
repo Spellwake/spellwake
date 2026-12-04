@@ -36,6 +36,10 @@ pub enum SelectionConstraint {
     SharedCardType,
     /// Selected objects must each be assignable to a distinct card type.
     DistinctCardTypes,
+    /// Selected objects must collectively have at least this many distinct card types among them.
+    MinDistinctCardTypes(u8),
+    /// Selected objects' combined mana value must be at most this limit (CR 608.2g, e.g. Primeval Spawn).
+    MaxTotalManaValue(u16),
 }
 
 /// How objects are selected from a [`ZoneOpSpec::source`] query.
@@ -180,6 +184,8 @@ pub enum ZoneDest {
         link_group: Option<LinkedExileGroup>,
     },
     Hand,
+    /// Move selected object(s) to the command zone (e.g. Leadership Vacuum, Hellkite Courser).
+    Command,
     Library {
         position: LibraryOrderPos,
     },
@@ -349,6 +355,16 @@ pub struct ZoneOpSpec {
     pub tag_moved: Option<(TagKey, TagValue)>,
     /// Optional player whose library is shuffled after the operation completes.
     pub shuffle_library: Option<PlayerSelector>,
+    /// Optional defending player when entering the battlefield attacking (Kaalia, Zara, Owlbear Cub).
+    pub attacking_defender: Option<PlayerSelector>,
+    /// Optional attacking creature that an entering creature enters blocking (CR 509.5g, e.g. Aetherplasm).
+    pub blocking_attacker: Option<ObjectQuery>,
+    /// When `true`, append moved/snapshot/unchosen bindings onto existing `ExecEnv` lists
+    /// rather than overwriting (used inside multi-player `ForEachPlayerQuery` loops).
+    pub append_bindings: bool,
+    /// Conditional entering counters placed on each object entering the battlefield whose
+    /// characteristics match the paired [`ObjectFilter`] (CR 614.1c, e.g. Semester's End).
+    pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
 }
 
 impl ZoneOpSpec {
@@ -365,6 +381,10 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -438,6 +458,10 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -467,6 +491,10 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -601,6 +629,10 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -617,6 +649,10 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: Some(player),
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -807,6 +843,7 @@ impl ZoneOpSpec {
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
+            | ZoneDest::Command
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -815,6 +852,18 @@ impl ZoneOpSpec {
                 .shuffle_library
                 .as_ref()
                 .is_some_and(PlayerSelector::uses_target)
+            || self
+                .attacking_defender
+                .as_ref()
+                .is_some_and(PlayerSelector::uses_target)
+            || self
+                .blocking_attacker
+                .as_ref()
+                .is_some_and(ObjectQuery::uses_target)
+            || self
+                .conditional_entering_counters
+                .iter()
+                .any(|(_, _, expr)| expr.uses_target())
     }
 
     /// Validate nested queries, filters, and value expressions against `vocabulary`.
@@ -901,12 +950,19 @@ impl ZoneOpSpec {
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
+            | ZoneDest::Command
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}
         }
         if let Some(shuf) = &self.shuffle_library {
             shuf.validate_vocabulary(vocabulary)?;
+        }
+        if let Some(def) = &self.attacking_defender {
+            def.validate_vocabulary(vocabulary)?;
+        }
+        if let Some(blk) = &self.blocking_attacker {
+            blk.validate_vocabulary(vocabulary)?;
         }
         Ok(())
     }
@@ -1127,6 +1183,7 @@ pub fn look_top_choose_instructions(
                 max: Box::new(ValueExpr::literal(i64::from(max_picks))),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -1178,6 +1235,7 @@ pub fn look_top_choose_instructions(
                 max: Box::new(ValueExpr::literal(i64::from(sec_max))),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -1242,6 +1300,7 @@ pub fn reveal_until_match_instructions(
                 filter: Box::new(filter),
                 count: Box::new(count.clone()),
                 include_non_matches: true,
+                max_cards: None,
             },
         },
         if exile_instead_of_reveal {
@@ -1283,6 +1342,7 @@ pub fn reveal_until_match_instructions(
                 max: Box::new(count),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },

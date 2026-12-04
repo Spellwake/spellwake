@@ -114,6 +114,7 @@ pub struct DamageAssignmentDomain {
     power: RulesInteger,
     recipients: Vec<DamageRecipient>,
     trample_lethal: BTreeMap<ObjectId, RulesInteger>,
+    single_recipient_only: bool,
 }
 impl DamageAssignmentDomain {
     pub(crate) fn new(
@@ -126,7 +127,16 @@ impl DamageAssignmentDomain {
             power,
             recipients,
             trample_lethal: BTreeMap::new(),
+            single_recipient_only: false,
         }
+    }
+    pub(crate) fn with_single_recipient_only(mut self) -> Self {
+        self.single_recipient_only = true;
+        self
+    }
+    /// Whether all combat damage from this source must go to a single chosen recipient (e.g. Cunning Giant).
+    pub fn single_recipient_only(&self) -> bool {
+        self.single_recipient_only
     }
     pub fn source(&self) -> ObjectId {
         self.source
@@ -203,17 +213,21 @@ pub enum CombatError {
     InsufficientTrampleAssignment,
 }
 
-/// Accumulated costs for creatures assigned to a defender.
+/// Accumulated costs for creatures declared as attackers or blockers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttackCost {
     pub generic: RulesInteger,
     pub white_phyrexian: RulesInteger,
+    pub life: RulesInteger,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
 }
 impl Default for AttackCost {
     fn default() -> Self {
         Self {
             generic: 0.into(),
             white_phyrexian: 0.into(),
+            life: 0.into(),
+            extra_costs: Vec::new(),
         }
     }
 }
@@ -221,6 +235,8 @@ impl AttackCost {
     pub(crate) fn add(&mut self, other: &Self) {
         self.generic = self.generic.plus(&other.generic);
         self.white_phyrexian = self.white_phyrexian.plus(&other.white_phyrexian);
+        self.life = self.life.plus(&other.life);
+        self.extra_costs.extend(other.extra_costs.iter().cloned());
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -228,12 +244,17 @@ pub struct AttackersDecision {
     pub(crate) banding_attackers: BTreeSet<ObjectId>,
     band_qualities: BTreeMap<BandQuality, (BTreeSet<ObjectId>, BTreeSet<ObjectId>)>,
     pub(crate) capped_defenders: BTreeSet<SeatId>,
+    pub(crate) defender_target_caps: BTreeMap<crate::targets::TargetRef, usize>,
     pub(crate) scores_with_caps: BTreeMap<ObjectId, Vec<(crate::targets::TargetRef, usize)>>,
     pub(crate) defender_costs: BTreeMap<crate::targets::TargetRef, AttackCost>,
     pub(crate) payment: Option<AttackCost>,
     single_attacker: bool,
+    pub(crate) max_attackers: Option<usize>,
     forbidden: BTreeMap<ObjectId, BTreeSet<crate::targets::TargetRef>>,
     required: BTreeMap<ObjectId, BTreeSet<crate::targets::TargetRef>>,
+    /// Per-rule requirement that at least one creature must attack (`None` = any legal defender,
+    /// `Some(seat)` = `seat` or a planeswalker controlled by `seat`) if able (CR 508.1d).
+    pub(crate) must_attack_with_at_least_one: Vec<Option<SeatId>>,
     revision: u64,
     chooser: SeatId,
     attackers: Vec<ObjectId>,
@@ -254,14 +275,17 @@ impl AttackersDecision {
             attackers,
             defenders,
             capped_defenders: BTreeSet::new(),
+            defender_target_caps: BTreeMap::new(),
             banding_attackers: BTreeSet::new(),
             band_qualities: BTreeMap::new(),
             scores_with_caps: BTreeMap::new(),
             defender_costs: BTreeMap::new(),
             payment: None,
             single_attacker: false,
+            max_attackers: None,
             forbidden: BTreeMap::new(),
             required: BTreeMap::new(),
+            must_attack_with_at_least_one: Vec::new(),
             planeswalkers: Vec::new(),
             battles: Vec::new(),
         }
@@ -352,6 +376,7 @@ impl AttackersDecision {
 pub struct BlockersDecision {
     defending_player: SeatId,
     single_blocker: bool,
+    max_blockers: Option<usize>,
     revision: u64,
     chooser: SeatId,
     blockers: Vec<ObjectId>,
@@ -364,7 +389,9 @@ pub struct BlockersDecision {
     blocked_attacker_requirements: BTreeMap<ObjectId, usize>,
     must_block_pairs: BTreeMap<(ObjectId, ObjectId), usize>,
     require_at_least_one_block: BTreeSet<ObjectId>,
+    require_at_least_one_filtered_block: Vec<(ObjectId, BTreeSet<ObjectId>)>,
     block_requirement_score: usize,
+    pub(crate) payment: Option<AttackCost>,
 }
 impl BlockersDecision {
     pub(crate) fn new(
@@ -393,13 +420,26 @@ impl BlockersDecision {
             blocked_attacker_requirements: BTreeMap::new(),
             must_block_pairs: BTreeMap::new(),
             require_at_least_one_block: BTreeSet::new(),
+            require_at_least_one_filtered_block: Vec::new(),
             block_requirement_score: 0,
             single_blocker: false,
+            max_blockers: None,
+            payment: None,
         }
     }
     /// Player whose creatures are declaring blocks. An effect can give this decision to another player.
     pub fn defending_player(&self) -> SeatId {
         self.defending_player
+    }
+    /// Pending blocking declaration cost owed before blocks are finalized.
+    pub fn payment(&self) -> Option<&AttackCost> {
+        self.payment.as_ref()
+    }
+    pub(crate) fn at_revision(&self, revision: u64) -> Self {
+        Self {
+            revision,
+            ..self.clone()
+        }
     }
     pub(crate) fn chosen_by(mut self, player: SeatId) -> Self {
         self.chooser = player;
@@ -411,6 +451,10 @@ impl BlockersDecision {
     }
     pub(crate) fn with_single_blocker(mut self, single: bool) -> Self {
         self.single_blocker = single;
+        self
+    }
+    pub(crate) fn with_max_blockers(mut self, max: Option<usize>) -> Self {
+        self.max_blockers = max;
         self
     }
     pub(crate) fn with_at_most_one_blocker(mut self, attackers: BTreeSet<ObjectId>) -> Self {
@@ -453,6 +497,23 @@ impl BlockersDecision {
             .into_iter()
             .filter(|((blocker, attacker), count)| {
                 *count > 0 && self.legal_attackers(*blocker).contains(attacker)
+            })
+            .collect();
+        self.block_requirement_score = self.maximum_block_requirement_score();
+        self
+    }
+    pub(crate) fn with_require_at_least_one_filtered_block(
+        mut self,
+        filtered: Vec<(ObjectId, BTreeSet<ObjectId>)>,
+    ) -> Self {
+        self.require_at_least_one_filtered_block = filtered
+            .into_iter()
+            .filter_map(|(attacker, blockers)| {
+                let legal: BTreeSet<ObjectId> = blockers
+                    .into_iter()
+                    .filter(|b| self.legal_attackers(*b).contains(&attacker))
+                    .collect();
+                (!legal.is_empty()).then_some((attacker, legal))
             })
             .collect();
         self.block_requirement_score = self.maximum_block_requirement_score();
@@ -528,6 +589,12 @@ impl BlockersDecision {
             return Err(CombatError::IllegalBlocker);
         }
         if self
+            .max_blockers
+            .is_some_and(|max| block_counts.len() > max)
+        {
+            return Err(CombatError::IllegalBlocker);
+        }
+        if self
             .block_minimums
             .iter()
             .any(|(target, min)| counts.get(target).is_some_and(|count| count < min))
@@ -555,6 +622,15 @@ impl BlockersDecision {
             + counts
                 .keys()
                 .filter(|attacker| self.require_at_least_one_block.contains(attacker))
+                .count()
+            + self
+                .require_at_least_one_filtered_block
+                .iter()
+                .filter(|(attacker, matching)| {
+                    selected
+                        .iter()
+                        .any(|row| row.attacker == *attacker && matching.contains(&row.blocker))
+                })
                 .count();
         if satisfied < self.block_requirement_score {
             return Err(CombatError::IllegalBlocker);
@@ -588,9 +664,19 @@ impl CombatDecision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CombatCursor {
     pub attack_payment: Option<Box<AttackPaymentWork>>,
+    pub block_payment: Option<Box<BlockPaymentWork>>,
     pub frame: CombatDecision,
     pub remaining_actors: Vec<SeatId>,
     pub assignments: Vec<CombatDamageAssignment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BlockPaymentWork {
+    pub defender: SeatId,
+    pub selected: Vec<BlockDeclaration>,
+    pub participants: Vec<(Combatant, ObjectId)>,
+    pub remaining_actors: Vec<SeatId>,
+    pub before: std::sync::Arc<crate::effects::EffectWindow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -756,12 +842,21 @@ impl CombatState {
     }
     /// After blockers have been declared, a creature put into combat starts unblocked.
     pub(crate) fn enter_attacking(&mut self, combatant: Combatant, defender: SeatId) {
+        self.enter_attacking_target(combatant, defender, None);
+    }
+    /// Put a creature into combat attacking `defender` or `defending_planeswalker` (CR 508.4).
+    pub(crate) fn enter_attacking_target(
+        &mut self,
+        combatant: Combatant,
+        defender: SeatId,
+        defending_planeswalker: Option<ObjectId>,
+    ) {
         self.attackers.insert(
             combatant.object(),
             AttackingCreature {
                 combatant,
                 defender,
-                defending_planeswalker: None,
+                defending_planeswalker,
                 block_status: if self.blockers_started {
                     BlockStatus::Unblocked
                 } else {
@@ -769,6 +864,7 @@ impl CombatState {
                 },
             },
         );
+        self.had_attackers = true;
     }
     pub(crate) fn begin_blockers(&mut self) {
         self.blockers_started = true;
@@ -778,6 +874,33 @@ impl CombatState {
         if let Some(entry) = self.attackers.get_mut(&attacker) {
             entry.block_status = BlockStatus::Blocked;
         }
+    }
+    /// Mark an attacking creature as unblocked (CR 509.1h, e.g., False Orders / Balduvian Warlord).
+    pub(crate) fn mark_attacker_unblocked(&mut self, attacker: ObjectId) {
+        if let Some(entry) = self.attackers.get_mut(&attacker) {
+            entry.block_status = BlockStatus::Unblocked;
+        }
+    }
+    /// Put a creature onto the battlefield blocking `attacker` (CR 509.5g).
+    /// Only succeeds when `attacker` is currently attacking the blocker's controller (CR 506.3c).
+    /// Does not declare a blocker, so "whenever a creature blocks" triggers do not fire.
+    pub(crate) fn enter_blocking(&mut self, combatant: Combatant, attacker: ObjectId) -> bool {
+        let Some(target) = self.attackers.get_mut(&attacker) else {
+            return false;
+        };
+        if target.defender != combatant.controller() {
+            return false;
+        }
+        target.block_status = BlockStatus::Blocked;
+        self.blockers
+            .entry(combatant.object())
+            .or_insert_with(|| BlockingCreature {
+                combatant,
+                attackers: BTreeSet::new(),
+            })
+            .attackers
+            .insert(attacker);
+        true
     }
     pub fn attackers(&self) -> impl Iterator<Item = &AttackingCreature> {
         self.attackers.values()

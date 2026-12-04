@@ -43,6 +43,7 @@ fn rule(id: u64, action: ZoneActionKind, from: D, to: D, optional: bool) -> Zone
             ZoneReplacementChoice::Mandatory
         },
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     }
 }
@@ -1626,6 +1627,7 @@ fn cleanup_sba_after_real_expiry_uses_pass_one_and_the_actual_turn_work_parent()
                                 one_shot: false,
                                 as_emblem: None,
                                 emblem_label: None,
+                                record_chosen_player: None,
                             },
                         ))
                     },

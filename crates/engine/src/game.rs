@@ -847,6 +847,13 @@ impl GameState {
         let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
     }
+    /// Attach an explicit deterministic [`EntropyTape`] to a scheduled [`GameState`] for
+    /// tests and scenarios exercising die rolls, coin flips, random picks, or library shuffles.
+    #[must_use]
+    pub fn with_entropy(mut self, entropy: EntropyTape) -> Self {
+        self.random = Some(entropy);
+        self
+    }
     /// Start a constructed Commander game with the declared command cards face up.
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
     ///
@@ -1220,6 +1227,10 @@ impl GameState {
     /// Exact root-owned result/cause, available only after actual game conclusion.
     pub fn conclusion(&self) -> Option<&GameConclusion> {
         self.conclusion.as_ref()
+    }
+    /// Designate physical cards as commanders in a seeded game state.
+    pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
+        self.execution.designate_commanders(designated);
     }
     /// Privileged native observation, not a seat-safe projection or mutable handle.
     pub fn execution(&self) -> &EffectWindow {
@@ -2556,9 +2567,12 @@ impl GameState {
             return true;
         }
         match (frame, work) {
-            (RuleFrame::DrawReplacement(_) | RuleFrame::ZoneReplacement(_), TurnWork::Draw) => {
-                self.execution.draw_decision() == frame.effect_decision()
-            }
+            (
+                RuleFrame::DrawReplacement(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::OptionalEffect(_),
+                TurnWork::Draw,
+            ) => self.execution.draw_decision() == frame.effect_decision(),
             (RuleFrame::TransformOrder(_) | RuleFrame::UntapKeepTapped(_), TurnWork::Untap) => true,
             (
                 RuleFrame::EntryChoice(_)
@@ -2567,6 +2581,11 @@ impl GameState {
                 _,
             ) => self.execution.has_pending_cost_or_linked(),
             (RuleFrame::ZoneReplacement(_), _) if self.execution.has_pending_cost_or_linked() => {
+                true
+            }
+            (RuleFrame::OptionalEffect(_), TurnWork::Cleanup)
+                if self.execution.has_pending_turn_replacement() =>
+            {
                 true
             }
             (RuleFrame::ZoneReplacement(frame), TurnWork::Cleanup)
@@ -2690,6 +2709,17 @@ impl GameState {
                                         .jump_to_cleanup()?,
                                 )
                             }
+                            CheckBoundary::Priority
+                                if state.take_end_combat_phase_jump()
+                                    && state.state_based_losses().is_empty() =>
+                            {
+                                Some(
+                                    self.turn
+                                        .as_ref()
+                                        .ok_or(GameError::UnexpectedKernelPhase)?
+                                        .jump_to_postcombat_main(),
+                                )
+                            }
                             CheckBoundary::Priority => None,
                             CheckBoundary::Cleanup(position) => {
                                 let turn =
@@ -2735,7 +2765,11 @@ impl GameState {
                 }
                 self.execution = state;
                 self.pending = None;
-                if let Some(schedule) = schedule {
+                if let Some((deferred_schedule, preselected_active)) =
+                    self.execution.take_deferred_turn_schedule()
+                {
+                    self.accept_schedule_with_active(deferred_schedule, preselected_active, facts)?;
+                } else if let Some(schedule) = schedule {
                     self.accept_schedule(schedule, facts)?;
                 }
             }
@@ -2932,6 +2966,11 @@ impl GameState {
                         && self.execution.take_additional_combat(turn.position().step)
                     {
                         next = next.begin_additional_combat();
+                    } else if let Some(extra_step) = self
+                        .execution
+                        .take_additional_step(turn.position().step, next.position().step)
+                    {
+                        next = next.begin_additional_step(extra_step);
                     }
 
                     self.accept_schedule(next, facts)?;
@@ -3045,6 +3084,14 @@ impl GameState {
         next: TurnScheduler,
         facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
+        self.accept_schedule_with_active(next, None, facts)
+    }
+    fn accept_schedule_with_active(
+        &mut self,
+        next: TurnScheduler,
+        preselected_active: Option<SeatId>,
+        facts: &mut TransitionFacts,
+    ) -> Result<(), GameError> {
         let previous_turn = self
             .turn
             .as_ref()
@@ -3054,13 +3101,56 @@ impl GameState {
         let position = next.position();
         let before = self.execution.window().active_player();
         let after = if previous.number != position.number {
-            self.execution.take_next_active_player()?
+            let next_active = if let Some(seat) = preselected_active {
+                seat
+            } else {
+                let max_skips = self.execution.window().participants().len().max(1) * 8;
+                let mut chosen = None;
+                for _ in 0..max_skips {
+                    let candidate = self.execution.take_next_active_player()?;
+                    if let Some(rep) = self
+                        .execution
+                        .find_begin_turn_replacement(candidate, &BTreeSet::new())?
+                    {
+                        if rep.optional {
+                            self.execution.suspend_begin_turn_replacement(
+                                next,
+                                candidate,
+                                rep,
+                                BTreeSet::new(),
+                            );
+                            return Ok(());
+                        }
+                        let append = self
+                            .execution
+                            .execute_begin_turn_replacement_now(&rep, position)?;
+                        facts.rules_journal.append(append);
+                        self.execution.advance_turn_order_after_skip(candidate)?;
+                        continue;
+                    }
+                    chosen = Some(candidate);
+                    break;
+                }
+                match chosen {
+                    Some(seat) => seat,
+                    None => self.execution.take_next_active_player()?,
+                }
+            };
+            self.execution.activate_turn_control_for_turn(next_active);
+            next_active
         } else {
             before
         };
+        if previous.step.phase() != position.step.phase() {
+            self.execution.update_turn_control_for_phase(
+                after,
+                previous.step.phase(),
+                position.step.phase(),
+            );
+        }
         if (previous.step == Step::EndCombat
             || previous.step.phase() == crate::turn::Phase::Combat
-                && position.step == Step::Cleanup)
+                && position.step.phase() != crate::turn::Phase::Combat)
             && previous != position
         {
             let transition = self
@@ -4057,7 +4147,7 @@ mod tests {
     condition: None,
     one_shot: true,
     as_emblem: None,
-    emblem_label: None,
+    emblem_label: None, record_chosen_player: None,
 })),
                                     Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
     selector: None,
@@ -4066,7 +4156,7 @@ mod tests {
     condition: None,
     one_shot: true,
     as_emblem: None,
-    emblem_label: None,
+    emblem_label: None, record_chosen_player: None,
 })),
                                     Instruction::DealDamage(Box::new(
                                         crate::toolbox::DealDamageSpec {
@@ -4173,6 +4263,7 @@ mod tests {
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             })),
             Instruction::ApplyContinuous(Box::new(
                 crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),

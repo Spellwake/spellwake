@@ -17,10 +17,106 @@ impl EffectWindow {
     /// hands or libraries, and never peeks behind face-down characteristics.
     pub(crate) fn legal_damage_sources(
         &self,
-        filter: DamageSourceChoiceFilter,
+        filter: &DamageSourceChoiceFilter,
+        controller: SeatId,
+        source_object: Option<ObjectId>,
     ) -> Result<Vec<DamageSourceId>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         let mut sources = BTreeSet::new();
+        let empty_set = BTreeSet::new();
+
+        let matches_departed_filter = |departed: &crate::damage::DepartedDamageSource,
+                                       obj_filter: &crate::program::ObjectFilter|
+         -> bool {
+            obj_filter.iter_clauses().any(|clause| {
+                // Fail closed on stateful/turn-history constraints not preserved on departed LKI.
+                if clause.combat != crate::program::CombatFilter::Any
+                    || clause.tapped.is_some()
+                    || clause.token.is_some()
+                    || !clause.flags.is_empty()
+                    || clause.turn_history.is_some()
+                    || clause.graveyard_position.is_some()
+                    || clause.required_sticker_kind.is_some()
+                    || clause.dynamic_stat_bound.is_some()
+                    || clause.relation_predicate.is_some()
+                    || clause.target_requirement.is_some()
+                    || clause.attached_host.is_some()
+                    || clause.required_counter_kind.is_some()
+                    || clause.forbidden_counter_kind.is_some()
+                    || clause.exact_name.is_some()
+                    || clause.power != crate::program::PowerFilter::Any
+                    || clause.toughness != crate::program::ToughnessFilter::Any
+                    || clause.mana_value != crate::program::ManaValueFilter::Any
+                    || !clause.required_supertypes.is_empty()
+                    || !clause.forbidden_supertypes.is_empty()
+                {
+                    return false;
+                }
+                if !clause.any_types.is_empty()
+                    && !departed
+                        .card_types
+                        .iter()
+                        .any(|ct| clause.any_types.contains(*ct))
+                {
+                    return false;
+                }
+                if !clause.required_types.matches_all(&departed.card_types) {
+                    return false;
+                }
+                if !clause.forbidden_types.is_empty()
+                    && departed
+                        .card_types
+                        .iter()
+                        .any(|ct| clause.forbidden_types.contains(*ct))
+                {
+                    return false;
+                }
+                if let Some(kw) = clause.keyword
+                    && !departed.keywords.contains(&kw)
+                {
+                    return false;
+                }
+                if clause
+                    .forbidden_keywords()
+                    .into_iter()
+                    .flatten()
+                    .any(|kw| departed.keywords.contains(&kw))
+                {
+                    return false;
+                }
+                match clause.controller {
+                    crate::program::ControllerFilter::Any => {}
+                    crate::program::ControllerFilter::You => {
+                        if departed.object.controller() != Some(controller) {
+                            return false;
+                        }
+                    }
+                    crate::program::ControllerFilter::Opponent => {
+                        if departed.object.controller().is_none_or(|c| c == controller) {
+                            return false;
+                        }
+                    }
+                    _ => return false,
+                }
+                if !clause.color.matches(&departed.colors) {
+                    return false;
+                }
+                if clause.subtypes != crate::program::SubtypeFilter::Any
+                    && clause.subtypes.matches_sets(
+                        &departed.creature_subtypes,
+                        &BTreeSet::new(),
+                        &BTreeSet::new(),
+                        &BTreeSet::new(),
+                        &BTreeSet::new(),
+                        &BTreeSet::new(),
+                        false,
+                    ) != Some(true)
+                {
+                    return false;
+                }
+                true
+            })
+        };
 
         let matches_object = |id: ObjectId| -> bool {
             if let Some(current) = evaluated.get(id) {
@@ -30,6 +126,14 @@ impl EffectWindow {
                     DamageSourceChoiceFilter::Colors(mask) => {
                         !mask.is_empty() && mask.matches_any(&current.current_colors)
                     }
+                    DamageSourceChoiceFilter::Matching(obj_filter) => self.matches_object_filter(
+                        **obj_filter,
+                        current,
+                        controller,
+                        source_object,
+                        &empty_set,
+                        &evaluated,
+                    ),
                 }
             } else if let Some(departed) = self.departed_damage_sources.get(&id) {
                 match filter {
@@ -37,6 +141,9 @@ impl EffectWindow {
                     DamageSourceChoiceFilter::Creature => departed.was_creature,
                     DamageSourceChoiceFilter::Colors(mask) => {
                         !mask.is_empty() && mask.matches_any(&departed.colors)
+                    }
+                    DamageSourceChoiceFilter::Matching(obj_filter) => {
+                        matches_departed_filter(departed, obj_filter)
                     }
                 }
             } else {
@@ -81,6 +188,57 @@ impl EffectWindow {
                                     .stack_copy_colors(entry.id())
                                     .is_some_and(|colors| mask.matches_any(colors))
                         }
+                        DamageSourceChoiceFilter::Matching(obj_filter) => {
+                            let types = self.stack_copiable_card_types(entry.id());
+                            let colors = self.stack_copy_colors(entry.id());
+                            obj_filter.iter_clauses().any(|clause| {
+                                if clause.combat != crate::program::CombatFilter::Any
+                                    || clause.tapped.is_some()
+                                    || clause.token.is_some()
+                                    || !clause.flags.is_empty()
+                                    || clause.turn_history.is_some()
+                                    || clause.graveyard_position.is_some()
+                                    || clause.required_sticker_kind.is_some()
+                                    || clause.dynamic_stat_bound.is_some()
+                                    || clause.relation_predicate.is_some()
+                                    || clause.target_requirement.is_some()
+                                    || clause.attached_host.is_some()
+                                    || clause.keyword.is_some()
+                                    || clause.has_forbidden_keyword()
+                                    || clause.subtypes != crate::program::SubtypeFilter::Any
+                                {
+                                    return false;
+                                }
+                                if !clause.any_types.is_empty()
+                                    && !types.is_some_and(|ts| {
+                                        ts.iter().any(|ct| clause.any_types.contains(*ct))
+                                    })
+                                {
+                                    return false;
+                                }
+                                if !clause.required_types.is_empty()
+                                    && !types
+                                        .is_some_and(|ts| clause.required_types.matches_all(ts))
+                                {
+                                    return false;
+                                }
+                                if !clause.forbidden_types.is_empty()
+                                    && types.is_some_and(|ts| {
+                                        ts.iter().any(|ct| clause.forbidden_types.contains(*ct))
+                                    })
+                                {
+                                    return false;
+                                }
+                                if let Some(cs) = colors {
+                                    if !clause.color.matches(cs) {
+                                        return false;
+                                    }
+                                } else if clause.color != crate::program::ObjectColorFilter::Any {
+                                    return false;
+                                }
+                                true
+                            })
+                        }
                     };
                     if ok {
                         sources.insert(DamageSourceId::SpellCopy(entry.id()));
@@ -96,7 +254,7 @@ impl EffectWindow {
                     }
                 }
                 StackKind::Emblem { emblem, .. } => {
-                    if filter == DamageSourceChoiceFilter::Any {
+                    if matches!(filter, DamageSourceChoiceFilter::Any) {
                         sources.insert(DamageSourceId::Emblem(*emblem));
                     }
                 }
@@ -105,7 +263,7 @@ impl EffectWindow {
         }
 
         // 3. Face-up emblems in the command zone.
-        if filter == DamageSourceChoiceFilter::Any {
+        if matches!(filter, DamageSourceChoiceFilter::Any) {
             for &emblem in self.characteristics.emblems.keys() {
                 sources.insert(DamageSourceId::Emblem(emblem));
             }
@@ -531,6 +689,23 @@ impl EffectWindow {
                                                     && s.is_creature(),
                                             )
                                     )
+                                }
+                                ResolvedPreventionSource::TargetingRecipient => {
+                                    let expected_target = match attempt.target {
+                                        DamageRecipient::Battle(id)
+                                        | DamageRecipient::Creature(id)
+                                        | DamageRecipient::Planeswalker(id) => {
+                                            TargetRef::Object(id)
+                                        }
+                                        DamageRecipient::Player(p) => TargetRef::Player(p),
+                                    };
+                                    self.window.resolving().is_some_and(|entry| {
+                                        entry
+                                            .targets()
+                                            .targets()
+                                            .iter()
+                                            .any(|t| t.choice().target == expected_target)
+                                    })
                                 }
                             };
                             source_ok

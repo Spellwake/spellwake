@@ -2949,7 +2949,15 @@ pub(super) fn parse_player_verb_frame(
             return res;
         }
         if ts.eat_any_phrase(&[&["new", "targets", "for"], &["a", "new", "target", "for"]]) {
-            let mut subj = parse_subject_ref(ts)?;
+            let mut subj = if ts.eat_phrase(&["the", "copy"]) {
+                let _ = ts.eat_any_phrase(&[&["you", "control"], &["they", "control"]]);
+                SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::TheCopy)
+            } else if ts.eat_phrase(&["the", "copies"]) {
+                let _ = ts.eat_any_phrase(&[&["you", "control"], &["they", "control"]]);
+                SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::TheCopies)
+            } else {
+                parse_subject_ref(ts)?
+            };
             if ts.eat_any_phrase(&[&["or", "ability"], &["or", "abilities"]]) {
                 subj = SubjectRef::Compound(vec![
                     subj,

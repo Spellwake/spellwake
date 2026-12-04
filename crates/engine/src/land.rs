@@ -55,6 +55,55 @@ pub enum EntryChoice {
     OptionIndex(u8),
 }
 
+/// Ordered pairs of distinct basic land types for "choose two basic land types" entry choices
+/// (CR 614.1c, e.g. Illusionary Terrain).
+pub const BASIC_LAND_TYPE_PAIR_LABELS: [&str; 20] = [
+    "Plains -> Island",
+    "Plains -> Swamp",
+    "Plains -> Mountain",
+    "Plains -> Forest",
+    "Island -> Plains",
+    "Island -> Swamp",
+    "Island -> Mountain",
+    "Island -> Forest",
+    "Swamp -> Plains",
+    "Swamp -> Island",
+    "Swamp -> Mountain",
+    "Swamp -> Forest",
+    "Mountain -> Plains",
+    "Mountain -> Island",
+    "Mountain -> Swamp",
+    "Mountain -> Forest",
+    "Forest -> Plains",
+    "Forest -> Island",
+    "Forest -> Swamp",
+    "Forest -> Mountain",
+];
+
+/// Decode an option index from [`BASIC_LAND_TYPE_PAIR_LABELS`] into `(first, second)`.
+#[must_use]
+pub fn decode_basic_land_type_pair(index: u8) -> Option<(LandType, LandType)> {
+    const BASICS: [LandType; 5] = [
+        LandType::Plains,
+        LandType::Island,
+        LandType::Swamp,
+        LandType::Mountain,
+        LandType::Forest,
+    ];
+    let idx = usize::from(index);
+    if idx >= BASIC_LAND_TYPE_PAIR_LABELS.len() {
+        return None;
+    }
+    let first_i = idx / 4;
+    let raw_second = idx % 4;
+    let second_i = if raw_second >= first_i {
+        raw_second + 1
+    } else {
+        raw_second
+    };
+    Some((BASICS[first_i], BASICS[second_i]))
+}
+
 /// Printed ability replacing the initial untapped status of the entering permanent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryTap {

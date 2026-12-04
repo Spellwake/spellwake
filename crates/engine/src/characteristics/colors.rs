@@ -94,4 +94,6 @@ impl<T> ColorOperation<T> {
 pub enum StaticColorOperand {
     Literal(BTreeSet<Color>),
     SourceCurrentColors,
+    /// Color chosen as the source permanent entered the battlefield (`entry_color`).
+    SourceEntryColor,
 }

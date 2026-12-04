@@ -61,6 +61,9 @@ impl EffectWindow {
             }),
             MoveSubjectRef::RememberedFirst => self.legal_linked_targets()?.map(|(a, _)| a),
             MoveSubjectRef::RememberedSecond => self.legal_linked_targets()?.map(|(_, b)| b),
+            MoveSubjectRef::Bound(slot) => self
+                .resolution_cursor()
+                .and_then(|c| c.env.target_objects(slot).into_iter().next()),
         })
     }
 
@@ -121,6 +124,70 @@ impl EffectWindow {
             mode.shift_for_splice(index, inserted + 1);
         }
         Ok(())
+    }
+
+    /// Build an automatic unrestricted mana payment for `cost` from `payer`'s pool, if affordable.
+    fn auto_build_unrestricted_mana_payment(
+        &self,
+        payer: SeatId,
+        cost: &crate::mana::ManaCost,
+    ) -> Option<crate::mana::ManaPayment> {
+        let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        let mut auto_spend: Vec<crate::mana::ManaSpend> = Vec::new();
+        for (&mana_type, req) in &cost.required {
+            if !req.is_positive() {
+                continue;
+            }
+            let avail = self.unrestricted_mana(payer, mana_type);
+            if avail < *req {
+                return None;
+            }
+            used_by_type.insert(mana_type, req.clone());
+            auto_spend.push(crate::mana::ManaSpend {
+                mana_type,
+                amount: req.clone(),
+            });
+        }
+        let mut gen_needed = cost.generic.clone();
+        for mana_type in [
+            crate::mana::ManaType::Colourless,
+            crate::mana::ManaType::White,
+            crate::mana::ManaType::Blue,
+            crate::mana::ManaType::Black,
+            crate::mana::ManaType::Red,
+            crate::mana::ManaType::Green,
+        ] {
+            if !gen_needed.is_positive() {
+                break;
+            }
+            let already = used_by_type
+                .get(&mana_type)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+            let avail = self
+                .unrestricted_mana(payer, mana_type)
+                .minus(&already)
+                .max(0.into());
+            if avail.is_positive() {
+                let take = avail.min(gen_needed.clone());
+                gen_needed = gen_needed.minus(&take);
+                if let Some(existing) = auto_spend.iter_mut().find(|s| s.mana_type == mana_type) {
+                    existing.amount = existing.amount.plus(&take);
+                } else {
+                    auto_spend.push(crate::mana::ManaSpend {
+                        mana_type,
+                        amount: take,
+                    });
+                }
+            }
+        }
+        if gen_needed.is_positive() {
+            return None;
+        }
+        Some(crate::mana::ManaPayment {
+            from_lots: Default::default(),
+            spend: auto_spend,
+        })
     }
 
     pub(super) fn suspend_for_random_resolution(
@@ -337,6 +404,7 @@ impl EffectWindow {
                                 let (updated, changes) =
                                     self.window.tap_for_effect(entry.id(), &[enlisted_id])?;
                                 self.window = updated;
+                                self.characteristics.enlisted_this_turn.insert(src_id);
                                 let mut tap_occs = occurrence_flow::status_occurrences(
                                     changes,
                                     crate::occurrence::StatusReason::Effect,
@@ -371,6 +439,14 @@ impl EffectWindow {
                                         tap_occs.push(RulesOccurrence::ContinuousEffectCreated {
                                             effect,
                                             appearances,
+                                        });
+                                        tap_occs.push(RulesOccurrence::CreatureEnlisted {
+                                            object: src_id,
+                                            controller,
+                                        });
+                                        tap_occs.push(RulesOccurrence::KeywordActionPerformed {
+                                            player: controller,
+                                            action: PlayerTriggerAction::Enlisted,
                                         });
                                         Ok(tap_occs)
                                     },
@@ -415,11 +491,97 @@ impl EffectWindow {
                         return Ok(StepOutcome::Continue);
                     }
                     let obj_id = objs[0];
-                    let subj_ctrl = self
-                        .evaluated_characteristics()?
+                    let evaluated = self.evaluated_characteristics()?;
+                    let subj_ctrl = evaluated
                         .get(obj_id)
                         .and_then(|c| c.controller)
                         .unwrap_or_else(|| entry.controller());
+                    let mut pre_connive_bodies: Vec<
+                        super::event_replacement::EventBodyReplacement,
+                    > = Vec::new();
+                    if let Some(src_view) = evaluated.get(obj_id) {
+                        let excluded = BTreeSet::new();
+                        let mut check_rule =
+                            |ctrl: SeatId,
+                             src_obj: Option<ObjectId>,
+                             ab: &crate::characteristics::StaticContinuousAbility| {
+                                if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                    id,
+                                    event:
+                                        crate::characteristics::ReplaceableEvent::Connive { filter },
+                                    condition,
+                                    action:
+                                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                            optional,
+                                            body,
+                                        },
+                                } = ab
+                                {
+                                    if let Some(cond) = condition
+                                        && !self.eval_static_source_condition_at(
+                                            &evaluated, cond, src_obj, ctrl, None,
+                                        )
+                                    {
+                                        return;
+                                    }
+                                    if self.matches_object_filter(
+                                        *filter,
+                                        src_view,
+                                        ctrl,
+                                        src_obj,
+                                        &excluded,
+                                        &evaluated,
+                                    ) {
+                                        pre_connive_bodies.push(
+                                            super::event_replacement::EventBodyReplacement {
+                                                source: src_obj,
+                                                ability: *id,
+                                                controller: ctrl,
+                                                affected_player: subj_ctrl,
+                                                optional: *optional,
+                                                body: (**body).clone(),
+                                            },
+                                        );
+                                    }
+                                }
+                            };
+                        for perm in evaluated
+                            .objects
+                            .values()
+                            .filter(|p| p.zone == ObjectZone::Battlefield)
+                        {
+                            let Some(ctrl) = perm.controller else {
+                                continue;
+                            };
+                            for ab in perm.active_battlefield_rules() {
+                                check_rule(ctrl, Some(perm.object), ab);
+                            }
+                        }
+                        for active in &self.temporary_rules {
+                            if active.consumed {
+                                continue;
+                            }
+                            if let crate::program::TemporaryRuleKind::TemporaryStatic {
+                                ability,
+                                ..
+                            } = &active.rule
+                            {
+                                check_rule(active.controller, active.source_object, ability);
+                            }
+                        }
+                    }
+                    for rep in &pre_connive_bodies {
+                        self.execute_inline_replacement_body_with_subject(
+                            rep,
+                            Some(obj_id),
+                            None,
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            ctx.append,
+                        )?;
+                    }
                     if let Some(cur) = self.resolution_cursor_mut() {
                         cur.results.last_nonland_discarded = 0;
                         cur.chosen_opponent = Some(subj_ctrl);
@@ -513,22 +675,99 @@ impl EffectWindow {
                     .resolving_player()
                     .unwrap_or(crate::program::ResolvingPlayer::Controller);
                 match &spec.op {
-                    crate::toolbox::PlayerMutation::Vote { options, secret: _ } => {
+                    crate::toolbox::PlayerMutation::Vote {
+                        options,
+                        domain,
+                        secret: _,
+                    } => {
                         let initialized = self
                             .resolution_cursor()
                             .ok_or(EffectError::WrongResolutionFrame)?
                             .results
                             .voters_initialized;
                         if !initialized {
-                            let mut voters: Vec<SeatId> = self.window.apnap_players()?.collect();
-                            if let Some(pos) = voters.iter().position(|p| *p == entry.controller())
+                            let mut base_voters: Vec<SeatId> =
+                                self.window.apnap_players()?.collect();
+                            if let Some(pos) =
+                                base_voters.iter().position(|p| *p == entry.controller())
                             {
-                                voters.rotate_left(pos);
+                                base_voters.rotate_left(pos);
+                            }
+                            let evaluated = self.evaluated_characteristics()?;
+                            let mut voters = Vec::with_capacity(base_voters.len());
+                            for voter in &base_voters {
+                                let extra: usize = evaluated
+                                    .objects
+                                    .values()
+                                    .filter(|perm| {
+                                        perm.zone == ObjectZone::Battlefield
+                                            && perm.controller == Some(*voter)
+                                    })
+                                    .flat_map(|perm| perm.active_battlefield_rules())
+                                    .map(|ab| match ab {
+                                        crate::characteristics::StaticContinuousAbility::AdditionalVotes { count, .. } => {
+                                            usize::from(*count)
+                                        }
+                                        _ => 0,
+                                    })
+                                    .sum();
+                                for _ in 0..=extra {
+                                    voters.push(*voter);
+                                }
+                            }
+                            let (obj_cands, player_cands, color_cands, slot_len) =
+                                match domain.as_deref() {
+                                    None => (Vec::new(), Vec::new(), Vec::new(), options.len()),
+                                    Some(crate::toolbox::VoteDomain::Named(opts)) => {
+                                        (Vec::new(), Vec::new(), Vec::new(), opts.len())
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Objects {
+                                        query,
+                                        allow_abstain,
+                                        ..
+                                    }) => {
+                                        let cands = self.eval_object_query_at(
+                                            entry.controller(),
+                                            Some(entry),
+                                            query,
+                                            self.resolution_cursor(),
+                                        )?;
+                                        let len = cands.len() + usize::from(*allow_abstain);
+                                        (cands, Vec::new(), Vec::new(), len)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Players { .. }) => {
+                                        let len = base_voters.len();
+                                        (Vec::new(), base_voters.clone(), Vec::new(), len)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Colors(mask)) => {
+                                        let mut cols = Vec::new();
+                                        for c in [
+                                            crate::characteristics::Color::White,
+                                            crate::characteristics::Color::Blue,
+                                            crate::characteristics::Color::Black,
+                                            crate::characteristics::Color::Red,
+                                            crate::characteristics::Color::Green,
+                                        ] {
+                                            if mask.contains(c) {
+                                                cols.push(c);
+                                            }
+                                        }
+                                        let len = cols.len();
+                                        (Vec::new(), Vec::new(), cols, len)
+                                    }
+                                };
+                            if slot_len == 0 {
+                                voters.clear();
                             }
                             if let Some(cur) = self.resolution_cursor_mut() {
                                 cur.results.pending_voters = voters.into();
-                                cur.results.vote_counts = vec![0; options.len()];
+                                cur.results.vote_counts = vec![0; slot_len];
+                                cur.results.vote_cast_order.clear();
                                 cur.results.winning_vote_option = None;
+                                cur.results.vote_object_candidates = obj_cands;
+                                cur.results.vote_player_candidates = player_cands;
+                                cur.results.vote_color_candidates = color_cands;
+                                cur.results.winning_vote_colors = crate::program::ColorMask::EMPTY;
                                 cur.results.voters_initialized = true;
                             }
                         }
@@ -540,23 +779,93 @@ impl EffectWindow {
                             .front()
                             .copied();
                         if let Some(voter) = next_voter {
+                            let (prompt_labels, index_map): (Vec<String>, Option<Vec<usize>>) =
+                                match domain.as_deref() {
+                                    None => (options.clone(), None),
+                                    Some(crate::toolbox::VoteDomain::Named(opts)) => {
+                                        (opts.clone(), None)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Objects {
+                                        allow_abstain,
+                                        ..
+                                    }) => {
+                                        let cands = self
+                                            .resolution_cursor()
+                                            .ok_or(EffectError::WrongResolutionFrame)?
+                                            .results
+                                            .vote_object_candidates
+                                            .clone();
+                                        let mut labels: Vec<String> = cands
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(i, _)| format!("object_{i}"))
+                                            .collect();
+                                        if *allow_abstain {
+                                            labels.push("none".to_owned());
+                                        }
+                                        (labels, None)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Players { exclude_self }) => {
+                                        let players = self
+                                            .resolution_cursor()
+                                            .ok_or(EffectError::WrongResolutionFrame)?
+                                            .results
+                                            .vote_player_candidates
+                                            .clone();
+                                        let mut labels = Vec::new();
+                                        let mut map = Vec::new();
+                                        for (i, &seat) in players.iter().enumerate() {
+                                            if *exclude_self && seat == voter {
+                                                continue;
+                                            }
+                                            labels.push(format!("player_{}", seat.0));
+                                            map.push(i);
+                                        }
+                                        (labels, Some(map))
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Colors(_)) => {
+                                        let cols = self
+                                            .resolution_cursor()
+                                            .ok_or(EffectError::WrongResolutionFrame)?
+                                            .results
+                                            .vote_color_candidates
+                                            .clone();
+                                        let labels =
+                                            cols.iter().map(|c| format!("{c:?}")).collect();
+                                        (labels, None)
+                                    }
+                                };
+                            if prompt_labels.is_empty() {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.pending_voters.pop_front();
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
                             let chosen = self
                                 .resolution_cursor_mut()
                                 .and_then(|c| c.chosen_option_index.take());
                             let Some(idx) = chosen else {
+                                let prompt_player = self.turn_vote_chooser.unwrap_or(voter);
                                 return Ok(StepOutcome::Pending(self.option_frame(
                                     entry.id(),
                                     index,
-                                    voter,
-                                    options.clone(),
+                                    prompt_player,
+                                    prompt_labels,
                                 )?));
+                            };
+                            let mapped_idx = match &index_map {
+                                Some(map) => map.get(usize::from(idx)).copied(),
+                                None => Some(usize::from(idx)),
                             };
                             if let Some(cur) = self.resolution_cursor_mut() {
                                 cur.results.pending_voters.pop_front();
-                                if let Some(slot) =
-                                    cur.results.vote_counts.get_mut(usize::from(idx))
+                                if let Some(slot_i) = mapped_idx
+                                    && let Some(slot) = cur.results.vote_counts.get_mut(slot_i)
                                 {
                                     *slot = slot.saturating_add(1);
+                                    if let Ok(choice_idx) = u8::try_from(slot_i) {
+                                        cur.results.vote_cast_order.push((choice_idx, voter));
+                                    }
                                 }
                             }
                             return Ok(StepOutcome::Continue);
@@ -567,21 +876,155 @@ impl EffectWindow {
                             .results
                             .vote_counts
                             .clone();
-                        let max_votes = counts.iter().copied().max().unwrap_or(0);
-                        let winners: Vec<usize> = counts
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, c)| **c == max_votes && max_votes > 0)
-                            .map(|(i, _)| i)
-                            .collect();
-                        let winning = if winners.len() == 1 {
-                            u8::try_from(winners[0]).ok()
-                        } else {
-                            None
-                        };
-                        if let Some(cur) = self.resolution_cursor_mut() {
-                            cur.results.winning_vote_option = winning;
-                            cur.results.voters_initialized = false;
+                        let mut emitted_options = options.clone();
+                        match domain.as_deref() {
+                            None => {
+                                let max_votes = counts.iter().copied().max().unwrap_or(0);
+                                let winners: Vec<usize> = counts
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, c)| **c == max_votes && max_votes > 0)
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                let winning = if winners.len() == 1 {
+                                    u8::try_from(winners[0]).ok()
+                                } else {
+                                    None
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.winning_vote_option = winning;
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Named(opts)) => {
+                                emitted_options = opts.clone();
+                                let max_votes = counts.iter().copied().max().unwrap_or(0);
+                                let winners: Vec<usize> = counts
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, c)| **c == max_votes && max_votes > 0)
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                let winning = if winners.len() == 1 {
+                                    u8::try_from(winners[0]).ok()
+                                } else {
+                                    None
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.winning_vote_option = winning;
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Objects {
+                                bind_most,
+                                bind_any,
+                                ..
+                            }) => {
+                                let cands = self
+                                    .resolution_cursor()
+                                    .ok_or(EffectError::WrongResolutionFrame)?
+                                    .results
+                                    .vote_object_candidates
+                                    .clone();
+                                let max_votes = cands
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, _)| counts.get(i).copied().unwrap_or(0))
+                                    .max()
+                                    .unwrap_or(0);
+                                let mut most_voted = Vec::new();
+                                let mut any_voted = Vec::new();
+                                for (i, &obj_id) in cands.iter().enumerate() {
+                                    let c = counts.get(i).copied().unwrap_or(0);
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Object(
+                                            obj_id,
+                                            "vote_count".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(c),
+                                        )),
+                                    );
+                                    if c > 0 {
+                                        any_voted.push(obj_id);
+                                        if c == max_votes {
+                                            most_voted.push(obj_id);
+                                        }
+                                    }
+                                }
+                                emitted_options = cands
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, _)| format!("object_{i}"))
+                                    .collect();
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    if let Some(slot) = bind_most {
+                                        cur.env.bind(
+                                            *slot,
+                                            crate::toolbox::ExecValue::Objects(most_voted),
+                                        );
+                                    }
+                                    if let Some(slot) = bind_any {
+                                        cur.env.bind(
+                                            *slot,
+                                            crate::toolbox::ExecValue::Objects(any_voted.clone()),
+                                        );
+                                    }
+                                    cur.results.last_action_count =
+                                        Some(RulesInteger::from_usize(any_voted.len()));
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Players { .. }) => {
+                                let players = self
+                                    .resolution_cursor()
+                                    .ok_or(EffectError::WrongResolutionFrame)?
+                                    .results
+                                    .vote_player_candidates
+                                    .clone();
+                                let mut by_player = BTreeMap::new();
+                                for (i, &seat) in players.iter().enumerate() {
+                                    let c = counts.get(i).copied().unwrap_or(0);
+                                    by_player.insert(seat, c);
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "vote_count".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(c),
+                                        )),
+                                    );
+                                }
+                                self.characteristics.record_vote_counts(by_player);
+                                emitted_options =
+                                    players.iter().map(|s| format!("player_{}", s.0)).collect();
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Colors(_)) => {
+                                let cols = self
+                                    .resolution_cursor()
+                                    .ok_or(EffectError::WrongResolutionFrame)?
+                                    .results
+                                    .vote_color_candidates
+                                    .clone();
+                                let max_votes = counts.iter().copied().max().unwrap_or(0);
+                                let mut winning_mask = crate::program::ColorMask::EMPTY;
+                                for (i, &col) in cols.iter().enumerate() {
+                                    let c = counts.get(i).copied().unwrap_or(0);
+                                    if c == max_votes && max_votes > 0 {
+                                        winning_mask = winning_mask
+                                            .union(crate::program::ColorMask::from_color(col));
+                                    }
+                                }
+                                emitted_options = cols.iter().map(|c| format!("{c:?}")).collect();
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.winning_vote_colors = winning_mask;
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
                         }
                         let before = self.rules_snapshot(None)?;
                         self.emit_from(
@@ -594,11 +1037,683 @@ impl EffectWindow {
                             ctx.append,
                             |_, _, _| {
                                 Ok(vec![RulesOccurrence::VotesCast {
-                                    options: options.clone(),
+                                    options: emitted_options.clone(),
                                     counts: counts.clone(),
                                 }])
                             },
                         )?;
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::EmitKeywordCostOutcome {
+                            keyword,
+                            paid,
+                        },
+                    ) => {
+                        let source = self
+                            .execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.source.object.id());
+                        if let Some(source) = source {
+                            let actor = self
+                                .eval_player_selector_at(
+                                    entry.controller(),
+                                    Some(entry),
+                                    &spec.players,
+                                    self.resolution_cursor(),
+                                )?
+                                .into_iter()
+                                .next()
+                                .unwrap_or_else(|| entry.controller());
+                            let before = self.rules_snapshot(None)?;
+                            self.emit_from(
+                                crate::occurrence::EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    let occ = match *keyword {
+                                        crate::program::KeywordCostKind::Echo => {
+                                            crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                                                object: source,
+                                                player: actor,
+                                                keyword: crate::program::UpkeepKeyword::Echo,
+                                                paid: *paid,
+                                            }
+                                        }
+                                        crate::program::KeywordCostKind::CumulativeUpkeep => {
+                                            crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                                                object: source,
+                                                player: actor,
+                                                keyword: crate::program::UpkeepKeyword::CumulativeUpkeep,
+                                                paid: *paid,
+                                            }
+                                        }
+                                        crate::program::KeywordCostKind::Craft => {
+                                            crate::occurrence::RulesOccurrence::KeywordCostResolved {
+                                                object: source,
+                                                player: actor,
+                                                keyword: *keyword,
+                                                paid: *paid,
+                                            }
+                                        }
+                                    };
+                                    Ok(vec![occ])
+                                },
+                            )?;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::BidLife {
+                            initial_bid,
+                            any_initial,
+                            include_target_controller,
+                        },
+                    ) => {
+                        let controller = entry.controller();
+                        let state_exists = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .life_bid_state
+                            .is_some();
+                        if !state_exists {
+                            let mut bidders = self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?;
+                            if *include_target_controller
+                                && let Ok(tc) = self.resolving_player_identity_at(
+                                    ResolvingPlayer::TargetController,
+                                    self.resolution_cursor(),
+                                )
+                                && !bidders.contains(&tc)
+                            {
+                                bidders.push(tc);
+                            }
+                            if !bidders.contains(&controller) {
+                                bidders.insert(0, controller);
+                            }
+                            if let Some(pos) = bidders.iter().position(|p| *p == controller) {
+                                bidders.rotate_left(pos);
+                            }
+                            let len = bidders.len();
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.life_bid_state = Some(LifeBidState {
+                                    bidders,
+                                    high_bidder: controller,
+                                    high_bid: u32::from(*initial_bid),
+                                    needs_initial_choice: *any_initial,
+                                    turn_idx: if len > 1 { 1 } else { 0 },
+                                    consecutive_passes: 0,
+                                });
+                            }
+                        }
+                        let state = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .life_bid_state
+                            .clone()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        if state.needs_initial_choice {
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            if let Some(idx) = chosen {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.life_bid_state.as_mut()
+                                {
+                                    st.high_bid = u32::from(idx);
+                                    st.needs_initial_choice = false;
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let labels: Vec<String> =
+                                (0u8..=40).map(|n| format!("Bid {n}")).collect();
+                            return Ok(StepOutcome::Pending(self.option_frame(
+                                entry.id(),
+                                index,
+                                state.high_bidder,
+                                labels,
+                            )?));
+                        }
+                        let num_bidders = state.bidders.len();
+                        if num_bidders > 1 && state.consecutive_passes < num_bidders - 1 {
+                            let bidder = state.bidders[state.turn_idx];
+                            if bidder == state.high_bidder {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.life_bid_state.as_mut()
+                                {
+                                    st.turn_idx = (st.turn_idx + 1) % num_bidders;
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            if let Some(idx) = chosen {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.life_bid_state.as_mut()
+                                {
+                                    const DELTAS: [u32; 4] = [1, 2, 5, 10];
+                                    if idx == 0 {
+                                        st.consecutive_passes += 1;
+                                    } else if let Some(&d) = DELTAS.get(usize::from(idx - 1)) {
+                                        st.high_bid = st.high_bid.saturating_add(d);
+                                        st.high_bidder = bidder;
+                                        st.consecutive_passes = 0;
+                                    }
+                                    st.turn_idx = (st.turn_idx + 1) % num_bidders;
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let b = state.high_bid;
+                            let labels = vec![
+                                "Pass".to_owned(),
+                                format!("Bid {}", b + 1),
+                                format!("Bid {}", b + 2),
+                                format!("Bid {}", b + 5),
+                                format!("Bid {}", b + 10),
+                            ];
+                            return Ok(StepOutcome::Pending(self.option_frame(
+                                entry.id(),
+                                index,
+                                bidder,
+                                labels,
+                            )?));
+                        }
+                        let high_bidder = state.high_bidder;
+                        let high_bid = state.high_bid;
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("high_bid".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(
+                                high_bid,
+                            ))),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("controller_won_bid".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                if high_bidder == controller { 1 } else { 0 },
+                            )),
+                        );
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.chosen_opponent = Some(high_bidder);
+                            cur.results.life_bid_state = None;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::NoteCharacteristic(action),
+                    ) => {
+                        let source_id = match entry.kind() {
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        };
+                        if let Some(src) = source_id {
+                            match action {
+                                crate::toolbox::NoteCharacteristicAction::ActivationMana => {
+                                    const PAIRS: [(&str, &str); 6] = [
+                                        ("act_mana_W", "noted_mana_W"),
+                                        ("act_mana_U", "noted_mana_U"),
+                                        ("act_mana_B", "noted_mana_B"),
+                                        ("act_mana_R", "noted_mana_R"),
+                                        ("act_mana_G", "noted_mana_G"),
+                                        ("act_mana_C", "noted_mana_C"),
+                                    ];
+                                    for (from, to) in PAIRS {
+                                        let v = self.state_tracks.int_or_zero(
+                                            &crate::toolbox::StateTrackKey::Object(
+                                                src,
+                                                from.to_owned(),
+                                            ),
+                                        );
+                                        self.state_tracks.set(
+                                            crate::toolbox::StateTrackKey::Object(
+                                                src,
+                                                to.to_owned(),
+                                            ),
+                                            crate::toolbox::StateTrackValue::Int(v),
+                                        );
+                                    }
+                                }
+                                crate::toolbox::NoteCharacteristicAction::UnnotedCreatureTypeFromTrigger => {
+                                    let trig_obj = self
+                                        .execution_bindings(entry.id())
+                                        .and_then(|b| b.trigger.as_ref())
+                                        .and_then(|t| {
+                                            t.causes.members().iter().find_map(|c| match &c.related {
+                                                crate::occurrence::TriggerRelated::SpellCast(
+                                                    cast,
+                                                ) => Some(cast.spell().object.id()),
+                                                _ => None,
+                                            })
+                                        });
+                                    if let Some(obj_id) = trig_obj
+                                        && let Ok(eval) = self.evaluated_characteristics()
+                                        && let Some(view) = eval.get(obj_id)
+                                    {
+                                        for &sub in &view.defined.creature_subtypes {
+                                            let key = crate::toolbox::TagKey::Label(format!(
+                                                "noted_subtype:{sub:?}"
+                                            ));
+                                            if self.object_tags.get(src, &key).is_none() {
+                                                self.object_tags.set(
+                                                    src,
+                                                    key,
+                                                    crate::toolbox::TagValue::Flag(true),
+                                                );
+                                                self.state_tracks.add_int(
+                                                    crate::toolbox::StateTrackKey::Object(
+                                                        src,
+                                                        "noted_creature_types".to_owned(),
+                                                    ),
+                                                    &1.into(),
+                                                );
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::ForceActivateAllLandManaAbilities,
+                    ) => {
+                        let controller = entry.controller();
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            self.resolution_cursor(),
+                        )?;
+                        let before = self.rules_snapshot(None)?;
+                        let before_view = before.view();
+                        let mut to_tap: Vec<ObjectId> = Vec::new();
+                        let mut mana_to_add: Vec<(SeatId, crate::mana::ManaType)> = Vec::new();
+                        for seat in seats {
+                            let land_ids: Vec<ObjectId> = before_view
+                                .evaluated
+                                .objects
+                                .values()
+                                .filter(|obj| {
+                                    obj.zone == ObjectZone::Battlefield
+                                        && obj.controller == Some(seat)
+                                        && obj.has_type(crate::program::CardType::Land)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(obj.object)
+                                            .and_then(GameObject::tapped)
+                                            == Some(false)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .phased_out_under(obj.object)
+                                            .is_none()
+                                })
+                                .map(|obj| obj.object)
+                                .collect();
+                            for id in land_ids {
+                                let Some(obj) = before_view.evaluated.get(id) else {
+                                    continue;
+                                };
+                                let produced_type = obj
+                                    .intrinsic_mana
+                                    .iter()
+                                    .next()
+                                    .map(|b| b.mana_type())
+                                    .or_else(|| obj.granted_fixed_mana.values().next().copied())
+                                    .or_else(|| {
+                                        (!obj.granted_any_color_mana.is_empty())
+                                            .then_some(crate::mana::ManaType::Colourless)
+                                    })
+                                    .or_else(|| {
+                                        obj.abilities.mana.iter().find_map(|mid| {
+                                            obj.printed_text
+                                                .mana
+                                                .iter()
+                                                .find(|m| m.id == *mid)
+                                                .and_then(|m| match &m.output {
+                                                    crate::mana::ManaOutput::Fixed(bundle) => {
+                                                        bundle.keys().next().copied()
+                                                    }
+                                                    crate::mana::ManaOutput::ChooseColor {
+                                                        colors,
+                                                        ..
+                                                    } => colors.iter().next().copied(),
+                                                    crate::mana::ManaOutput::Counted {
+                                                        mana_type,
+                                                        ..
+                                                    } => Some(mana_type.unwrap_or(
+                                                        crate::mana::ManaType::Colourless,
+                                                    )),
+                                                    crate::mana::ManaOutput::TwoColors {
+                                                        ..
+                                                    } => Some(crate::mana::ManaType::White),
+                                                    _ => None,
+                                                })
+                                        })
+                                    });
+                                if let Some(mt) = produced_type {
+                                    to_tap.push(id);
+                                    mana_to_add.push((seat, mt));
+                                }
+                            }
+                        }
+                        if !to_tap.is_empty() {
+                            let (window, changes) =
+                                self.window.tap_for_effect(entry.id(), &to_tap)?;
+                            self.window = window;
+                            let occurrences = occurrence_flow::status_occurrences(
+                                changes,
+                                crate::occurrence::StatusReason::Effect,
+                            );
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                                Ok(occurrences)
+                            })?;
+                            for (seat, mt) in mana_to_add {
+                                let prior = self.mana(seat, mt);
+                                self.mana
+                                    .insert((seat, mt), prior.plus(&RulesInteger::from(1)));
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::AddManaLostThisWay,
+                    ) => {
+                        const MANA_TAGS: [(crate::mana::ManaType, &str); 6] = [
+                            (crate::mana::ManaType::White, "mana_lost_W"),
+                            (crate::mana::ManaType::Blue, "mana_lost_U"),
+                            (crate::mana::ManaType::Black, "mana_lost_B"),
+                            (crate::mana::ManaType::Red, "mana_lost_R"),
+                            (crate::mana::ManaType::Green, "mana_lost_G"),
+                            (crate::mana::ManaType::Colourless, "mana_lost_C"),
+                        ];
+                        let controller = entry.controller();
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            self.resolution_cursor(),
+                        )?;
+                        for seat in seats {
+                            for (mt, tag) in MANA_TAGS {
+                                let amt = self.state_tracks.int_or_zero(
+                                    &crate::toolbox::StateTrackKey::Global(tag.to_owned()),
+                                );
+                                if amt.is_positive() {
+                                    let prior = self.mana(seat, mt);
+                                    self.mana.insert((seat, mt), prior.plus(&amt));
+                                }
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::SecretChoice {
+                            domain,
+                            include_target_player,
+                        },
+                    ) => {
+                        let controller = entry.controller();
+                        let state_exists = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .secret_choice_state
+                            .is_some();
+                        if !state_exists {
+                            let mut choosers = self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?;
+                            if *include_target_player
+                                && let Ok(tp) = self.resolving_player_identity_at(
+                                    ResolvingPlayer::TargetPlayer,
+                                    self.resolution_cursor(),
+                                )
+                                && !choosers.contains(&tp)
+                            {
+                                choosers.push(tp);
+                            }
+                            let object_candidates = match domain {
+                                crate::toolbox::SecretChoiceDomain::Object { query, .. } => self
+                                    .eval_object_query_at(
+                                        controller,
+                                        Some(entry),
+                                        query,
+                                        self.resolution_cursor(),
+                                    )?,
+                                _ => Vec::new(),
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.secret_choice_state = Some(SecretChoiceState {
+                                    choosers: choosers.into(),
+                                    object_candidates,
+                                    recorded_indices: Vec::new(),
+                                    recorded_objects: Vec::new(),
+                                });
+                            }
+                        }
+                        let next_chooser = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .secret_choice_state
+                            .as_ref()
+                            .and_then(|s| s.choosers.front().copied());
+                        if let Some(chooser) = next_chooser {
+                            let labels: Vec<String> = match domain {
+                                crate::toolbox::SecretChoiceDomain::NamedOptions(opts) => {
+                                    opts.clone()
+                                }
+                                crate::toolbox::SecretChoiceDomain::Number { min } => (0u16..=40)
+                                    .map(|off| format!("{}", min.saturating_add(off)))
+                                    .collect(),
+                                crate::toolbox::SecretChoiceDomain::Object { .. } => {
+                                    let cands = self
+                                        .resolution_cursor()
+                                        .ok_or(EffectError::WrongResolutionFrame)?
+                                        .results
+                                        .secret_choice_state
+                                        .as_ref()
+                                        .map(|s| s.object_candidates.clone())
+                                        .unwrap_or_default();
+                                    cands
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, id)| {
+                                            self.object_display_label(
+                                                *id,
+                                                &format!("Object {}", i + 1),
+                                            )
+                                        })
+                                        .collect()
+                                }
+                            };
+                            if labels.is_empty() {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.secret_choice_state.as_mut()
+                                {
+                                    st.choosers.pop_front();
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            let Some(idx) = chosen else {
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    chooser,
+                                    labels,
+                                )?));
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut()
+                                && let Some(st) = cur.results.secret_choice_state.as_mut()
+                            {
+                                st.choosers.pop_front();
+                                st.recorded_indices.push((chooser, idx));
+                                if let Some(&oid) = st.object_candidates.get(usize::from(idx))
+                                    && !st.recorded_objects.contains(&oid)
+                                {
+                                    st.recorded_objects.push(oid);
+                                }
+                            }
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let st = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.results.secret_choice_state.take())
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        match domain {
+                            crate::toolbox::SecretChoiceDomain::NamedOptions(opts) => {
+                                let all_match =
+                                    st.recorded_indices.first().is_some_and(|&(_, first)| {
+                                        st.recorded_indices.len() >= 2
+                                            && st.recorded_indices.iter().all(|&(_, i)| i == first)
+                                    });
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_choices_match".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        if all_match { 1 } else { 0 },
+                                    )),
+                                );
+                                for (opt_i, opt_label) in opts.iter().enumerate() {
+                                    let all_opps = !st.recorded_indices.is_empty()
+                                        && st
+                                            .recorded_indices
+                                            .iter()
+                                            .filter(|(s, _)| *s != controller)
+                                            .all(|(_, idx)| usize::from(*idx) == opt_i);
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Global(format!(
+                                            "secret_all_opponents_chose_{opt_label}"
+                                        )),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if all_opps { 1 } else { 0 },
+                                        )),
+                                    );
+                                }
+                                for (seat, idx) in &st.recorded_indices {
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            *seat,
+                                            "secret_option_index".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(*idx),
+                                        )),
+                                    );
+                                    for (opt_i, opt_label) in opts.iter().enumerate() {
+                                        self.state_tracks.set(
+                                            crate::toolbox::StateTrackKey::Player(
+                                                *seat,
+                                                format!("secret_chose_{opt_label}"),
+                                            ),
+                                            crate::toolbox::StateTrackValue::Int(
+                                                RulesInteger::from(if usize::from(*idx) == opt_i {
+                                                    1
+                                                } else {
+                                                    0
+                                                }),
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
+                            crate::toolbox::SecretChoiceDomain::Number { min } => {
+                                let nums: Vec<(SeatId, u32)> = st
+                                    .recorded_indices
+                                    .iter()
+                                    .map(|&(s, idx)| (s, u32::from(*min) + u32::from(idx)))
+                                    .collect();
+                                let max_val = nums.iter().map(|&(_, n)| n).max().unwrap_or(0);
+                                let min_val = nums.iter().map(|&(_, n)| n).min().unwrap_or(0);
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_number_max".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        i64::from(max_val),
+                                    )),
+                                );
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_number_min".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        i64::from(min_val),
+                                    )),
+                                );
+                                for (seat, num) in nums {
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_number".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(num),
+                                        )),
+                                    );
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_chose_max".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if num == max_val { 1 } else { 0 },
+                                        )),
+                                    );
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_chose_min".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if num == min_val { 1 } else { 0 },
+                                        )),
+                                    );
+                                }
+                            }
+                            crate::toolbox::SecretChoiceDomain::Object { bind_to, .. } => {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.env.bind(
+                                        *bind_to,
+                                        crate::toolbox::ExecValue::Objects(
+                                            st.recorded_objects.clone(),
+                                        ),
+                                    );
+                                    cur.results.last_moved_objects = st.recorded_objects;
+                                }
+                            }
+                        }
                         self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
                     }
@@ -615,6 +1730,20 @@ impl EffectWindow {
                         let mut ops = Vec::new();
                         let learn_slot = crate::toolbox::BindingId(u16::MAX - 2);
                         for seat in seats {
+                            let learn_rep = self.find_learn_replacement(&evaluated, seat)?;
+                            if let Some(ref rep) = learn_rep
+                                && !rep.optional
+                            {
+                                self.execute_inline_replacement_body(
+                                    rep,
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    ctx.append,
+                                )?;
+                                continue;
+                            }
                             let has_lesson = self.window.cards().iter().any(|card| {
                                 card.zone() == ObjectZone::OutsideTheGame(seat)
                                     && evaluated.get(card.id()).is_some_and(|view| {
@@ -629,6 +1758,40 @@ impl EffectWindow {
                                 .any(|card| card.zone() == ObjectZone::Hand(seat));
                             let mut labels = Vec::new();
                             let mut branches = Vec::new();
+                            if let Some(rep) = learn_rep {
+                                let mut rep_body = rep.body;
+                                if let Some(src) = rep.source {
+                                    for ins in &mut rep_body.instructions {
+                                        match ins {
+                                            Instruction::ZoneOp(z) => {
+                                                if matches!(
+                                                    z.source,
+                                                    crate::toolbox::ObjectQuery::Source
+                                                ) {
+                                                    z.source =
+                                                        crate::toolbox::ObjectQuery::Fixed(vec![
+                                                            src,
+                                                        ]);
+                                                }
+                                            }
+                                            Instruction::MutateObject(m) => {
+                                                if matches!(
+                                                    m.source,
+                                                    crate::toolbox::ObjectQuery::Source
+                                                ) {
+                                                    m.source =
+                                                        crate::toolbox::ObjectQuery::Fixed(vec![
+                                                            src,
+                                                        ]);
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                labels.push("Apply replacement instead of learning".to_owned());
+                                branches.push(rep_body);
+                            }
                             if has_lesson {
                                 labels.push("Reveal a Lesson from outside the game".to_owned());
                                 let lesson_filter = ObjectFilter::any()
@@ -654,6 +1817,7 @@ impl EffectWindow {
                                                     max: Box::new(ValueExpr::literal(1)),
                                                     constraint: None,
                                                     max_total_power: None,
+                                                    min_total_power: None,
                                                     hidden: false,
                                                     append_bindings: false,
                                                 },
@@ -697,6 +1861,7 @@ impl EffectWindow {
                                                     max: Box::new(ValueExpr::literal(1)),
                                                     constraint: None,
                                                     max_total_power: None,
+                                                    min_total_power: None,
                                                     hidden: false,
                                                     append_bindings: false,
                                                 },
@@ -757,6 +1922,347 @@ impl EffectWindow {
                         } else {
                             self.splice_replacing_current(entry.id(), index, &ops)?;
                         }
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::PayWaterbend {
+                            mana,
+                            x_symbols,
+                            optional,
+                            helpers,
+                            bind_paid,
+                        },
+                    ) => {
+                        let payer = self
+                            .eval_player_selector_at(
+                                entry.controller(),
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| entry.controller());
+                        let mut total_cost = mana.clone();
+                        if *x_symbols > 0 {
+                            let x = self
+                                .resolve_value_expr(entry.controller(), &ValueExpr::chosen_x())
+                                .unwrap_or_else(|_| 0.into())
+                                .max(0.into());
+                            total_cost.generic = total_cost
+                                .generic
+                                .plus(&x.times(&RulesInteger::from(i64::from(*x_symbols))));
+                        }
+                        if *optional {
+                            let mut can_pay_required = true;
+                            let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                                BTreeMap::new();
+                            for (&mana_type, req_amt) in &total_cost.required {
+                                if req_amt.is_positive() {
+                                    let avail = self.unrestricted_mana(payer, mana_type);
+                                    if avail < *req_amt {
+                                        can_pay_required = false;
+                                        break;
+                                    }
+                                    used_by_type.insert(mana_type, req_amt.clone());
+                                }
+                            }
+                            let mut available_generic: usize = 0;
+                            if can_pay_required {
+                                for mana_type in [
+                                    crate::mana::ManaType::Colourless,
+                                    crate::mana::ManaType::White,
+                                    crate::mana::ManaType::Blue,
+                                    crate::mana::ManaType::Black,
+                                    crate::mana::ManaType::Red,
+                                    crate::mana::ManaType::Green,
+                                ] {
+                                    let already = used_by_type
+                                        .get(&mana_type)
+                                        .cloned()
+                                        .unwrap_or_else(|| 0.into());
+                                    let rem = self
+                                        .unrestricted_mana(payer, mana_type)
+                                        .minus(&already)
+                                        .max(0.into());
+                                    available_generic = available_generic
+                                        .saturating_add(rem.to_usize().unwrap_or(0));
+                                }
+                            }
+                            let evaluated = self.evaluated_characteristics()?;
+                            let helper_count = evaluated
+                                .objects
+                                .values()
+                                .filter(|view| {
+                                    view.zone == ObjectZone::Battlefield
+                                        && view.controller == Some(payer)
+                                        && (view
+                                            .has_type(crate::characteristics::CardType::Artifact)
+                                            || view.is_creature())
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(view.object)
+                                            .and_then(GameObject::tapped)
+                                            == Some(false)
+                                })
+                                .count();
+                            let generic_needed = total_cost
+                                .generic
+                                .clone()
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0);
+                            let min_taps = generic_needed.saturating_sub(available_generic);
+                            let max_taps = generic_needed.min(helper_count);
+                            if !can_pay_required || min_taps > max_taps {
+                                if let Some(slot) = bind_paid
+                                    && let Some(cur) = self.resolution_cursor_mut()
+                                {
+                                    cur.env.bind(*slot, crate::toolbox::ExecValue::Bool(false));
+                                }
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let mut pay_ops = Vec::new();
+                            let commit_helpers = if max_taps > 0 {
+                                let helper_slot = crate::toolbox::BindingId(u16::MAX - 5);
+                                let mut art_clause =
+                                    crate::program::ObjectClause::artifact().untapped();
+                                art_clause.controller =
+                                    crate::program::ControllerFilter::Player(payer);
+                                let mut crea_clause =
+                                    crate::program::ObjectClause::creature().untapped();
+                                crea_clause.controller =
+                                    crate::program::ControllerFilter::Player(payer);
+                                let helper_filter = ObjectFilter::Either(art_clause, crea_clause);
+                                pay_ops.push(Instruction::PromptChoice(Box::new(
+                                    crate::toolbox::PromptChoiceSpec {
+                                        chooser: crate::toolbox::PlayerSelector::Fixed(payer),
+                                        domain: crate::toolbox::PromptDomain::Objects {
+                                            query: crate::toolbox::ObjectQuery::zone(
+                                                crate::toolbox::QueryZone::Battlefield,
+                                                helper_filter,
+                                            ),
+                                            min: Box::new(ValueExpr::literal(
+                                                i64::try_from(min_taps).unwrap_or(0),
+                                            )),
+                                            max: Box::new(ValueExpr::literal(
+                                                i64::try_from(max_taps).unwrap_or(0),
+                                            )),
+                                            constraint: None,
+                                            max_total_power: None,
+                                            min_total_power: None,
+                                            hidden: false,
+                                            append_bindings: false,
+                                        },
+                                        category: crate::toolbox::ChoiceCategory::Generic,
+                                        bind_to: helper_slot,
+                                        bind_unchosen: None,
+                                        tag_partition: None,
+                                        auto_resolve_trivial: false,
+                                        option_branches: Vec::new(),
+                                    },
+                                )));
+                                Some(helper_slot)
+                            } else {
+                                None
+                            };
+                            pay_ops.push(Instruction::MutatePlayer(Box::new(
+                                crate::toolbox::MutatePlayerSpec::new(
+                                    crate::toolbox::PlayerSelector::Fixed(payer),
+                                    crate::toolbox::PlayerMutation::KeywordAction(
+                                        crate::toolbox::PlayerKeywordAction::PayWaterbend {
+                                            mana: mana.clone(),
+                                            x_symbols: *x_symbols,
+                                            optional: false,
+                                            helpers: commit_helpers,
+                                            bind_paid: *bind_paid,
+                                        },
+                                    ),
+                                ),
+                            )));
+                            let mut decline_ops = Vec::new();
+                            if let Some(slot) = bind_paid {
+                                decline_ops.push(Instruction::BindEnv {
+                                    binding: *slot,
+                                    value: Box::new(crate::toolbox::ExecValue::Bool(false)),
+                                });
+                            }
+                            let prompt_inst = Instruction::PromptChoice(Box::new(
+                                crate::toolbox::PromptChoiceSpec {
+                                    chooser: crate::toolbox::PlayerSelector::Fixed(payer),
+                                    domain: crate::toolbox::PromptDomain::Options {
+                                        labels: vec!["Waterbend".to_owned(), "Decline".to_owned()],
+                                        min: 1,
+                                        max: 1,
+                                        allow_repeat: false,
+                                        secret: false,
+                                        exclude_used_on_source: false,
+                                        dynamic_count: None,
+                                    },
+                                    category: crate::toolbox::ChoiceCategory::Generic,
+                                    bind_to: crate::toolbox::BindingId(u16::MAX - 6),
+                                    bind_unchosen: None,
+                                    tag_partition: None,
+                                    auto_resolve_trivial: false,
+                                    option_branches: vec![
+                                        ExecutableBody::new(BodyTarget::None, pay_ops),
+                                        ExecutableBody::new(BodyTarget::None, decline_ops),
+                                    ],
+                                },
+                            ));
+                            self.splice_replacing_current(entry.id(), index, &[prompt_inst])?;
+                            return Ok(StepOutcome::Continue);
+                        }
+
+                        // Commit phase: tap selected helpers, pay remaining mana, emit Waterbended.
+                        let mut remaining_cost = total_cost;
+                        if let Some(helper_slot) = helpers {
+                            let selected: Vec<ObjectId> = match self
+                                .resolution_cursor()
+                                .and_then(|c| c.env.get(*helper_slot))
+                            {
+                                Some(crate::toolbox::ExecValue::Objects(ids)) => ids.clone(),
+                                _ => Vec::new(),
+                            };
+                            let evaluated = self.evaluated_characteristics()?;
+                            let tapped_helpers: Vec<ObjectId> = selected
+                                .into_iter()
+                                .filter(|&id| {
+                                    self.window.cards().get(id).and_then(GameObject::tapped)
+                                        == Some(false)
+                                        && evaluated.get(id).is_some_and(|v| {
+                                            v.zone == ObjectZone::Battlefield
+                                                && v.controller == Some(payer)
+                                                && (v.has_type(
+                                                    crate::characteristics::CardType::Artifact,
+                                                ) || v.is_creature())
+                                        })
+                                })
+                                .collect();
+                            if !tapped_helpers.is_empty() {
+                                let before = self.rules_snapshot(None)?;
+                                let (window, changes) =
+                                    self.window.tap_for_effect(entry.id(), &tapped_helpers)?;
+                                self.window = window;
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| {
+                                        Ok(occurrence_flow::status_occurrences(
+                                            changes,
+                                            crate::occurrence::StatusReason::ActivatedAbilityCost,
+                                        ))
+                                    },
+                                )?;
+                                remaining_cost.generic = remaining_cost
+                                    .generic
+                                    .minus(&RulesInteger::from_usize(tapped_helpers.len()))
+                                    .max(0.into());
+                            }
+                        }
+                        if remaining_cost != crate::mana::ManaCost::free() {
+                            let mut auto_spend = Vec::new();
+                            let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                                BTreeMap::new();
+                            for (&mana_type, req_amt) in &remaining_cost.required {
+                                if req_amt.is_positive() {
+                                    let avail = self.unrestricted_mana(payer, mana_type);
+                                    if avail < *req_amt {
+                                        return Err(EffectError::InsufficientMana);
+                                    }
+                                    used_by_type.insert(mana_type, req_amt.clone());
+                                    auto_spend.push(crate::mana::ManaSpend {
+                                        mana_type,
+                                        amount: req_amt.clone(),
+                                    });
+                                }
+                            }
+                            let mut gen_needed = remaining_cost.generic.clone();
+                            for mana_type in [
+                                crate::mana::ManaType::Colourless,
+                                crate::mana::ManaType::White,
+                                crate::mana::ManaType::Blue,
+                                crate::mana::ManaType::Black,
+                                crate::mana::ManaType::Red,
+                                crate::mana::ManaType::Green,
+                            ] {
+                                if !gen_needed.is_positive() {
+                                    break;
+                                }
+                                let already = used_by_type
+                                    .get(&mana_type)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into());
+                                let avail = self
+                                    .unrestricted_mana(payer, mana_type)
+                                    .minus(&already)
+                                    .max(0.into());
+                                if avail.is_positive() {
+                                    let take = avail.min(gen_needed.clone());
+                                    gen_needed = gen_needed.minus(&take);
+                                    if let Some(existing) =
+                                        auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
+                                    {
+                                        existing.amount = existing.amount.plus(&take);
+                                    } else {
+                                        auto_spend.push(crate::mana::ManaSpend {
+                                            mana_type,
+                                            amount: take,
+                                        });
+                                    }
+                                }
+                            }
+                            if gen_needed.is_positive() {
+                                return Err(EffectError::InsufficientMana);
+                            }
+                            let auto_payment = crate::mana::ManaPayment {
+                                from_lots: Default::default(),
+                                spend: auto_spend,
+                            };
+                            let spend = self.prepare_mana_payment(
+                                &remaining_cost,
+                                Some(&auto_payment),
+                                payer,
+                            )?;
+                            let receipt = crate::mana::ManaPaymentRecord {
+                                from_lots: Default::default(),
+                                source: entry.id(),
+                                payer,
+                                cost: remaining_cost,
+                                spend,
+                                restricted_mana: Vec::new(),
+                            };
+                            self.debit_mana_at_cut(&receipt, false, None, ctx.append)?;
+                        }
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                    player: payer,
+                                    action: crate::program::PlayerTriggerAction::Waterbended,
+                                }])
+                            },
+                        )?;
+                        if let Some(slot) = bind_paid
+                            && let Some(cur) = self.resolution_cursor_mut()
+                        {
+                            cur.env.bind(*slot, crate::toolbox::ExecValue::Bool(true));
+                        }
+                        self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(
@@ -1022,12 +2528,28 @@ impl EffectWindow {
                         if let Some(bearer) = chosen_bearer {
                             self.characteristics.ring_bearer.insert(controller, bearer);
                         }
-                        self.emit_keyword_action_event(
-                            entry.id(),
-                            index,
-                            controller,
-                            PlayerTriggerAction::RingTemptsYou,
+                        let before_ring = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_ring,
+                            None,
                             ctx.append,
+                            |_, _, _| {
+                                let mut occs = vec![RulesOccurrence::KeywordActionPerformed {
+                                    player: controller,
+                                    action: PlayerTriggerAction::RingTemptsYou,
+                                }];
+                                if let Some(bearer) = chosen_bearer {
+                                    occs.push(RulesOccurrence::RingBearerChosen {
+                                        player: controller,
+                                        bearer,
+                                    });
+                                }
+                                Ok(occs)
+                            },
                         )?;
                         self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
@@ -1087,6 +2609,7 @@ impl EffectWindow {
                                         self.characteristics.dungeons.entry(actor).or_default();
                                     progress.active = None;
                                     progress.completed = progress.completed.saturating_add(1);
+                                    progress.completed_mask |= dungeon.completed_bit();
                                     self.emit_keyword_action_event(
                                         entry.id(),
                                         index,
@@ -1135,6 +2658,7 @@ impl EffectWindow {
                         if is_bottom {
                             progress.active = None;
                             progress.completed = progress.completed.saturating_add(1);
+                            progress.completed_mask |= dungeon.completed_bit();
                         } else {
                             progress.active = Some((dungeon, next_room));
                         }
@@ -1155,7 +2679,71 @@ impl EffectWindow {
                             )?;
                         }
                         if !room_ops.is_empty() {
-                            self.splice_replacing_current(entry.id(), index, &room_ops)?;
+                            let extra_room_triggers = self
+                                .evaluated_characteristics()
+                                .map(|eval| {
+                                    let mut extra = 0usize;
+                                    for permanent in eval.objects.values().filter(|o| {
+                                        o.zone == ObjectZone::Battlefield
+                                            && o.controller == Some(actor)
+                                    }) {
+                                        for rule in permanent
+                                            .printed_text
+                                            .continuous
+                                            .iter()
+                                            .chain(&permanent.printed_text.additional_battlefield_abilities)
+                                        {
+                                            if !(permanent.abilities.continuous == Some(rule.id())
+                                                || permanent
+                                                    .abilities
+                                                    .additional_battlefield_abilities
+                                                    .contains(&rule.id()))
+                                            {
+                                                continue;
+                                            }
+                                            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                                                rule: crate::characteristics::StaticModifierRule::AdditionalTrigger(mult),
+                                                ..
+                                            } = rule
+                                                && matches!(
+                                                    mult.event,
+                                                    crate::characteristics::TriggerMultiplierEvent::DungeonRoom
+                                                )
+                                            {
+                                                extra = extra.saturating_add(usize::from(mult.additional));
+                                            }
+                                        }
+                                    }
+                                    for (owner, rule) in &eval.emblem_rules {
+                                        if *owner != actor {
+                                            continue;
+                                        }
+                                        if let crate::characteristics::StaticContinuousAbility::Modifier {
+                                            rule: crate::characteristics::StaticModifierRule::AdditionalTrigger(mult),
+                                            ..
+                                        } = rule
+                                            && matches!(
+                                                mult.event,
+                                                crate::characteristics::TriggerMultiplierEvent::DungeonRoom
+                                            )
+                                        {
+                                            extra = extra.saturating_add(usize::from(mult.additional));
+                                        }
+                                    }
+                                    extra
+                                })
+                                .unwrap_or(0);
+                            if extra_room_triggers == 0 {
+                                self.splice_replacing_current(entry.id(), index, &room_ops)?;
+                            } else {
+                                let repeat_count = 1usize.saturating_add(extra_room_triggers);
+                                let mut expanded =
+                                    Vec::with_capacity(room_ops.len().saturating_mul(repeat_count));
+                                for _ in 0..repeat_count {
+                                    expanded.extend(room_ops.iter().cloned());
+                                }
+                                self.splice_replacing_current(entry.id(), index, &expanded)?;
+                            }
                         } else {
                             self.advance_instruction()?;
                         }
@@ -1444,16 +3032,16 @@ impl EffectWindow {
                                 ctx.append,
                             )?;
                             for card_id in matching {
-                                self.card_play_permissions
-                                    .insert(super::CardPlayPermission {
-                                        zone: super::CardPlayZone::Exile,
-                                        object: card_id,
-                                        player: controller,
-                                        duration: super::CardPlayDuration::ThroughTurn,
-                                        any_color: false,
-                                        free: true,
-                                        cast_only: true,
-                                    });
+                                self.grant_card_play_permission(super::CardPlayPermission {
+                                    zone: super::CardPlayZone::Exile,
+                                    object: card_id,
+                                    player: controller,
+                                    duration: super::CardPlayDuration::ThroughTurn,
+                                    any_color: false,
+                                    free: true,
+                                    cast_only: true,
+                                    one_shot_group: None,
+                                });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
                         }
@@ -1496,18 +3084,21 @@ impl EffectWindow {
                                 recipients.push(first_opp);
                             }
                             for seat in recipients {
-                                let before = self.rules_snapshot(None)?;
-                                let occ = self.create_copy(&copy_src, seat, vec![])?;
-                                self.emit_from(
-                                    EventCause::Instruction {
-                                        entry: entry.id(),
-                                        instruction: index,
-                                    },
-                                    &before,
-                                    None,
-                                    ctx.append,
-                                    |_, _, _| Ok(vec![occ]),
-                                )?;
+                                let effective_copies = self.copy_spell_count(seat, 1)?;
+                                for _ in 0..effective_copies {
+                                    let before = self.rules_snapshot(None)?;
+                                    let occ = self.create_copy(&copy_src, seat, vec![])?;
+                                    self.emit_from(
+                                        EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
+                                        &before,
+                                        None,
+                                        ctx.append,
+                                        |_, _, _| Ok(vec![occ]),
+                                    )?;
+                                }
                             }
                         }
                         self.advance_instruction()?;
@@ -1515,9 +3106,10 @@ impl EffectWindow {
                     }
                     crate::toolbox::PlayerMutation::RandomEvent(
                         crate::toolbox::RandomEventOp::RollDie {
-                            sides: _,
+                            sides,
                             count,
                             mode,
+                            bonus,
                             bands,
                         },
                     ) => {
@@ -1533,6 +3125,8 @@ impl EffectWindow {
                                 if let Some(cur) = self.resolution_cursor_mut() {
                                     cur.results.last_die_roll = Some(0.into());
                                     cur.results.last_die_rolls.clear();
+                                    cur.results.die_roll_mod_done.clear();
+                                    cur.results.die_roll_mod_done.clear();
                                 }
                                 self.advance_instruction()?;
                                 return Ok(StepOutcome::Continue);
@@ -1540,12 +3134,329 @@ impl EffectWindow {
                             self.suspend_for_random_resolution(roller)?;
                             return Ok(StepOutcome::Continue);
                         }
+                        if cursor_snap.results.die_roll_ignore_chosen > 0
+                            && cursor_snap.results.last_die_rolls.len() > 1
+                        {
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            let Some(idx) = chosen else {
+                                let labels = cursor_snap
+                                    .results
+                                    .last_die_rolls
+                                    .iter()
+                                    .map(|v| format!("Ignore {v}"))
+                                    .collect();
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    roller,
+                                    labels,
+                                )?));
+                            };
+                            let drop_idx =
+                                usize::from(idx).min(cursor_snap.results.last_die_rolls.len() - 1);
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_die_rolls.remove(drop_idx);
+                                cur.results.die_roll_ignore_chosen =
+                                    cur.results.die_roll_ignore_chosen.saturating_sub(1);
+                            }
+                            return Ok(StepOutcome::Continue);
+                        }
+                        // CR 706.5: Offer optional after-die-roll result modifiers
+                        // (e.g. Xenosquirrels, Night Shift of the Living Dead) before
+                        // finalizing results or emitting DieRolled triggers.
+                        {
+                            let evaluated = self.evaluated_characteristics()?;
+                            let modifiers =
+                                self.collect_die_roll_result_modifiers(&evaluated, roller);
+                            let mut next_mod = None;
+                            'find_mod: for (src_id, mod_cost, delta, once_each_turn, reroll) in
+                                modifiers
+                            {
+                                if once_each_turn
+                                    && self.state_tracks.int_or_zero(
+                                        &crate::toolbox::StateTrackKey::Object(
+                                            src_id,
+                                            "die_roll_mod_turn".to_owned(),
+                                        ),
+                                    ) == RulesInteger::from(self.current_turn_number as i64)
+                                {
+                                    continue;
+                                }
+                                let can_pay = match &mod_cost {
+                                    crate::characteristics::DieRollModifyCost::PayLife(amt) => {
+                                        let req = RulesInteger::from(i64::from(*amt));
+                                        self.life.get(roller).is_some_and(|l| *l >= req)
+                                            && !self
+                                                .life_total_cant_change_players(&evaluated)
+                                                .contains(&roller)
+                                            && !self.life_loss_prohibitions().contains(&roller)
+                                    }
+                                    crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                                        kind,
+                                        count: cnt,
+                                    } => {
+                                        self.counters_of_kind(src_id, *kind)
+                                            >= RulesInteger::from(i64::from(*cnt))
+                                    }
+                                    crate::characteristics::DieRollModifyCost::PayMana(mc) => {
+                                        self.auto_build_unrestricted_mana_payment(roller, mc)
+                                            .is_some()
+                                    }
+                                };
+                                if !can_pay {
+                                    continue;
+                                }
+                                let indices = if reroll {
+                                    0..usize::from(!cursor_snap.results.last_die_rolls.is_empty())
+                                } else {
+                                    0..cursor_snap.results.last_die_rolls.len()
+                                };
+                                for die_idx in indices {
+                                    if !cursor_snap
+                                        .results
+                                        .die_roll_mod_done
+                                        .contains(&(src_id, die_idx))
+                                    {
+                                        next_mod = Some((
+                                            src_id,
+                                            die_idx,
+                                            mod_cost,
+                                            delta,
+                                            once_each_turn,
+                                            reroll,
+                                        ));
+                                        break 'find_mod;
+                                    }
+                                }
+                            }
+                            if let Some((
+                                src_id,
+                                die_idx,
+                                mod_cost,
+                                delta,
+                                once_each_turn,
+                                reroll,
+                            )) = next_mod
+                            {
+                                let cur_val = cursor_snap.results.last_die_rolls[die_idx];
+                                let chosen = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.chosen_option_index.take());
+                                let Some(choice) = chosen else {
+                                    let labels = if reroll {
+                                        vec![
+                                            format!("Keep {cur_val}"),
+                                            "Pay cost and reroll".to_owned(),
+                                        ]
+                                    } else {
+                                        let inc_val = cur_val.saturating_add(u16::from(delta));
+                                        let mut ls = vec![
+                                            format!("Keep {cur_val}"),
+                                            format!("Increase to {inc_val}"),
+                                        ];
+                                        if cur_val > 0 {
+                                            let dec_val = cur_val.saturating_sub(u16::from(delta));
+                                            ls.push(format!("Decrease to {dec_val}"));
+                                        }
+                                        ls
+                                    };
+                                    return Ok(StepOutcome::Pending(self.option_frame(
+                                        entry.id(),
+                                        index,
+                                        roller,
+                                        labels,
+                                    )?));
+                                };
+                                match choice {
+                                    0 => {
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            cur.results.die_roll_mod_done.push((src_id, die_idx));
+                                        }
+                                    }
+                                    1 | 2 if !reroll || choice == 1 => {
+                                        let cause = EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        };
+                                        match mod_cost {
+                                            crate::characteristics::DieRollModifyCost::PayLife(
+                                                amt,
+                                            ) => {
+                                                self.pay_life_at_cut(
+                                                    roller,
+                                                    RulesInteger::from(i64::from(amt)),
+                                                    cause,
+                                                    None,
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                            crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                                                kind,
+                                                count: cnt,
+                                            } => {
+                                                let amt = ValueExpr::literal(
+                                                    RulesInteger::from(i64::from(cnt)),
+                                                );
+                                                self.remove_counters_from_objects(
+                                                    entry,
+                                                    index,
+                                                    &[src_id],
+                                                    Some(kind),
+                                                    Some(&amt),
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                            crate::characteristics::DieRollModifyCost::PayMana(
+                                                mc,
+                                            ) => {
+                                                let auto_payment = self
+                                                    .auto_build_unrestricted_mana_payment(
+                                                        roller, &mc,
+                                                    )
+                                                    .ok_or(EffectError::InsufficientMana)?;
+                                                let spend = self.prepare_mana_payment(
+                                                    &mc,
+                                                    Some(&auto_payment),
+                                                    roller,
+                                                )?;
+                                                let receipt = crate::mana::ManaPaymentRecord {
+                                                    from_lots: Default::default(),
+                                                    source: entry.id(),
+                                                    payer: roller,
+                                                    cost: mc,
+                                                    spend,
+                                                    restricted_mana: Vec::new(),
+                                                };
+                                                self.debit_mana_at_cut(
+                                                    &receipt,
+                                                    false,
+                                                    None,
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                        }
+                                        if once_each_turn {
+                                            self.state_tracks.set(
+                                                crate::toolbox::StateTrackKey::Object(
+                                                    src_id,
+                                                    "die_roll_mod_turn".to_owned(),
+                                                ),
+                                                crate::toolbox::StateTrackValue::Int(
+                                                    RulesInteger::from(
+                                                        self.current_turn_number as i64,
+                                                    ),
+                                                ),
+                                            );
+                                        }
+                                        if reroll {
+                                            if let Some(cur) = self.resolution_cursor_mut() {
+                                                cur.results.die_roll_ready = false;
+                                                cur.results.last_die_rolls.clear();
+                                                cur.results.die_roll_mod_done.clear();
+                                            }
+                                            self.suspend_for_random_resolution(roller)?;
+                                            return Ok(StepOutcome::Continue);
+                                        }
+                                        let updated = if choice == 1 {
+                                            cur_val.saturating_add(u16::from(delta))
+                                        } else {
+                                            cur_val.saturating_sub(u16::from(delta))
+                                        };
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            if let Some(slot) =
+                                                cur.results.last_die_rolls.get_mut(die_idx)
+                                            {
+                                                *slot = updated;
+                                            }
+                                            if once_each_turn {
+                                                cur.results
+                                                    .die_roll_mod_done
+                                                    .push((src_id, die_idx));
+                                            }
+                                        }
+                                    }
+                                    _ => {
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            cur.results.die_roll_mod_done.push((src_id, die_idx));
+                                        }
+                                    }
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                        }
                         let rolls = cursor_snap.results.last_die_rolls.clone();
+                        if !rolls.is_empty() {
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            let occs: Vec<RulesOccurrence> = rolls
+                                .iter()
+                                .map(|&result| RulesOccurrence::DieRolled {
+                                    player: roller,
+                                    sides: sides.get(),
+                                    result,
+                                })
+                                .collect();
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
+                        }
+                        let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
+                        let odd_cnt = rolls.len().saturating_sub(even_cnt);
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_roll_even_count".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(
+                                even_cnt,
+                            )),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("last_roll_odd_count".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(odd_cnt)),
+                        );
+                        for v in 1u16..=20 {
+                            let cnt = rolls.iter().filter(|&&r| r == v).count();
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Global(format!(
+                                    "last_roll_value_{v}"
+                                )),
+                                crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(cnt)),
+                            );
+                        }
+                        let distinct_count = rolls.iter().copied().collect::<BTreeSet<u16>>().len();
+                        let rolled_doubles =
+                            i64::from(rolls.len() >= 2 && distinct_count < rolls.len());
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("last_roll_doubles".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                rolled_doubles,
+                            )),
+                        );
+                        for (idx, &r) in rolls.iter().enumerate() {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Global(format!(
+                                    "last_roll_index_{}",
+                                    idx + 1
+                                )),
+                                crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                    i64::from(r),
+                                )),
+                            );
+                        }
+                        let mut unchosen_result: Option<u16> = None;
                         let final_result: u16 = match mode {
                             DieRollMode::Sum => {
                                 rolls.iter().copied().fold(0u16, u16::saturating_add)
                             }
                             DieRollMode::KeepHighest => rolls.iter().copied().max().unwrap_or(0),
+                            DieRollMode::IgnoreLowest => {
+                                let sum = rolls.iter().copied().fold(0u16, u16::saturating_add);
+                                let lowest = rolls.iter().copied().min().unwrap_or(0);
+                                sum.saturating_sub(lowest)
+                            }
                             DieRollMode::ChooseOne => {
                                 if rolls.len() <= 1 {
                                     rolls.first().copied().unwrap_or(0)
@@ -1563,25 +3474,160 @@ impl EffectWindow {
                                             labels,
                                         )?));
                                     };
-                                    rolls.get(usize::from(idx)).copied().unwrap_or(0)
+                                    let chosen_idx = usize::from(idx);
+                                    unchosen_result = rolls
+                                        .iter()
+                                        .enumerate()
+                                        .find(|&(i, _)| i != chosen_idx)
+                                        .map(|(_, &v)| v);
+                                    rolls.get(chosen_idx).copied().unwrap_or(0)
                                 }
                             }
                         };
+                        let base_result = RulesInteger::from(i64::from(final_result));
+                        let final_result_int = match bonus {
+                            Some(expr) => {
+                                let v = self.resolve_value_expr(entry.controller(), expr)?;
+                                base_result.plus(&v)
+                            }
+                            None => base_result,
+                        };
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                roller,
+                                "last_roll_result".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(final_result_int.clone()),
+                        );
+                        for &raw_die in &rolls {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Player(
+                                    roller,
+                                    format!("rolled_die_this_turn:{raw_die}"),
+                                ),
+                                crate::toolbox::StateTrackValue::Int(1.into()),
+                            );
+                        }
+                        if let Some(final_val) = final_result_int.to_usize() {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Player(
+                                    roller,
+                                    format!("rolled_die_this_turn:{final_val}"),
+                                ),
+                                crate::toolbox::StateTrackValue::Int(1.into()),
+                            );
+                        }
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();
-                            cur.results.last_die_roll = Some(i64::from(final_result).into());
+                            cur.results.last_die_roll = Some(final_result_int.clone());
+                            cur.env.bind(
+                                crate::toolbox::BindingId::DISTINCT_DIE_RESULTS,
+                                crate::toolbox::ExecValue::Int(RulesInteger::from_usize(
+                                    distinct_count,
+                                )),
+                            );
+                            if let Some(other) = unchosen_result {
+                                cur.results.last_action_count = Some(final_result_int.clone());
+                                cur.env.bind(
+                                    crate::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
+                                    crate::toolbox::ExecValue::Int(i64::from(other).into()),
+                                );
+                            }
                         }
-                        if let Some(band) = bands
-                            .iter()
-                            .find(|b| final_result >= b.min && final_result <= b.max)
-                            && !band.body.instructions.is_empty()
+                        if let Some(band) = bands.iter().find(|b| {
+                            final_result_int >= RulesInteger::from(i64::from(b.min))
+                                && final_result_int <= RulesInteger::from(i64::from(b.max))
+                        }) && (!band.body.instructions.is_empty() || band.roll_again.is_some())
                         {
-                            self.splice_replacing_current(
-                                entry.id(),
-                                index,
-                                &band.body.instructions,
-                            )?;
+                            let mut spliced = band.body.instructions.clone();
+                            if let Some(optional) = band.roll_again {
+                                let repeat_roll = Instruction::MutatePlayer(spec.clone());
+                                if optional {
+                                    spliced.push(Instruction::PromptChoice(Box::new(
+                                        crate::toolbox::PromptChoiceSpec {
+                                            chooser: spec.players.clone(),
+                                            domain: crate::toolbox::PromptDomain::Options {
+                                                labels: vec![
+                                                    "Roll again".to_owned(),
+                                                    "Decline".to_owned(),
+                                                ],
+                                                min: 1,
+                                                max: 1,
+                                                allow_repeat: false,
+                                                secret: false,
+                                                exclude_used_on_source: false,
+                                                dynamic_count: None,
+                                            },
+                                            category: crate::toolbox::ChoiceCategory::Generic,
+                                            bind_to: crate::toolbox::BindingId(0),
+                                            bind_unchosen: None,
+                                            tag_partition: None,
+                                            auto_resolve_trivial: false,
+                                            option_branches: vec![
+                                                ExecutableBody::new(
+                                                    BodyTarget::None,
+                                                    vec![repeat_roll],
+                                                ),
+                                                ExecutableBody::new(BodyTarget::None, Vec::new()),
+                                            ],
+                                        },
+                                    )));
+                                } else {
+                                    spliced.push(repeat_roll);
+                                }
+                            }
+                            self.splice_replacing_current(entry.id(), index, &spliced)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::PutRandomMissingCounter { subject, kinds },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let objects = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            subject,
+                            Some(&cursor_snap),
+                        )?;
+                        if !cursor_snap.results.random_counter_ready {
+                            let has_eligible = objects.first().is_some_and(|&obj| {
+                                kinds
+                                    .iter()
+                                    .any(|&k| !self.counters_of_kind(obj, k).is_positive())
+                            });
+                            if !has_eligible {
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            self.suspend_for_random_resolution(entry.controller())?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let chosen_kind = self.resolution_cursor_mut().and_then(|cur| {
+                            cur.results.random_counter_ready = false;
+                            cur.results.random_counter_kind.take()
+                        });
+                        if let Some(kind) = chosen_kind
+                            && !objects.is_empty()
+                        {
+                            let put_op = Instruction::MutateObject(Box::new(
+                                crate::toolbox::MutateObjectSpec::all(
+                                    (**subject).clone(),
+                                    crate::toolbox::ObjectMutation::Counters(
+                                        crate::toolbox::CounterOp::Add {
+                                            kind,
+                                            amount: ValueExpr::literal(1),
+                                        },
+                                    ),
+                                ),
+                            ));
+                            self.splice_replacing_current(entry.id(), index, &[put_op])?;
                             return Ok(StepOutcome::Continue);
                         }
                         self.advance_instruction()?;
@@ -1631,8 +3677,21 @@ impl EffectWindow {
                 }
             }
             Instruction::StackOp(spec) => match &spec.op {
-                crate::toolbox::StackOpKind::Discover { value } => {
+                crate::toolbox::StackOpKind::Discover { player, value } => {
                     let controller = entry.controller();
+                    let Some(discoverer) = self
+                        .eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            player,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                    else {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    };
                     let has_state = self
                         .resolution_cursor()
                         .is_some_and(|c| c.results.discover_state.is_some());
@@ -1640,7 +3699,7 @@ impl EffectWindow {
                         let limit = self.resolve_value_expr(controller, value)?;
                         let mut exiled = Vec::new();
                         let mut candidate = None;
-                        while let Some(&top) = self.window.cards().library(controller).first() {
+                        while let Some(&top) = self.window.cards().library(discoverer).first() {
                             let before = self.rules_snapshot(None)?;
                             let (window, exit) = self.window.resolution_move_with_exit(
                                 self.window.revision(),
@@ -1692,7 +3751,7 @@ impl EffectWindow {
                         self.emit_keyword_action_event(
                             entry.id(),
                             index,
-                            controller,
+                            discoverer,
                             PlayerTriggerAction::Discovered,
                             ctx.append,
                         )?;
@@ -1703,16 +3762,20 @@ impl EffectWindow {
                         .and_then(|c| c.results.discover_state.as_ref())
                         .and_then(|d| d.candidate);
                     if let Some(card_id) = candidate {
-                        let can_cast = self
-                            .exiled_cast_offer(&Instruction::StackOp(Box::new(
+                        let can_cast = if discoverer == controller {
+                            self.exiled_cast_offer(&Instruction::StackOp(Box::new(
                                 crate::toolbox::StackOpSpec::cast_found_spell(card_id),
                             )))?
-                            .is_some();
+                            .is_some()
+                        } else {
+                            self.copiable_program(card_id)
+                                .is_some_and(|p| !p.has_type(CardType::Land))
+                        };
                         if !can_cast {
                             let _ = self.move_objects_to_subject_destination(
                                 entry,
                                 index,
-                                controller,
+                                discoverer,
                                 &[card_id],
                                 SubjectDestination::Hand,
                                 ctx.append,
@@ -1736,7 +3799,7 @@ impl EffectWindow {
                             return Ok(StepOutcome::Pending(self.option_frame(
                                 entry.id(),
                                 index,
-                                controller,
+                                discoverer,
                                 labels,
                             )?));
                         };
@@ -1747,18 +3810,38 @@ impl EffectWindow {
                             d.candidate = None;
                         }
                         if idx == 0 {
-                            self.splice_before_current(
-                                entry.id(),
-                                index,
-                                &[Instruction::StackOp(Box::new(
+                            let cast_ins = if discoverer == controller {
+                                Instruction::StackOp(Box::new(
                                     crate::toolbox::StackOpSpec::cast_found_spell(card_id),
-                                ))],
-                            )?;
+                                ))
+                            } else {
+                                Instruction::StackOp(Box::new(
+                                    crate::toolbox::StackOpSpec::immediate_cast(
+                                        crate::toolbox::ImmediateCastSpec {
+                                            query: crate::toolbox::ObjectQuery::Fixed(vec![
+                                                card_id,
+                                            ]),
+                                            caster: player.clone(),
+                                            optional: false,
+                                            without_paying_mana_cost: true,
+                                            allow_lands: false,
+                                            extra_mana_cost: None,
+                                            cost_reduction: None,
+                                            copy_card: false,
+                                            pay_life_equal_to_mv: false,
+                                            pay_suspend_cost: false,
+                                            exile_if_would_go_to_graveyard: false,
+                                            bind_succeeded: None,
+                                        },
+                                    ),
+                                ))
+                            };
+                            self.splice_before_current(entry.id(), index, &[cast_ins])?;
                         } else {
                             let _ = self.move_objects_to_subject_destination(
                                 entry,
                                 index,
-                                controller,
+                                discoverer,
                                 &[card_id],
                                 SubjectDestination::Hand,
                                 ctx.append,
@@ -1796,7 +3879,7 @@ impl EffectWindow {
                             {
                                 d.awaiting_random_bottom = true;
                             }
-                            self.suspend_for_random_resolution(controller)?;
+                            self.suspend_for_random_resolution(discoverer)?;
                             return Ok(StepOutcome::Continue);
                         }
                         rem
@@ -1805,7 +3888,7 @@ impl EffectWindow {
                         let _ = self.move_objects_to_subject_destination(
                             entry,
                             index,
-                            controller,
+                            discoverer,
                             &remaining,
                             SubjectDestination::Library(LibraryPlacement::Bottom),
                             ctx.append,

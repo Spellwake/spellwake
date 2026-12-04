@@ -1452,9 +1452,11 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
     {
         return Some(vec![Effect::DelayedTrigger {
             trigger: DelayedTriggerKind::Event(TriggerSpec {
-                events: vec![TriggerEvent::SubjectPutIntoZoneThisTurn {
+                events: vec![TriggerEvent::ZoneChange {
+                    from: Some(ZoneKind::Battlefield),
+                    exclude_from: None,
+                    to: Some(ZoneKind::Graveyard),
                     subject: SubjectRef::Anaphora(AnaphoraRef::It),
-                    dest: ZoneKind::Graveyard,
                 }],
                 intervening_if: None,
             }),

@@ -699,7 +699,9 @@ pub(super) fn try_parse_extended_post_modifier(
         return Ok(true);
     }
     if ts.eat_phrase(&["they", "exiled", "with"]) && (ts.eat_tilde() || ts.eat_word("it")) {
-        let _ = ts.eat_phrase(&["this", "turn"]);
+        if ts.eat_phrase(&["this", "turn"]) {
+            flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+        }
         flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
         return Ok(true);
     }
@@ -2020,24 +2022,34 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
                     .union(crate::ast::ColorMask::RED)
                     .union(crate::ast::ColorMask::GREEN)
             };
-            if ts.eat_word("mana")
-                && ts.eat_any_word(&["symbols", "symbol"])
-                && ts.eat_any_phrase(&[
+            if ts.eat_word("mana") && ts.eat_any_word(&["symbols", "symbol"]) {
+                if ts.eat_phrase(&["in", "its", "mana", "cost"]) {
+                    push_stat_bound(
+                        flt,
+                        StatKind::ManaValue,
+                        CompareOp::Ge,
+                        ValueExpr::Add(
+                            Box::new(ValueExpr::Const(n)),
+                            Box::new(ValueExpr::Devotion(color_mask)),
+                        ),
+                    );
+                    return Ok(true);
+                }
+                if ts.eat_any_phrase(&[
                     &["among", "their", "mana", "costs"],
-                    &["in", "its", "mana", "cost"],
                     &["in", "their", "mana", "costs"],
-                ])
-            {
-                push_stat_bound(
-                    flt,
-                    StatKind::ManaValue,
-                    CompareOp::Ge,
-                    ValueExpr::Add(
-                        Box::new(ValueExpr::Devotion(color_mask)),
-                        Box::new(ValueExpr::Const(n)),
-                    ),
-                );
-                return Ok(true);
+                ]) {
+                    push_stat_bound(
+                        flt,
+                        StatKind::ManaValue,
+                        CompareOp::Ge,
+                        ValueExpr::Add(
+                            Box::new(ValueExpr::Devotion(color_mask)),
+                            Box::new(ValueExpr::Const(n)),
+                        ),
+                    );
+                    return Ok(true);
+                }
             }
         }
         ts.restore(mcp);
@@ -2364,7 +2376,8 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         if ts.eat_phrase(&["the", "target", "of"])
             && let Ok(src) = try_parse(ts, parse_object_filter)
         {
-            push_exclude_filter(flt, src);
+            flt.predicates
+                .push(FilterPredicate::NotTargetedBy(Box::new(src)));
             return Ok(true);
         }
         if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
@@ -3436,7 +3449,7 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         return Ok(true);
     }
     if ts.eat_phrase(&["couldn't", "attack"]) {
-        flt.combat = Some(CombatState::NotAttacking);
+        flt.predicates.push(FilterPredicate::CouldNotAttack);
         return Ok(true);
     }
     // `that entered [the battlefield] (since <owner> last turn ended | under <owner> control this turn)`

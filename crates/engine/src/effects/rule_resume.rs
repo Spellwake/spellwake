@@ -273,6 +273,12 @@ impl EffectWindow {
                                             ..
                                         }
                                         | crate::program::EffectManaYield::DistinctColors { .. }
+                                        | crate::program::EffectManaYield::DistinctColorsEach {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::AnyCombinationOfLastMovedColors {
+                                            ..
+                                        }
                                         | crate::program::EffectManaYield::FilterProducible {
                                             ..
                                         }
@@ -1087,10 +1093,24 @@ impl EffectWindow {
                 }
                 let mut next = self.clone();
                 next.revision = revision;
+                let primary_is_pay_life = match &next.pending_work {
+                    Some(PendingWork::LandPlay(w)) => next
+                        .prospective_definition(w.land)
+                        .and_then(Program::permanent)
+                        .and_then(|p| p.entry_tap)
+                        .is_some_and(|t| matches!(t, crate::land::EntryTap::UnlessPayLife(_))),
+                    _ => false,
+                };
                 let Some(PendingWork::LandPlay(work)) = &mut next.pending_work else {
                     return Err(EffectError::WrongResolutionFrame);
                 };
-                work.choice = Some(choice);
+                if let crate::land::EntryChoice::PayLife(pay) = choice
+                    && (work.choice.is_some() || !primary_is_pay_life)
+                {
+                    work.pay_life_choice = Some(pay);
+                } else {
+                    work.choice = Some(choice);
+                }
                 next.progress_land_play()
             }
             EffectDecision::EntryChoice(bound) => {
@@ -1161,9 +1181,19 @@ impl EffectWindow {
                 self.resume_resolution_selection(expected, frame, actor, reply)
             }
             EffectDecision::OptionalEffect(bound)
+                if self.pending_turn_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_turn_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
                 if self.pending_life_replacement_decision().as_ref() == Some(frame) =>
             {
                 self.resume_life_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
+                if self.pending_optional_damage_redirect().is_some() =>
+            {
+                self.resume_optional_damage_redirect(expected, bound, actor, reply)
             }
             EffectDecision::OptionalEffect(_)
                 if matches!(self.pending_work, Some(PendingWork::LibraryTop(_))) =>
@@ -1361,10 +1391,19 @@ impl EffectWindow {
                         if matches!(
                             spec.op,
                             crate::toolbox::StackOpKind::Retarget {
-                                single_target_only: true
+                                single_target_only: true,
+                                ..
                             }
                         )
                 );
+                let required_filter = match &instruction {
+                    Instruction::StackOp(spec) => spec.interactive_retarget_filter(),
+                    _ => None,
+                };
+                let player_only = match &instruction {
+                    Instruction::StackOp(spec) => spec.interactive_retarget_player_only(),
+                    _ => false,
+                };
                 let selected = if is_copy_ability {
                     let source =
                         next.capture_ability(bound.original, &next.evaluated_characteristics()?)?;
@@ -1375,6 +1414,8 @@ impl EffectWindow {
                         bound.original,
                         choice,
                         is_change_only,
+                        required_filter,
+                        player_only,
                     )?
                 } else {
                     let source = next.capture_copy_source(bound.original, 0.into())?;

@@ -346,6 +346,7 @@ fn translate_spell_mana_clause(
                     .ok_or(NativeBridgeError::InvalidIntent)
             })
             .transpose()?,
+        exclude_creature_type: None,
         artifact_subtype: c
             .artifact_subtype
             .as_deref()
@@ -609,6 +610,8 @@ fn translate_mana_keyword(
                 PlayerHexproofQuality::ActivatedOrTriggeredAbility => {
                     HexproofQuality::ActivatedOrTriggeredAbility
                 }
+                PlayerHexproofQuality::EachOfItsColors => HexproofQuality::EachOfItsColors,
+                PlayerHexproofQuality::ChosenColor => HexproofQuality::ChosenColor,
             }))
         }
         PlayerManaKeyword::EscapeEqualToManaCost { exile } => {
@@ -647,6 +650,12 @@ fn translate_mana_spend_rider(
             }
             ManaSpendRiderKind::SharedCommanderTypeScry
         }
+        PlayerManaSpendRiderKind::CommanderCastCountScry => {
+            if !spell_clauses.is_empty() {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CommanderCastCountScry
+        }
         PlayerManaSpendRiderKind::CantBeCountered => ManaSpendRiderKind::CantBeCountered,
         PlayerManaSpendRiderKind::GrantKeyword {
             keyword,
@@ -684,7 +693,9 @@ fn translate_mana_spend_rider(
             ManaSpendRiderKind::CastScry { amount: *amount }
         }
         PlayerManaSpendRiderKind::CastCopySpell => ManaSpendRiderKind::CastCopySpell,
-        PlayerManaSpendRiderKind::ExileOnResolveLinked => ManaSpendRiderKind::ExileOnResolveLinked,
+        PlayerManaSpendRiderKind::ExileOnResolveLinked => {
+            ManaSpendRiderKind::ExileOnResolveLinked { optional: false }
+        }
     };
     let mut out = ManaSpendRider {
         spell_clauses,
@@ -758,6 +769,8 @@ pub(super) fn translate_mana_predicate(
         disallow_generic: pred.disallow_generic,
         allow_cost_containing_colorless: pred.allow_cost_containing_colorless,
         allow_cost_containing_x: pred.allow_cost_containing_x,
+        only_last_exiled_with_source: false,
+        only_specific_card: None,
         spend_rider,
     };
     out.canonicalize();
@@ -1685,6 +1698,7 @@ impl NativeScope<'_> {
                     splice.push(spellwake_engine::mana::SpliceChoice {
                         card: id,
                         target: target.as_ref().map(|t| self.target(t)).transpose()?,
+                        extra_targets: Vec::new(),
                     });
                     continue;
                 }
@@ -1778,6 +1792,7 @@ impl NativeScope<'_> {
                 .iter()
                 .map(|s| (usize::from(s.index), s.times.as_rules_integer().clone()))
                 .collect(),
+            chosen_creature_type: None,
         })
     }
     fn objects(&self, handles: &[PlayerHandle]) -> Result<Vec<ObjectId>, NativeBridgeError> {
@@ -2410,25 +2425,31 @@ impl NativeScope<'_> {
             {
                 DecisionReply::OrderResolutionGraveyard(self.objects(ordered)?)
             }
-            (RuleFrame::DrawReplacement(_), PlayerChoice::Option { option }) => {
-                use spellwake_engine::effects::DrawReplacementChoice;
+            (RuleFrame::DrawReplacement(frame), PlayerChoice::Option { option }) => {
+                use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
                 DecisionReply::DrawReplacement(match self.reference(option)? {
-                    NativeReference::MiracleReveal(reveal) => {
-                        DrawReplacementChoice::Miracle(reveal)
-                    }
+                    NativeReference::MiracleReveal(flag) => match frame.domain {
+                        DrawReplacementDomain::RevealOpponentPayLife { .. } => {
+                            DrawReplacementChoice::PayLifeToMill(flag)
+                        }
+                        _ => DrawReplacementChoice::Miracle(flag),
+                    },
                     NativeReference::DrawLandKind(None) => DrawReplacementChoice::Draw,
                     NativeReference::DrawLandKind(Some(true)) => DrawReplacementChoice::Land,
                     NativeReference::DrawLandKind(Some(false)) => DrawReplacementChoice::Nonland,
                     _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
-            (RuleFrame::DrawReplacement(_), PlayerChoice::Target { target }) => {
+            (RuleFrame::DrawReplacement(frame), PlayerChoice::Target { target }) => {
                 let TargetRef::Player(seat) = self.target(target)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
                 };
-                DecisionReply::DrawReplacement(
-                    spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
-                )
+                DecisionReply::DrawReplacement(match frame.domain {
+                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
+                        spellwake_engine::effects::DrawReplacementChoice::OpponentLibrary(seat)
+                    }
+                    _ => spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
+                })
             }
             (RuleFrame::DrawReplacement(_), PlayerChoice::Ordering { ordered }) => {
                 DecisionReply::DrawReplacement(
@@ -2687,7 +2708,10 @@ impl NativeScope<'_> {
                 PlayerChoice::Objects { objects },
             ) => DecisionReply::Bottom(self.objects(objects)?),
             (
-                RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }),
+                RuleFrame::Opening(
+                    OpeningDecision::PregameBattlefield { .. }
+                    | OpeningDecision::PregameExile { .. },
+                ),
                 PlayerChoice::Objects { objects },
             ) => DecisionReply::OpeningBattlefield(self.objects(objects)?),
             (RuleFrame::CopyTargets(_), PlayerChoice::Option { option }) => {
@@ -2742,7 +2766,11 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Color(value))
             }
             (RuleFrame::EntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule().option_labels().is_some() =>
+                if frame.rule().option_labels().is_some()
+                    || matches!(
+                        frame.rule(),
+                        spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }
+                    ) =>
             {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2792,6 +2820,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
+                        | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2854,7 +2883,11 @@ impl NativeScope<'_> {
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Color(value))
             }
             (RuleFrame::TokenEntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule().option_labels().is_some() =>
+                if frame.rule().option_labels().is_some()
+                    || matches!(
+                        frame.rule(),
+                        spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }
+                    ) =>
             {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2868,6 +2901,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
+                        | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -3111,6 +3145,17 @@ impl NativeScope<'_> {
                         }
                         PromptChoiceReply::Partition(native_piles)
                     }
+                    (
+                        ResolvedPromptDomain::Distribute { .. },
+                        PlayerPromptReply::Distribution { allocations },
+                    ) => {
+                        let mut dist = std::collections::BTreeMap::new();
+                        for (handle, share) in allocations {
+                            let id = self.object(handle)?;
+                            dist.insert(id, *share);
+                        }
+                        PromptChoiceReply::Distribution(dist)
+                    }
                     _ => return Err(NativeBridgeError::Unsupported),
                 };
                 DecisionReply::PromptChoice(translated)
@@ -3150,7 +3195,7 @@ fn translate_protection_clause(
     if clause.mana_value_min == Some(0) {
         return Err(NativeBridgeError::InvalidIntent);
     }
-    let mut flags = 0u32;
+    let mut flags = 0u64;
     if clause.mana_value_max.is_some() {
         flags |= ProtectionClause::FLAG_HAS_MV_MAX;
     }

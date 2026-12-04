@@ -71,6 +71,8 @@ pub enum ZoneActionKind {
 pub enum ZoneActionPredicate {
     /// Anywhere scope, deliberately unsupported by this initial slice.
     Any,
+    /// Any action except discarding a card to pay a cycling activation cost (Abandoned Sarcophagus).
+    AnyExceptCycleDiscard,
     /// Exact nonempty action set.
     OneOf(BTreeSet<ZoneActionKind>),
 }
@@ -136,10 +138,16 @@ pub enum ZoneReplacementSubject {
     },
     /// The source card itself when an opponent's spell or ability causes its owner to discard it (Loxodon Smiter).
     SourceSelfDiscardByOpponent,
+    /// Any card discarded by the replacement source's controller when caused by an opponent's spell or ability (Nephalia Academy).
+    ControllerDiscardByOpponent,
+    /// The source card itself entering the battlefield when it wasn't cast or no mana was spent to cast it (CR 614.1c, CR 614.12, Primeval Spawn).
+    SourceSelfNotCastOrNoManaSpent,
     /// Creatures dealt damage by the replacement source earlier this turn (CR 614.6).
     DamagedBySourceThisTurn,
     /// Permanents dealt damage by a source matching `ObjectFilter` earlier this turn.
     DamagedByMatchingThisTurn(Box<super::ObjectFilter>),
+    /// Objects owned by the player enchanted by the replacement source matching `ObjectFilter` (e.g. Wheel of Sun and Moon).
+    MatchingEnchantedPlayer { filter: Box<super::ObjectFilter> },
 }
 
 /// Optional side effects applied immediately after a zone replacement commits (counters, library placement, or inline followup body).
@@ -179,6 +187,8 @@ pub struct ZoneReplacementAbility {
     pub choice: ZoneReplacementChoice,
     /// Optional origin zone restriction (e.g. "from anywhere" = `None`, "from exile" = `Some(Exile)`).
     pub from_zone: Option<crate::program::SourceZoneKind>,
+    /// Optional excluded origin zone (e.g. "not on the battlefield" = `Some(Battlefield)`).
+    pub exclude_from_zone: Option<crate::program::SourceZoneKind>,
     /// When true, applies specifically to spells cast from exile.
     pub cast_from_exile: bool,
 }
@@ -190,7 +200,8 @@ impl ZoneReplacementAbility {
         match &self.subject {
             ZoneReplacementSubject::Matching { filter, .. }
             | ZoneReplacementSubject::MatchingNotCast { filter, .. }
-            | ZoneReplacementSubject::DamagedByMatchingThisTurn(filter) => {
+            | ZoneReplacementSubject::DamagedByMatchingThisTurn(filter)
+            | ZoneReplacementSubject::MatchingEnchantedPlayer { filter } => {
                 filter.has_target_player() || filter.uses_target_permanent()
             }
             _ => false,
@@ -203,7 +214,8 @@ pub(super) fn validate_ability(
     vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
 ) -> Result<(), DefinitionError> {
     if let ZoneReplacementSubject::Matching { filter, .. }
-    | ZoneReplacementSubject::MatchingNotCast { filter, .. } = &ability.subject
+    | ZoneReplacementSubject::MatchingNotCast { filter, .. }
+    | ZoneReplacementSubject::MatchingEnchantedPlayer { filter } = &ability.subject
     {
         filter.validate_vocabulary(vocabulary)?;
     }
@@ -222,15 +234,21 @@ pub(super) fn validate_ability(
     {
         return Err(DefinitionError::UnsupportedZoneReplacementScope);
     }
-    if ability.actions == ZoneActionPredicate::Any
-        && ability.destination == PublicZoneDestination::Graveyard
+    if matches!(
+        ability.actions,
+        ZoneActionPredicate::Any | ZoneActionPredicate::AnyExceptCycleDiscard
+    ) && ability.destination == PublicZoneDestination::Graveyard
         && matches!(
             ability.replace_with,
             PublicZoneDestination::Exile
                 | PublicZoneDestination::Library
                 | PublicZoneDestination::Hand
         )
-        && ability.choice == ZoneReplacementChoice::Mandatory
+        && (ability.choice == ZoneReplacementChoice::Mandatory
+            || (ability.choice == ZoneReplacementChoice::OptionalAffectedPlayer
+                && ability.actions == ZoneActionPredicate::Any
+                && ability.subject == ZoneReplacementSubject::SourceSelf
+                && ability.replace_with == PublicZoneDestination::Library))
     {
         return Ok(());
     }
@@ -254,7 +272,10 @@ pub(super) fn validate_ability(
             && !((ability.destination == PublicZoneDestination::Graveyard
                 || (ability.destination == PublicZoneDestination::Battlefield
                     && (ability.from_zone.is_some() || ability.cast_from_exile)))
-                && ability.choice == ZoneReplacementChoice::Mandatory))
+                && (ability.choice == ZoneReplacementChoice::Mandatory
+                    || (ability.choice == ZoneReplacementChoice::OptionalAffectedPlayer
+                        && ability.destination == PublicZoneDestination::Graveyard
+                        && actions == &BTreeSet::from([ZoneActionKind::EffectDiscard])))))
         || (ability.destination == PublicZoneDestination::Library
             && !actions.iter().all(|action| {
                 matches!(

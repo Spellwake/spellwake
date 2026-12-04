@@ -871,8 +871,20 @@ pub(super) fn try_parse_put_ext(
             && ts.eat_phrase(&["counters", "or"])
             && let Ok(k2) = try_parse(ts, parse_counter_kind)
             && ts.eat_phrase(&["counters", "on"])
-            && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && let is_indef_singular = matches!(ts.peek_word(), Some("a" | "an"))
+            && let Ok(raw_subject) = try_parse(ts, parse_subject_ref)
         {
+            let subject = match raw_subject {
+                SubjectRef::Group(flt) if is_indef_singular => SubjectRef::Counted {
+                    filter: flt,
+                    count: CountSpec {
+                        count: ValueExpr::Const(1),
+                        up_to: false,
+                        any_number: false,
+                    },
+                },
+                other => other,
+            };
             let cnt = ValueExpr::PriorActionCount(PriorActionKind::ThatMany);
             return Some(Ok((
                 vec![prompt_choice(
@@ -1160,7 +1172,7 @@ pub(super) fn try_parse_put_ext(
     // 15. `put(s) (the exiled cards not cast this way | ... | the bottom card of <zone>) <dest>`
     {
         let cp = ts.checkpoint();
-        let mut from = Vec::new();
+        let from = Vec::new();
         let subj_opt = if ts.eat_any_phrase(&[
             &["the", "exiled", "cards", "not", "cast", "this", "way"],
             &["the", "revealed", "cards", "not", "cast", "this", "way"],
@@ -1174,8 +1186,7 @@ pub(super) fn try_parse_put_ext(
         } else if ts.eat_phrase(&["the", "bottom", "card", "of"])
             && let Ok(zr) = try_parse(ts, parse_zone_ref)
         {
-            from.push(zr);
-            Some(zone_cards_subject(zr))
+            Some(SubjectRef::BottomCardOf(zr))
         } else {
             None
         };
@@ -1634,7 +1645,25 @@ pub(super) fn try_parse_sacrifice_half(
             try_parse(s, parse_value_expr).ok()
         }
     };
-    let mk_all_but_sac = |flt: ObjectFilter, keep: ValueExpr| {
+    let mk_all_but_sac = |mut flt: ObjectFilter, keep: ValueExpr| {
+        // `parse_object_filter` may eagerly attach `OfPlayerChoice` from a trailing
+        // `of their/your choice` phrase; strip it because the `PromptChoice` below
+        // already models the actor's choice, and scope unspecified controllers to `actor`
+        // since a player can only sacrifice permanents they control (CR 701.17a).
+        flt.predicates
+            .retain(|p| !matches!(p, FilterPredicate::OfPlayerChoice(_)));
+        if flt.controller.is_none() {
+            flt.controller = match actor {
+                PlayerRef::You => Some(crate::ast::ControllerRelation::You),
+                PlayerRef::ThatPlayer => Some(crate::ast::ControllerRelation::ThatPlayer),
+                PlayerRef::TargetPlayer => Some(crate::ast::ControllerRelation::TargetPlayer),
+                PlayerRef::TargetOpponent => Some(crate::ast::ControllerRelation::TargetOpponent),
+                PlayerRef::DefendingPlayer => Some(crate::ast::ControllerRelation::DefendingPlayer),
+                PlayerRef::EnchantedPlayer => Some(crate::ast::ControllerRelation::EnchantedPlayer),
+                PlayerRef::ActivePlayer => Some(crate::ast::ControllerRelation::ActivePlayer),
+                _ => None,
+            };
+        }
         let chosen_flt = ObjectFilter {
             any_permanent: true,
             predicates: vec![FilterPredicate::AffectedByPriorAction(

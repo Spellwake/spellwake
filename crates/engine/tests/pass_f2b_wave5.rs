@@ -183,6 +183,7 @@ fn planeswalker(subtype: PlaneswalkerSubtype, loyalty: i64) -> Program {
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,
@@ -217,11 +218,14 @@ fn ignore_opponents_hexproof_bypasses_hexproof_and_hexproof_from() {
     let mut spotlight = Program::artifact(Some(ManaCost::free()), vec![]);
     spotlight.continuous = Some(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
-        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(PermanentSelector {
-            controller: ControllerSelector::Opponents,
-            required_types: BTreeSet::from([CardType::Creature]),
-            ..PermanentSelector::default()
-        })),
+        rule: StaticRestriction::IgnoreOpponentsHexproof {
+            selector: Box::new(PermanentSelector {
+                controller: ControllerSelector::Opponents,
+                required_types: BTreeSet::from([CardType::Creature]),
+                ..PermanentSelector::default()
+            }),
+            include_shroud: false,
+        },
     });
 
     let game = world(
@@ -514,6 +518,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             selector: Box::new(creature_selector.clone()),
             auras_only: true,
             colors: ColorMask::EMPTY,
+            spells_only: false,
         },
     });
     let aura = Program::aura(Some(ManaCost::free()), EnchantRestriction::Creature);
@@ -576,6 +581,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             selector: Box::new(creature_selector),
             auras_only: false,
             colors: ColorMask::WHITE,
+            spells_only: false,
         },
     });
 

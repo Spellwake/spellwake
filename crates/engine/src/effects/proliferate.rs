@@ -150,6 +150,7 @@ pub enum CounterKind {
     Shadow,
     Trample,
     Vigilance,
+    Decayed,
     /// CR 122.1d stun counter (replaces untapping with removing one stun counter).
     Stun,
     /// CR 122.1c shield counter (replaces destruction or prevents damage by removing one shield counter).
@@ -172,7 +173,7 @@ pub enum CounterKind {
 
 impl CounterKind {
     /// The counter kinds representable on battlefield permanents.
-    pub const PERMANENT: [Self; 109] = {
+    pub const PERMANENT: [Self; 110] = {
         use CounterKind::*;
         [
             PlusOne,
@@ -281,6 +282,7 @@ impl CounterKind {
             Shadow,
             Trample,
             Vigilance,
+            Decayed,
             Stun,
             Shield,
             Finality,
@@ -305,6 +307,7 @@ impl CounterKind {
             Self::Shadow => KeywordAbility::Shadow,
             Self::Trample => KeywordAbility::Trample,
             Self::Vigilance => KeywordAbility::Vigilance,
+            Self::Decayed => KeywordAbility::Decayed,
             _ => return None,
         })
     }
@@ -445,6 +448,7 @@ impl CounterKind {
             Self::Shadow => Cow::Borrowed("shadow"),
             Self::Trample => Cow::Borrowed("trample"),
             Self::Vigilance => Cow::Borrowed("vigilance"),
+            Self::Decayed => Cow::Borrowed("decayed"),
             Self::Stun => Cow::Borrowed("stun"),
             Self::Shield => Cow::Borrowed("shield"),
             Self::Finality => Cow::Borrowed("finality"),
@@ -569,6 +573,7 @@ impl CounterKind {
             "shadow" => Self::Shadow,
             "trample" => Self::Trample,
             "vigilance" => Self::Vigilance,
+            "decayed" => Self::Decayed,
             "stun" => Self::Stun,
             "shield" => Self::Shield,
             "finality" => Self::Finality,
@@ -845,6 +850,9 @@ impl EffectWindow {
         kind: CounterKind,
     ) -> Result<RulesInteger, EffectError> {
         let source = match entry.kind() {
+            StackKind::CardSpell(source) => {
+                return Ok(self.counters_of_kind(*source, kind));
+            }
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
                 source.id()
             }
@@ -883,6 +891,23 @@ impl EffectWindow {
         }
     }
 
+    /// Total count of all counters of any kind on a player (CR 122.1).
+    pub fn player_total_counters(&self, player: SeatId) -> RulesInteger {
+        let mut total = self
+            .poison_counters(player)
+            .plus(&self.experience_counters(player));
+        for (kind, row) in &self.characteristics.player_counters {
+            if matches!(kind, CounterKind::Poison | CounterKind::Experience) {
+                continue;
+            }
+            if let Some(count) = row.get(&player) {
+                total = total.plus(count);
+            }
+        }
+        total
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn give_player_counters(
         &mut self,
         player: SeatId,
@@ -891,6 +916,8 @@ impl EffectWindow {
         entry: StackEntryId,
         source: crate::damage::DamageSourceId,
         controller: SeatId,
+        cause: EventCause,
+        append: &mut RulesJournal,
     ) -> Result<Option<RulesOccurrence>, EffectError> {
         if !amount.is_positive() {
             return Ok(None);
@@ -899,6 +926,13 @@ impl EffectWindow {
         if self.player_counter_prevented(&evaluated, player, kind)? {
             return Ok(None);
         }
+        let Some(effective_amount) = self.apply_put_counters_event_replacement(
+            &evaluated, None, player, kind, amount, cause, append,
+        )?
+        else {
+            return Ok(None);
+        };
+        let amount = &effective_amount;
         match kind {
             CounterKind::Poison => {
                 let before = self.poison_counters(player);
@@ -1021,6 +1055,104 @@ impl EffectWindow {
         })
     }
 
+    /// Evaluate active `ReplaceableEvent::Proliferate` replacements (CR 701.27 / 614.1, e.g. Tekuthal).
+    pub(super) fn proliferate_repeat_count(&self, player: SeatId) -> Result<u8, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut total: u16 = 1;
+        let mut skipped = false;
+        let mut check_rule =
+            |ctrl: SeatId,
+             src_obj: Option<ObjectId>,
+             ab: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::Proliferate { player: rel },
+                    condition,
+                    action,
+                    ..
+                } = ab
+                else {
+                    return;
+                };
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(&evaluated, cond, src_obj, ctrl, None)
+                {
+                    return;
+                }
+                let applies = match rel {
+                    crate::program::AffectedPlayers::BoundSlot(_) => false,
+                    crate::program::AffectedPlayers::One(
+                        crate::program::ResolvingPlayer::Controller,
+                    ) => player == ctrl,
+                    crate::program::AffectedPlayers::EachOpponent
+                    | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                    crate::program::AffectedPlayers::EachPlayer
+                    | crate::program::AffectedPlayers::One(_)
+                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+                };
+                if !applies {
+                    return;
+                }
+                match action {
+                    crate::characteristics::StaticReplacementAction::Skip => {
+                        skipped = true;
+                    }
+                    crate::characteristics::StaticReplacementAction::ModifyAmount {
+                        add,
+                        multiply,
+                    } => {
+                        if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                            && let Some(u) = v.to_usize()
+                        {
+                            total = total.saturating_add(u16::try_from(u).unwrap_or(8));
+                        }
+                        if *multiply > 1 {
+                            total = total.saturating_mul(u16::from(*multiply));
+                        }
+                        total = total.min(8);
+                    }
+                    _ => {}
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let ab_active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if ab_active {
+                    check_rule(ctrl, Some(perm.object), ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                check_rule(active.controller, active.source_object, ab);
+            }
+        }
+        if skipped {
+            Ok(0)
+        } else {
+            Ok(u8::try_from(total).unwrap_or(8))
+        }
+    }
+
     pub(super) fn proliferate(
         &mut self,
         frame: &ProliferateChoice,
@@ -1069,15 +1201,34 @@ impl EffectWindow {
             let kinds = &kinds;
             match selected_object {
                 TargetRef::Player(player) => {
-                    if kinds.contains(&CounterKind::Poison) {
-                        let before = self
+                    if kinds.contains(&CounterKind::Poison)
+                        && !self.player_counter_prevented(
+                            &before.view().evaluated,
+                            player,
+                            CounterKind::Poison,
+                        )?
+                    {
+                        let prev = self
                             .poison
                             .get(&player)
                             .cloned()
                             .ok_or(EffectError::InconsistentProgram)?;
-                        let delta = if double { before.clone() } else { 1.into() };
-                        let after = before.plus(&delta);
-                        self.set_poison_counters(player, after);
+                        let raw_delta = if double { prev.clone() } else { 1.into() };
+                        if let Some(delta) = self.apply_put_counters_event_replacement(
+                            &before.view().evaluated,
+                            None,
+                            player,
+                            CounterKind::Poison,
+                            &raw_delta,
+                            EventCause::Instruction {
+                                entry: frame.entry,
+                                instruction: frame.instruction,
+                            },
+                            journal,
+                        )? {
+                            let after = prev.plus(&delta);
+                            self.set_poison_counters(player, after);
+                        }
                     }
                     if kinds.contains(&CounterKind::Experience) {
                         if double {
@@ -1282,6 +1433,16 @@ impl EffectWindow {
                 Ok(changes)
             },
         )?;
+        if !double
+            && let Some(rem) = self.pending_proliferates
+            && rem > 1
+        {
+            self.pending_proliferates = Some(rem - 1);
+            return Ok(());
+        }
+        if !double {
+            self.pending_proliferates = None;
+        }
         self.advance_instruction()
     }
 }

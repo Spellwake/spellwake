@@ -60,6 +60,7 @@ pub(super) fn push_stat_bound(
         stat,
         op,
         value: Box::new(value),
+        total: false,
     });
 }
 
@@ -811,7 +812,8 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
                 PlayerRef::ThatPlayer | PlayerRef::ChosenPlayer => Some(ZoneOwner::ThatPlayer),
                 PlayerRef::TargetPlayer => Some(ZoneOwner::TargetPlayer),
                 PlayerRef::TargetOpponent => Some(ZoneOwner::TargetOpponent),
-                PlayerRef::AnyOpponent | PlayerRef::DefendingPlayer => Some(ZoneOwner::Opponent),
+                PlayerRef::AnyOpponent => Some(ZoneOwner::Opponent),
+                PlayerRef::DefendingPlayer => Some(ZoneOwner::DefendingPlayer),
                 PlayerRef::EnchantedPlayer => Some(ZoneOwner::EnchantedPlayer),
                 PlayerRef::EachOpponent | PlayerRef::EachOtherOpponent => {
                     Some(ZoneOwner::Opponents)
@@ -884,12 +886,12 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
             ZoneOwner::ThatPlayer,
         ),
         (&[&["enchanted", "player's"]], ZoneOwner::EnchantedPlayer),
+        (&[&["defending", "player's"]], ZoneOwner::DefendingPlayer),
         (
             &[
                 &["an", "opponent's"],
                 &["each", "opponent's"],
                 &["that", "opponent's"],
-                &["defending", "player's"],
             ],
             ZoneOwner::Opponent,
         ),
@@ -1923,7 +1925,36 @@ fn parse_object_filter_opts(
             _ => {
                 if let Some(flag) = simple_filter_flag(&low) {
                     ts.next_word();
-                    flt.flags = flt.flags.union(flag);
+                    // Disjunctive flag lists (`goaded and/or suspected`) must emit `AnyOf`
+                    // rather than unioning both bits into `flt.flags` (which requires all bits).
+                    let mut disj_flags = vec![flag];
+                    loop {
+                        let cp = ts.checkpoint();
+                        let _ = ts.eat_comma();
+                        if ts.eat_any_word(&["or", "and/or"])
+                            && let Some(nw) = ts.peek_word()
+                            && let Some(next_flag) = simple_filter_flag(&nw.to_ascii_lowercase())
+                        {
+                            ts.next_word();
+                            disj_flags.push(next_flag);
+                            continue;
+                        }
+                        ts.restore(cp);
+                        break;
+                    }
+                    if disj_flags.len() > 1 {
+                        flt.predicates.push(FilterPredicate::AnyOf(
+                            disj_flags
+                                .into_iter()
+                                .map(|f| ObjectFilter {
+                                    flags: f,
+                                    ..ObjectFilter::default()
+                                })
+                                .collect(),
+                        ));
+                    } else {
+                        flt.flags = flt.flags.union(flag);
+                    }
                 } else if let Some(arity) = color_arity_word(&low) {
                     ts.next_word();
                     flt.color_arity = Some(arity);

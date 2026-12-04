@@ -137,13 +137,21 @@ impl EffectWindow {
             };
             (0, capped)
         } else if let Some(dynamic) = &spec.dynamic_count {
+            let eval_modal_bound =
+                |expr: &crate::program::ValueExpr| -> Result<usize, EffectError> {
+                    let val = if expr.is_chosen_x() {
+                        self.window
+                            .resolving()
+                            .and_then(|e| e.chosen_x().cloned())
+                            .unwrap_or_else(|| 0.into())
+                    } else {
+                        self.resolve_value_expr_with_source(actor, expr, None, Some(source.object))?
+                    };
+                    Ok(val.max(0.into()).to_usize().unwrap_or(0))
+                };
             match dynamic.as_ref() {
                 crate::program::DynamicModalCount::ExactExpr(expr) => {
-                    let count = self
-                        .resolve_value_expr_at(actor, expr, None)?
-                        .max(0.into())
-                        .to_usize()
-                        .unwrap_or(0);
+                    let count = eval_modal_bound(expr)?;
                     let capped = if spec.allow_repeat {
                         count
                     } else {
@@ -152,17 +160,23 @@ impl EffectWindow {
                     (capped, capped)
                 }
                 crate::program::DynamicModalCount::UpToExpr(expr) => {
-                    let count = self
-                        .resolve_value_expr_at(actor, expr, None)?
-                        .max(0.into())
-                        .to_usize()
-                        .unwrap_or(0);
+                    let count = eval_modal_bound(expr)?;
                     let capped = if spec.allow_repeat {
                         count
                     } else {
                         count.min(bodies.len())
                     };
                     (0, capped)
+                }
+                crate::program::DynamicModalCount::RangeExpr { min, max } => {
+                    let min_count = eval_modal_bound(min)?;
+                    let max_count = eval_modal_bound(max)?;
+                    let capped_max = if spec.allow_repeat {
+                        max_count
+                    } else {
+                        max_count.min(bodies.len())
+                    };
+                    (min_count.min(capped_max), capped_max)
                 }
                 crate::program::DynamicModalCount::Random(n) => {
                     let count = usize::from(*n);

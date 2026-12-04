@@ -1035,6 +1035,7 @@ fn both_actual_optional_damage_orders_retain_locals_and_targets_through_denials_
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     })),
                     Instruction::ApplyContinuous(Box::new(
                         crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),

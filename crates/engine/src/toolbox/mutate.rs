@@ -24,6 +24,36 @@ use spellwake_contracts::{
 };
 use std::collections::BTreeSet;
 
+/// Dynamic P/T transform for a created token copy (CR 707.9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyPtTransform {
+    /// Half of the copied object's power and toughness, rounded up each time.
+    HalfRoundUp,
+    /// Half of the copied object's power and toughness, rounded down each time.
+    HalfRoundDown,
+    /// Total power and total toughness of all objects currently in the given binding (e.g., Benthic Anomaly).
+    TotalOfBinding(crate::toolbox::BindingId),
+}
+
+/// Compositional copy-exception modifications applied to a created token copy (CR 707.9).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TokenCopyModification {
+    /// Additional artifact subtypes granted by the copy exception (e.g., Food).
+    pub extra_artifact_subtypes: BTreeSet<crate::program::ArtifactSubtype>,
+    /// Additional enchantment subtypes granted by the copy exception (e.g., Aura, Saga).
+    pub extra_enchantment_subtypes: BTreeSet<crate::program::EnchantmentSubtype>,
+    /// Keywords stripped by the copy exception.
+    pub remove_keywords: BTreeSet<KeywordAbility>,
+    /// Non-static keyword tags stripped by the copy exception (e.g., Soulbond).
+    pub remove_keyword_tags: BTreeSet<crate::program::KeywordTag>,
+    /// Copiable starting loyalty override (e.g., Jace, Mirror Mage).
+    pub override_starting_loyalty: Option<RulesInteger>,
+    /// Optional dynamic P/T transform relative to the copied object's P/T (e.g., Saw in Half).
+    pub pt_transform: Option<CopyPtTransform>,
+    /// True when this token copy was created by an embalm ability (CR 702.128a).
+    pub from_embalm: bool,
+}
+
 /// Configuration for creating token copies of selected object(s).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenCopySpec {
@@ -54,6 +84,7 @@ pub struct TokenCopySpec {
     pub extra_supertypes: BTreeSet<crate::program::Supertype>,
     pub override_name: Option<Box<str>>,
     pub attach_to: Option<Box<ObjectQuery>>,
+    pub mod_ext: TokenCopyModification,
 }
 
 /// Universal card-draw specification (`players` each draw `amount` cards).
@@ -110,12 +141,21 @@ pub enum TapStateOp {
 pub enum OrientationOp {
     /// Phase out each selected permanent (CR 702.26).
     PhaseOut,
+    /// Phase in each selected phased-out permanent (CR 702.26).
+    PhaseIn,
+    /// Phase out each selected permanent until the ability's source leaves the battlefield (CR 702.26o).
+    PhaseOutUntilSourceLeaves { tap_on_phase_in: bool },
     /// Transform each selected double-faced permanent (CR 701.28).
     Transform,
     /// Turn each selected face-down permanent face up (CR 708).
     TurnFaceUp,
     /// Turn each selected face-up permanent face down as a 2/2 creature (CR 708).
     TurnFaceDown,
+    /// Exile a valid meld pair and return them melded onto the battlefield (CR 701.37).
+    Meld {
+        enters_tapped: bool,
+        enters_attacking: bool,
+    },
 }
 
 /// Attachment mutations executed by [`ObjectMutation::Attach`].
@@ -131,6 +171,9 @@ pub enum AttachOp {
     ToPlayer { player: PlayerSelector },
     /// Unattach each selected attachment from whatever it is attached to.
     Unattach,
+    /// Unattach each selected attachment and bind the previously attached host permanent(s) into
+    /// `bind_mutated` for follow-up clauses referring to that host (CR 701.3; e.g. Akiri, Fearless Voyager).
+    UnattachFromHost,
     /// Licid ability: lose creature types, become an Aura attached to target, with `end_cost` to unattach.
     Licid { end_cost: crate::mana::ManaCost },
 }
@@ -147,6 +190,28 @@ pub enum ControlOp {
     Exchange { other: Box<ObjectQuery> },
 }
 
+/// Compositional per-counter-kind operation executed by [`CounterOp::EachKind`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EachCounterKindOp {
+    /// For each counter kind present on each selected permanent, add one more or remove one.
+    AddOrRemoveOne,
+    /// Copy (or move when `move_from_source` is true) one counter of each distinct counter kind
+    /// present on objects matching `from` onto each selected permanent.
+    FromObjects {
+        from: Box<ObjectQuery>,
+        missing_only: bool,
+        move_from_source: bool,
+    },
+    /// For each distinct counter kind present on objects matching `from`, prompt the controller
+    /// to choose one of the candidate permanents and put a counter of that kind on it.
+    ChooseRecipientFromObjects { from: Box<ObjectQuery> },
+    /// Put one additional counter of a chosen counter kind already present on each selected permanent.
+    AddOneChosenPresent,
+    /// Copy the counter kind and count recorded on the triggering `CounterDelta` event
+    /// onto each selected permanent.
+    CopyFromTriggerEvent,
+}
+
 /// Counter mutations executed by [`ObjectMutation::Counters`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CounterOp {
@@ -157,6 +222,12 @@ pub enum CounterOp {
     },
     /// Remove up to `amount` counters of `kind` (or any kind if `None`) from each selected object.
     Remove {
+        kind: Option<CounterKind>,
+        amount: ValueExpr,
+    },
+    /// Atomically remove exactly `amount` total counters of `kind` (or any kind if `None`)
+    /// from among the selected objects; fails with `last_action_succeeded = false` if fewer exist.
+    RemoveExact {
         kind: Option<CounterKind>,
         amount: ValueExpr,
     },
@@ -172,14 +243,21 @@ pub enum CounterOp {
     },
     /// Put one additional counter of each kind already on each selected object.
     AddOneOfEach,
+    /// Parameterized per-counter-kind operation (`EachCounterKindOp`).
+    EachKind(EachCounterKindOp),
     /// Copy all counters recorded on the triggering LKI snapshot onto each selected permanent.
     TransferFromTriggeringLki,
-    /// Distribute `total` counters of `kind` among announced targets.
-    Distribute { kind: CounterKind, total: u16 },
+    /// Distribute `total` (or up to `total` when `up_to` is true) counters of `kind`
+    /// among the selected object(s) (announced targets or a non-target query).
+    Distribute {
+        kind: CounterKind,
+        total: ValueExpr,
+        up_to: bool,
+    },
 }
 
 /// Combat and pairing mutations executed by [`ObjectMutation::Combat`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObjectCombatOp {
     /// Remove each selected permanent from combat (CR 506.4).
     RemoveFromCombat,
@@ -189,6 +267,35 @@ pub enum ObjectCombatOp {
     Enlist,
     /// Soulbond pairing (`entrant_only` distinguishes entrant vs existing trigger).
     SoulbondPair { entrant_only: bool },
+    /// Force selected creatures (or all creatures controlled by `attacker_controller`) to attack
+    /// the resolved player or planeswalker if able for `duration` (CR 508.1d).
+    MustAttackTarget {
+        defender_player: Option<PlayerSelector>,
+        defender_object: Option<Box<ObjectQuery>>,
+        attacker_controller: Option<PlayerSelector>,
+        duration: crate::characteristics::ResolvedDuration,
+    },
+    /// Put selected battlefield creatures into combat attacking the resolved player or
+    /// planeswalker if currently in a combat phase (CR 508.4).
+    PutAttackingTarget {
+        defender_player: Option<PlayerSelector>,
+        defender_object: Option<Box<ObjectQuery>>,
+    },
+    /// Redirect selected attacking creatures so they are now attacking the resolved player.
+    ChangeAttackDefender(PlayerSelector),
+    /// Put selected battlefield creatures into combat blocking the resolved attacking creature
+    /// (CR 509.1 / 509.5, e.g. False Orders, Balduvian Warlord).
+    PutBlockingTarget(Box<ObjectQuery>),
+}
+
+/// Graveyard-activated keyword ability granted until end of turn with cost equal to the card's
+/// printed mana cost (CR 702.128 Embalm, CR 702.141 Encore).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraveyardGrantedKeyword {
+    /// Encore (CR 702.141).
+    Encore,
+    /// Embalm (CR 702.128), carrying the `Zombie` creature subtype id for the token copy.
+    Embalm { zombie_type: CreatureTypeId },
 }
 
 /// Object state-marker mutations executed by [`ObjectMutation::StateMarker`].
@@ -198,6 +305,9 @@ pub enum ObjectStateMarkerOp {
     GrantFlashback,
     /// Grant flashback with an explicit mana cost until end of turn to each selected graveyard instant/sorcery.
     GrantFlashbackCost(crate::mana::ManaCost),
+    /// Grant encore or embalm (with cost equal to printed mana cost) until end of turn to each
+    /// selected graveyard creature card (CR 702.128, CR 702.141).
+    GrantGraveyardKeyword(GraveyardGrantedKeyword),
     /// Grant suspend to each selected exiled card that does not already have suspend (CR 702.62a).
     GrantSuspend,
     /// Mark each selected exiled card as foretold by its owner on the current turn (CR 702.143).
@@ -208,6 +318,12 @@ pub enum ObjectStateMarkerOp {
     SolveCase,
     /// Mark the resolving permanent prepared.
     SetPrepared,
+    /// Mark each selected permanent saddled until cleanup (CR 702.171).
+    BecomeSaddled,
+    /// Clear the prepared state on each selected permanent.
+    ClearPrepared,
+    /// Clear all goad designations on each selected permanent.
+    ClearGoaded,
     /// Monstrosity N on the resolving permanent (CR 701.31).
     BecomeMonstrous { amount: ValueExpr },
     /// Unlock (or lock when `allow_lock` is true) a Room door on each selected permanent (CR 709.5).
@@ -248,6 +364,10 @@ pub enum KeywordZoneOp {
     ScheduleArtifactReturn(ObjectId),
     /// Return an earthbent card from graveyard or exile to battlefield tapped.
     ReturnEarthbentCard,
+    /// Exile the haunting source card from its graveyard haunting the targeted creature (CR 702.55a).
+    ExileHauntingTarget,
+    /// Exchange this Aura on the battlefield with an Aura card in its controller's hand (CR 702.65).
+    AuraSwap,
 }
 
 /// Token creation, copy, and attachment actions executed by [`ObjectMutation::TokenAttach`].
@@ -275,8 +395,11 @@ pub enum ObjectMutation {
     Orientation(OrientationOp),
     /// Create a regeneration shield on each selected permanent (CR 701.15).
     Regenerate,
-    /// Goad each selected creature under the first player resolved by `by` (CR 701.38).
-    Goad { by: PlayerSelector, permanent: bool },
+    /// Goad each selected creature under the first player resolved by `by` for `duration` (CR 701.38).
+    Goad {
+        by: PlayerSelector,
+        duration: crate::characteristics::ResolvedDuration,
+    },
     /// Attach or unattach each selected attachment.
     Attach(AttachOp),
     /// Gain or exchange control of each selected permanent.
@@ -324,15 +447,57 @@ impl ObjectMutation {
                 ability.is_some() || host.uses_target()
             }
             Self::Attach(AttachOp::ToPlayer { player }) => player.uses_target(),
-            Self::Attach(AttachOp::Unattach | AttachOp::Licid { .. })
+            Self::Attach(
+                AttachOp::Unattach | AttachOp::UnattachFromHost | AttachOp::Licid { .. },
+            )
             | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(ControlOp::Exchange { other }) => other.uses_target(),
-            Self::Counters(CounterOp::Add { amount, .. } | CounterOp::Remove { amount, .. })
+            Self::Counters(
+                CounterOp::Add { amount, .. }
+                | CounterOp::Remove { amount, .. }
+                | CounterOp::RemoveExact { amount, .. }
+                | CounterOp::Distribute { total: amount, .. },
+            )
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount.uses_target(),
-            Self::Counters(CounterOp::Distribute { .. })
-            | Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
+            Self::Counters(CounterOp::EachKind(each_op)) => match each_op {
+                EachCounterKindOp::FromObjects { from, .. }
+                | EachCounterKindOp::ChooseRecipientFromObjects { from } => from.uses_target(),
+                EachCounterKindOp::AddOrRemoveOne
+                | EachCounterKindOp::AddOneChosenPresent
+                | EachCounterKindOp::CopyFromTriggerEvent => false,
+            },
+            Self::Combat(ObjectCombatOp::MustAttackTarget {
+                defender_player,
+                defender_object,
+                attacker_controller,
+                ..
+            }) => {
+                defender_player
+                    .as_ref()
+                    .is_some_and(PlayerSelector::uses_target)
+                    || defender_object
+                        .as_deref()
+                        .is_some_and(ObjectQuery::uses_target)
+                    || attacker_controller
+                        .as_ref()
+                        .is_some_and(PlayerSelector::uses_target)
+            }
+            Self::Combat(ObjectCombatOp::PutAttackingTarget {
+                defender_player,
+                defender_object,
+            }) => {
+                defender_player
+                    .as_ref()
+                    .is_some_and(PlayerSelector::uses_target)
+                    || defender_object
+                        .as_deref()
+                        .is_some_and(ObjectQuery::uses_target)
+            }
+            Self::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => defender.uses_target(),
+            Self::Combat(ObjectCombatOp::PutBlockingTarget(attacker)) => attacker.uses_target(),
+            Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.uses_target() || amount.as_ref().is_some_and(ValueExpr::uses_target)
             }
@@ -360,15 +525,24 @@ impl ObjectMutation {
                 | CounterOp::AddOneOfEach
                 | CounterOp::TransferFromTriggeringLki,
             )
-            | Self::Combat(_)
+            | Self::Combat(
+                ObjectCombatOp::RemoveFromCombat
+                | ObjectCombatOp::ReselectAttackDefender
+                | ObjectCombatOp::Enlist
+                | ObjectCombatOp::SoulbondPair { .. },
+            )
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
                 | ObjectStateMarkerOp::GrantFlashbackCost(_)
+                | ObjectStateMarkerOp::GrantGraveyardKeyword(_)
                 | ObjectStateMarkerOp::GrantSuspend
                 | ObjectStateMarkerOp::MarkForetold
                 | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
+                | ObjectStateMarkerOp::BecomeSaddled
+                | ObjectStateMarkerOp::ClearPrepared
+                | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_),
             )
@@ -396,17 +570,28 @@ impl ObjectMutation {
             Self::Goad { by, .. } => by.validate_vocabulary(vocabulary),
             Self::Attach(AttachOp::ToObject { host, .. }) => host.validate_vocabulary(vocabulary),
             Self::Attach(AttachOp::ToPlayer { player }) => player.validate_vocabulary(vocabulary),
-            Self::Attach(AttachOp::Unattach | AttachOp::Licid { .. })
+            Self::Attach(
+                AttachOp::Unattach | AttachOp::UnattachFromHost | AttachOp::Licid { .. },
+            )
             | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => Ok(()),
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)
             }
             Self::Control(ControlOp::Exchange { other }) => other.validate_vocabulary(vocabulary),
-            Self::Counters(CounterOp::Add { amount, .. } | CounterOp::Remove { amount, .. })
+            Self::Counters(
+                CounterOp::Add { amount, .. }
+                | CounterOp::Remove { amount, .. }
+                | CounterOp::RemoveExact { amount, .. }
+                | CounterOp::Distribute { total: amount, .. },
+            )
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
+            Self::Counters(CounterOp::EachKind(
+                EachCounterKindOp::FromObjects { from, .. }
+                | EachCounterKindOp::ChooseRecipientFromObjects { from },
+            )) => from.validate_vocabulary(vocabulary),
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.validate_vocabulary(vocabulary)?;
                 if let Some(expr) = amount {
@@ -480,16 +665,24 @@ impl ObjectMutation {
                 | CounterOp::Double { .. }
                 | CounterOp::AddOneOfEach
                 | CounterOp::TransferFromTriggeringLki
-                | CounterOp::Distribute { .. },
+                | CounterOp::EachKind(
+                    EachCounterKindOp::AddOrRemoveOne
+                    | EachCounterKindOp::AddOneChosenPresent
+                    | EachCounterKindOp::CopyFromTriggerEvent,
+                ),
             )
             | Self::Combat(_)
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
+                | ObjectStateMarkerOp::GrantGraveyardKeyword(_)
                 | ObjectStateMarkerOp::GrantSuspend
                 | ObjectStateMarkerOp::MarkForetold
                 | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
+                | ObjectStateMarkerOp::BecomeSaddled
+                | ObjectStateMarkerOp::ClearPrepared
+                | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
                 | ObjectStateMarkerOp::RememberPermanentTarget,
@@ -565,7 +758,7 @@ impl MutateObjectSpec {
             source,
             ObjectMutation::Goad {
                 by,
-                permanent: false,
+                duration: crate::characteristics::ResolvedDuration::UntilControllerNextTurn,
             },
         )
     }
@@ -577,7 +770,7 @@ impl MutateObjectSpec {
             source,
             ObjectMutation::Goad {
                 by,
-                permanent: true,
+                duration: crate::characteristics::ResolvedDuration::NoStatedDuration,
             },
         )
     }
@@ -621,9 +814,24 @@ impl MutateObjectSpec {
 
     #[must_use]
     pub fn distribute_counters(kind: CounterKind, total: u16) -> Self {
-        Self::all(
+        Self::distribute_counters_among(
             ObjectQuery::Targets,
-            ObjectMutation::Counters(CounterOp::Distribute { kind, total }),
+            kind,
+            ValueExpr::literal(RulesInteger::from(i64::from(total))),
+            false,
+        )
+    }
+
+    #[must_use]
+    pub fn distribute_counters_among(
+        source: ObjectQuery,
+        kind: CounterKind,
+        total: ValueExpr,
+        up_to: bool,
+    ) -> Self {
+        Self::all(
+            source,
+            ObjectMutation::Counters(CounterOp::Distribute { kind, total, up_to }),
         )
     }
 
@@ -788,6 +996,14 @@ impl MutateObjectSpec {
         Self::all(
             ObjectQuery::Source,
             ObjectMutation::KeywordZoneAction(KeywordZoneOp::ReturnEarthbentCard),
+        )
+    }
+
+    #[must_use]
+    pub fn aura_swap() -> Self {
+        Self::all(
+            ObjectQuery::Source,
+            ObjectMutation::KeywordZoneAction(KeywordZoneOp::AuraSwap),
         )
     }
 

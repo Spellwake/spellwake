@@ -582,6 +582,8 @@ pub struct EntryModifiers {
     pub tapped: bool,
     pub attacking: bool,
     pub face_down: bool,
+    #[serde(default)]
+    pub cloak: bool,
     pub transformed: bool,
     pub with_counter: Option<(CounterKind, u16)>,
     pub attached_to: Option<Box<SubjectRef>>,
@@ -704,6 +706,10 @@ pub struct StatBound {
     pub stat: StatKind,
     pub op: CompareOp,
     pub value: Box<ValueExpr>,
+    /// True when the bound constrains the *combined total* across multiple chosen objects
+    /// (e.g. "with total mana value 10 or less") rather than each object individually.
+    #[serde(default)]
+    pub total: bool,
 }
 
 /// Structured relational predicate on `ObjectFilter`.
@@ -903,6 +909,8 @@ pub enum FilterPredicate {
     CausedGuessOrPileThisTurn,
     NotPhasedOutWithSelf,
     NotAttackedBySelfLastCombat,
+    /// Restricts an `is_ability` filter to activated abilities only (excluding triggered abilities).
+    ActivatedAbilityOnly,
     BlockedBySubjectThisTurn(Box<SubjectRef>),
     DealtDamageBySelfThisGame,
     CanBlockAdditionalCreatures,
@@ -965,6 +973,8 @@ pub enum FilterPredicate {
         controlled: Box<SubjectRef>,
         blocker: Box<SubjectRef>,
     },
+    CouldNotAttack,
+    NotTargetedBy(Box<ObjectFilter>),
 }
 
 /// Strictly-typed orthogonal object filter with explicit AND (`all_types`) vs OR (`any_types`).
@@ -1037,6 +1047,8 @@ impl ObjectFilter {
 pub enum TargetCount {
     Exact(u16),
     UpTo(u16),
+    Range(u16, u16),
+    OneOrMore,
     VariableX,
     UpToX,
     AnyNumber,
@@ -1139,8 +1151,14 @@ pub enum SubjectRef {
         of: Box<SubjectRef>,
     },
     TopCardOf(ZoneRef),
+    BottomCardOf(ZoneRef),
     LastChosenCard,
     ExiledCardsUsedToCraft,
+    LastDamageSourceController {
+        source: Box<ObjectFilter>,
+        recipient: PlayerRef,
+        combat_only: bool,
+    },
 }
 
 /// Dynamic variable identifier (`X`, `Y`).
@@ -1590,6 +1608,8 @@ pub enum ConditionFlag {
     TwoCreaturesPutOntoBattlefieldThisWay,
     TwoOrMoreExiledSameName,
     TwoOrMorePlayersTiedForGreatest,
+    /// Intervening-if check that an entering permanent was not put onto the battlefield with this ability.
+    NotPutOntoBattlefieldWithThisAbility,
 }
 
 /// Player-scoped boolean condition predicate.
@@ -1617,6 +1637,7 @@ pub enum PlayerConditionKind {
     DealtDamageThisTurn {
         combat_only: bool,
     },
+    DealtDamageThisWay,
     LifeAboveStarting {
         margin: i32,
     },
@@ -1695,6 +1716,7 @@ pub enum SubjectConditionKind {
     DamageDealtThisTurn {
         min_damage: u16,
     },
+    DealtExcessDamageThisTurn,
     // --- Stage 4B Pillar 5 ---
     AttackedLastTurn,
     AttackedOrBlockedSinceLastUpkeep,

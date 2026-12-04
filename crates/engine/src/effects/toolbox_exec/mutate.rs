@@ -197,39 +197,75 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
-            ObjectMutation::Counters(CounterOp::Distribute { kind, total }) => {
-                let assessment = self
-                    .window
-                    .target_assessment()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let division = match self.payloads.get(&entry.id()) {
-                    Some(StackPayload::Instructions(bound)) => bound.target_division.clone(),
-                    _ => std::collections::BTreeMap::new(),
+            ObjectMutation::Counters(CounterOp::Distribute { kind, total, .. }) => {
+                let source_id = match entry.kind() {
+                    StackKind::CardSpell(id) => Some(*id),
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
                 };
-                let total_targets = entry.targets().targets().len();
+                let resolved_total = self
+                    .resolve_value_expr_with_source(
+                        controller,
+                        total,
+                        self.resolution_cursor(),
+                        source_id,
+                    )?
+                    .max(0.into())
+                    .to_usize()
+                    .unwrap_or(0);
                 let mut amounts = Vec::new();
-                for row in assessment.results() {
-                    if row.legality != crate::targets::TargetLegality::Legal {
-                        continue;
-                    }
-                    let TargetRef::Object(object) = row.choice.target else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    let share = division.get(&row.choice.id).copied().unwrap_or_else(|| {
-                        if total_targets <= 1 {
-                            *total
-                        } else {
-                            let base = *total / u16::try_from(total_targets).unwrap_or(1);
-                            let rem = *total % u16::try_from(total_targets).unwrap_or(1);
-                            if row.choice.id == TargetId(0) {
-                                base.saturating_add(rem)
-                            } else {
-                                base
+                if resolved_total > 0 {
+                    if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                        let assessment = self
+                            .window
+                            .target_assessment()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        let division = match self.payloads.get(&entry.id()) {
+                            Some(StackPayload::Instructions(bound)) => {
+                                bound.target_division.clone()
+                            }
+                            _ => std::collections::BTreeMap::new(),
+                        };
+                        let legal_targets: Vec<_> = assessment
+                            .results()
+                            .iter()
+                            .filter(|row| row.legality == crate::targets::TargetLegality::Legal)
+                            .collect();
+                        let count = legal_targets.len();
+                        for (idx, row) in legal_targets.into_iter().enumerate() {
+                            let TargetRef::Object(object) = row.choice.target else {
+                                return Err(EffectError::InconsistentProgram);
+                            };
+                            let share = division
+                                .get(&row.choice.id)
+                                .map(|&v| usize::from(v))
+                                .unwrap_or_else(|| {
+                                    let base = resolved_total / count.max(1);
+                                    let rem = resolved_total % count.max(1);
+                                    if idx == 0 { base + rem } else { base }
+                                });
+                            if share > 0 {
+                                amounts.push((object, RulesInteger::from_usize(share)));
                             }
                         }
-                    });
-                    if share > 0 {
-                        amounts.push((object, i64::from(share).into()));
+                    } else {
+                        let candidates = self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            &spec.source,
+                            self.resolution_cursor(),
+                        )?;
+                        let count = candidates.len();
+                        if let Some(base) = resolved_total.checked_div(count) {
+                            let rem = resolved_total % count;
+                            for (idx, object) in candidates.into_iter().enumerate() {
+                                let share = if idx == 0 { base + rem } else { base };
+                                if share > 0 {
+                                    amounts.push((object, RulesInteger::from_usize(share)));
+                                }
+                            }
+                        }
                     }
                 }
                 if !amounts.is_empty() {
@@ -412,6 +448,90 @@ impl EffectWindow {
         let pending_reply = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_prompt_reply.take());
+        if let ObjectMutation::Counters(CounterOp::EachKind(
+            crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { from },
+        )) = &spec.op
+        {
+            let cause = EventCause::Instruction {
+                entry: entry.id(),
+                instruction: index,
+            };
+            let mut remaining = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.results.pending_counter_kinds.take());
+            if remaining.is_none() {
+                let donors = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    from,
+                    self.resolution_cursor(),
+                )?;
+                let mut distinct_kinds = std::collections::BTreeSet::new();
+                for donor_id in donors {
+                    for k in self
+                        .characteristics
+                        .present_permanent_counter_kinds(donor_id)
+                    {
+                        distinct_kinds.insert(k);
+                    }
+                }
+                remaining = Some(distinct_kinds.into_iter().collect());
+            }
+            let mut kinds = remaining.unwrap_or_default();
+            let mut placed_any = false;
+            if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply
+                && !kinds.is_empty()
+            {
+                let kind = kinds.remove(0);
+                if let Some(&recipient) = chosen.first() {
+                    self.place_divided_counters(
+                        kind,
+                        vec![(recipient, RulesInteger::from(1))],
+                        cause.clone(),
+                        ctx.append,
+                    )?;
+                    placed_any = true;
+                }
+            }
+            if !kinds.is_empty() && !candidates.is_empty() {
+                if candidates.len() == 1 {
+                    let recipient = candidates[0];
+                    for kind in kinds {
+                        self.place_divided_counters(
+                            kind,
+                            vec![(recipient, RulesInteger::from(1))],
+                            cause.clone(),
+                            ctx.append,
+                        )?;
+                        placed_any = true;
+                    }
+                } else {
+                    let frame = PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: controller,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: ResolvedPromptDomain::Objects {
+                            candidates,
+                            min: 1,
+                            max: 1,
+                            hidden: false,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.pending_counter_kinds = Some(kinds);
+                        cur.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                }
+            }
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.last_action_succeeded = placed_any;
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
         let selected: Vec<ObjectId> =
             if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply {
                 if let ZoneSelection::Prompt {
@@ -560,11 +680,13 @@ impl EffectWindow {
         };
         let mut mutated = Vec::new();
         let mut succeeded = false;
+        let mut action_count_override: Option<usize> = None;
 
         match &spec.op {
             ObjectMutation::TapState(TapStateOp::Set(tap)) => {
                 let changing: Vec<ObjectId> = selected
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .filter(|id| {
                         self.window.cards().get(*id).and_then(GameObject::tapped) == Some(!*tap)
                     })
@@ -580,9 +702,10 @@ impl EffectWindow {
                         self.untap_for_effect_with_stun(entry.id(), &changing)?
                     };
                     self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occurrences))?;
-                    mutated = changing;
                     succeeded = true;
                 }
+                action_count_override = Some(changing.len());
+                mutated = selected;
             }
             ObjectMutation::TapState(TapStateOp::Toggle) => {
                 let to_tap: Vec<ObjectId> = selected
@@ -618,14 +741,165 @@ impl EffectWindow {
             ObjectMutation::Orientation(OrientationOp::PhaseOut) => {
                 if !selected.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let changed = self
-                        .window
-                        .phase_out(&selected, &self.characteristics.attachments)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
                             combat.reconcile(|combatant, _| {
                                 changed.binary_search(&combatant.object()).is_err()
                             });
+                        }
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: true,
+                            }])
+                        })?;
+                    }
+                }
+            }
+            ObjectMutation::Orientation(OrientationOp::PhaseIn) => {
+                let to_phase_in: Vec<ObjectId> = if !selected.is_empty() {
+                    selected.clone()
+                } else if let crate::toolbox::ObjectQuery::ZoneScan {
+                    zone: crate::toolbox::QueryZone::Battlefield,
+                    filter,
+                    ..
+                } = &spec.source
+                {
+                    let phased = self.window.cards().phased_out_ids();
+                    phased
+                        .into_iter()
+                        .filter(|id| {
+                            self.window
+                                .cards()
+                                .physical_objects()
+                                .find(|c| c.id() == *id)
+                                .is_some_and(|card| {
+                                    let base_types = card
+                                        .card_id()
+                                        .and_then(|cid| self.programs.get(&cid))
+                                        .map(|p| &p.card_types);
+                                    if let Some(types) = base_types {
+                                        let mut mask = crate::program::CardTypeMask::EMPTY;
+                                        for t in types {
+                                            mask = mask.union(
+                                                crate::program::CardTypeMask::from_card_type(*t),
+                                            );
+                                        }
+                                        let (c0, c1) = filter.clauses();
+                                        std::iter::once(c0).chain(c1).any(|c| {
+                                            (c.any_types.is_empty()
+                                                || (c.any_types.bits() & mask.bits()) != 0)
+                                                && (c.required_types.bits() & mask.bits())
+                                                    == c.required_types.bits()
+                                                && (c.forbidden_types.bits() & mask.bits()) == 0
+                                        })
+                                    } else {
+                                        false
+                                    }
+                                })
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let locked_phased: BTreeSet<ObjectId> = self
+                    .temporary_rules
+                    .iter()
+                    .filter(|active| {
+                        !active.consumed
+                            && matches!(
+                                active.rule,
+                                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                    kind: crate::program::TempPlayerRestrictionKind::CantPhaseIn,
+                                    ..
+                                }
+                            )
+                    })
+                    .flat_map(|active| active.resolved_objects.iter().copied())
+                    .collect();
+                let to_phase_in: Vec<_> = to_phase_in
+                    .into_iter()
+                    .filter(|id| !locked_phased.contains(id))
+                    .collect();
+                if !to_phase_in.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let changed = self.window.phase_in(&to_phase_in)?;
+                    if !changed.is_empty() {
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: false,
+                            }])
+                        })?;
+                    }
+                }
+            }
+            ObjectMutation::Orientation(OrientationOp::PhaseOutUntilSourceLeaves {
+                tap_on_phase_in,
+            }) => {
+                let source_id = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                let source_on_bf = source_id.filter(|src| {
+                    self.window
+                        .cards()
+                        .get(*src)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                });
+                if let Some(src) = source_on_bf
+                    && !selected.is_empty()
+                {
+                    let before = self.rules_snapshot(None)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
+                    if !changed.is_empty() {
+                        if let Some(combat) = &mut self.combat {
+                            combat.reconcile(|combatant, _| {
+                                changed.binary_search(&combatant.object()).is_err()
+                            });
+                        }
+                        let holds = self.phased_out_until_source_leaves.entry(src).or_default();
+                        for &id in &changed {
+                            holds.push((id, *tap_on_phase_in));
                         }
                         mutated = changed.clone();
                         succeeded = true;
@@ -650,7 +924,15 @@ impl EffectWindow {
                     let Some(card) = self.window.cards().get(id).cloned() else {
                         continue;
                     };
-                    if card.zone() != ObjectZone::Battlefield || card.face_down().is_none() {
+                    if card.face_down().is_none() {
+                        continue;
+                    }
+                    if card.zone() == ObjectZone::Exile {
+                        self.window.set_orientation(id, None)?;
+                        mutated.push(id);
+                        continue;
+                    }
+                    if card.zone() != ObjectZone::Battlefield {
                         continue;
                     }
                     let underlying = self
@@ -691,7 +973,7 @@ impl EffectWindow {
                     if card
                         .card_id()
                         .and_then(|cid| self.programs.get(&cid))
-                        .is_some_and(|p| p.back_face().is_some())
+                        .is_some_and(|p| p.back_face().is_some() || p.meld_partner.is_some())
                     {
                         continue;
                     }
@@ -700,6 +982,22 @@ impl EffectWindow {
                     mutated.push(id);
                 }
                 succeeded = !mutated.is_empty();
+            }
+            ObjectMutation::Orientation(OrientationOp::Meld {
+                enters_tapped,
+                enters_attacking,
+            }) => {
+                if let Some(melded_id) = self.meld_objects(
+                    entry,
+                    index,
+                    &selected,
+                    *enters_tapped,
+                    *enters_attacking,
+                    ctx.append,
+                )? {
+                    mutated.push(melded_id);
+                    succeeded = true;
+                }
             }
             ObjectMutation::Regenerate => {
                 if !selected.is_empty() {
@@ -713,24 +1011,74 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
-            ObjectMutation::Goad { by, permanent } => {
+            ObjectMutation::Goad { by, duration } => {
                 let goader = self
                     .eval_player_selector_at(controller, Some(entry), by, self.resolution_cursor())?
                     .into_iter()
                     .next()
                     .unwrap_or(controller);
-                for id in selected {
-                    if self
-                        .window
-                        .cards()
-                        .get(id)
-                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                    {
-                        self.goaded.entry(id).or_default().insert(goader);
-                        if *permanent {
-                            self.permanent_goaded.entry(id).or_default().insert(goader);
+                let resolved_dur = match duration {
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        Some(crate::characteristics::ResolvedDuration::UntilControllerNextTurn)
+                    }
+                    crate::characteristics::ResolvedDuration::NoStatedDuration => {
+                        Some(crate::characteristics::ResolvedDuration::NoStatedDuration)
+                    }
+                    other => self.resolve_duration(entry, other.clone())?,
+                };
+                if let Some(resolved_dur) = resolved_dur {
+                    let source_id = match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    };
+                    for id in selected {
+                        if self
+                            .window
+                            .cards()
+                            .get(id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                        {
+                            match &resolved_dur {
+                                crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                                    self.goaded.entry(id).or_default().insert(goader);
+                                }
+                                crate::characteristics::ResolvedDuration::NoStatedDuration => {
+                                    self.goaded.entry(id).or_default().insert(goader);
+                                    self.permanent_goaded.entry(id).or_default().insert(goader);
+                                }
+                                crate::characteristics::ResolvedDuration::WhileTargetUnderCurrentControl => {
+                                    if let Some(target_card) = self.window.cards().get(id)
+                                        && let (Some(t_ctrl), Some(t_epoch)) =
+                                            (target_card.controller(), target_card.control_epoch())
+                                    {
+                                        self.timed_goads.push(super::super::TimedGoad {
+                                            object: id,
+                                            goader,
+                                            controller,
+                                            source: source_id,
+                                            duration: crate::characteristics::ResolvedDuration::WhileSourceControlled {
+                                                source: id,
+                                                controller: t_ctrl,
+                                                epoch: t_epoch,
+                                            },
+                                        });
+                                    }
+                                }
+                                _ => {
+                                    self.timed_goads.push(super::super::TimedGoad {
+                                        object: id,
+                                        goader,
+                                        controller,
+                                        source: source_id,
+                                        duration: resolved_dur.clone(),
+                                    });
+                                }
+                            }
+                            self.characteristics.goaded_objects.insert(id);
+                            mutated.push(id);
                         }
-                        mutated.push(id);
                     }
                 }
                 succeeded = !mutated.is_empty();
@@ -783,39 +1131,21 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::Control(ControlOp::Exchange { other }) => {
-                let (a_opt, b_opt) = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                    && matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
-                    && self.window.target_assessment().is_some()
-                {
-                    let targets: Vec<ObjectId> =
-                        self.legal_permanent_targets()?.into_iter().collect();
-                    if targets.len() == 2 {
-                        (Some(targets[0]), Some(targets[1]))
+                // CR 701.10a: support exchanging control of a bound spell on the stack and a
+                // permanent on the battlefield (e.g. Sudden Substitution).
+                let bound_stack_entry = |q: &crate::toolbox::ObjectQuery| -> Option<StackEntryId> {
+                    if let crate::toolbox::ObjectQuery::Bound(slot) = q {
+                        self.resolution_cursor()
+                            .and_then(|c| c.env.target_stack_entries(*slot).into_iter().next())
                     } else {
-                        // CR 701.10a: if the entire exchange cannot be completed because fewer
-                        // than two legal permanent targets remain, nothing happens.
-                        (None, None)
+                        None
                     }
-                } else if other.as_ref() == &spec.source {
-                    if selected.len() == 2 {
-                        (Some(selected[0]), Some(selected[1]))
-                    } else {
-                        (None, None)
-                    }
-                } else {
-                    let a_opt = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                        && self.window.target_assessment().is_some()
-                    {
-                        self.legal_permanent_targets()?.into_iter().next()
-                    } else {
-                        selected.first().copied()
-                    };
-                    let b_opt = if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
-                        && self.window.target_assessment().is_some()
-                    {
-                        self.legal_permanent_targets()?.into_iter().next()
-                    } else {
-                        self.eval_object_query_at(
+                };
+                let stack_a = bound_stack_entry(&spec.source);
+                let stack_b = bound_stack_entry(other);
+                if let Some((spell_id, perm_id)) = match (stack_a, stack_b) {
+                    (Some(s), None) => self
+                        .eval_object_query_at(
                             controller,
                             Some(entry),
                             other,
@@ -823,77 +1153,177 @@ impl EffectWindow {
                         )?
                         .into_iter()
                         .next()
-                    };
-                    (a_opt, b_opt)
-                };
-                if let (Some(a), Some(b)) = (a_opt, b_opt)
-                    && a != b
-                {
+                        .map(|p| (s, p)),
+                    (None, Some(s)) => selected.first().copied().map(|p| (s, p)),
+                    _ => None,
+                } {
                     let before = self.rules_snapshot(None)?;
                     let current = &before.view().evaluated;
-                    let pairwise_ok = self
-                        .payloads
-                        .get(&entry.id())
-                        .and_then(|p| match p {
-                            crate::effects::StackPayload::Instructions(inner) => Some(&inner.body),
-                            crate::effects::StackPayload::Permanent => None,
-                        })
-                        .is_none_or(|body| {
-                            self.validate_multi_target_constraints(
-                                body,
-                                &[TargetRef::Object(a), TargetRef::Object(b)],
-                                current,
-                            )
-                            .is_ok()
-                        });
-                    let ctrl_a = current
-                        .get(a)
+                    let spell_ctrl = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == spell_id)
+                        .map(StackEntry::controller);
+                    let perm_ctrl = current
+                        .get(perm_id)
                         .filter(|o| o.zone == ObjectZone::Battlefield)
                         .and_then(|o| o.controller);
-                    let ctrl_b = current
-                        .get(b)
-                        .filter(|o| o.zone == ObjectZone::Battlefield)
-                        .and_then(|o| o.controller);
-                    if pairwise_ok
-                        && let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
-                        && ca != cb
+                    if let (Some(sc), Some(pc)) = (spell_ctrl, perm_ctrl)
+                        && sc != pc
                     {
-                        let eff_a = self.characteristics.add_effect(
+                        let prev_spell_ctrl = self.window.gain_spell_control(spell_id, pc)?;
+                        let eff_perm = self.characteristics.add_effect(
                             entry.id(),
-                            a,
-                            ResolvedParts(vec![ResolvedPart::Control(cb)]),
+                            perm_id,
+                            ResolvedParts(vec![ResolvedPart::Control(sc)]),
                             crate::characteristics::ResolvedDuration::NoStatedDuration,
                         )?;
-                        let eff_b = self.characteristics.add_effect(
-                            entry.id(),
-                            b,
-                            ResolvedParts(vec![ResolvedPart::Control(ca)]),
-                            crate::characteristics::ResolvedDuration::NoStatedDuration,
-                        )?;
-                        self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
-                            let app_a = characteristic_appearance_changes(
+                        self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
+                            let app = characteristic_appearance_changes(
                                 old,
                                 new,
-                                eff_a.affected.iter().copied(),
-                            )?;
-                            let app_b = characteristic_appearance_changes(
-                                old,
-                                new,
-                                eff_b.affected.iter().copied(),
+                                eff_perm.affected.iter().copied(),
                             )?;
                             Ok(vec![
-                                RulesOccurrence::ContinuousEffectCreated {
-                                    effect: eff_a,
-                                    appearances: app_a,
+                                RulesOccurrence::SpellControllerChanged {
+                                    entry: spell_id,
+                                    before: prev_spell_ctrl,
+                                    after: pc,
                                 },
                                 RulesOccurrence::ContinuousEffectCreated {
-                                    effect: eff_b,
-                                    appearances: app_b,
+                                    effect: eff_perm,
+                                    appearances: app,
                                 },
                             ])
                         })?;
-                        mutated = vec![a, b];
+                        mutated = vec![perm_id];
                         succeeded = true;
+                    }
+                } else {
+                    let (a_opt, b_opt) =
+                        if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                            && matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
+                            && self.window.target_assessment().is_some()
+                        {
+                            let targets: Vec<ObjectId> =
+                                self.legal_permanent_targets()?.into_iter().collect();
+                            if targets.len() == 2 {
+                                (Some(targets[0]), Some(targets[1]))
+                            } else {
+                                // CR 701.10a: if the entire exchange cannot be completed because fewer
+                                // than two legal permanent targets remain, nothing happens.
+                                (None, None)
+                            }
+                        } else if other.as_ref() == &spec.source {
+                            if selected.len() == 2 {
+                                (Some(selected[0]), Some(selected[1]))
+                            } else {
+                                (None, None)
+                            }
+                        } else {
+                            let a_opt =
+                                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                                    && self.window.target_assessment().is_some()
+                                {
+                                    self.legal_permanent_targets()?.into_iter().next()
+                                } else {
+                                    selected.first().copied()
+                                };
+                            let b_opt =
+                                if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
+                                    && self.window.target_assessment().is_some()
+                                {
+                                    self.legal_permanent_targets()?.into_iter().next()
+                                } else {
+                                    self.eval_object_query_at(
+                                        controller,
+                                        Some(entry),
+                                        other,
+                                        self.resolution_cursor(),
+                                    )?
+                                    .into_iter()
+                                    .next()
+                                };
+                            (a_opt, b_opt)
+                        };
+                    if let (Some(a), Some(b)) = (a_opt, b_opt)
+                        && a != b
+                    {
+                        let before = self.rules_snapshot(None)?;
+                        let current = &before.view().evaluated;
+                        let pairwise_ok = self
+                            .payloads
+                            .get(&entry.id())
+                            .and_then(|p| match p {
+                                crate::effects::StackPayload::Instructions(inner) => {
+                                    Some(&inner.body)
+                                }
+                                crate::effects::StackPayload::Permanent => None,
+                            })
+                            .is_none_or(|body| {
+                                self.validate_multi_target_constraints(
+                                    body,
+                                    &[TargetRef::Object(a), TargetRef::Object(b)],
+                                    current,
+                                )
+                                .is_ok()
+                            });
+                        let ctrl_a = current
+                            .get(a)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.controller);
+                        let ctrl_b = current
+                            .get(b)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.controller);
+                        if pairwise_ok
+                            && let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
+                            && ca != cb
+                        {
+                            let eff_a = self.characteristics.add_effect(
+                                entry.id(),
+                                a,
+                                ResolvedParts(vec![ResolvedPart::Control(cb)]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                            let eff_b = self.characteristics.add_effect(
+                                entry.id(),
+                                b,
+                                ResolvedParts(vec![ResolvedPart::Control(ca)]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                            self.emit_from(
+                                cause.clone(),
+                                &before,
+                                None,
+                                ctx.append,
+                                |old, new, _| {
+                                    let app_a = characteristic_appearance_changes(
+                                        old,
+                                        new,
+                                        eff_a.affected.iter().copied(),
+                                    )?;
+                                    let app_b = characteristic_appearance_changes(
+                                        old,
+                                        new,
+                                        eff_b.affected.iter().copied(),
+                                    )?;
+                                    Ok(vec![
+                                        RulesOccurrence::ContinuousEffectCreated {
+                                            effect: eff_a,
+                                            appearances: app_a,
+                                        },
+                                        RulesOccurrence::ContinuousEffectCreated {
+                                            effect: eff_b,
+                                            appearances: app_b,
+                                        },
+                                    ])
+                                },
+                            )?;
+                            mutated = vec![a, b];
+                            succeeded = true;
+                        }
                     }
                 }
             }
@@ -924,15 +1354,22 @@ impl EffectWindow {
                     }
                 }
             }
-            ObjectMutation::Attach(AttachOp::Unattach) => {
+            ObjectMutation::Attach(op @ (AttachOp::Unattach | AttachOp::UnattachFromHost)) => {
                 if !selected.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let mut changes = Vec::new();
+                    let bind_host = matches!(op, AttachOp::UnattachFromHost);
                     for obj_id in selected {
                         if self.window.cards().phased_out_under(obj_id).is_none()
                             && let Some(host) = self.characteristics.detach(obj_id)
                         {
-                            mutated.push(obj_id);
+                            if bind_host {
+                                if let TargetRef::Object(host_id) = host {
+                                    mutated.push(host_id);
+                                }
+                            } else {
+                                mutated.push(obj_id);
+                            }
                             changes.push(RulesOccurrence::AttachmentChanged {
                                 source: obj_id,
                                 before: Some(host),
@@ -1028,7 +1465,7 @@ impl EffectWindow {
                     if let Some(attach_occ) =
                         self.attach_if_legal(entry.id(), licid_id, TargetRef::Object(host_id))?
                     {
-                        self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
+                        self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
                             let appearances = occurrence_flow::characteristic_appearance_changes(
                                 old,
                                 new,
@@ -1080,6 +1517,60 @@ impl EffectWindow {
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.last_action_count = Some(total);
                     cur.results.last_action_succeeded = succeeded;
+                }
+            }
+            ObjectMutation::Counters(CounterOp::RemoveExact { kind, amount }) => {
+                let needed = self
+                    .resolve_value_expr_with_source(
+                        controller,
+                        amount,
+                        self.resolution_cursor(),
+                        source_id,
+                    )?
+                    .max(0.into());
+                let mut total_removed = RulesInteger::from(0);
+                if needed.is_positive() {
+                    let available: RulesInteger =
+                        selected.iter().fold(RulesInteger::from(0), |acc, &id| {
+                            let c = match kind {
+                                Some(k) => self.characteristics.permanent_counter_count(id, *k),
+                                None => self
+                                    .characteristics
+                                    .present_permanent_counter_kinds(id)
+                                    .into_iter()
+                                    .fold(RulesInteger::from(0), |s, k| {
+                                        s.plus(&self.characteristics.permanent_counter_count(id, k))
+                                    }),
+                            };
+                            acc.plus(&c)
+                        });
+                    if available >= needed {
+                        let mut remaining = needed.clone();
+                        for &id in &selected {
+                            if !remaining.is_positive() {
+                                break;
+                            }
+                            let cap_expr = crate::program::ValueExpr::literal(remaining.clone());
+                            let removed = self.remove_counters_from_objects(
+                                entry,
+                                index,
+                                &[id],
+                                *kind,
+                                Some(&cap_expr),
+                                ctx.append,
+                            )?;
+                            if removed.is_positive() {
+                                total_removed = total_removed.plus(&removed);
+                                remaining = remaining.minus(&removed);
+                                mutated.push(id);
+                            }
+                        }
+                        succeeded = total_removed >= needed;
+                    }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_succeeded = succeeded;
+                    cur.results.last_action_count = Some(total_removed);
                 }
             }
             ObjectMutation::Counters(CounterOp::Clear { kind }) => {
@@ -1213,6 +1704,155 @@ impl EffectWindow {
                     mutated.push(id);
                 }
             }
+            ObjectMutation::Counters(CounterOp::EachKind(each_op)) => match each_op {
+                crate::toolbox::EachCounterKindOp::AddOrRemoveOne => {
+                    for id in selected {
+                        let kinds: Vec<CounterKind> = self
+                            .characteristics
+                            .present_permanent_counter_kinds(id)
+                            .into_iter()
+                            .collect();
+                        for k in kinds {
+                            self.place_divided_counters(
+                                k,
+                                vec![(id, RulesInteger::from(1))],
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                        mutated.push(id);
+                    }
+                }
+                crate::toolbox::EachCounterKindOp::AddOneChosenPresent => {
+                    for id in selected {
+                        if let Some(k) = self
+                            .characteristics
+                            .present_permanent_counter_kinds(id)
+                            .into_iter()
+                            .next()
+                        {
+                            self.place_divided_counters(
+                                k,
+                                vec![(id, RulesInteger::from(1))],
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                            mutated.push(id);
+                        }
+                    }
+                }
+                crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { .. } => {
+                    unreachable!("handled before selection dispatch")
+                }
+                crate::toolbox::EachCounterKindOp::FromObjects {
+                    from,
+                    missing_only,
+                    move_from_source,
+                } => {
+                    let donors = self.eval_object_query_at(
+                        controller,
+                        Some(entry),
+                        from,
+                        self.resolution_cursor(),
+                    )?;
+                    let mut donor_kinds: std::collections::BTreeMap<CounterKind, ObjectId> =
+                        std::collections::BTreeMap::new();
+                    for donor_id in donors {
+                        for k in self
+                            .characteristics
+                            .present_permanent_counter_kinds(donor_id)
+                        {
+                            donor_kinds.entry(k).or_insert(donor_id);
+                        }
+                    }
+                    for id in selected {
+                        let existing = if *missing_only {
+                            self.characteristics.present_permanent_counter_kinds(id)
+                        } else {
+                            std::collections::BTreeSet::new()
+                        };
+                        let mut moved_map = std::collections::BTreeMap::new();
+                        for (&k, &donor_id) in &donor_kinds {
+                            if *missing_only && existing.contains(&k) {
+                                continue;
+                            }
+                            if *move_from_source {
+                                if donor_id == id {
+                                    continue;
+                                }
+                                let one = crate::program::ValueExpr::literal(1);
+                                let removed = self.remove_counters_from_objects(
+                                    entry,
+                                    index,
+                                    &[donor_id],
+                                    Some(k),
+                                    Some(&one),
+                                    ctx.append,
+                                )?;
+                                if removed.is_positive() {
+                                    moved_map.insert(k, removed);
+                                }
+                            } else {
+                                self.place_divided_counters(
+                                    k,
+                                    vec![(id, RulesInteger::from(1))],
+                                    cause.clone(),
+                                    ctx.append,
+                                )?;
+                                succeeded = true;
+                            }
+                        }
+                        if !moved_map.is_empty() {
+                            self.place_moved_counters(
+                                entry.id(),
+                                index,
+                                id,
+                                &moved_map,
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                        mutated.push(id);
+                    }
+                }
+                crate::toolbox::EachCounterKindOp::CopyFromTriggerEvent => {
+                    let triggered: Vec<(CounterKind, RulesInteger)> = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|binding| {
+                            binding
+                                .causes
+                                .members()
+                                .iter()
+                                .filter_map(|m| match &m.related {
+                                    crate::occurrence::TriggerRelated::CounterDelta {
+                                        delta,
+                                        kind: Some(k),
+                                        ..
+                                    } if delta.is_positive() && !k.is_player_counter() => {
+                                        Some((*k, delta.clone()))
+                                    }
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for id in selected {
+                        for (k, amt) in &triggered {
+                            self.place_divided_counters(
+                                *k,
+                                vec![(id, amt.clone())],
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                        mutated.push(id);
+                    }
+                }
+            },
             ObjectMutation::Counters(CounterOp::TransferFromTriggeringLki) => {
                 let lki_counters: std::collections::BTreeMap<CounterKind, RulesInteger> = self
                     .execution_bindings(entry.id())
@@ -1281,6 +1921,121 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantGraveyardKeyword(kind)) => {
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if !evaluated.get(id).is_some_and(|card| {
+                        card.zone == ObjectZone::Graveyard(controller) && card.is_creature()
+                    }) {
+                        continue;
+                    }
+                    let Some(base) = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .and_then(|physical| physical.base_program(&self.programs))
+                    else {
+                        continue;
+                    };
+                    // CR 118.6: cards with no printed mana cost have an unpayable encore/embalm cost.
+                    let Some(mana_cost) = base.printed_mana_cost().cloned() else {
+                        continue;
+                    };
+                    let hybrid_symbols = base.hybrid_symbols.clone();
+                    let body = match *kind {
+                        crate::toolbox::GraveyardGrantedKeyword::Encore => ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::StackOp(Box::new(
+                                crate::toolbox::StackOpSpec::encore(),
+                            ))],
+                        ),
+                        crate::toolbox::GraveyardGrantedKeyword::Embalm { zombie_type } => {
+                            ExecutableBody::new(
+                                BodyTarget::None,
+                                vec![Instruction::MutateObject(Box::new(
+                                    MutateObjectSpec::create_token_copy(
+                                        crate::toolbox::ObjectQuery::Source,
+                                        Box::new(crate::toolbox::TokenCopySpec {
+                                            count: crate::program::ValueExpr::literal(1),
+                                            recipients: crate::token::TokenRecipients::Controller,
+                                            enters_tapped: false,
+                                            enters_attacking: false,
+                                            haste: false,
+                                            sacrifice_at_end_step: false,
+                                            exile_at_end_step: false,
+                                            nonlegendary: false,
+                                            extra_types: BTreeSet::new(),
+                                            extra_subtypes: BTreeSet::from([zombie_type]),
+                                            extra_keywords: BTreeSet::new(),
+                                            override_pt: None,
+                                            extra_colors: BTreeSet::new(),
+                                            override_colors: Some(BTreeSet::from([
+                                                crate::characteristics::Color::White,
+                                            ])),
+                                            strip_mana_cost: true,
+                                            defender_scope:
+                                                crate::token::AttackingDefenderScope::AnyLegal,
+                                            extra_activated: Vec::new(),
+                                            extra_triggered: Vec::new(),
+                                            extra_static: Vec::new(),
+                                            extra_mana: Vec::new(),
+                                            extra_counters: Vec::new(),
+                                            keep_name: false,
+                                            replace_subtypes: false,
+                                            replace_types: false,
+                                            extra_supertypes: BTreeSet::new(),
+                                            override_name: None,
+                                            attach_to: None,
+                                            mod_ext: crate::toolbox::TokenCopyModification {
+                                                from_embalm: true,
+                                                ..crate::toolbox::TokenCopyModification::default()
+                                            },
+                                        }),
+                                    ),
+                                ))],
+                            )
+                        }
+                    };
+                    let ability = crate::activated::ActivatedAbility {
+                        id: crate::activated::ActivatedAbilityId(0),
+                        mana_cost,
+                        source_cost: crate::activated::SourceCost::Exile {
+                            tap_source: false,
+                            from_graveyard: true,
+                        },
+                        body,
+                    };
+                    let parts = ResolvedParts(vec![ResolvedPart::GrantActivatedRestricted {
+                        ability: Box::new(ability),
+                        restriction: Some(Box::new(
+                            crate::activated::ActivationRestriction::Sorcery,
+                        )),
+                        extra_costs: Vec::new(),
+                        hybrid_symbols,
+                        cost_reduction: None,
+                    }]);
+                    let before = self.rules_snapshot(None)?;
+                    let effect = self.characteristics.add_effect(
+                        entry.id(),
+                        id,
+                        parts,
+                        crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    )?;
+                    self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
+                        let appearances = occurrence_flow::characteristic_appearance_changes(
+                            old,
+                            new,
+                            effect.affected.iter().copied(),
+                        )?;
+                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                            effect: effect.clone(),
+                            appearances,
+                        }])
+                    })?;
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantSuspend) => {
                 let evaluated = self.evaluated_characteristics()?;
                 for id in selected {
@@ -1288,7 +2043,10 @@ impl EffectWindow {
                         card.zone == ObjectZone::Exile
                             && !matches!(
                                 card.printed_text.exile_action,
-                                Some(crate::program::ExileAction::Suspend { .. })
+                                Some(
+                                    crate::program::ExileAction::Suspend { .. }
+                                        | crate::program::ExileAction::SuspendX { .. },
+                                )
                             )
                     }) {
                         self.characteristics.granted_suspend.insert(id);
@@ -1365,6 +2123,15 @@ impl EffectWindow {
                                 crate::toolbox::TagValue::Flag(true),
                                 crate::toolbox::TagValue::Text,
                             );
+                        if *kind == crate::toolbox::StickerKind::Name
+                            && let crate::toolbox::TagValue::Text(ref name) = sticker_val
+                        {
+                            self.characteristics
+                                .name_stickers
+                                .entry(id)
+                                .or_default()
+                                .push(name.clone());
+                        }
                         self.object_tags.set(
                             id,
                             crate::toolbox::TagKey::Label(format!("sticker:{kind_str}")),
@@ -1418,6 +2185,174 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => {
+                let res_cursor = self.resolution_cursor();
+                let seats =
+                    self.eval_player_selector_at(controller, Some(entry), defender, res_cursor)?;
+                if let Some(&new_defender) = seats.first() {
+                    for &id in &selected {
+                        let attacker_ctrl =
+                            self.window.cards().get(id).and_then(|c| c.controller());
+                        if attacker_ctrl == Some(new_defender) {
+                            continue;
+                        }
+                        let prev = self.combat.as_ref().and_then(|combat| {
+                            combat.attacker(id).map(|m| {
+                                m.defending_planeswalker()
+                                    .map_or(TargetRef::Player(m.defender()), TargetRef::Object)
+                            })
+                        });
+                        let Some(from) = prev else {
+                            continue;
+                        };
+                        let to = TargetRef::Player(new_defender);
+                        if from != to {
+                            let before = self.rules_snapshot(None)?;
+                            if let Some(combat) = self.combat.as_mut() {
+                                combat.reselect_defender(id, new_defender, None)?;
+                            }
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::AttackDefenderChanged {
+                                        attacker: id,
+                                        from,
+                                        to,
+                                    }])
+                                },
+                            )?;
+                        }
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::Combat(ObjectCombatOp::MustAttackTarget {
+                defender_player,
+                defender_object,
+                attacker_controller,
+                duration,
+            }) => {
+                let resolved_dur = match duration {
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        Some(crate::characteristics::ResolvedDuration::UntilControllerNextTurn)
+                    }
+                    crate::characteristics::ResolvedDuration::NoStatedDuration => {
+                        Some(crate::characteristics::ResolvedDuration::NoStatedDuration)
+                    }
+                    other => self.resolve_duration(entry, other.clone())?,
+                };
+                if let Some(resolved_dur) = resolved_dur {
+                    let mut defenders: Vec<TargetRef> = Vec::new();
+                    let res_cursor = self.resolution_cursor();
+                    if let Some(dp) = defender_player {
+                        for seat in
+                            self.eval_player_selector_at(controller, Some(entry), dp, res_cursor)?
+                        {
+                            defenders.push(TargetRef::Player(seat));
+                        }
+                    }
+                    if let Some(do_q) = defender_object {
+                        for obj in
+                            self.eval_object_query_at(controller, Some(entry), do_q, res_cursor)?
+                        {
+                            defenders.push(TargetRef::Object(obj));
+                        }
+                    }
+                    let attacker_controllers: BTreeSet<SeatId> =
+                        if let Some(ac) = attacker_controller {
+                            self.eval_player_selector_at(controller, Some(entry), ac, res_cursor)?
+                                .into_iter()
+                                .collect()
+                        } else {
+                            BTreeSet::new()
+                        };
+                    let attackers: BTreeSet<ObjectId> = if attacker_controllers.is_empty() {
+                        selected.iter().copied().collect()
+                    } else {
+                        BTreeSet::new()
+                    };
+                    for defender in defenders {
+                        self.forced_attack_targets
+                            .push(super::super::ForcedAttackTargetRule {
+                                attackers: attackers.clone(),
+                                attacker_controllers: attacker_controllers.clone(),
+                                defender,
+                                duration: resolved_dur.clone(),
+                            });
+                        succeeded = true;
+                    }
+                    if succeeded {
+                        mutated = selected.clone();
+                    }
+                }
+            }
+            ObjectMutation::Combat(ObjectCombatOp::PutAttackingTarget {
+                defender_player,
+                defender_object,
+            }) => {
+                let res_cursor = self.resolution_cursor();
+                let mut target_pair: Option<(SeatId, Option<ObjectId>)> = None;
+                if let Some(do_q) = defender_object
+                    && let Some(obj_id) = self
+                        .eval_object_query_at(controller, Some(entry), do_q, res_cursor)?
+                        .into_iter()
+                        .next()
+                    && let Some(obj) = self.window.cards().get(obj_id)
+                    && obj.zone() == ObjectZone::Battlefield
+                    && let Some(ctrl) = obj.controller()
+                {
+                    target_pair = Some((ctrl, Some(obj_id)));
+                }
+                if target_pair.is_none()
+                    && let Some(dp) = defender_player
+                    && let Some(seat) = self
+                        .eval_player_selector_at(controller, Some(entry), dp, res_cursor)?
+                        .into_iter()
+                        .next()
+                {
+                    target_pair = Some((seat, None));
+                }
+                if let Some((defender_seat, defender_walker)) = target_pair
+                    && self.combat.is_some()
+                {
+                    let eval = self.evaluated_characteristics()?;
+                    let mut eligible: Vec<crate::combat::Combatant> = Vec::new();
+                    for &id in &selected {
+                        let Some(obj) = self.window.cards().get(id) else {
+                            continue;
+                        };
+                        if obj.zone() != ObjectZone::Battlefield
+                            || obj.controller() == Some(defender_seat)
+                        {
+                            continue;
+                        }
+                        if eval.get(id).is_some_and(|e| e.is_creature())
+                            && let Some(combatant) = crate::combat::Combatant::from_object(obj)
+                        {
+                            eligible.push(combatant);
+                        }
+                    }
+                    if let Some(combat) = &mut self.combat {
+                        for combatant in eligible {
+                            let id = combatant.object();
+                            combat.enter_attacking_target(
+                                combatant,
+                                defender_seat,
+                                defender_walker,
+                            );
+                            mutated.push(id);
+                            succeeded = true;
+                        }
+                    }
+                }
+            }
             ObjectMutation::Combat(ObjectCombatOp::RemoveFromCombat) => {
                 if !selected.is_empty() {
                     let affected: BTreeSet<ObjectId> = selected.iter().copied().collect();
@@ -1426,6 +2361,53 @@ impl EffectWindow {
                     }
                     mutated = selected;
                     succeeded = true;
+                }
+            }
+            ObjectMutation::Combat(ObjectCombatOp::PutBlockingTarget(attacker_query)) => {
+                let attackers = self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    attacker_query,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&attacker_id) = attackers.first() {
+                    for &blocker_id in &selected {
+                        self.put_blocking(blocker_id, attacker_id)?;
+                        mutated.push(blocker_id);
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled) => {
+                for &id in &selected {
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                    {
+                        self.characteristics.saddled.insert(id);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearPrepared) => {
+                for &id in &selected {
+                    if self.characteristics.prepared.remove(&id) {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearGoaded) => {
+                for &id in &selected {
+                    let removed = self.goaded.remove(&id).is_some()
+                        | self.characteristics.goaded_objects.remove(&id);
+                    if removed {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
                 }
             }
             ObjectMutation::StateMarker(
@@ -1493,7 +2475,9 @@ impl EffectWindow {
                 )
             ) {
                 cur.results.last_action_succeeded = succeeded;
-                cur.results.last_action_count = Some(RulesInteger::from_usize(mutated.len()));
+                cur.results.last_action_count = Some(RulesInteger::from_usize(
+                    action_count_override.unwrap_or(mutated.len()),
+                ));
             }
             cur.results.last_action_lki = mutated_lki;
             cur.results.last_action_snapshots = mutated_snaps;

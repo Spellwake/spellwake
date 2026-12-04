@@ -1307,7 +1307,7 @@ pub(super) fn compile(
                 "Hexproof",
                 vec![(spellwake_engine::program::TriggerSpec::self_attacks(), NoTarget, vec![
                     CreateTokens { creations },
-                    Instruction::ScheduleDelayedStepTrigger { step: Step::EndCombat, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) },
+                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(Step::EndCombat), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) },
                 ])],
             )
         }
@@ -1518,7 +1518,7 @@ pub(super) fn compile(
                 NoTarget,
                 vec![tokens("a 5/5 black Demon creature token with flying", amount(1), false, vocabulary)?],
             );
-            program.activation_restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
+            program.activation_tables.restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
             program.activated.push(ability);
             return Some(program);
         }
@@ -2278,7 +2278,7 @@ pub(super) fn compile(
             let mut program = base("Intimidate")?;
             let werewolf = vocabulary.resolve_label("Werewolf")?;
             let wolf = vocabulary.resolve_label("Wolf")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { subtype: werewolf, except: human()? } });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { selector: Box::new(spellwake_engine::characteristics::PermanentSelector { controller: spellwake_engine::characteristics::ControllerSelector::SourceController, creature_subtype: Some(werewolf), forbidden_creature_subtype: Some(human()?), ..spellwake_engine::characteristics::PermanentSelector::default() }), face_up_only: false, during_controller_turn_only: false } });
             for (kind, excluded) in [(werewolf, None), (wolf, Some(werewolf))] {
                 add_static(
                     &mut program,
@@ -2855,7 +2855,7 @@ pub(super) fn compile(
                 ],
             );
             program
-                .activation_restrictions
+                .activation_tables.restrictions
                 .insert(ability.id, ActivationRestriction::once_each_turn());
             program.activated.push(ability);
             return Some(program);

@@ -563,3 +563,73 @@ fn recipient_only_prevent_all_damage_scopes_protect_exact_recipients() {
     let ping_p1 = ping(ping_c2.state(), 1, TargetRef::Player(P1));
     assert_eq!(ping_p1.state().execution().life_total(P1), Some(&18.into()));
 }
+
+#[test]
+fn chosen_damage_source_matching_filter_restricts_choices_and_prevents() {
+    let mut artifact_pinger = colored_pinger(None, BTreeSet::new());
+    artifact_pinger
+        .card_types
+        .insert(spellwake_engine::program::CardType::Artifact);
+
+    let game = world(
+        vocabulary(),
+        vec![
+            card(1, artifact_pinger, true),
+            card(2, colored_pinger(None, BTreeSet::new()), true),
+            spell(
+                10,
+                BodyTarget::None,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec::prevent_damage(
+                        TurnPreventionSpec {
+                            combat_only: false,
+                            source: PreventionSourceSpec::ChosenSource(
+                                DamageSourceChoiceFilter::Matching(Box::new(
+                                    spellwake_engine::program::ObjectFilter::artifact(),
+                                )),
+                            ),
+                            recipient: PreventionRecipientSpec::Controller,
+                            both_directions: false,
+                        },
+                    ),
+                ))],
+            ),
+        ],
+        vec![CardId(1), CardId(2)],
+    );
+    let cast = submit(
+        &game,
+        P0,
+        GameCommand::CastUntargeted {
+            spell: object(&game, 10),
+            payment: Some(ManaPayment::default()),
+        },
+    );
+    let pending = pass_pair(cast.state());
+    let dec = pending
+        .state()
+        .pending_decision()
+        .expect("DamageSourceChoice decision expected");
+    let RuleFrame::DamageSourceChoice(frame) = dec.frame() else {
+        panic!("expected DamageSourceChoice frame");
+    };
+    let art_id = DamageSourceId::Object(object(pending.state(), 1));
+    let non_art_id = DamageSourceId::Object(object(pending.state(), 2));
+    assert!(frame.sources().contains(&art_id));
+    assert!(!frame.sources().contains(&non_art_id));
+
+    let chosen = submit(
+        pending.state(),
+        P0,
+        GameCommand::Reply {
+            decision: dec.id(),
+            choice: DecisionReply::ChooseDamageSource(art_id),
+        },
+    );
+    // Damage from chosen artifact source is prevented.
+    let p1 = ping(chosen.state(), 1, TargetRef::Player(P0));
+    assert_eq!(p1.state().execution().life_total(P0), Some(&20.into()));
+    // Damage from non-artifact source still lands.
+    let p2 = ping(p1.state(), 2, TargetRef::Player(P0));
+    assert_eq!(p2.state().execution().life_total(P0), Some(&18.into()));
+}

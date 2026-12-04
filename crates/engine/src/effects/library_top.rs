@@ -908,7 +908,10 @@ impl EffectWindow {
         mut amount: RulesInteger,
     ) -> Result<RulesInteger, EffectError> {
         if !amount.is_positive()
-            || !matches!(kind, LibraryActionKind::Scry | LibraryActionKind::Mill)
+            || !matches!(
+                kind,
+                LibraryActionKind::Scry | LibraryActionKind::Surveil | LibraryActionKind::Mill
+            )
         {
             return Ok(amount);
         }
@@ -933,6 +936,10 @@ impl EffectWindow {
                 (
                     LibraryActionKind::Scry,
                     crate::characteristics::ReplaceableEvent::Scry { player: rel },
+                )
+                | (
+                    LibraryActionKind::Surveil,
+                    crate::characteristics::ReplaceableEvent::Surveil { player: rel },
                 )
                 | (
                     LibraryActionKind::Mill,
@@ -974,7 +981,27 @@ impl EffectWindow {
                         }
                         crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
                             ..
-                        } => {}
+                        }
+                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
+                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
+                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
+                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
+                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead
+                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
+                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {

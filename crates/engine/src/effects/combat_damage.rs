@@ -59,6 +59,15 @@ fn validate_assignments(
                 }
             }
         }
+        if domain.single_recipient_only()
+            && selected
+                .iter()
+                .filter(|row| row.source == domain.source())
+                .count()
+                > 1
+        {
+            return Err(CombatError::IllegalDamageRecipient);
+        }
         if totals.get(&domain.source()) != Some(domain.power()) {
             return Err(CombatError::IncorrectDamageTotal);
         }
@@ -151,6 +160,10 @@ impl EffectWindow {
                 .contains(&crate::characteristics::BlockingRestriction::AssignDamageByToughness)
             {
                 attacker_pt.derived.toughness.clone()
+            } else if attacker_pt.derived.power < 0.into()
+                && self.assigns_combat_damage_as_positive_power(evaluated, source.object())
+            {
+                RulesInteger::from(0).minus(&attacker_pt.derived.power)
             } else {
                 attacker_pt.derived.power.clone()
             };
@@ -166,19 +179,30 @@ impl EffectWindow {
                     if !defender_present {
                         continue;
                     }
-                    recipients.push(attacker.defending_planeswalker().map_or(
-                        DamageRecipient::Player(attacker.defender()),
-                        |id| {
-                            if evaluated
-                                .get(id)
-                                .is_some_and(|view| view.has_type(crate::program::CardType::Battle))
-                            {
-                                DamageRecipient::Battle(id)
-                            } else {
-                                DamageRecipient::Planeswalker(id)
+                    let current = evaluated
+                        .get(source.object())
+                        .ok_or(CombatError::InvalidContext)?;
+                    let trample_pw = current.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
+                    if let Some(id) = attacker.defending_planeswalker() {
+                        if evaluated
+                            .get(id)
+                            .is_some_and(|view| view.has_type(crate::program::CardType::Battle))
+                        {
+                            recipients.push(DamageRecipient::Battle(id));
+                        } else {
+                            recipients.push(DamageRecipient::Planeswalker(id));
+                            if trample_pw {
+                                let loyalty =
+                                    self.counters_of_kind(id, crate::effects::CounterKind::Loyalty);
+                                if power > loyalty {
+                                    lethal.insert(id, loyalty);
+                                    recipients.push(DamageRecipient::Player(attacker.defender()));
+                                }
                             }
-                        },
-                    ))
+                        }
+                    } else {
+                        recipients.push(DamageRecipient::Player(attacker.defender()));
+                    }
                 }
                 BlockStatus::Blocked => {
                     let current = evaluated
@@ -230,8 +254,75 @@ impl EffectWindow {
                                 },
                             ));
                         } else if power > required {
-                            recipients.push(attacker.defending_planeswalker().map_or(
-                                DamageRecipient::Player(attacker.defender()),
+                            let trample_pw =
+                                current.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
+                            if let Some(id) = attacker.defending_planeswalker() {
+                                if evaluated.get(id).is_some_and(|view| {
+                                    view.has_type(crate::program::CardType::Battle)
+                                }) {
+                                    recipients.push(DamageRecipient::Battle(id));
+                                } else {
+                                    recipients.push(DamageRecipient::Planeswalker(id));
+                                    if trample_pw {
+                                        let loyalty = self.counters_of_kind(
+                                            id,
+                                            crate::effects::CounterKind::Loyalty,
+                                        );
+                                        let required_with_pw = required.plus(&loyalty);
+                                        if power > required_with_pw {
+                                            lethal.insert(id, loyalty);
+                                            recipients
+                                                .push(DamageRecipient::Player(attacker.defender()));
+                                        }
+                                    }
+                                }
+                            } else {
+                                recipients.push(DamageRecipient::Player(attacker.defender()));
+                            }
+                        } else {
+                            lethal.clear();
+                        }
+                    } else {
+                        lethal.clear();
+                    }
+                }
+            }
+            let mut single_recipient_only = false;
+            let defender_seat = attacker.defender();
+            for rule_perm in evaluated.objects.values() {
+                if rule_perm.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(rule_ctrl) = rule_perm.controller else {
+                    continue;
+                };
+                for ab in rule_perm.active_battlefield_rules() {
+                    let crate::characteristics::StaticContinuousAbility::FlexibleCombatDamage {
+                        selector,
+                        target_filter,
+                        divided_among_defending_and_creatures,
+                        single_defending_creature,
+                        ..
+                    } = ab
+                    else {
+                        continue;
+                    };
+                    if !crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        rule_perm.object,
+                        rule_ctrl,
+                        selector,
+                        source.object(),
+                        &self.name_rules,
+                    ) {
+                        continue;
+                    }
+                    if *divided_among_defending_and_creatures {
+                        lethal.clear();
+                        if defender_present {
+                            let def_recipient = attacker.defending_planeswalker().map_or(
+                                DamageRecipient::Player(defender_seat),
                                 |id| {
                                     if evaluated.get(id).is_some_and(|view| {
                                         view.has_type(crate::program::CardType::Battle)
@@ -241,20 +332,85 @@ impl EffectWindow {
                                         DamageRecipient::Planeswalker(id)
                                     }
                                 },
-                            ));
-                        } else {
-                            lethal.clear();
+                            );
+                            if !recipients.contains(&def_recipient) {
+                                recipients.push(def_recipient);
+                            }
                         }
-                    } else {
-                        lethal.clear();
+                        for candidate in evaluated.objects.values() {
+                            if candidate.zone == ObjectZone::Battlefield
+                                && candidate.controller == Some(defender_seat)
+                                && candidate.is_creature()
+                                && self.object_passes_filter(
+                                    candidate.object,
+                                    {
+                                        let mut flt = **target_filter;
+                                        if let crate::program::ObjectFilter::Clause(ref mut c) = flt
+                                            && matches!(
+                                                c.controller,
+                                                crate::program::ControllerFilter::DefendingPlayer
+                                                    | crate::program::ControllerFilter::RelatedPlayer
+                                            )
+                                        {
+                                            c.controller = crate::program::ControllerFilter::Any;
+                                        }
+                                        flt
+                                    },
+                                    source.controller(),
+                                    Some(source.object()),
+                                    evaluated,
+                                )
+                            {
+                                let rec = DamageRecipient::Creature(candidate.object);
+                                if !recipients.contains(&rec) {
+                                    recipients.push(rec);
+                                }
+                            }
+                        }
+                    } else if *single_defending_creature
+                        && matches!(attacker.block_status(), BlockStatus::Unblocked)
+                    {
+                        for candidate in evaluated.objects.values() {
+                            if candidate.zone == ObjectZone::Battlefield
+                                && candidate.controller == Some(defender_seat)
+                                && candidate.is_creature()
+                                && self.object_passes_filter(
+                                    candidate.object,
+                                    {
+                                        let mut flt = **target_filter;
+                                        if let crate::program::ObjectFilter::Clause(ref mut c) = flt
+                                            && matches!(
+                                                c.controller,
+                                                crate::program::ControllerFilter::DefendingPlayer
+                                                    | crate::program::ControllerFilter::RelatedPlayer
+                                            )
+                                        {
+                                            c.controller = crate::program::ControllerFilter::Any;
+                                        }
+                                        flt
+                                    },
+                                    source.controller(),
+                                    Some(source.object()),
+                                    evaluated,
+                                )
+                            {
+                                let rec = DamageRecipient::Creature(candidate.object);
+                                if !recipients.contains(&rec) {
+                                    recipients.push(rec);
+                                }
+                            }
+                        }
+                        single_recipient_only = true;
                     }
                 }
             }
             if !recipients.is_empty() {
-                domains.push(
-                    DamageAssignmentDomain::new(source.object(), power, recipients)
-                        .with_trample_lethal(lethal),
-                );
+                let mut domain = DamageAssignmentDomain::new(source.object(), power, recipients)
+                    .with_trample_lethal(lethal);
+                if single_recipient_only {
+                    domain = domain.with_single_recipient_only();
+                }
+                domains.push(domain);
             }
         }
         for blocker in combat.blockers() {
@@ -307,6 +463,10 @@ impl EffectWindow {
                 .contains(&crate::characteristics::BlockingRestriction::AssignDamageByToughness)
             {
                 blocker_pt.derived.toughness.clone()
+            } else if blocker_pt.derived.power < 0.into()
+                && self.assigns_combat_damage_as_positive_power(evaluated, source.object())
+            {
+                RulesInteger::from(0).minus(&blocker_pt.derived.power)
             } else {
                 blocker_pt.derived.power.clone()
             };
@@ -393,6 +553,7 @@ impl EffectWindow {
                 ));
                 self.pending_work = Some(PendingWork::Combat(CombatCursor {
                     attack_payment: None,
+                    block_payment: None,
                     frame: frame.clone(),
                     remaining_actors: actors,
                     assignments: selected,
@@ -573,5 +734,56 @@ impl EffectWindow {
             }],
             append,
         )
+    }
+}
+
+impl EffectWindow {
+    /// Whether `object` assigns combat damage as though its negative power were positive
+    /// via `CombatTargetRule::AssignCombatDamageAsPositivePower` (CR 510.1a, e.g. Loot, the Anomaly).
+    fn assigns_combat_damage_as_positive_power(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+    ) -> bool {
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller.is_some_and(|ctrl| {
+                    perm.active_battlefield_rules().any(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                selector,
+                                rule: crate::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
+                                ..
+                            } if crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                evaluated,
+                                perm.object,
+                                ctrl,
+                                selector,
+                                object,
+                                &self.name_rules,
+                            )
+                        )
+                    })
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            matches!(
+                self.active_temporary_static(active, evaluated),
+                Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
+                    ..
+                }) if crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    object,
+                    &self.name_rules,
+                )
+            )
+        })
     }
 }

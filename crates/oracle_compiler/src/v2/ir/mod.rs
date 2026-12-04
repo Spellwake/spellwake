@@ -129,6 +129,8 @@ pub enum ManaSpendPurpose {
     CastLastExiledWithSelf,
     TurnManifestedFaceUp,
     ActivateThisAbilityWithColor,
+    /// Paying generic mana costs (e.g. Jegantha, the Wellspring).
+    GenericManaCosts,
 }
 
 /// Typed mana spend restriction.
@@ -215,6 +217,10 @@ pub enum TokenSpec {
         subtypes: Vec<String>,
         keywords: Vec<KeywordSpec>,
         abilities: Vec<CompiledFaceV2>,
+        #[serde(default)]
+        chosen_color: bool,
+        #[serde(default)]
+        chosen_creature_type: bool,
     },
     CopyOf {
         source: Box<SubjectRef>,
@@ -245,6 +251,7 @@ pub enum PredefinedToken {
     SorcererRole,
     CursedRole,
     YoungHeroRole,
+    VirtuousRole,
     Tarmogoyf,
     Heartwood,
     Vibranium,
@@ -278,6 +285,9 @@ pub enum Cost {
     },
     DiscardHand,
     ExileSelf,
+    ExileGrantingSource,
+    ExileSelfFromGraveyard,
+    ExileSelfFromHand,
     Exile {
         count: ValueExpr,
         filter: ObjectFilter,
@@ -319,6 +329,7 @@ pub enum Cost {
         dest: ZoneDest,
     },
     ChooseObject(SubjectRef),
+    ChooseKeyword(Vec<KeywordKind>),
     Forage,
     PayAnyAmountLife,
     PayAnyAmountMana,
@@ -387,6 +398,7 @@ pub enum ActivationRestriction {
     DuringEndOfCombat,
     BeforeAttackers,
     OnceEachTurn,
+    Boast,
     MaxTimesPerTurn(u8),
     Once,
     OnlyIf(Box<ConditionExpr>),
@@ -1009,6 +1021,12 @@ pub enum ChoiceKind {
         subject: SubjectRef,
         kinds: Vec<CounterKind>,
     },
+    /// Choose a counter kind at random from `kinds` that `subject` does not yet have
+    /// (e.g. Crystalline Giant).
+    ChooseRandomMissingCounter {
+        subject: SubjectRef,
+        kinds: Vec<CounterKind>,
+    },
     ChooseAbilitiesFromList {
         count: u8,
         keywords: Vec<KeywordSpec>,
@@ -1036,6 +1054,10 @@ pub enum ForEachDomain {
     Player(PlayerRef),
     PlayersMatching(Box<SubjectRef>),
     EachPlayerWhoCant(PlayerRef),
+    EachPlayerWhoDidntMoveMatching {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
     EachPlayerWhoDoes(PlayerRef),
     GraveyardWith(Box<ObjectFilter>),
     Object(Box<ObjectFilter>),
@@ -2013,6 +2035,7 @@ pub enum StaticAbility {
     },
     AlternativeCost(Vec<Cost>),
     DynamicBasePT {
+        subject: Option<SubjectRef>,
         power: Option<ValueExpr>,
         toughness: Option<ValueExpr>,
     },
@@ -2606,6 +2629,8 @@ pub enum Replacement {
         additional: bool,
     },
     AsEnters(Vec<Effect>),
+    /// `As ~ is turned face up, <effects>` (CR 614.1c/e, 708.8 — applies only on turn-up, not face-up entry).
+    AsTurnedFaceUp(Vec<Effect>),
     EnterAsCopy {
         optional: bool,
         filter: ObjectFilter,

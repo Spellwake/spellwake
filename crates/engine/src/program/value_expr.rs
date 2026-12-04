@@ -1,9 +1,9 @@
 //! Unified composable numeric expression used by both effect amounts and branch conditions.
 use super::{
-    AttackTriggerMode, BodyContext, CardTypeMask, CastEntryKind, ColorMask, Comparison,
-    CreatureTypeSlot, DefinitionError, DiesTriggerMode, FlowFacts, ObjectFilter,
-    PlayerTriggerAction, ResolvingPlayer, TriggerEvent, TriggerGrouping, TriggerPlayerScope,
-    TriggerSpec,
+    AffectedPlayers, AttackTriggerMode, BodyContext, CardTypeMask, CastEntryKind, ColorMask,
+    Comparison, CreatureTypeSlot, DefinitionError, DiesTriggerMode, FlowFacts, ObjectFilter,
+    PlayerTriggerAction, ResolvingPlayer, SourceZoneFilter, TriggerEvent, TriggerGrouping,
+    TriggerPlayerScope, TriggerSpec,
 };
 use crate::effects::CounterKind;
 use spellwake_contracts::{
@@ -20,6 +20,8 @@ pub enum ValueZone {
     Hand(ResolvingPlayer),
     /// All players' graveyards combined.
     AllGraveyards,
+    /// All opponents' graveyards combined.
+    OpponentsGraveyards,
     /// All players' hands combined.
     AllHands,
     /// All opponents' hands combined.
@@ -68,6 +70,22 @@ pub enum QueryAggregateOp {
     GenericManaInCost,
     /// Total colored mana symbols matching `ColorMask` in printed mana costs (Chroma/Devotion).
     Chroma(ColorMask),
+    /// Isolated Unfinity name-sticker metadata query over queried objects.
+    StickerMetadata(StickerMetadataQuery),
+}
+
+/// Isolated Unfinity sticker metadata query evaluated over name stickers on queried objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StickerMetadataQuery {
+    /// Count of unique vowels (A, E, I, O, U, Y) on name stickers attached to queried objects.
+    UniqueVowels,
+    /// Total occurrences of ASCII `letter` (case-insensitive) in name stickers on queried objects.
+    LetterCount(u8),
+    /// Count of name stickers on queried objects whose alphabetic letter count falls within `[min_letters, max_letters]`.
+    NameStickerCount {
+        min_letters: Option<u8>,
+        max_letters: Option<u8>,
+    },
 }
 
 /// Object statistic read by [`ValueExpr::ObjectStat`] or [`ValueExpr::Aggregate`].
@@ -79,6 +97,32 @@ pub enum ObjectStatKind {
     Loyalty,
     /// Number of colors the object currently has (0 for colorless, 1..=5).
     ColorCount,
+    /// Base power of the object (layer 7b, before counters and +X/+Y buffs).
+    BasePower,
+    /// Base toughness of the object (layer 7b, before counters and +X/+Y buffs).
+    BaseToughness,
+    /// Number of times this permanent has mutated (CR 702.140).
+    MutatedCount,
+    /// Number of times this permanent has attacked this turn.
+    TimesAttackedThisTurn,
+    /// Number chosen for this permanent as it entered or via its stored entry-number choice.
+    EntryChosenNumber,
+    /// Number of colored mana symbols in the object's mana cost (CR 202.2).
+    ColoredManaSymbols,
+    /// Number of mana symbols of a specific color in the object's mana cost (CR 202.2 / Chroma).
+    ManaSymbolsOfColor(crate::characteristics::Color),
+    /// Number of times this permanent regenerated during the current turn.
+    TimesRegeneratedThisTurn,
+    /// Total toxic value of this object (CR 702.164b).
+    TotalToxic,
+    /// Number of card types this object shares with cards exiled by the source permanent (e.g. Cemetery Prowler).
+    SharedCardTypesWithSourceExiled,
+    /// Number of colors this object shares with the source permanent's chosen color(s) (e.g. Tablet of the Guilds, Seal of the Guildpact).
+    SharedColorsWithSourceChosen,
+    /// Excess damage dealt to this object during the current spell or ability resolution (CR 120.4a).
+    ExcessDamageDealtThisResolution,
+    /// Number of times modes were chosen when casting this modal spell (CR 700.2).
+    ModesChosen,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -154,11 +198,18 @@ pub enum CounterSubjectRef {
 }
 
 /// Attached permanents counted by [`ValueExpr::AttachedCount`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachedCountKind {
     EquipmentOnSource,
     AurasAndEquipmentOnSource,
     CursesOnRelatedPlayer,
+    /// Count of battlefield permanents attached to `host` matching `filter`
+    /// (excluding the ability source when `exclude_source` is true).
+    MatchingOnHost {
+        host: ValueObjectRef,
+        filter: Box<ObjectFilter>,
+        exclude_source: bool,
+    },
 }
 
 /// Player-agnostic zone kind for [`SourceStateExpr::InZone`].
@@ -171,6 +222,23 @@ pub enum SourceZoneKind {
     Command,
     Stack,
     Library,
+}
+
+/// Tracked source trait for mana provenance queries ("mana from a Cave/Desert/Treasure/artifact/creature/snow/basic land spent to cast").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ManaSourceTrait {
+    Snow,
+    Treasure,
+    Creature,
+    Artifact,
+    Cave,
+    Desert,
+    BasicLand,
+    /// Mana produced specifically by the resolving ability's own source permanent
+    /// ("using mana produced by this permanent").
+    AbilitySource,
+    /// Mana of a specific color or colorless type spent to cast the spell (e.g. Clay Champion).
+    ManaType(crate::mana::ManaType),
 }
 
 /// Source-permanent state or turn-history scalar read by [`ValueExpr::SourceState`].
@@ -222,12 +290,8 @@ pub enum SourceStateExpr {
     ColorsSpentToCast,
     /// Amount of a specific mana type spent to cast the ability source.
     ManaTypeSpentToCast(crate::mana::ManaType),
-    /// Amount of mana from snow sources spent to cast the ability source.
-    SnowManaSpentToCast,
-    /// Amount of mana from Treasure sources spent to cast the ability source.
-    TreasureManaSpentToCast,
-    /// Amount of mana produced by creatures spent to cast the ability source.
-    CreatureManaSpentToCast,
+    /// Amount of mana produced by sources matching a tracked source trait spent to cast the ability source.
+    ManaSpentFromTrait(ManaSourceTrait),
     /// `1` if the ability source was cast from anywhere other than its caster's hand.
     CastFromOutsideHand,
     /// `1` if the ability source was cast from exile.
@@ -291,6 +355,14 @@ pub enum OpponentTurnStat {
 }
 
 /// Turn- and game-history scalar statistic read for a resolved player via [`PlayerStatExpr::TrackedStat`].
+/// Scalar player metric evaluated per participant by [`TrackedPlayerStat::CountPlayersMatching`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerCountMetric {
+    HandSize,
+    GraveyardSize,
+    Counter(crate::effects::CounterKind),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrackedPlayerStat {
     CreaturesLeftBattlefieldThisTurn,
@@ -302,7 +374,9 @@ pub enum TrackedPlayerStat {
     WasMonarchAtTurnStart,
     SpellsCastThisGame,
     CurrentTurnNumber,
-    AttackedControllerThisTurn { include_planeswalkers: bool },
+    AttackedControllerThisTurn {
+        include_planeswalkers: bool,
+    },
     AttackedControllerLastTurn,
     IsOpponentOfController,
     OpponentsAttackedThisTurn,
@@ -311,10 +385,13 @@ pub enum TrackedPlayerStat {
     DestroyedByControllerThisTurn,
     ReturnedToHandFromBattlefieldThisTurn,
     EnteredUnderControlLastTurn,
-    OpponentsWithHandAtLeast(u8),
-    OpponentsWithHandAtMost(u8),
-    PlayersWithGraveyardAtLeast { opponents_only: bool, min: u8 },
-    OpponentsWithPoisonAtLeast(u8),
+    /// Count participants (`!opponents_only || p != seat`) whose `metric` satisfies `comparison` `threshold`.
+    CountPlayersMatching {
+        opponents_only: bool,
+        metric: PlayerCountMetric,
+        comparison: super::Comparison,
+        threshold: u8,
+    },
     PlayersLostGame,
     OpponentMaxTurnStat(OpponentTurnStat),
     MaxDamageDealtBySingleSourceThisTurn,
@@ -323,6 +400,25 @@ pub enum TrackedPlayerStat {
     TurnedPermanentFaceUpThisTurn,
     DealtNoncombatDamageThisTurn,
     UnlockedDoors,
+    /// Number of distinct sources that dealt damage this turn matching the given source/recipient constraints.
+    TurnDamageSourceCount {
+        source_types: CardTypeMask,
+        source_controlled_by_player: bool,
+        recipient_is_player: bool,
+        combat_only: bool,
+    },
+    /// Total number of spells with the current source's card name cast by the player this game (CR 601.2i).
+    SpellsCastWithSourceNameThisGame,
+    /// `1` if a permanent matching `card_types` controlled by an opponent (when `opponents_only`)
+    /// or by the player (when `!opponents_only`) received excess damage this turn (CR 120.4a).
+    PermanentDealtExcessDamageThisTurn {
+        card_types: CardTypeMask,
+        opponents_only: bool,
+    },
+    /// `1` if the player was directly attacked during the current step (CR 508.1).
+    AttackedThisStep,
+    /// Number of differently named dungeons the player has completed this game (CR 309.7).
+    DistinctCompletedDungeons,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
@@ -356,9 +452,10 @@ pub enum PlayerStatExpr {
     PlayerIsActivePlayer(ResolvingPlayer),
     ControllerIsAttacking,
     ControllerIsDefending,
-    ControllerSpeed,
-    OwnGraveyardDistinctCardTypes,
-    AllGraveyardsDistinctCardTypes,
+    /// Current speed (0..=4) of `ResolvingPlayer` (CR 702.179).
+    PlayerSpeed(ResolvingPlayer),
+    /// Number of distinct card types among cards in the graveyards of `AffectedPlayers` (CR 205.2a).
+    GraveyardDistinctCardTypes(super::AffectedPlayers),
     ControllerLifeLostThisTurn,
     ControllerLifeGainedThisTurn,
     ControllerSpellsCastThisTurn,
@@ -388,7 +485,7 @@ pub enum PlayerStatExpr {
     },
     DescendedThisTurn,
     CommittedCrimeThisTurn,
-    ControllerHasCityBlessing,
+    ControllerHasDesignation(crate::characteristics::ThresholdDesignation),
     AnyOpponentPoisoned,
     /// Current life total of any resolving player.
     PlayerLife(ResolvingPlayer),
@@ -511,8 +608,8 @@ pub enum PlayerStatExpr {
     },
     /// Number of active opponents who control more lands than the resolving controller.
     OpponentsWithMoreLandsThanController,
-    /// Number of active opponents who were dealt damage this turn.
-    OpponentsDealtDamageThisTurn,
+    /// Number of active opponents of `ResolvingPlayer` who were dealt damage this turn.
+    OpponentsDealtDamageThisTurn(ResolvingPlayer),
     /// Number of active opponents who drew at least `min_cards` cards this turn.
     OpponentsDrewAtLeastThisTurn(u8),
     /// Number of active opponents who had at least `min_lands` lands enter under their control this turn.
@@ -528,8 +625,8 @@ pub enum PlayerStatExpr {
     OpponentsWithMoreCardsInHandThanController,
     /// Number of active opponents who were dealt combat damage this turn.
     OpponentsDealtCombatDamageThisTurn,
-    /// Number of distinct players currently being attacked in combat.
-    PlayersBeingAttacked,
+    /// Number of distinct players in `players` currently being attacked in combat (CR 508.1b / 508.5).
+    PlayersBeingAttacked(super::AffectedPlayers),
     /// Number of active players who control more lands than the resolving controller.
     PlayersWithMoreLandsThanController,
     /// Number of distinct mana values among objects matching `filter` in `zone`.
@@ -550,10 +647,11 @@ pub enum PlayerStatExpr {
     PlayersWithAtLeastTwoMoreLandsThanController,
     /// Number of active opponents who control more creatures than the resolving controller.
     OpponentsWithMoreCreaturesThanController,
-    /// Total counters of `kind` across all players in `players` (e.g. poison counters among opponents, rad counters among players).
+    /// Total counters of `kind` (`None` = all counter kinds) across all players in `players`
+    /// (e.g. poison counters among opponents, rad counters among players, or any counters among players).
     PlayerCounterTotal {
         players: super::AffectedPlayers,
-        kind: crate::effects::CounterKind,
+        kind: Option<crate::effects::CounterKind>,
     },
     /// Maximum number of cards in any active opponent's graveyard (0 if no opponents).
     OpponentMaxGraveyardSize,
@@ -592,6 +690,8 @@ pub enum MatchObjectRef {
     LastMovedToBattlefield,
     /// Current top card of `player`'s library.
     LibraryTop(ResolvingPlayer),
+    /// Current top card of `player`'s graveyard.
+    GraveyardTop(ResolvingPlayer),
 }
 
 /// Runtime event, stack, or resolution binding read by [`ValueExpr::EventValue`].
@@ -628,9 +728,10 @@ pub enum EventValueKind {
     ManaSpentToCast,
     ColorsSpentToCast,
     ManaTypeSpentToCast(crate::mana::ManaType),
-    SnowManaSpentToCast,
-    TreasureManaSpentToCast,
-    CreatureManaSpentToCast,
+    ManaSpentFromTrait {
+        source: ManaSourceTrait,
+        triggering_spell: bool,
+    },
     CastFromOutsideHand,
     CastFromExile,
     GiftPromised,
@@ -654,12 +755,7 @@ pub enum EventValueKind {
     LastNonlandDiscarded,
     /// Total mana spent to cast the spell that caused this triggered ability to trigger.
     TriggeringSpellManaSpent,
-    /// Amount of mana produced by a Treasure spent to cast the triggering spell.
-    TriggeringSpellTreasureManaSpent,
-    /// Amount of snow mana spent to cast the triggering spell.
-    TriggeringSpellSnowManaSpent,
-    /// Amount of mana produced by a creature spent to cast the triggering spell.
-    TriggeringSpellCreatureManaSpent,
+
     /// `1` if an optional additional cost (kicker, bargain, buyback, entwine, etc.) was paid when casting this spell.
     AdditionalCostPaid,
     /// Total damage prevented during the current resolution (e.g. "if damage is prevented this way").
@@ -674,9 +770,11 @@ pub enum EventValueKind {
     DistinctCardTypesCastThisTurn,
     /// Number of distinct card types among permanents the resolving controller sacrificed this turn.
     DistinctCardTypesSacrificedThisTurn,
-    /// `1` if damage was dealt during this resolution (optionally combat-only).
+    /// `1` if damage was dealt during this resolution (optionally combat-only, player-only, or opponent-only).
     DealtDamageThisWay {
         combat_only: bool,
+        player_only: bool,
+        opponent_only: bool,
     },
     /// `1` if `subject` shares a card type with a card currently exiled linked to the ability source.
     SharesCardTypeWithLinkedExile(MatchObjectRef),
@@ -688,7 +786,337 @@ pub enum EventValueKind {
     TriggerSpellManaSpent,
 }
 
+/// How to aggregate a per-player [`TurnEventMetric`] across selected [`AffectedPlayers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnEventAggregate {
+    /// Sum of the metric across all matched players.
+    Sum,
+    /// Maximum metric value among matched players (`0` if none match).
+    Max,
+    /// Minimum metric value among matched players (`0` if none match).
+    Min,
+    /// Count of matched players whose metric value is `>= threshold`.
+    CountAtLeast(u16),
+}
+
+/// Cast or entry provenance predicate evaluated by [`TurnEventMetric::ObjectEntryProvenance`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryProvenanceKind {
+    /// Subject was cast as a spell.
+    WasCast,
+    /// Subject was cast as a spell and at least `1` mana was spent to cast it.
+    WasCastWithMana,
+    /// Subject entered from or was cast from the specified origin zone.
+    EnteredOrCastFrom(SourceZoneKind),
+    /// Subject devoured at least one creature as it entered (CR 702.82).
+    DevouredCreature,
+    /// Subject was cast as a spell with snow mana (`{S}`) of at least one of its own colors spent (e.g. Boreal Outrider).
+    WasCastWithSnowManaOfOwnColor,
+}
+
+/// Compositional per-turn or cast/entry event-history metric.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnEventMetric {
+    /// Total life lost by the player this turn.
+    LifeLost,
+    /// Total life gained by the player this turn.
+    LifeGained,
+    /// Number of cards drawn by the player this turn.
+    CardsDrawn,
+    /// Number of cards discarded by the player this turn.
+    CardsDiscarded,
+    /// Number of cards cycled by the player this turn.
+    CardsCycled,
+    /// `1` if the player has completed the named dungeon this game, else `0` (e.g. Acererak the Archlich).
+    CompletedNamedDungeon(crate::characteristics::DungeonId),
+    /// Total damage dealt to the player (or any recipient when `any_recipient` is true) this turn,
+    /// optionally filtered by combat/noncombat and source.
+    DamageDealtToPlayer {
+        combat_only: bool,
+        noncombat_only: bool,
+        source_filter: Option<Box<ObjectFilter>>,
+        any_recipient: bool,
+    },
+    /// Total damage dealt to `subject` this turn by sources matching `source_filter`.
+    DamageDealtToObject {
+        subject: ValueObjectRef,
+        combat_only: bool,
+        noncombat_only: bool,
+        source_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Number of spells cast by the player this turn matching `filter` and optional origin zone.
+    SpellsCast {
+        filter: Option<Box<ObjectFilter>>,
+        from_zone: Option<SourceZoneFilter>,
+    },
+    /// Number of cards put into the player's graveyard this turn matching `filter` and allowed origin zones.
+    GraveyardArrivals {
+        filter: Option<Box<ObjectFilter>>,
+        from_zones: Vec<SourceZoneKind>,
+    },
+    /// Number of cards that left the player's graveyard this turn matching `filter`.
+    GraveyardDepartures { filter: Option<Box<ObjectFilter>> },
+    /// Number of counters of `kind` (`None` = any) placed by the player this turn on permanents matching `filter`.
+    CountersPlaced {
+        kind: Option<CounterKind>,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// Number of counters of `kind` (`None` = any) removed this turn from permanents controlled by the player matching `filter`.
+    CountersRemoved {
+        kind: Option<CounterKind>,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// Number of spells cast by the player this turn matching `filter` that were countered by a spell or ability an opponent controlled.
+    SpellCounteredByOpponent { filter: Box<ObjectFilter> },
+    /// Number of tokens created by the player this turn matching `filter`.
+    TokensCreated { filter: Option<Box<ObjectFilter>> },
+    /// Number of permanents sacrificed by the player this turn matching `filter`.
+    PermanentsSacrificed { filter: Option<Box<ObjectFilter>> },
+    /// Number of creatures with which the player attacked this turn matching `filter`.
+    AttackedWith { filter: Option<Box<ObjectFilter>> },
+    /// `1` if the player surveilled this turn, else `0`.
+    Surveilled,
+    /// `1` if the player played a land or cast a spell from exile this turn, else `0`.
+    PlayedFromExile,
+    /// `1` if `subject` satisfies `kind`, else `0`.
+    ObjectEntryProvenance {
+        subject: MatchObjectRef,
+        kind: EntryProvenanceKind,
+    },
+    /// `1` if the player currently holds the monarch designation (CR 724), else `0`.
+    IsMonarch,
+    /// `1` if the player equals `other`, else `0`.
+    SamePlayer { other: ResolvingPlayer },
+    /// `1` if the player controls at least one battlefield permanent matching `filter`, else `0`.
+    ControlsMatching { filter: Box<ObjectFilter> },
+    /// Number of objects matching `filter` that attacked the player this turn.
+    AttackedByFilter { filter: Box<ObjectFilter> },
+    /// Number of creatures matching `filter` (or all creatures when `None`) that crewed `subject` this turn.
+    ObjectCrewedBy {
+        subject: MatchObjectRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// `1` if `subject` is currently in `zone`, else `0`.
+    ObjectInZone {
+        subject: MatchObjectRef,
+        zone: SourceZoneKind,
+    },
+    /// `1` if stack spell/ability `subject` targets an object matching `filter` (or any player when `None`), else `0`.
+    ObjectTargets {
+        subject: MatchObjectRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// `1` if the most recent coin-flip batch has at least `min_count` flips and every flip matches `heads`, else `0`.
+    LastCoinFlipsMatch { heads: bool, min_count: u8 },
+    /// Number of permanents destroyed by spells or abilities the player controlled this turn.
+    DestroyedByControllerThisTurn,
+    /// `1` if the player has at least one active opponent not currently being attacked in combat, else `0`.
+    HasAnotherUnattackedOpponent,
+    /// Number of battlefield objects matching `filter` tied for the minimum value of `stat`.
+    LeastStatTieCount {
+        filter: Box<ObjectFilter>,
+        stat: ObjectStatKind,
+    },
+    /// `1` if any two distinct objects affected by the immediately preceding action share `property`
+    /// (excluding lands when `nonland_only`), else `0`.
+    LastActionPairShares {
+        property: crate::program::SharedObjectProperty,
+        nonland_only: bool,
+    },
+    /// `1` if the player tapped a land for mana this turn, else `0` (e.g. Desolation).
+    TappedLandForMana,
+    /// `1` if the player voted for the same (`same_choice == true`) or a different
+    /// (`same_choice == false`) choice as the resolving controller in the most recent vote.
+    VotedRelativeToController { same_choice: bool },
+    /// Number of times `step` has begun during the current turn (CR 500.8).
+    StepCountThisTurn(crate::turn::Step),
+}
+
+/// Compositional query over per-turn or cast/entry event history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnEventQuery {
+    /// Event metric measured per player (or for an object subject).
+    pub metric: TurnEventMetric,
+    /// Player scope over which `metric` is evaluated.
+    pub players: AffectedPlayers,
+    /// Aggregation across the matched players.
+    pub aggregate: TurnEventAggregate,
+}
+
+impl TurnEventQuery {
+    /// Construct a new compositional turn-event query.
+    #[must_use]
+    pub const fn new(
+        metric: TurnEventMetric,
+        players: AffectedPlayers,
+        aggregate: TurnEventAggregate,
+    ) -> Self {
+        Self {
+            metric,
+            players,
+            aggregate,
+        }
+    }
+
+    pub(crate) fn for_each_filter_mut(&mut self, f: &mut impl FnMut(&mut ObjectFilter)) {
+        match &mut self.metric {
+            TurnEventMetric::DamageDealtToPlayer {
+                source_filter: Some(flt),
+                ..
+            }
+            | TurnEventMetric::DamageDealtToObject {
+                source_filter: Some(flt),
+                ..
+            }
+            | TurnEventMetric::SpellsCast {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::GraveyardArrivals {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::GraveyardDepartures { filter: Some(flt) }
+            | TurnEventMetric::CountersPlaced {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::CountersRemoved {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::SpellCounteredByOpponent { filter: flt }
+            | TurnEventMetric::TokensCreated { filter: Some(flt) }
+            | TurnEventMetric::PermanentsSacrificed { filter: Some(flt) }
+            | TurnEventMetric::AttackedWith { filter: Some(flt) }
+            | TurnEventMetric::ControlsMatching { filter: flt }
+            | TurnEventMetric::AttackedByFilter { filter: flt }
+            | TurnEventMetric::ObjectCrewedBy {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::ObjectTargets {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::LeastStatTieCount { filter: flt, .. } => f(flt),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn filter_ref(&self) -> Option<&ObjectFilter> {
+        match &self.metric {
+            TurnEventMetric::DamageDealtToPlayer { source_filter, .. }
+            | TurnEventMetric::DamageDealtToObject { source_filter, .. } => {
+                source_filter.as_deref()
+            }
+            TurnEventMetric::SpellsCast { filter, .. }
+            | TurnEventMetric::GraveyardArrivals { filter, .. }
+            | TurnEventMetric::GraveyardDepartures { filter }
+            | TurnEventMetric::CountersPlaced { filter, .. }
+            | TurnEventMetric::CountersRemoved { filter, .. }
+            | TurnEventMetric::TokensCreated { filter }
+            | TurnEventMetric::PermanentsSacrificed { filter }
+            | TurnEventMetric::AttackedWith { filter }
+            | TurnEventMetric::ObjectCrewedBy { filter, .. }
+            | TurnEventMetric::ObjectTargets { filter, .. } => filter.as_deref(),
+            TurnEventMetric::ControlsMatching { filter }
+            | TurnEventMetric::AttackedByFilter { filter }
+            | TurnEventMetric::SpellCounteredByOpponent { filter }
+            | TurnEventMetric::LeastStatTieCount { filter, .. } => Some(filter.as_ref()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn uses_target(&self) -> bool {
+        let players_target = matches!(
+            self.players,
+            AffectedPlayers::One(
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            ) | AffectedPlayers::OpponentsOf(
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            ) | AffectedPlayers::EachPlayerExcept(
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            )
+        );
+        let metric_target = match &self.metric {
+            TurnEventMetric::DamageDealtToObject { subject, .. } => {
+                matches!(subject, ValueObjectRef::TargetObject)
+            }
+            TurnEventMetric::ObjectEntryProvenance { subject, .. }
+            | TurnEventMetric::ObjectCrewedBy { subject, .. }
+            | TurnEventMetric::ObjectInZone { subject, .. }
+            | TurnEventMetric::ObjectTargets { subject, .. } => {
+                matches!(subject, MatchObjectRef::TargetObject)
+            }
+            TurnEventMetric::SamePlayer { other } => matches!(
+                other,
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            ),
+            _ => false,
+        };
+        let filter_target = self.filter_ref().is_some_and(|f| f.has_target_player());
+        players_target || metric_target || filter_target
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        if let Some(flt) = self.filter_ref() {
+            flt.validate_vocabulary(vocabulary)?;
+        }
+        Ok(())
+    }
+}
+
 /// Composable numeric expression unifying effect amounts and resolution-condition operands.
+/// Constant-parameter unary arithmetic operation evaluated by [`ValueExpr::UnaryMath`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryMathOp {
+    /// Integer division of a sub-expression by a positive constant (rounding down or up).
+    DivConst { divisor: NonZeroU16, round_up: bool },
+    /// Raise `base` to the evaluated nonnegative integer exponent (`base ^ expr`), returning `0`
+    /// for negative exponents and saturating exponents above `30` to avoid overflow (CR 107.1).
+    PowBase { base: i32 },
+}
+
+impl UnaryMathOp {
+    /// Evaluate this unary arithmetic operation on `value`.
+    #[must_use]
+    pub fn evaluate(self, value: RulesInteger) -> Option<RulesInteger> {
+        match self {
+            Self::DivConst { divisor, round_up } => {
+                let d = usize::from(divisor.get());
+                if d == 2 {
+                    Some(if round_up {
+                        value.nonnegative_half_rounded_up()
+                    } else {
+                        value.nonnegative_half_rounded_down()
+                    })
+                } else {
+                    let n = value.to_usize()?;
+                    let result = if round_up { n.div_ceil(d) } else { n / d };
+                    Some(RulesInteger::from_usize(result))
+                }
+            }
+            Self::PowBase { base } => {
+                let Some(exp) = value.to_usize() else {
+                    return Some(RulesInteger::from(0));
+                };
+                let clamped = u32::try_from(exp.min(30)).unwrap_or(30);
+                Some(RulesInteger::from(i64::from(base).saturating_pow(clamped)))
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValueExpr {
     /// Exact signed integer literal.
@@ -762,18 +1190,17 @@ pub enum ValueExpr {
         expr: Box<ValueExpr>,
         factor: RulesInteger,
     },
-    /// Integer division of a sub-expression by a positive constant (rounding down or up).
-    DivConst {
+    /// Constant-parameter unary arithmetic operation on a sub-expression.
+    UnaryMath {
         expr: Box<ValueExpr>,
-        divisor: NonZeroU16,
-        round_up: bool,
+        op: UnaryMathOp,
     },
     /// Sum of two sub-expressions.
     Add(Box<ValueExpr>, Box<ValueExpr>),
     /// Difference of two sub-expressions (`left - right`).
     Sub(Box<ValueExpr>, Box<ValueExpr>),
-    /// CR 305.6: number of distinct basic land types among lands the resolving player controls (0..=5).
-    DomainCount,
+    /// CR 305.6: number of distinct basic land types among lands `ResolvingPlayer` controls (0..=5).
+    DomainCount(ResolvingPlayer),
     /// Number of opponents of the resolving player.
     OpponentsCount,
     /// CR 700.5: controller's devotion to the specified color mask.
@@ -814,6 +1241,8 @@ pub enum ValueExpr {
         chooser: Option<Box<crate::toolbox::PlayerSelector>>,
         this_turn_only: bool,
     },
+    /// Compositional query over per-turn or cast/entry event history.
+    TurnEvent(Box<TurnEventQuery>),
 }
 
 impl ValueExpr {
@@ -931,13 +1360,27 @@ impl ValueExpr {
         }
     }
 
+    /// Divide this expression by `divisor`, rounding down or up.
+    #[must_use]
+    pub fn div_const(self, divisor: NonZeroU16, round_up: bool) -> Self {
+        Self::UnaryMath {
+            expr: Box::new(self),
+            op: UnaryMathOp::DivConst { divisor, round_up },
+        }
+    }
+
     /// Divide this expression by `divisor`, rounding down.
     #[must_use]
     pub fn div_down(self, divisor: NonZeroU16) -> Self {
-        Self::DivConst {
-            expr: Box::new(self),
-            divisor,
-            round_up: false,
+        self.div_const(divisor, false)
+    }
+
+    /// Raise `base` to the power of this expression (`base ^ self`).
+    #[must_use]
+    pub fn pow_base(base: i32, exp: Self) -> Self {
+        Self::UnaryMath {
+            expr: Box::new(exp),
+            op: UnaryMathOp::PowBase { base },
         }
     }
 
@@ -998,6 +1441,60 @@ impl ValueExpr {
         matches!(self, Self::EventValue(EventValueKind::ChosenX))
     }
 
+    /// Return a copy of this expression with any `EventValue(ChosenX)` replaced by `Literal(chosen_x)`.
+    #[must_use]
+    pub fn substitute_chosen_x(&self, chosen_x: &RulesInteger) -> Self {
+        match self {
+            Self::EventValue(EventValueKind::ChosenX) => Self::Literal(chosen_x.clone()),
+            Self::Scale { expr, factor } => Self::Scale {
+                expr: Box::new(expr.substitute_chosen_x(chosen_x)),
+                factor: factor.clone(),
+            },
+            Self::UnaryMath { expr, op } => Self::UnaryMath {
+                expr: Box::new(expr.substitute_chosen_x(chosen_x)),
+                op: *op,
+            },
+            Self::Add(a, b) => Self::Add(
+                Box::new(a.substitute_chosen_x(chosen_x)),
+                Box::new(b.substitute_chosen_x(chosen_x)),
+            ),
+            Self::Sub(a, b) => Self::Sub(
+                Box::new(a.substitute_chosen_x(chosen_x)),
+                Box::new(b.substitute_chosen_x(chosen_x)),
+            ),
+            Self::Conditional {
+                left,
+                comparison,
+                right,
+                then_value,
+                else_value,
+            } => Self::Conditional {
+                left: Box::new(left.substitute_chosen_x(chosen_x)),
+                comparison: *comparison,
+                right: Box::new(right.substitute_chosen_x(chosen_x)),
+                then_value: Box::new(then_value.substitute_chosen_x(chosen_x)),
+                else_value: Box::new(else_value.substitute_chosen_x(chosen_x)),
+            },
+            other => other.clone(),
+        }
+    }
+
+    /// True if this expression can be evaluated during battlefield entry using world state plus the spell's chosen X.
+    #[must_use]
+    pub fn is_entry_world_evaluable(&self) -> bool {
+        self.substitute_chosen_x(&RulesInteger::from(0))
+            .is_world_evaluable()
+    }
+
+    /// Validate that this expression is entry-world-evaluable and references only known creature types.
+    pub(crate) fn validate_entry_world_condition(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.substitute_chosen_x(&RulesInteger::from(0))
+            .validate_world_condition(vocabulary)
+    }
+
     /// True if this expression reads `AbilitySource` counters of some kind.
     #[must_use]
     pub const fn ability_source_counter_kind(&self) -> Option<CounterKind> {
@@ -1034,7 +1531,7 @@ impl ValueExpr {
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
             | Self::ZoneAggregate { filter, .. } => filter.excludes_ability_source(),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.references_ability_source()
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -1075,18 +1572,60 @@ impl ValueExpr {
             |f: &ObjectFilter| f.chosen_type_slot().is_none() && !f.has_related_player();
         match self {
             Self::Literal(_)
-            | Self::DomainCount
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::PartyCount(_)
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
+            Self::DomainCount(p) => world_player(*p),
+            Self::StateTrackInt(spec) => {
+                matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Object(q)
+                        if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+                ) || matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Player(p)
+                        if matches!(
+                            p.as_ref(),
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                        )
+                )
+            }
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
-            | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
-            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::QueryCount(q) => q.is_world_evaluable(),
+            Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::TurnEvent(q) => {
+                let players_ok = match q.players {
+                    AffectedPlayers::One(p)
+                    | AffectedPlayers::OpponentsOf(p)
+                    | AffectedPlayers::EachPlayerExcept(p) => world_player(p),
+                    AffectedPlayers::BoundSlot(_) => false,
+                    _ => true,
+                };
+                let filter_ok = q.filter_ref().is_none_or(world_filter);
+                let subject_ok = match &q.metric {
+                    TurnEventMetric::DamageDealtToObject { subject, .. } => matches!(
+                        subject,
+                        ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost
+                    ),
+                    TurnEventMetric::ObjectEntryProvenance { subject, .. }
+                    | TurnEventMetric::ObjectCrewedBy { subject, .. }
+                    | TurnEventMetric::ObjectInZone { subject, .. } => matches!(
+                        subject,
+                        MatchObjectRef::AbilitySource | MatchObjectRef::AttachedHost
+                    ),
+                    TurnEventMetric::ObjectTargets { .. }
+                    | TurnEventMetric::LastActionPairShares { .. }
+                    | TurnEventMetric::VotedRelativeToController { .. } => false,
+                    TurnEventMetric::SamePlayer { other } => world_player(*other),
+                    _ => true,
+                };
+                players_ok && filter_ok && subject_ok
+            }
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,
@@ -1096,6 +1635,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1128,6 +1668,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1143,12 +1684,19 @@ impl ValueExpr {
                 zone_ok && world_filter(filter)
             }
             Self::DistinctManaValuesInGraveyard(p) => world_player(*p),
-            Self::ObjectStat { subject, .. } => matches!(
-                subject,
-                ValueObjectRef::AbilitySource
-                    | ValueObjectRef::TriggerSource
-                    | ValueObjectRef::AttachedHost
-            ),
+            Self::ObjectStat { subject, stat } => {
+                matches!(
+                    subject,
+                    ValueObjectRef::AbilitySource
+                        | ValueObjectRef::TriggerSource
+                        | ValueObjectRef::AttachedHost
+                ) || (matches!(subject, ValueObjectRef::TriggerSubject)
+                    && matches!(
+                        stat,
+                        ObjectStatKind::SharedCardTypesWithSourceExiled
+                            | ObjectStatKind::SharedColorsWithSourceChosen
+                    ))
+            }
             Self::CounterCount { subject, .. } => match subject {
                 CounterSubjectRef::AbilitySource
                 | CounterSubjectRef::TriggerSource
@@ -1159,13 +1707,21 @@ impl ValueExpr {
                 CounterSubjectRef::PlayerCounter(p, _) => world_player(*p),
                 _ => false,
             },
-            Self::AttachedCount(kind) => matches!(
-                kind,
-                AttachedCountKind::EquipmentOnSource | AttachedCountKind::AurasAndEquipmentOnSource
-            ),
+            Self::AttachedCount(kind) => match kind {
+                AttachedCountKind::EquipmentOnSource
+                | AttachedCountKind::AurasAndEquipmentOnSource => true,
+                AttachedCountKind::MatchingOnHost { host, filter, .. } => {
+                    matches!(
+                        host,
+                        ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost
+                    ) && world_filter(filter)
+                }
+                AttachedCountKind::CursesOnRelatedPlayer => false,
+            },
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
+                | PlayerStatExpr::PlayerSpeed(p)
                 | PlayerStatExpr::PlayerLife(p)
                 | PlayerStatExpr::StartingLife(p)
                 | PlayerStatExpr::TrackedStat(p, _)
@@ -1177,19 +1733,18 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerLifeLostLastTurn(p)
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
-                | PlayerStatExpr::CommanderCastCount(p) => world_player(*p),
+                | PlayerStatExpr::CommanderCastCount(p)
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p) => world_player(*p),
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     world_player(*player) && world_filter(filter.as_ref())
                 }
                 PlayerStatExpr::OpponentsWithMoreLandsThanController
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
-                | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
@@ -1198,7 +1753,9 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentMaxGraveyardSize
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
-                PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
+                PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::GraveyardDistinctCardTypes(players)
+                | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer => true,
@@ -1215,6 +1772,7 @@ impl ValueExpr {
                     let zone_ok = match zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1256,6 +1814,7 @@ impl ValueExpr {
                     let zone_ok = match *zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1282,7 +1841,9 @@ impl ValueExpr {
             Self::ObjectMatches { subject, filter } => {
                 let subj_ok = match subject {
                     MatchObjectRef::AbilitySource | MatchObjectRef::AttachedHost => true,
-                    MatchObjectRef::LibraryTop(p) => world_player(*p),
+                    MatchObjectRef::LibraryTop(p) | MatchObjectRef::GraveyardTop(p) => {
+                        world_player(*p)
+                    }
                     _ => false,
                 };
                 subj_ok && world_filter(filter)
@@ -1290,13 +1851,15 @@ impl ValueExpr {
             Self::EventValue(kind) => matches!(
                 kind,
                 EventValueKind::CreaturesDiedThisTurn
+                    | EventValueKind::EnteredKickerX
                     | EventValueKind::SourceAttackedThisTurn
                     | EventValueKind::ManaSpentToCast
                     | EventValueKind::ColorsSpentToCast
                     | EventValueKind::ManaTypeSpentToCast(_)
-                    | EventValueKind::SnowManaSpentToCast
-                    | EventValueKind::TreasureManaSpentToCast
-                    | EventValueKind::CreatureManaSpentToCast
+                    | EventValueKind::ManaSpentFromTrait {
+                        triggering_spell: false,
+                        ..
+                    }
                     | EventValueKind::CastFromOutsideHand
                     | EventValueKind::CastFromExile
                     | EventValueKind::CastFromGraveyard
@@ -1311,7 +1874,7 @@ impl ValueExpr {
                     | EventValueKind::DistinctCardTypesCastThisTurn
                     | EventValueKind::DistinctCardTypesSacrificedThisTurn
             ),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => expr.is_world_evaluable(),
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => expr.is_world_evaluable(),
             Self::Add(a, b) | Self::Sub(a, b) => a.is_world_evaluable() && b.is_world_evaluable(),
             Self::Conditional {
                 left,
@@ -1351,18 +1914,64 @@ impl ValueExpr {
         let world_filter = |f: &ObjectFilter| f.chosen_type_slot().is_none();
         match self {
             Self::Literal(_)
-            | Self::DomainCount
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::PartyCount(_)
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
+            Self::DomainCount(p) => trig_player(*p),
+            Self::StateTrackInt(spec) => {
+                matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Object(q)
+                        if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+                ) || matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Player(p)
+                        if matches!(
+                            p.as_ref(),
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                        )
+                )
+            }
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
-            | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
-            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::QueryCount(q) => q.is_world_evaluable(),
+            Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::TurnEvent(q) => {
+                let players_ok = match q.players {
+                    AffectedPlayers::One(p)
+                    | AffectedPlayers::OpponentsOf(p)
+                    | AffectedPlayers::EachPlayerExcept(p) => trig_player(p),
+                    AffectedPlayers::BoundSlot(_) => false,
+                    _ => true,
+                };
+                let filter_ok = q.filter_ref().is_none_or(world_filter);
+                let subject_ok = match &q.metric {
+                    TurnEventMetric::DamageDealtToObject { subject, .. } => matches!(
+                        subject,
+                        ValueObjectRef::AbilitySource
+                            | ValueObjectRef::AttachedHost
+                            | ValueObjectRef::TriggerSubject
+                    ),
+                    TurnEventMetric::ObjectEntryProvenance { subject, .. }
+                    | TurnEventMetric::ObjectCrewedBy { subject, .. }
+                    | TurnEventMetric::ObjectInZone { subject, .. } => matches!(
+                        subject,
+                        MatchObjectRef::AbilitySource
+                            | MatchObjectRef::AttachedHost
+                            | MatchObjectRef::TriggerSubject
+                    ),
+                    TurnEventMetric::ObjectTargets { .. }
+                    | TurnEventMetric::LastActionPairShares { .. }
+                    | TurnEventMetric::VotedRelativeToController { .. } => false,
+                    TurnEventMetric::SamePlayer { other } => trig_player(*other),
+                    _ => true,
+                };
+                players_ok && filter_ok && subject_ok
+            }
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,
@@ -1372,6 +1981,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1404,6 +2014,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1440,13 +2051,23 @@ impl ValueExpr {
                 CounterSubjectRef::PlayerCounter(p, _) => trig_player(*p),
                 _ => false,
             },
-            Self::AttachedCount(kind) => matches!(
-                kind,
-                AttachedCountKind::EquipmentOnSource | AttachedCountKind::AurasAndEquipmentOnSource
-            ),
+            Self::AttachedCount(kind) => match kind {
+                AttachedCountKind::EquipmentOnSource
+                | AttachedCountKind::AurasAndEquipmentOnSource => true,
+                AttachedCountKind::MatchingOnHost { host, filter, .. } => {
+                    matches!(
+                        host,
+                        ValueObjectRef::AbilitySource
+                            | ValueObjectRef::AttachedHost
+                            | ValueObjectRef::TriggerSubject
+                    ) && world_filter(filter)
+                }
+                AttachedCountKind::CursesOnRelatedPlayer => false,
+            },
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
+                | PlayerStatExpr::PlayerSpeed(p)
                 | PlayerStatExpr::PlayerLife(p)
                 | PlayerStatExpr::StartingLife(p)
                 | PlayerStatExpr::TrackedStat(p, _)
@@ -1458,19 +2079,18 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerLifeLostLastTurn(p)
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
-                | PlayerStatExpr::CommanderCastCount(p) => trig_player(*p),
+                | PlayerStatExpr::CommanderCastCount(p)
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p) => trig_player(*p),
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     trig_player(*player) && world_filter(filter.as_ref())
                 }
                 PlayerStatExpr::OpponentsWithMoreLandsThanController
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
-                | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
@@ -1479,7 +2099,9 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentMaxGraveyardSize
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
-                PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
+                PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::GraveyardDistinctCardTypes(players)
+                | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer => true,
@@ -1496,6 +2118,7 @@ impl ValueExpr {
                     let zone_ok = match zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1537,6 +2160,7 @@ impl ValueExpr {
                     let zone_ok = match *zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1569,20 +2193,24 @@ impl ValueExpr {
                     | MatchObjectRef::AttachedHost
                     | MatchObjectRef::TriggerSubject
                     | MatchObjectRef::DyingCreature => true,
-                    MatchObjectRef::LibraryTop(p) => trig_player(*p),
+                    MatchObjectRef::LibraryTop(p) | MatchObjectRef::GraveyardTop(p) => {
+                        trig_player(*p)
+                    }
                     _ => false,
                 };
                 subj_ok && world_filter(filter)
             }
             Self::EventValue(kind) => match kind {
-                EventValueKind::CreaturesDiedThisTurn
+                EventValueKind::EnteredKickerX
+                | EventValueKind::CreaturesDiedThisTurn
                 | EventValueKind::SourceAttackedThisTurn
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::CastFromGraveyard
@@ -1594,9 +2222,10 @@ impl ValueExpr {
                 | EventValueKind::PaidAlternative
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::TriggeringSpellManaSpent
-                | EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: true,
+                    ..
+                }
                 | EventValueKind::DistinctCardTypesCastThisTurn
                 | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::AdditionalCostPaid => true,
@@ -1605,12 +2234,14 @@ impl ValueExpr {
                     | MatchObjectRef::AttachedHost
                     | MatchObjectRef::TriggerSubject
                     | MatchObjectRef::DyingCreature => true,
-                    MatchObjectRef::LibraryTop(p) => trig_player(*p),
+                    MatchObjectRef::LibraryTop(p) | MatchObjectRef::GraveyardTop(p) => {
+                        trig_player(*p)
+                    }
                     _ => false,
                 },
                 _ => false,
             },
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.is_trigger_world_evaluable()
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -1678,13 +2309,14 @@ impl ValueExpr {
             | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => Ok(()),
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::PartyCount(roles) => {
                 if roles.iter().any(|ct| vocabulary.label(*ct).is_none()) {
                     return Err(DefinitionError::ForeignCreatureType);
                 }
                 Ok(())
             }
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_trigger_world_condition(vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -1742,7 +2374,7 @@ impl ValueExpr {
                 }
                 Ok(())
             }
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_world_condition(vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -1830,7 +2462,8 @@ impl ValueExpr {
             Self::ChoiceHistoryCount {
                 chooser: Some(p), ..
             } => p.validate_vocabulary(vocabulary),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_vocabulary(vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2016,7 +2649,7 @@ impl ValueExpr {
                 ..
             }
             | Self::ObjectMatches {
-                subject: MatchObjectRef::LibraryTop(r),
+                subject: MatchObjectRef::LibraryTop(r) | MatchObjectRef::GraveyardTop(r),
                 ..
             } => matches!(
                 r,
@@ -2025,7 +2658,7 @@ impl ValueExpr {
                     | ResolvingPlayer::TargetOwner
                     | ResolvingPlayer::TargetSpellController
             ),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => expr.uses_target(),
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => expr.uses_target(),
             Self::Add(a, b) | Self::Sub(a, b) => a.uses_target() || b.uses_target(),
             Self::Conditional {
                 left,
@@ -2053,6 +2686,7 @@ impl ValueExpr {
             Self::ChoiceHistoryCount { chooser, .. } => {
                 chooser.as_ref().is_some_and(|p| p.uses_target())
             }
+            Self::TurnEvent(q) => q.uses_target(),
             _ => false,
         }
     }
@@ -2080,6 +2714,7 @@ impl ValueExpr {
                     BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
                     ) => Ok(Some(OperandFamily::DamageRecipient)),
@@ -2098,6 +2733,7 @@ impl ValueExpr {
                     } => Ok(Some(OperandFamily::Spell)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::CreatureOrPlayer
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2124,6 +2760,7 @@ impl ValueExpr {
                     } => Ok(Some(OperandFamily::Spell)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::CreatureOrPlayer
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2146,6 +2783,60 @@ impl ValueExpr {
             }
         };
         match self {
+            Self::TurnEvent(q) => {
+                let mut out = None;
+                match q.players {
+                    AffectedPlayers::One(r)
+                    | AffectedPlayers::OpponentsOf(r)
+                    | AffectedPlayers::EachPlayerExcept(r) => {
+                        merge(&mut out, role_family(r)?)?;
+                    }
+                    _ => {}
+                }
+                if q.filter_ref().is_some_and(|f| f.has_target_player()) {
+                    merge(&mut out, Some(OperandFamily::Player))?;
+                }
+                match &q.metric {
+                    TurnEventMetric::DamageDealtToObject {
+                        subject: ValueObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectEntryProvenance {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectCrewedBy {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectInZone {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectTargets {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    } => {
+                        let fam = match target {
+                            BodyTarget::Object {
+                                zone: TargetZone::Battlefield,
+                                ..
+                            }
+                            | BodyTarget::SpellOrPermanent { .. } => OperandFamily::Permanent,
+                            BodyTarget::Spell { .. } => OperandFamily::Spell,
+                            BodyTarget::StackEntry(_) => OperandFamily::StackEntry,
+                            BodyTarget::AnyTarget(_) => OperandFamily::DamageRecipient,
+                            _ => OperandFamily::Permanent,
+                        };
+                        merge(&mut out, Some(fam))?;
+                    }
+                    TurnEventMetric::SamePlayer { other } => {
+                        merge(&mut out, role_family(*other)?)?;
+                    }
+                    _ => {}
+                }
+                Ok(out)
+            }
             Self::Count {
                 zone,
                 filter,
@@ -2309,6 +3000,7 @@ impl ValueExpr {
                     } => Ok(Some(OperandFamily::Permanent)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::CreatureOrPlayer
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2322,7 +3014,7 @@ impl ValueExpr {
                 ..
             }
             | Self::ObjectMatches {
-                subject: MatchObjectRef::LibraryTop(r),
+                subject: MatchObjectRef::LibraryTop(r) | MatchObjectRef::GraveyardTop(r),
                 ..
             } => role_family(*r),
             Self::ObjectStat {
@@ -2344,6 +3036,7 @@ impl ValueExpr {
                 | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
+                    | AnyTargetKind::AnyOther
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2362,7 +3055,7 @@ impl ValueExpr {
                 } => Ok(Some(OperandFamily::ExiledCard)),
                 _ => Err(DefinitionError::OperandFamily),
             },
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.required_operand_family(target)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2405,6 +3098,9 @@ impl ValueExpr {
             | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => {}
+            Self::TurnEvent(q) => q.for_each_filter_mut(&mut |flt| {
+                flt.rewrite_creature_type(from, to);
+            }),
             Self::PartyCount(roles) => {
                 for role in roles.iter_mut() {
                     if *role == from {
@@ -2412,7 +3108,7 @@ impl ValueExpr {
                     }
                 }
             }
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.rewrite_creature_type(from, to);
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2446,7 +3142,7 @@ impl ValueExpr {
             Self::Literal(_)
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController
-            | Self::DomainCount
+            | Self::DomainCount(_)
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::DistinctManaValuesInGraveyard(_)
@@ -2497,20 +3193,21 @@ impl ValueExpr {
                 }
                 Ok(())
             }
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::Scale { expr, factor } => {
                 if !factor.is_positive() {
                     return Err(DefinitionError::InvalidInstruction);
                 }
                 expr.validate_amount(defined_slots, context, facts, vocabulary)
             }
-            Self::DivConst { expr, .. } => {
+            Self::UnaryMath { expr, .. } => {
                 expr.validate_amount(defined_slots, context, facts, vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
                 a.validate_amount(defined_slots, context, facts, vocabulary)?;
                 b.validate_amount(defined_slots, context, facts, vocabulary)
             }
-            Self::DomainCount
+            Self::DomainCount(_)
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::DistinctManaValuesInGraveyard(_) => Ok(()),
@@ -2626,7 +3323,10 @@ impl ValueExpr {
                 | ValueObjectRef::LastDestroyed
                 | ValueObjectRef::BoundObject(_) => Ok(()),
                 ValueObjectRef::TargetObject => match stat {
-                    ObjectStatKind::Power | ObjectStatKind::Toughness => {
+                    ObjectStatKind::Power
+                    | ObjectStatKind::Toughness
+                    | ObjectStatKind::BasePower
+                    | ObjectStatKind::BaseToughness => {
                         if facts.exact_creature_target || facts.has_object_or_spell_target {
                             Ok(())
                         } else {
@@ -2635,7 +3335,18 @@ impl ValueExpr {
                     }
                     ObjectStatKind::ManaValue
                     | ObjectStatKind::Loyalty
-                    | ObjectStatKind::ColorCount => {
+                    | ObjectStatKind::ColorCount
+                    | ObjectStatKind::MutatedCount
+                    | ObjectStatKind::TimesAttackedThisTurn
+                    | ObjectStatKind::EntryChosenNumber
+                    | ObjectStatKind::ColoredManaSymbols
+                    | ObjectStatKind::ManaSymbolsOfColor(_)
+                    | ObjectStatKind::TimesRegeneratedThisTurn
+                    | ObjectStatKind::TotalToxic
+                    | ObjectStatKind::ModesChosen
+                    | ObjectStatKind::SharedCardTypesWithSourceExiled
+                    | ObjectStatKind::SharedColorsWithSourceChosen
+                    | ObjectStatKind::ExcessDamageDealtThisResolution => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {
@@ -2709,7 +3420,14 @@ impl ValueExpr {
                     }
                 }
                 ValueObjectRef::SacrificedCreature => {
-                    if matches!(context, BodyContext::SacrificedCreature) {
+                    if matches!(
+                        context,
+                        BodyContext::SacrificedCreature | BodyContext::SacrificedPermanent
+                    ) || matches!(
+                        context,
+                        BodyContext::TriggerBound { condition, .. }
+                            if matches!(condition.event, super::TriggerEvent::Enters { .. })
+                    ) {
                         Ok(())
                     } else {
                         Err(DefinitionError::InvalidInstruction)
@@ -2785,7 +3503,14 @@ impl ValueExpr {
                 }
             },
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource | CounterSubjectRef::AttachedHost => {
+                CounterSubjectRef::AbilitySource => {
+                    if kind.is_none_or(CounterKind::is_permanent) {
+                        Ok(())
+                    } else {
+                        Err(DefinitionError::InvalidInstruction)
+                    }
+                }
+                CounterSubjectRef::AttachedHost => {
                     if kind.is_none_or(CounterKind::is_permanent) && context.has_source() {
                         Ok(())
                     } else {
@@ -2875,6 +3600,19 @@ impl ValueExpr {
                         Err(DefinitionError::InvalidInstruction)
                     }
                 }
+                AttachedCountKind::MatchingOnHost { host, filter, .. } => {
+                    filter.validate_vocabulary(vocabulary)?;
+                    match host {
+                        ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost => {
+                            if context.has_source() {
+                                Ok(())
+                            } else {
+                                Err(DefinitionError::InvalidInstruction)
+                            }
+                        }
+                        _ => Ok(()),
+                    }
+                }
                 AttachedCountKind::CursesOnRelatedPlayer => {
                     if matches!(
                         context,
@@ -2931,9 +3669,8 @@ impl ValueExpr {
                 | PlayerStatExpr::ControlsGreatestCreature
                 | PlayerStatExpr::ControllerIsAttacking
                 | PlayerStatExpr::ControllerIsDefending
-                | PlayerStatExpr::ControllerSpeed
-                | PlayerStatExpr::OwnGraveyardDistinctCardTypes
-                | PlayerStatExpr::AllGraveyardsDistinctCardTypes
+                | PlayerStatExpr::PlayerSpeed(_)
+                | PlayerStatExpr::GraveyardDistinctCardTypes(_)
                 | PlayerStatExpr::ControllerLifeLostThisTurn
                 | PlayerStatExpr::ControllerLifeGainedThisTurn
                 | PlayerStatExpr::ControllerSpellsCastThisTurn
@@ -2959,7 +3696,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentDealtDamageThisTurn { .. }
                 | PlayerStatExpr::DescendedThisTurn
                 | PlayerStatExpr::CommittedCrimeThisTurn
-                | PlayerStatExpr::ControllerHasCityBlessing
+                | PlayerStatExpr::ControllerHasDesignation(_)
                 | PlayerStatExpr::AnyOpponentPoisoned
                 | PlayerStatExpr::LoyaltyActivatedThisTurn
                 | PlayerStatExpr::IsOwnMainPhase
@@ -2978,13 +3715,13 @@ impl ValueExpr {
                 | PlayerStatExpr::SpellsCastLastTurn
                 | PlayerStatExpr::MaxPlayerSpellsCastLastTurn
                 | PlayerStatExpr::OpponentsWithMoreLandsThanController
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(_)
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
-                | PlayerStatExpr::PlayersBeingAttacked
+                | PlayerStatExpr::PlayersBeingAttacked(_)
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
                 | PlayerStatExpr::OpponentsAttackedThisCombat
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
@@ -3169,8 +3906,13 @@ impl ValueExpr {
                             ) || matches!(
                                 &condition.event,
                                 TriggerEvent::SpellCast { .. }
+                                    | TriggerEvent::PlayerAction {
+                                        action: crate::program::PlayerTriggerAction::Cycled { .. },
+                                        ..
+                                    }
                                     | TriggerEvent::StatusChanged {
-                                        kind: crate::program::StatusTriggerKind::BecomesMonstrous,
+                                        kind: crate::program::StatusTriggerKind::BecomesMonstrous
+                                            | crate::program::StatusTriggerKind::TurnsFaceUp,
                                         ..
                                     }
                             ))
@@ -3303,6 +4045,8 @@ impl ValueExpr {
                                 grouping,
                                 TriggerGrouping::OneOrMoreTogether
                                     | TriggerGrouping::OneOrMoreOnceEachTurn
+                                    | TriggerGrouping::MaxPerTurn(_)
+                                    | TriggerGrouping::OncePerInstance
                                     | TriggerGrouping::OneOrMoreByPlayer
                             ))
                         && trigger_event_all(&condition.event, &|event| {
@@ -3351,9 +4095,10 @@ impl ValueExpr {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -3368,9 +4113,10 @@ impl ValueExpr {
                 | EventValueKind::WinningVoteOption
                 | EventValueKind::LastNonlandDiscarded
                 | EventValueKind::TriggeringSpellManaSpent
-                | EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: true,
+                    ..
+                }
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
@@ -3420,6 +4166,7 @@ impl ValueExpr {
                 }
                 Ok(())
             }
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
@@ -3526,7 +4273,8 @@ impl ValueExpr {
                     | MatchObjectRef::LastMovedToExile
                     | MatchObjectRef::LastMovedToHand
                     | MatchObjectRef::LastMovedToBattlefield
-                    | MatchObjectRef::LibraryTop(_) => {
+                    | MatchObjectRef::LibraryTop(_)
+                    | MatchObjectRef::GraveyardTop(_) => {
                         if vocab_ok {
                             Ok(())
                         } else {
@@ -3536,7 +4284,14 @@ impl ValueExpr {
                 }
             }
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource | CounterSubjectRef::AttachedHost => {
+                CounterSubjectRef::AbilitySource => {
+                    if kind.is_none_or(CounterKind::is_permanent) {
+                        Ok(())
+                    } else {
+                        Err(DefinitionError::InvalidInstruction)
+                    }
+                }
+                CounterSubjectRef::AttachedHost => {
                     if kind.is_none_or(CounterKind::is_permanent) && context.has_source() {
                         Ok(())
                     } else {
@@ -3638,7 +4393,6 @@ impl ValueExpr {
                 | EventValueKind::LastActionSucceeded
                 | EventValueKind::LastActionCount
                 | EventValueKind::SelectedGraveyardExileCreatures
-                | EventValueKind::EnteredKickerX
                 | EventValueKind::EnteredKickerCount(_)
                 | EventValueKind::PaidCreatureTaps
                 | EventValueKind::PaidNamedCounters
@@ -3654,9 +4408,10 @@ impl ValueExpr {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -3671,9 +4426,10 @@ impl ValueExpr {
                 | EventValueKind::WinningVoteOption
                 | EventValueKind::LastNonlandDiscarded
                 | EventValueKind::TriggeringSpellManaSpent
-                | EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: true,
+                    ..
+                }
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
@@ -3685,16 +4441,17 @@ impl ValueExpr {
                 | EventValueKind::SharesCardTypeWithLinkedExile(_)
                 | EventValueKind::PaidEnergy
                 | EventValueKind::TriggerEventCount
-                | EventValueKind::TriggerSpellManaSpent => Ok(()),
+                | EventValueKind::TriggerSpellManaSpent
+                | EventValueKind::EnteredKickerX => Ok(()),
             },
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_condition(context, vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
                 a.validate_condition(context, vocabulary)?;
                 b.validate_condition(context, vocabulary)
             }
-            Self::DomainCount | Self::OpponentsCount | Self::Devotion(_) => Ok(()),
+            Self::DomainCount(_) | Self::OpponentsCount | Self::Devotion(_) => Ok(()),
             Self::Conditional {
                 left,
                 right,
@@ -3729,7 +4486,10 @@ where
 const fn is_single_event_grouping(grouping: TriggerGrouping) -> bool {
     matches!(
         grouping,
-        TriggerGrouping::EachOccurrence | TriggerGrouping::OneOrMoreOnceEachTurn
+        TriggerGrouping::EachOccurrence
+            | TriggerGrouping::OneOrMoreOnceEachTurn
+            | TriggerGrouping::MaxPerTurn(_)
+            | TriggerGrouping::OncePerInstance
     )
 }
 

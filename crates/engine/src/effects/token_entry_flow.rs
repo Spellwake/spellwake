@@ -19,6 +19,7 @@ pub(super) struct TokenEntryWork {
     attach_after_creation: Option<ObjectId>,
     timestamp_order: Vec<TokenBatchMember>,
     mobilize: bool,
+    from_embalm: bool,
     encore_defenders: Vec<SeatId>,
     defenders: BTreeMap<TargetRef, SeatId>,
     chosen_defenders: Vec<TargetRef>,
@@ -105,8 +106,10 @@ impl EffectWindow {
             {
                 return false;
             }
-            if let Some(keyword) = c.forbidden_keyword
-                && program.printed_keywords.contains(&keyword)
+            if c.forbidden_keywords()
+                .into_iter()
+                .flatten()
+                .any(|keyword| program.printed_keywords.contains(&keyword))
             {
                 return false;
             }
@@ -190,6 +193,9 @@ impl EffectWindow {
                 }
                 crate::program::ManaValueFilter::Odd => {
                     mv.nonnegative_half_rounded_up() != mv.nonnegative_half_rounded_down()
+                }
+                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                    program.has_exact_generic_mana_cost_in(min, max)
                 }
                 crate::program::ManaValueFilter::AtMostX
                 | crate::program::ManaValueFilter::EqualX
@@ -547,9 +553,28 @@ impl EffectWindow {
             let count = String::from(amount)
                 .parse::<usize>()
                 .map_err(|_| EffectError::TokenCapacity)?;
+            let source_id = match entry.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    Some(source.id())
+                }
+                _ => None,
+            };
+            let chosen_color = source_id.and_then(|src| {
+                self.characteristics
+                    .entry_color_choices
+                    .get(&src)
+                    .copied()
+                    .or_else(|| self.entry_color_choices.get(&src).and_then(|m| m.color()))
+            });
+            let chosen_creature_type =
+                source_id.and_then(|src| self.entry_creature_type_choices.get(&src).copied());
             let mut definition = creation
                 .definition
-                .materialize(&self.creature_vocabulary)
+                .materialize_with_source_choices(
+                    &self.creature_vocabulary,
+                    chosen_color,
+                    chosen_creature_type,
+                )
                 .map_err(|_| EffectError::InconsistentProgram)?;
             match &creation.base_size {
                 None => {}
@@ -680,6 +705,16 @@ impl EffectWindow {
                 .find_map(|creation| creation.attacking_defender),
             _ => None,
         };
+        let from_embalm = matches!(
+            current_inst,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    &spec.op,
+                    crate::toolbox::ObjectMutation::TokenAttach(
+                        crate::toolbox::TokenAttachOp::CreateCopy(copy)
+                    ) if copy.mod_ext.from_embalm
+                )
+        );
         let enters_attacking = mobilize
             || token_attacking_scope.is_some()
             || matches!(
@@ -906,6 +941,7 @@ impl EffectWindow {
             attach_after_creation,
             timestamp_order: Vec::new(),
             mobilize,
+            from_embalm,
             encore_defenders,
             defenders,
             chosen_defenders: Vec::new(),
@@ -1120,8 +1156,21 @@ impl EffectWindow {
                     .entry(*key)
                     .or_default()
                     .push(rule.clone());
+                let own_prog = work
+                    .original_definitions
+                    .get(key)
+                    .unwrap_or(&member.definition);
                 donor
-                    .map(|id| work.copy_pool.select(rule, frame.chooser(), id, previous))
+                    .map(|id| {
+                        work.copy_pool.select_for_token(
+                            rule,
+                            frame.chooser(),
+                            id,
+                            previous,
+                            own_prog,
+                            work.from_embalm,
+                        )
+                    })
                     .transpose()?
             }
             ZoneReplacementReply::EntryCopyFromPermanent(source) => {
@@ -1760,6 +1809,12 @@ impl EffectWindow {
             if copy.extra_counters > 0 {
                 self.copy_entry_counters.insert(id, copy.extra_counters);
             }
+            if let Some(rider) = copy.on_copy_rider {
+                self.pending_copy_riders.insert(id, rider);
+            }
+            if copy.until_end_of_turn {
+                self.characteristics.until_eot_entry_copies.insert(id);
+            }
         }
         for member in admitted.iter().filter(|member| member.enters_tapped) {
             let id = by_member[&member.member];
@@ -1803,6 +1858,26 @@ impl EffectWindow {
                 | crate::land::EntryChoice::OptionIndex(_)) => {
                     if let crate::land::EntryChoice::OptionIndex(idx) = reveal {
                         self.characteristics.entry_option_choices.insert(id, idx);
+                        if self
+                            .window
+                            .cards()
+                            .get(id)
+                            .and_then(|c| c.card_id())
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|p| p.permanent())
+                            .and_then(|perm| perm.entry_tap)
+                            .is_some_and(|tap| {
+                                matches!(
+                                    tap,
+                                    crate::land::EntryTap::ChooseOptions(opts)
+                                        if opts == crate::land::BASIC_LAND_TYPE_PAIR_LABELS.as_slice()
+                                )
+                            })
+                            && let Some((first, _second)) =
+                                crate::land::decode_basic_land_type_pair(idx)
+                        {
+                            self.characteristics.entry_land_types.insert(id, first);
+                        }
                     } else if let crate::land::EntryChoice::Opponent(seat) = reveal {
                         self.characteristics.entry_player_choices.insert(id, seat);
                     }
@@ -1814,6 +1889,12 @@ impl EffectWindow {
             }
         }
         self.characteristics.register_battlefield_entries(&order)?;
+        for &id in &order {
+            if let Some(override_ctrl) = self.entry_controller_override(id)? {
+                self.window.set_entering_controller(id, override_ctrl)?;
+            }
+        }
+        self.apply_entry_copy_overrides_for_batch(&order)?;
         for (member, host) in aura_hosts {
             let Some(&aura) = by_member.get(&member) else {
                 continue;
@@ -2023,6 +2104,10 @@ impl EffectWindow {
                         .ok()
                         .flatten()
                         .map(|(_, b)| TargetRef::Object(b)),
+                    crate::program::MoveSubjectRef::Bound(slot) => self
+                        .resolution_cursor()
+                        .and_then(|c| c.env.target_objects(slot).into_iter().next())
+                        .map(TargetRef::Object),
                 }
             });
             if let Some(target) = host_target {
@@ -2091,6 +2176,36 @@ impl EffectWindow {
                         );
                     }
                 }
+            }
+        }
+        if let Some(Instruction::MutatePlayer(spec)) = self
+            .stack_body(entry)
+            .and_then(|body| body.instructions.get(instruction))
+            .cloned()
+            && let crate::toolbox::PlayerMutation::KeywordAction(
+                crate::toolbox::PlayerKeywordAction::Amass { amount, .. },
+            ) = &spec.op
+            && let Some(first_army) = objects.first().map(GameObject::id)
+        {
+            let controller = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongResolutionFrame)?
+                .controller();
+            let resolved_amt = self
+                .resolve_value_expr(controller, amount)?
+                .to_usize()
+                .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+            if resolved_amt > 0 {
+                self.place_plus_one_counter_amount(
+                    vec![first_army],
+                    i64::from(resolved_amt).into(),
+                    crate::occurrence::EventCause::Instruction { entry, instruction },
+                    append,
+                )?;
+            }
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_amassed_army = Some(first_army);
             }
         }
         self.resolution_cursor_mut()

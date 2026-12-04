@@ -25,6 +25,78 @@ impl EffectWindow {
         self.characteristics.foretold.get(&object).copied()
     }
 
+    pub(super) fn keyword_special_action_cost_modifier(
+        &self,
+        current: &EvaluatedCharacteristics,
+        actor: SeatId,
+        kind: crate::characteristics::CastKeywordCostKind,
+    ) -> (i64, bool) {
+        let mut net_delta: i64 = 0;
+        let mut allow_any_turn = false;
+        let matches_ctrl = |rel: crate::program::PlayerRelation, ctrl: SeatId| match rel {
+            crate::program::PlayerRelation::Controller => ctrl == actor,
+            crate::program::PlayerRelation::Opponent => ctrl != actor,
+            crate::program::PlayerRelation::AnyParticipant => true,
+        };
+        let mut apply_mod = |modifier: &crate::characteristics::SpellCostModifier, ctrl: SeatId| {
+            if let crate::characteristics::SpellCostModifier::KeywordCastCost {
+                keyword,
+                controller,
+                delta,
+                less,
+                any_players_turn,
+            } = modifier
+                && *keyword == kind
+                && matches_ctrl(*controller, ctrl)
+            {
+                if *less {
+                    net_delta -= i64::from(*delta);
+                } else {
+                    net_delta += i64::from(*delta);
+                }
+                if *any_players_turn {
+                    allow_any_turn = true;
+                }
+            }
+        };
+        for permanent in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = permanent.controller else {
+                continue;
+            };
+            for rule in permanent.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier,
+                    ..
+                } = rule
+                {
+                    apply_mod(modifier, ctrl);
+                }
+            }
+        }
+        for (seat, rule) in &current.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier, ..
+            } = rule
+            {
+                apply_mod(modifier, *seat);
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier,
+                ..
+            }) = self.active_temporary_static(active, current)
+            {
+                apply_mod(modifier, active.controller);
+            }
+        }
+        (net_delta, allow_any_turn)
+    }
+
     pub(crate) fn exile_from_hand(
         &self,
         action: ExileHandAction,
@@ -38,26 +110,124 @@ impl EffectWindow {
         self.ensure_resolution_or_idle()?;
         let current = self.evaluated_characteristics()?;
         let card = current.get(source).ok_or(EffectError::UnknownObject)?;
-        if card.zone != ObjectZone::Hand(actor) {
+        let is_library_top = card.zone == ObjectZone::Library(actor)
+            && self.window.cards().library(actor).first() == Some(&source);
+        let plot_from_library_top = matches!(action, ExileHandAction::Plot)
+            && is_library_top
+            && current.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    && perm.controller == Some(actor)
+                    && perm.active_battlefield_rules().any(|rule| {
+                        let crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                            ..
+                        } = rule
+                        else {
+                            return false;
+                        };
+                        spec.plot_from_zone
+                            && spec
+                                .zones
+                                .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                            && self.matches_object_filter(
+                                *spec.filter,
+                                card,
+                                actor,
+                                Some(perm.object),
+                                &std::collections::BTreeSet::new(),
+                                &current,
+                            )
+                    })
+            });
+        if card.zone != ObjectZone::Hand(actor) && !plot_from_library_top {
             return Err(EffectError::NotOwnHand);
         }
         let mut time = 0;
-        let foretell_cost = ManaCost::generic(2.into());
+        let mut foretell_cost = ManaCost::generic(2.into());
+        let mut plot_cost_adjusted;
+        let mut suspend_x_cost;
         let mut granted_foretell_discount: Option<u8> = None;
         let price = match action {
             ExileHandAction::Plot => {
                 validate_main_phase(&self.window, Some(turn), actor)?;
-                card.printed_text
-                    .plot
-                    .as_ref()
-                    .ok_or(EffectError::InvalidCastResource)?
+                let granted_plot = !card.has_type(CardType::Land)
+                    && current.objects.values().any(|perm| {
+                        perm.zone == ObjectZone::Battlefield
+                            && perm.controller == Some(actor)
+                            && perm.active_battlefield_rules().any(|rule| {
+                                let crate::characteristics::StaticContinuousAbility::CastPermission {
+                                    permission:
+                                        crate::characteristics::CastPermissionRule::ZoneCastExt(
+                                            spec,
+                                        ),
+                                    ..
+                                } = rule
+                                else {
+                                    return false;
+                                };
+                                let zone_ok = (plot_from_library_top
+                                    && spec.zones.contains(
+                                        &crate::characteristics::CastPermissionZone::LibraryTop,
+                                    ))
+                                    || (card.zone == ObjectZone::Hand(actor)
+                                        && spec.zones.contains(
+                                            &crate::characteristics::CastPermissionZone::Hand,
+                                        ));
+                                spec.grant_plot_equal_to_mana_cost
+                                    && zone_ok
+                                    && self.matches_object_filter(
+                                        *spec.filter,
+                                        card,
+                                        actor,
+                                        Some(perm.object),
+                                        &std::collections::BTreeSet::new(),
+                                        &current,
+                                    )
+                            })
+                    });
+                let base = if let Some(printed) = card.printed_text.plot.as_ref() {
+                    printed
+                } else if granted_plot {
+                    self.copiable_program(card.object)
+                        .and_then(|p| p.printed_mana_cost())
+                        .ok_or(EffectError::InvalidCastResource)?
+                } else {
+                    return Err(EffectError::InvalidCastResource);
+                };
+                let (delta, _) = self.keyword_special_action_cost_modifier(
+                    &current,
+                    actor,
+                    crate::characteristics::CastKeywordCostKind::Plot,
+                );
+                if delta != 0 {
+                    plot_cost_adjusted = base.clone();
+                    let adjusted = plot_cost_adjusted.generic.plus(&delta.into());
+                    plot_cost_adjusted.generic = if adjusted.is_positive() {
+                        adjusted
+                    } else {
+                        0.into()
+                    };
+                    &plot_cost_adjusted
+                } else {
+                    base
+                }
             }
             ExileHandAction::Foretell => {
-                crate::actions::validate_land_timing(&self.window, Some(turn), actor, true)?;
+                let (delta, allow_any_turn) = self.keyword_special_action_cost_modifier(
+                    &current,
+                    actor,
+                    crate::characteristics::CastKeywordCostKind::Foretell,
+                );
+                if allow_any_turn {
+                    self.window.validate_action_actor(actor)?;
+                } else {
+                    crate::actions::validate_land_timing(&self.window, Some(turn), actor, true)?;
+                }
                 let printed_foretell = !card.abilities.cast_abilities_removed
                     && matches!(
                         card.printed_text.exile_action,
-                        Some(ExileAction::Foretell(_))
+                        Some(ExileAction::Foretell { .. })
                     );
                 if !printed_foretell {
                     let discount = card.keywords.iter().find_map(|kw| match kw {
@@ -71,6 +241,14 @@ impl EffectWindow {
                     };
                     granted_foretell_discount = Some(discount);
                 }
+                if delta != 0 {
+                    let adjusted = foretell_cost.generic.plus(&delta.into());
+                    foretell_cost.generic = if adjusted.is_positive() {
+                        adjusted
+                    } else {
+                        0.into()
+                    };
+                }
                 &foretell_cost
             }
             ExileHandAction::Suspend => {
@@ -79,13 +257,56 @@ impl EffectWindow {
                 if !card.has_type(CardType::Instant) && !card.has_keyword(KeywordAbility::Flash) {
                     validate_main_phase(&self.window, Some(turn), actor)?;
                 }
-                let Some(ExileAction::Suspend { counters, price }) =
-                    &card.printed_text.exile_action
-                else {
-                    return Err(EffectError::InvalidCastResource);
-                };
-                time = *counters;
-                price
+                match &card.printed_text.exile_action {
+                    Some(ExileAction::Suspend { counters, price }) => {
+                        time = *counters;
+                        price
+                    }
+                    Some(ExileAction::SuspendX { price, x_symbols }) => {
+                        let base_mv = price.total().to_usize().unwrap_or(0);
+                        let x_syms = usize::from(*x_symbols);
+                        let x_nonzero = self
+                            .window
+                            .cards()
+                            .get(source)
+                            .and_then(|obj| obj.card_id())
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|prog| prog.cast_timing.as_ref())
+                            .is_some_and(|r| {
+                                matches!(r, crate::program::CastTimingRestriction::XNonZero)
+                                    || matches!(
+                                        r,
+                                        crate::program::CastTimingRestriction::All(items)
+                                            if items.iter().any(|it| matches!(it, crate::program::CastTimingRestriction::XNonZero))
+                                    )
+                            });
+                        let x_val: usize = if let Some(pay) = payment {
+                            let total_paid: usize =
+                                pay.spend.iter().filter_map(|s| s.amount.to_usize()).sum();
+                            if total_paid < base_mv
+                                || !(total_paid - base_mv).is_multiple_of(x_syms)
+                            {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                            (total_paid - base_mv) / x_syms
+                        } else if x_nonzero {
+                            1
+                        } else {
+                            0
+                        };
+                        if x_nonzero && x_val == 0 {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        time =
+                            u16::try_from(x_val).map_err(|_| EffectError::InvalidCastResource)?;
+                        suspend_x_cost = price.clone();
+                        let extra_gen = i64::try_from(x_val * x_syms)
+                            .map_err(|_| EffectError::InvalidCastResource)?;
+                        suspend_x_cost.generic = suspend_x_cost.generic.plus(&extra_gen.into());
+                        &suspend_x_cost
+                    }
+                    _ => return Err(EffectError::InvalidCastResource),
+                }
             }
         };
         let (spend, restricted_spend) = if matches!(action, ExileHandAction::Foretell) {
@@ -102,7 +323,12 @@ impl EffectWindow {
             )
         };
         let previous = self.rules_snapshot(Some(turn))?;
-        let (window, moved) = self.window.exile_hand_special_action(actor, source)?;
+        let (window, moved) = if plot_from_library_top {
+            self.window
+                .exile_library_top_special_action(actor, source)?
+        } else {
+            self.window.exile_hand_special_action(actor, source)?
+        };
         let mut next = Self {
             revision,
             window,

@@ -272,9 +272,12 @@ impl EffectWindow {
         // CR 402.2: If multiple effects modify maximum hand size, the one with the latest timestamp wins.
         let mut best_limit: Option<(crate::characteristics::CharacteristicTimestamp, usize)> = None;
         for object in evaluated.objects.values() {
-            if object.zone != ObjectZone::Battlefield || object.controller != Some(active) {
+            if object.zone != ObjectZone::Battlefield {
                 continue;
             }
+            let Some(ctrl) = object.controller else {
+                continue;
+            };
             for ability in object
                 .printed_text
                 .continuous
@@ -289,14 +292,68 @@ impl EffectWindow {
                 if !is_active {
                     continue;
                 }
-                if let crate::characteristics::StaticContinuousAbility::DrawRule {
-                    rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
-                    ..
-                } = ability
-                    && let Some(ts) = self.characteristics.object_timestamp(object.object)
-                    && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
-                {
-                    best_limit = Some((ts, usize::from(*limit)));
+                match ability {
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
+                        ..
+                    } if ctrl == active => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_limit = Some((ts, usize::from(*limit)));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule:
+                            crate::characteristics::StaticDrawRule::MaxHandSizeExpr { player, value },
+                        ..
+                    } => {
+                        let applies = match player {
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::Controller,
+                            ) => active == ctrl,
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::SourceChosenPlayer,
+                            ) => {
+                                self.characteristics
+                                    .entry_player_choices
+                                    .get(&object.object)
+                                    .copied()
+                                    == Some(active)
+                            }
+                            crate::program::AffectedPlayers::EachOpponent
+                            | crate::program::AffectedPlayers::EachOtherPlayer => active != ctrl,
+                            crate::program::AffectedPlayers::EachPlayer => true,
+                            _ => false,
+                        };
+                        if applies
+                            && let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &evaluated.objects,
+                                source: object.object,
+                                controller: ctrl,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: Some(active),
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            let val = crate::characteristics::eval_world_value_expr(&ctx, value);
+                            let limit = val.to_usize().unwrap_or(0);
+                            best_limit = Some((ts, limit));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -691,28 +748,66 @@ impl EffectWindow {
             .effects()
             .any(|effect| effect.duration.expires_at_cleanup(active, number));
         self.floating_mana.end_turn_effects();
+        self.state_tracks
+            .clear_player_key_prefix("rolled_die_this_turn:");
+        self.state_tracks.clear_object_key("noted_number_this_turn");
+        self.characteristics
+            .clear_object_state_track_key("noted_number_this_turn");
         self.damage_state.prevention_disallowed_this_turn = false;
         self.damage_state.turn_preventions.clear();
         self.damage_state.expire_reflecting_shields();
         self.flash_through_cleanup.clear();
+        self.ignored_statics_this_turn.clear();
         self.granted_flashback.clear();
         self.granted_flashback_costs.clear();
         self.creatures_required_to_attack.clear();
+        self.turn_attacking_chooser = None;
+        self.turn_blocking_chooser = None;
+        self.turn_vote_chooser = None;
         self.damage_exile_until_cleanup.clear();
         self.temporary_rules
             .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+        self.timed_skip_steps
+            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+        self.timed_goads
+            .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
+        self.forced_attack_targets
+            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
         self.triggers.expire_end_of_turn_watches();
         self.regeneration_shields.clear();
+        let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty() {
+            BTreeSet::new()
+        } else {
+            self.evaluated_characteristics()
+                .map(|eval| {
+                    eval.objects
+                        .values()
+                        .filter(|p| {
+                            p.has_battlefield_rule(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule: crate::characteristics::StaticDamageRule::DamageNotRemovedDuringCleanup,
+                                        ..
+                                    }
+                                )
+                            })
+                        })
+                        .map(|p| p.object)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         if !expiring && marks_removed.is_empty() && self.characteristics.saddled.is_empty() {
             self.triggers
                 .expire_delayed_event_triggers_at_cleanup(active, number);
-            self.damage.clear();
+            self.damage.retain(|id, _| retained_damage_ids.contains(id));
             return Ok(());
         }
         let before = self.rules_snapshot(Some(turn))?;
         self.characteristics.saddled.clear();
         let expired_effects = self.characteristics.expire_at_cleanup(active, number);
-        self.damage.clear();
+        self.damage.retain(|id, _| retained_damage_ids.contains(id));
         self.emit_from(
             EventCause::CleanupCharacteristics {
                 position: turn.position(),
@@ -981,6 +1076,7 @@ impl EffectWindow {
         body: &ExecutableBody,
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
+        excluding_entry: Option<StackEntryId>,
     ) -> Result<Option<FixedClauseDomains>, EffectError> {
         let mut per_clause: Vec<Vec<TargetRef>> = Vec::new();
         let mut min_total = 0usize;
@@ -1023,15 +1119,23 @@ impl EffectWindow {
                         bound_clause.target = BodyTarget::filtered_permanent(
                             filter.bind_first_target_controller(seat),
                         );
-                        for target in
-                            self.trigger_target_domain(&bound_clause, controller, source)?
-                        {
+                        for target in self.trigger_target_domain_excluding(
+                            &bound_clause,
+                            controller,
+                            source,
+                            excluding_entry,
+                        )? {
                             union.insert(target);
                         }
                     }
                     union.into_iter().collect()
                 } else {
-                    self.trigger_target_domain(clause, controller, source)?
+                    self.trigger_target_domain_excluding(
+                        clause,
+                        controller,
+                        source,
+                        excluding_entry,
+                    )?
                 };
                 if domain.len() < min {
                     return Ok(None);
@@ -1152,6 +1256,7 @@ impl EffectWindow {
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
         ability_id: Option<crate::program::TriggeredAbilityId>,
+        excluding_entry: Option<StackEntryId>,
     ) -> Result<crate::occurrence::TriggerModesChoice, EffectError> {
         let excluded_modes: Option<&BTreeSet<u8>> = match (spec.uniqueness, source, ability_id) {
             (crate::program::ModalUniqueness::OncePerTurn, Some(src), Some(id)) => {
@@ -1170,9 +1275,12 @@ impl EffectWindow {
             }
             if body_has_fixed_target_clauses(body) {
                 let bound_body = self.bound_trigger_fixed_clause_body(body, instance, source)?;
-                if let Some((bounds, targets)) =
-                    self.trigger_fixed_clause_domains(&bound_body, controller, source)?
-                {
+                if let Some((bounds, targets)) = self.trigger_fixed_clause_domains(
+                    &bound_body,
+                    controller,
+                    source,
+                    excluding_entry,
+                )? {
                     modes.push(crate::occurrence::TriggerModeOption {
                         index: mode_idx,
                         multiple: Some(bounds),
@@ -1185,7 +1293,7 @@ impl EffectWindow {
             let target_required = body.target != BodyTarget::None;
             let bounds = self.trigger_effective_target_bounds(body, instance);
             let targets = if target_required {
-                self.trigger_target_domain(body, controller, source)?
+                self.trigger_target_domain_excluding(body, controller, source, excluding_entry)?
             } else {
                 Vec::new()
             };
@@ -1203,19 +1311,83 @@ impl EffectWindow {
                 });
             }
         }
-        let maximum = if spec.allow_repeat {
-            if modes.is_empty() { 0 } else { spec.maximum }
+        let raw_max = if let Some(expr) = &spec.dynamic_max {
+            let val = if let crate::program::ValueExpr::ObjectStat {
+                subject: crate::program::ValueObjectRef::TriggerSubject,
+                stat,
+            } = expr.as_ref()
+            {
+                let subj_id = self
+                    .triggers
+                    .waiting()
+                    .get(&instance)
+                    .and_then(|w| w.causes.members().first())
+                    .and_then(|m| m.subject_object_id());
+                if let Some(id) = subj_id {
+                    if *stat == crate::program::ObjectStatKind::ModesChosen {
+                        RulesInteger::from_usize(
+                            self.characteristics
+                                .spell_chosen_mode_counts
+                                .get(&id)
+                                .copied()
+                                .unwrap_or(0),
+                        )
+                    } else if let Some(v) = self.current_characteristics(id)?
+                        && let Some(stat_val) = self.read_live_object_stat(id, &v, *stat)
+                    {
+                        stat_val
+                    } else {
+                        0.into()
+                    }
+                } else {
+                    0.into()
+                }
+            } else {
+                self.resolve_value_expr_with_source(
+                    controller,
+                    expr,
+                    None,
+                    source.map(|s| s.object.id()),
+                )?
+            };
+            u8::try_from(val.max(0.into()).to_usize().unwrap_or(0)).unwrap_or(u8::MAX)
         } else {
             spec.maximum
-                .min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
+        };
+        let maximum = if spec.allow_repeat {
+            if modes.is_empty() { 0 } else { raw_max }
+        } else {
+            raw_max.min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
         };
         Ok(crate::occurrence::TriggerModesChoice {
             minimum: spec.minimum,
             maximum,
             distinct_targets: spec.distinct_targets,
             allow_repeat: spec.allow_repeat,
+            optional: spec.optional,
             modes,
         })
+    }
+
+    fn trigger_chosen_x(&self, instance: TriggerInstanceId) -> Option<RulesInteger> {
+        let waiting = self.triggers.waiting().get(&instance)?;
+        waiting
+            .causes
+            .members()
+            .iter()
+            .find_map(|m| match &m.related {
+                crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                    chosen_x: Some(x), ..
+                } => Some(x.clone()),
+                _ => None,
+            })
+            .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
+            .or_else(|| {
+                self.characteristics
+                    .cast_summaries
+                    .get(&waiting.source.object.id())
+                    .and_then(|s| s.chosen_x.clone())
+            })
     }
 
     fn trigger_effective_target_bounds(
@@ -1236,8 +1408,38 @@ impl EffectWindow {
                         .find_map(|m| match &m.related {
                             crate::occurrence::TriggerRelated::ReflexiveTrigger {
                                 chosen_x: Some(x),
+                                ..
                             } => Some(x.clone()),
                             _ => None,
+                        })
+                        .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
+                        .or_else(|| {
+                            if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
+                                && let crate::toolbox::PlayerMutation::BindResolutionX(
+                                    crate::program::ValueExpr::EventValue(
+                                        crate::program::EventValueKind::KickerCount(index),
+                                    ),
+                                ) = &spec.op
+                            {
+                                let src_id = waiting.source.object.id();
+                                return Some(
+                                    self.characteristics
+                                        .kicker_counts
+                                        .get(&src_id)
+                                        .and_then(|m| m.get(index))
+                                        .cloned()
+                                        .unwrap_or_else(|| {
+                                            if *index == 0
+                                                && self.characteristics.kicked.contains(&src_id)
+                                            {
+                                                1.into()
+                                            } else {
+                                                0.into()
+                                            }
+                                        }),
+                                );
+                            }
+                            None
                         })
                         .or_else(|| {
                             self.characteristics
@@ -1256,6 +1458,7 @@ impl EffectWindow {
         }
         body.permanent_target_bounds()
             .or_else(|| body.ordered_any_target_bounds())
+            .or_else(|| body.is_up_to_one_target().then_some((0, 1)))
     }
 
     fn has_legal_multi_target_pair(
@@ -1311,6 +1514,7 @@ impl EffectWindow {
                     placement.controller,
                     source,
                     ability_id,
+                    Some(placement.entry),
                 )
             })
             .transpose()?;
@@ -1326,14 +1530,22 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: self
+                    .triggers
+                    .waiting()
+                    .get(&placement.instance)
+                    .and_then(|w| multi_target::extract_related_player_from_causes(&w.causes)),
             };
+            let trigger_x = self.trigger_chosen_x(placement.instance);
+            let empty_kicker_counts = BTreeMap::new();
             let Some(domains) = self.multi_target_slot_domains(
                 multi_spec,
                 placement.controller,
                 source_ctx,
                 &protection,
-                None,
+                trigger_x.as_ref(),
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 Some(placement.entry),
             )?
@@ -1351,14 +1563,23 @@ impl EffectWindow {
         } else if has_fixed {
             let bound_body =
                 self.bound_trigger_fixed_clause_body(body, placement.instance, source)?;
-            let Some((bounds, union)) =
-                self.trigger_fixed_clause_domains(&bound_body, placement.controller, source)?
+            let Some((bounds, union)) = self.trigger_fixed_clause_domains(
+                &bound_body,
+                placement.controller,
+                source,
+                Some(placement.entry),
+            )?
             else {
                 return Ok(None);
             };
             (union, Some(bounds))
         } else {
-            let domain = self.trigger_target_domain(body, placement.controller, source)?;
+            let domain = self.trigger_target_domain_excluding(
+                body,
+                placement.controller,
+                source,
+                Some(placement.entry),
+            )?;
             let bounds = self.trigger_effective_target_bounds(body, placement.instance);
             let min_targets = bounds.map_or(1, |(min, _)| min);
             if domain.len() < min_targets
@@ -1400,6 +1621,18 @@ impl EffectWindow {
         } else {
             None
         };
+        let chooser = if let BodyTarget::MultiTarget(multi_spec) = &body.target
+            && multi_spec.slots.len() == 1
+            && multi_spec.slots[0].chooser.is_some()
+            && let Some(slot_chooser) = target_slots
+                .as_ref()
+                .and_then(|slots| slots.first())
+                .and_then(|s| s.per_player_seat)
+        {
+            slot_chooser
+        } else {
+            placement.controller
+        };
         Ok(Some(TriggerTargetChoice {
             modal,
             target_slots,
@@ -1411,13 +1644,18 @@ impl EffectWindow {
                     op,
                     Instruction::DealDamage(spec)
                         if matches!(spec.recipients, crate::toolbox::DamageTargetQuery::DivideThree)
+                            || matches!(
+                                &spec.recipients,
+                                crate::toolbox::DamageTargetQuery::Divided { total, .. }
+                                    if matches!(total.as_ref(), crate::program::ValueExpr::Literal(n) if *n == 3.into())
+                            )
                 )
             }),
             revision: self.revision,
             boundary: process.boundary,
             event: process.event,
             wave: placement.wave,
-            chooser: placement.controller,
+            chooser,
             instance: placement.instance,
             entry: placement.entry,
             domain,
@@ -1446,12 +1684,17 @@ impl EffectWindow {
             return self.place_selected_trigger_modes(frame, revision, modal, &modes, turn);
         }
         if frame.target_slots().is_some() {
-            let DecisionReply::TriggerSlotTargets {
-                slot_targets,
-                target_division,
-            } = reply
-            else {
-                return Err(EffectError::WrongDecisionKind);
+            let (slot_targets, target_division) = match reply {
+                DecisionReply::TriggerSlotTargets {
+                    slot_targets,
+                    target_division,
+                } => (slot_targets, target_division),
+                DecisionReply::TriggerPermanentTargets(targets)
+                    if frame.target_slots().is_some_and(|slots| slots.len() == 1) =>
+                {
+                    (vec![targets], Vec::new())
+                }
+                _ => return Err(EffectError::WrongDecisionKind),
             };
             let (body, source) = self
                 .waiting_target_body(frame.instance())
@@ -1466,7 +1709,10 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: None,
             };
+            let trigger_x = self.trigger_chosen_x(frame.instance());
+            let empty_kicker_counts = BTreeMap::new();
             let captured = self.validate_and_capture_multi_targets(
                 multi_spec,
                 &slot_targets,
@@ -1474,8 +1720,9 @@ impl EffectWindow {
                 frame.chooser(),
                 source_ctx,
                 &protection,
-                None,
+                trigger_x.as_ref(),
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 Some(frame.entry()),
             )?;
@@ -1548,6 +1795,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: None,
             };
             let mode_choice = crate::mana::CastMode {
                 mode: 0,
@@ -1631,6 +1879,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: source.map(|s| s.object.id()),
             names: source.map(|s| &s.current_names),
+            related_player: None,
         };
         let mut choices = Vec::new();
         for (ordinal, target) in targets.into_iter().enumerate() {
@@ -1753,10 +2002,15 @@ impl EffectWindow {
         {
             return Err(EffectError::IllegalTarget);
         }
+        let bounds = if modal.optional && modes.is_empty() {
+            (0, 0)
+        } else {
+            (usize::from(modal.minimum), usize::from(modal.maximum))
+        };
         let (body, selected, choices) = self.compose_modes_with_wrap(
             &bodies,
             modes,
-            (usize::from(modal.minimum), usize::from(modal.maximum)),
+            bounds,
             spec.allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
@@ -1765,8 +2019,13 @@ impl EffectWindow {
                     .get(usize::from(index))
                     .is_some_and(|option| body_has_fixed_target_clauses(option))
                 {
-                    self.trigger_target_domain(clause, frame.chooser(), source)
-                        .is_ok_and(|domain| domain.contains(&target))
+                    self.trigger_target_domain_excluding(
+                        clause,
+                        frame.chooser(),
+                        source,
+                        Some(frame.entry()),
+                    )
+                    .is_ok_and(|domain| domain.contains(&target))
                 } else {
                     modal
                         .modes
@@ -1971,13 +2230,37 @@ impl EffectWindow {
                 return Err(EffectError::InconsistentProgram);
             }
             let waiting = waiting.pop().ok_or(EffectError::InconsistentProgram)?;
+            let triggering_cause = self.triggers.take_triggering_cause(placement.instance);
             if let Some(reason) = removed {
                 append
                     .records
                     .push(RulesRecord::TriggerRemoved { placement, reason });
             } else {
-                self.install_waiting_payload(placement.entry, waiting, selected)?;
+                let placed_entry = placement.entry;
+                let ability_source = waiting.source.object.id();
+                let ability_controller = waiting.controller;
+                self.install_waiting_payload(placed_entry, waiting, selected)?;
                 append.records.push(RulesRecord::TriggerPlaced(placement));
+                if let Some((cause, causing_permanent)) = triggering_cause {
+                    let before = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::TriggerTargetsBound {
+                            entry: placed_entry,
+                        },
+                        &before,
+                        None,
+                        append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::TriggeredAbilityPlaced {
+                                entry: placed_entry,
+                                ability_source,
+                                ability_controller,
+                                cause,
+                                causing_permanent,
+                            }])
+                        },
+                    )?;
+                }
             }
         }
         let CheckPhase::Placement(cursor) = &mut self.check_process_mut()?.phase else {
@@ -2027,7 +2310,7 @@ impl EffectWindow {
             let emblem_has_legal_choice = if waiting.body.triggered_modes().is_some() {
                 true
             } else if has_fixed {
-                self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None)?
+                self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None, None)?
                     .is_some()
             } else {
                 let domain = self.trigger_target_domain(&waiting.body, waiting.controller, None)?;
@@ -2131,6 +2414,8 @@ impl EffectWindow {
         };
         let entry = *entry;
         self.window = window;
+        self.window
+            .set_triggered_ability_id(entry, waiting.definition);
         let placement = self.placement_metadata(order, position, entry)?;
         append
             .records
@@ -2148,8 +2433,9 @@ impl EffectWindow {
                 placement.controller,
                 Some(&waiting.source),
                 Some(waiting.definition),
+                Some(placement.entry),
             )?;
-            domain.maximum >= domain.minimum
+            domain.optional || domain.maximum >= domain.minimum
         } else if has_fixed {
             let bound_body = self.bound_trigger_fixed_clause_body(
                 &waiting.body,
@@ -2160,15 +2446,39 @@ impl EffectWindow {
                 &bound_body,
                 placement.controller,
                 Some(&waiting.source),
+                Some(placement.entry),
+            )?
+            .is_some()
+        } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = self.waiting_protection_source(&waiting.source, &evaluated);
+            let source_ctx = TargetSourceContext {
+                id: Some(waiting.source.object.id()),
+                names: Some(&waiting.source.current_names),
+                related_player: multi_target::extract_related_player_from_causes(&waiting.causes),
+            };
+            let trigger_x = self.trigger_chosen_x(placement.instance);
+            let empty_kicker_counts = BTreeMap::new();
+            self.multi_target_slot_domains(
+                multi_spec,
+                placement.controller,
+                source_ctx,
+                &protection,
+                trigger_x.as_ref(),
+                0,
+                &empty_kicker_counts,
+                &evaluated,
+                Some(placement.entry),
             )?
             .is_some()
         } else if waiting.body.target == BodyTarget::None {
             return self.finish_trigger_placement(placement, None, append);
         } else {
-            let domain = self.trigger_target_domain(
+            let domain = self.trigger_target_domain_excluding(
                 &waiting.body,
                 placement.controller,
                 Some(&waiting.source),
+                Some(placement.entry),
             )?;
             let min_targets = self
                 .trigger_effective_target_bounds(&waiting.body, placement.instance)
@@ -2360,7 +2670,7 @@ impl EffectWindow {
                 detach.insert(id);
             } else if object.has_type(CardType::Enchantment)
                 && matches!(
-                    self.attachment_kind(id),
+                    object.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(_))
                 )
             {
@@ -2578,6 +2888,7 @@ impl EffectWindow {
                         self.deathtouch_damage.clear();
                         if process.boundary == CheckBoundary::Priority
                             && !self.ending_turn
+                            && !self.ending_combat_phase
                             && self.triggers.waiting_count() != 0
                         {
                             self.start_placement()?;
@@ -2980,7 +3291,7 @@ impl EffectWindow {
         self.prune_payloads();
         self.pending_work = None;
         if boundary == CheckBoundary::Priority && self.state_based_losses.is_empty() {
-            self.window = if self.ending_turn {
+            self.window = if self.ending_turn || self.ending_combat_phase {
                 self.window.finish_end_turn_checks()?
             } else {
                 self.window.finish_checks(self.window.revision())?

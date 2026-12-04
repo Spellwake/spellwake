@@ -31,6 +31,16 @@ impl EffectWindow {
         spec: &AdjustLifeSpec,
     ) -> Result<StepOutcome, EffectError> {
         let controller = entry.controller();
+        if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_DAMAGED_PLAYERS,
+                crate::toolbox::ExecValue::Players(Vec::new()),
+            );
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_DAMAGED_OBJECTS,
+                crate::toolbox::ExecValue::Objects(Vec::new()),
+            );
+        }
         let cursor_snap = self.resolution_cursor().cloned();
         let seats = self.eval_player_selector_at(
             controller,
@@ -69,6 +79,25 @@ impl EffectWindow {
             LifeOp::Set(expr) => {
                 let amt = self.resolve_value_expr(controller, expr)?;
                 if !seats.is_empty() {
+                    if let Some(src) = match entry.kind() {
+                        crate::stack_window::StackKind::ActivatedAbility { source }
+                        | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                            Some(source.id())
+                        }
+                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    } && seats.len() == 1
+                        && let Some(old_life) = self.life.get(seats[0])
+                    {
+                        let lost = old_life.minus(&amt).max(0.into());
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Object(
+                                src,
+                                "life_lost_on_entry".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(lost),
+                        );
+                    }
                     let adjustments: BTreeMap<SeatId, LifeAdjustment> = seats
                         .iter()
                         .copied()
@@ -85,7 +114,7 @@ impl EffectWindow {
                 for seat in seats {
                     if !cost.is_positive()
                         || (!evaluated.life_and_creature_costs_prohibited()
-                            && self.life.get(seat).is_some_and(|total| *total >= cost))
+                            && self.can_pay_life_at(&evaluated, seat, &cost))
                     {
                         if cost.is_positive() {
                             self.pay_life_at_cut(
@@ -321,6 +350,32 @@ impl EffectWindow {
                     }
                 }
             }
+            LifeOp::RedistributeTotals { assignment } => {
+                let assigned = cursor_snap
+                    .as_ref()
+                    .and_then(|c| c.env.get(*assignment))
+                    .and_then(|v| match v {
+                        ExecValue::Players(players) => Some(players.as_slice()),
+                        _ => None,
+                    });
+                if let Some(assigned) = assigned
+                    && assigned.len() == seats.len()
+                {
+                    let mut adjustments = BTreeMap::new();
+                    for (&recipient, &donor) in seats.iter().zip(assigned.iter()) {
+                        if let (Some(old_life), Some(new_life)) = (
+                            self.life.get(recipient).cloned(),
+                            self.life.get(donor).cloned(),
+                        ) && old_life != new_life
+                        {
+                            adjustments.insert(recipient, LifeAdjustment::Set(new_life));
+                        }
+                    }
+                    if !adjustments.is_empty() {
+                        self.adjust_players_at_cut(entry.id(), index, adjustments, ctx.append)?;
+                    }
+                }
+            }
         }
         if let Some(binding) = spec.bind_amount
             && let Some(cursor) = self.resolution_cursor_mut()
@@ -333,6 +388,75 @@ impl EffectWindow {
 }
 
 impl EffectWindow {
+    /// Split excess damage dealt to a creature recipient to its controller instead (CR 120.4a).
+    fn apply_excess_damage_overflow(
+        &self,
+        inputs: Vec<DamageInput>,
+        require_trample: bool,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Result<Vec<DamageInput>, EffectError> {
+        let mut out = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let DamageRecipient::Creature(target_id) = input.target else {
+                out.push(input);
+                continue;
+            };
+            let Some(target_view) = current.get(target_id) else {
+                out.push(input);
+                continue;
+            };
+            if !target_view.is_creature() {
+                out.push(input);
+                continue;
+            }
+            let source_view = match &input.source {
+                crate::damage::DamageSource::Object { object, .. } => current.get(object.id()),
+                _ => None,
+            };
+            if require_trample
+                && !source_view
+                    .is_some_and(|v| v.has_keyword(crate::characteristics::KeywordAbility::Trample))
+            {
+                out.push(input);
+                continue;
+            }
+            let marked = self
+                .damage
+                .get(&target_id)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+            let mut lethal = current
+                .lethal_damage_threshold(target_view)
+                .ok_or(EffectError::InconsistentProgram)?
+                .minus(&marked)
+                .max(0.into());
+            if source_view
+                .is_some_and(|v| v.has_keyword(crate::characteristics::KeywordAbility::Deathtouch))
+            {
+                lethal = lethal.min(1.into());
+            }
+            let to_target = input.amount.clone().min(lethal);
+            let excess = input.amount.minus(&to_target);
+            if to_target.is_positive() {
+                out.push(DamageInput {
+                    source: input.source.clone(),
+                    target: input.target,
+                    amount: to_target,
+                });
+            }
+            if excess.is_positive()
+                && let Some(target_controller) = target_view.controller
+            {
+                out.push(DamageInput {
+                    source: input.source,
+                    target: DamageRecipient::Player(target_controller),
+                    amount: excess,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// Execute `Instruction::DealDamage`.
     pub(in crate::effects) fn execute_deal_damage(
         &mut self,
@@ -343,7 +467,14 @@ impl EffectWindow {
     ) -> Result<StepOutcome, EffectError> {
         let controller = entry.controller();
         let cursor_snap = self.resolution_cursor().cloned();
-        match &spec.recipients {
+        let (effective_recipients, excess_overflow) = match &spec.recipients {
+            DamageTargetQuery::ExcessToController {
+                inner,
+                require_trample,
+            } => (inner.as_ref(), Some(*require_trample)),
+            other => (other, None),
+        };
+        match effective_recipients {
             DamageTargetQuery::AnnouncedTargets { .. } => {
                 let amount_expr = match &spec.amount {
                     DamageAmountSpec::Expr(e) => e,
@@ -411,6 +542,12 @@ impl EffectWindow {
                         DealDamageSpec::ordered_targets(resolved.clone(), resolved),
                     ));
                 }
+                let inputs = if let Some(require_trample) = excess_overflow {
+                    let current = self.evaluated_characteristics()?;
+                    self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+                } else {
+                    inputs
+                };
                 self.install_damage_batch(
                     DamageOrigin::Resolution {
                         entry: entry.id(),
@@ -456,17 +593,24 @@ impl EffectWindow {
                     TargetRef::Player(player) => DamageRecipient::Player(player),
                     TargetRef::Stack(_) => return Err(EffectError::InconsistentProgram),
                 };
+                let inputs = vec![DamageInput {
+                    source: dealer,
+                    target,
+                    amount: power,
+                }];
+                let inputs = if let Some(require_trample) = excess_overflow {
+                    let current = self.evaluated_characteristics()?;
+                    self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+                } else {
+                    inputs
+                };
                 self.install_damage_batch(
                     DamageOrigin::Resolution {
                         entry: entry.id(),
                         instruction: index,
                     },
                     DamageKind::Noncombat,
-                    vec![DamageInput {
-                        source: dealer,
-                        target,
-                        amount: power,
-                    }],
+                    inputs,
                     ctx.journal,
                 )?;
                 return Ok(StepOutcome::Continue);
@@ -684,7 +828,12 @@ impl EffectWindow {
                 }
                 return Ok(StepOutcome::Continue);
             }
-            DamageTargetQuery::Fight { first, second } => {
+            DamageTargetQuery::Fight { first, second }
+            | DamageTargetQuery::FightPairwise { first, second } => {
+                let pairwise = matches!(
+                    effective_recipients,
+                    DamageTargetQuery::FightPairwise { .. }
+                );
                 let resolve_side =
                     |q: &crate::toolbox::ObjectQuery| -> Result<Vec<ObjectId>, EffectError> {
                         if matches!(q, crate::toolbox::ObjectQuery::Targets)
@@ -708,15 +857,226 @@ impl EffectWindow {
                 let first_objs = resolve_side(first)?;
                 let second_objs = resolve_side(second)?;
                 let mut pairs = Vec::new();
-                for &a in &first_objs {
-                    for &b in &second_objs {
+                if pairwise {
+                    for (a, b) in first_objs.into_iter().zip(second_objs) {
                         if a != b {
                             pairs.push((a, b));
+                        }
+                    }
+                } else {
+                    for &a in &first_objs {
+                        for &b in &second_objs {
+                            if a != b {
+                                pairs.push((a, b));
+                            }
                         }
                     }
                 }
                 self.emit_fight_occurrences(entry.id(), index, &pairs, ctx.append)?;
                 let inputs = self.fight_damage_inputs(&pairs)?;
+                if inputs.is_empty() {
+                    self.advance_instruction()?;
+                } else {
+                    self.install_damage_batch(
+                        DamageOrigin::Resolution {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        DamageKind::Noncombat,
+                        inputs,
+                        ctx.journal,
+                    )?;
+                }
+                return Ok(StepOutcome::Continue);
+            }
+            DamageTargetQuery::DividedEvenly { objects, total } => {
+                let recipients = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    objects,
+                    cursor_snap.as_ref(),
+                )?;
+                let total_amt = self.resolve_value_expr(controller, total)?;
+                let per_target = if recipients.is_empty() || !total_amt.is_positive() {
+                    0usize
+                } else {
+                    total_amt.to_usize().unwrap_or(0) / recipients.len()
+                };
+                let mut inputs = Vec::new();
+                if per_target > 0 {
+                    let per_target_int: RulesInteger =
+                        i64::try_from(per_target).unwrap_or(i64::MAX).into();
+                    let sources: Vec<crate::damage::DamageSource> = match &spec.source {
+                        DamageSourceQuery::EntrySource => {
+                            vec![self.resolution_damage_source(entry)?]
+                        }
+                        DamageSourceQuery::Objects(q) => {
+                            let src_ids = self.eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                q,
+                                cursor_snap.as_ref(),
+                            )?;
+                            let current_views = self.evaluated_characteristics()?;
+                            let mut out = Vec::with_capacity(src_ids.len());
+                            for src_id in src_ids {
+                                let Some(src_card) = self.window.cards().get(src_id).cloned()
+                                else {
+                                    continue;
+                                };
+                                let src_controller = current_views
+                                    .get(src_id)
+                                    .and_then(|v| v.controller)
+                                    .unwrap_or(controller);
+                                out.push(DamageSource::Object {
+                                    object: src_card,
+                                    controller: src_controller,
+                                });
+                            }
+                            out
+                        }
+                    };
+                    for src in &sources {
+                        for &obj_id in &recipients {
+                            if let Some(target) = self
+                                .current_characteristics(obj_id)?
+                                .and_then(|view| view.damage_recipient())
+                            {
+                                inputs.push(DamageInput {
+                                    source: src.clone(),
+                                    target,
+                                    amount: per_target_int.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+                if inputs.is_empty() {
+                    self.advance_instruction()?;
+                } else {
+                    self.install_damage_batch(
+                        DamageOrigin::Resolution {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        DamageKind::Noncombat,
+                        inputs,
+                        ctx.journal,
+                    )?;
+                }
+                return Ok(StepOutcome::Continue);
+            }
+            DamageTargetQuery::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                let recipients: Vec<ObjectId> = self
+                    .eval_object_query_at(controller, Some(entry), objects, cursor_snap.as_ref())?
+                    .into_iter()
+                    .filter(|&obj_id| {
+                        self.current_characteristics(obj_id)
+                            .ok()
+                            .flatten()
+                            .and_then(|view| view.damage_recipient())
+                            .is_some()
+                    })
+                    .collect();
+                let total_amt = self.resolve_value_expr(controller, total)?.max(0.into());
+                let total_u16 =
+                    u16::try_from(total_amt.to_usize().unwrap_or(0)).unwrap_or(u16::MAX);
+                let sources: Vec<crate::damage::DamageSource> = match &spec.source {
+                    DamageSourceQuery::EntrySource => {
+                        vec![self.resolution_damage_source(entry)?]
+                    }
+                    DamageSourceQuery::Objects(q) => {
+                        let src_ids = self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            q,
+                            cursor_snap.as_ref(),
+                        )?;
+                        let current_views = self.evaluated_characteristics()?;
+                        let mut out = Vec::with_capacity(src_ids.len());
+                        for src_id in src_ids {
+                            let Some(src_card) = self.window.cards().get(src_id).cloned() else {
+                                continue;
+                            };
+                            let src_controller = current_views
+                                .get(src_id)
+                                .and_then(|v| v.controller)
+                                .unwrap_or(controller);
+                            out.push(DamageSource::Object {
+                                object: src_card,
+                                controller: src_controller,
+                            });
+                        }
+                        out
+                    }
+                };
+                if recipients.is_empty() || total_u16 == 0 || sources.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let distribution: BTreeMap<ObjectId, u16> = if let Some(reply) = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.pending_prompt_reply.take())
+                {
+                    let crate::toolbox::PromptChoiceReply::Distribution(dist) = reply else {
+                        return Err(EffectError::WrongDecisionKind);
+                    };
+                    dist
+                } else if recipients.len() == 1 {
+                    let mut dist = BTreeMap::new();
+                    dist.insert(recipients[0], total_u16);
+                    dist
+                } else {
+                    let chooser_seat = self
+                        .eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            chooser,
+                            cursor_snap.as_ref(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or(controller);
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: chooser_seat,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: crate::toolbox::ResolvedPromptDomain::Distribute {
+                            candidates: recipients,
+                            total: total_u16,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(
+                        crate::effects::EffectDecision::PromptChoice(frame),
+                    ));
+                };
+                let mut inputs = Vec::new();
+                for src in &sources {
+                    for (&obj_id, &share) in &distribution {
+                        if share == 0 {
+                            continue;
+                        }
+                        if let Some(target) = self
+                            .current_characteristics(obj_id)?
+                            .and_then(|view| view.damage_recipient())
+                        {
+                            inputs.push(DamageInput {
+                                source: src.clone(),
+                                target,
+                                amount: i64::from(share).into(),
+                            });
+                        }
+                    }
+                }
                 if inputs.is_empty() {
                     self.advance_instruction()?;
                 } else {
@@ -743,7 +1103,7 @@ impl EffectWindow {
             })
         };
 
-        let fixed_targets: Option<Vec<DamageRecipient>> = match &spec.recipients {
+        let fixed_targets: Option<Vec<DamageRecipient>> = match effective_recipients {
             DamageTargetQuery::Targets => {
                 let mut out = Vec::new();
                 let mode = cursor_snap
@@ -897,6 +1257,44 @@ impl EffectWindow {
                         })
                         .unwrap_or_default(),
                 ),
+                DamageRecipientsRef::TriggeringDamageRecipient => Some(
+                    self.execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .filter_map(|m| {
+                                    match &m.related {
+                                    crate::occurrence::TriggerRelated::DamageDealtToPermanent {
+                                        recipient,
+                                        ..
+                                    } => current.get(*recipient).and_then(|v| v.damage_recipient()),
+                                    crate::occurrence::TriggerRelated::CombatDamageToPlaneswalker {
+                                        planeswalker,
+                                        ..
+                                    } => current
+                                        .get(*planeswalker)
+                                        .and_then(|v| v.damage_recipient()),
+                                    crate::occurrence::TriggerRelated::CombatDamageToPlayer {
+                                        player,
+                                        ..
+                                    }
+                                    | crate::occurrence::TriggerRelated::DamageToOpponent {
+                                        player,
+                                        ..
+                                    }
+                                    | crate::occurrence::TriggerRelated::SubtypeCombatDamage {
+                                        player,
+                                        ..
+                                    } => Some(DamageRecipient::Player(*player)),
+                                    _ => None,
+                                }
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ),
                 DamageRecipientsRef::AttachedHost => Some(match entry.kind() {
                     StackKind::ActivatedAbility { source }
                     | StackKind::TriggeredAbility { source } => match self.attached_to(source.id())
@@ -953,8 +1351,12 @@ impl EffectWindow {
             | DamageTargetQuery::OrderedTargets { .. }
             | DamageTargetQuery::DivideThree
             | DamageTargetQuery::Divided { .. }
+            | DamageTargetQuery::DividedEvenly { .. }
+            | DamageTargetQuery::DividedAmong { .. }
             | DamageTargetQuery::Fight { .. }
-            | DamageTargetQuery::FromGrantingPermanent => unreachable!("handled above"),
+            | DamageTargetQuery::FightPairwise { .. }
+            | DamageTargetQuery::FromGrantingPermanent
+            | DamageTargetQuery::ExcessToController { .. } => unreachable!("handled above"),
         };
 
         let fixed_amount = match &spec.amount {
@@ -1046,7 +1448,7 @@ impl EffectWindow {
                                 amount: dmg_amount.clone(),
                             });
                         }
-                    } else if let DamageTargetQuery::Relative(rel) = &spec.recipients {
+                    } else if let DamageTargetQuery::Relative(rel) = effective_recipients {
                         let per_source: Vec<DamageRecipient> = match rel.as_ref() {
                             DamageRecipientsRef::OtherCreaturesAndEachPlayer => {
                                 let mut list: Vec<DamageRecipient> = self
@@ -1113,6 +1515,11 @@ impl EffectWindow {
             return Ok(StepOutcome::Continue);
         }
 
+        let inputs = if let Some(require_trample) = excess_overflow {
+            self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+        } else {
+            inputs
+        };
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;
             cursor.results.dealt_damage_this_resolution = true;
@@ -1242,6 +1649,11 @@ impl EffectWindow {
                             entry.id(),
                             source_id,
                             controller,
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            ctx.append,
                         )? {
                             occurrences.push(occ);
                         }
@@ -1409,6 +1821,51 @@ impl EffectWindow {
                 self.additional_combats_no_main = 0;
                 return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::EndCombatPhase) => {
+                if !self
+                    .current_step
+                    .is_some_and(|step| step.phase() == crate::turn::Phase::Combat)
+                {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let before = self.rules_snapshot(None)?;
+                self.triggers.clear_waiting_at_end_turn();
+                let entries = self
+                    .window
+                    .entries()
+                    .iter()
+                    .map(|entry| entry.id())
+                    .collect();
+                let (window, exits) = self.window.exile_stack_to_end_turn(entry.id())?;
+                self.window = window;
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before,
+                    None,
+                    ctx.append,
+                    |old, current, controllers| {
+                        let mut events = vec![RulesOccurrence::StackExiledToEndTurn { entries }];
+                        for exit in exits {
+                            events.push(crate::effects::exit_occurrence_at(
+                                old,
+                                current,
+                                exit,
+                                crate::occurrence::ZoneReason::ExiledByEffect,
+                                controllers,
+                            )?);
+                        }
+                        Ok(events)
+                    },
+                )?;
+                self.pending_work = None;
+                self.prune_payloads();
+                self.ending_combat_phase = true;
+                return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
+            }
             PlayerMutation::Designation(PlayerDesignationOp::BecomeMonarch) => {
                 if let Some(&seat) = seats.first() {
                     self.become_monarch(entry.id(), index, seat, ctx.append)?;
@@ -1448,6 +1905,12 @@ impl EffectWindow {
             PlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed) => {
                 self.resolve_speed(entry, index, ctx.append)?;
             }
+            PlayerMutation::Designation(PlayerDesignationOp::Planeswalk) => {
+                self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+            }
+            PlayerMutation::Designation(PlayerDesignationOp::ChaosEnsues) => {
+                self.chaos_count = self.chaos_count.saturating_add(1);
+            }
             PlayerMutation::Designation(PlayerDesignationOp::SetDayNight(clock)) => {
                 let previous = self.day_night();
                 if previous != *clock {
@@ -1476,6 +1939,162 @@ impl EffectWindow {
                     .entry(controller)
                     .or_insert_with(|| 0.into());
                 *value = value.plus(&1.into());
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivationForSource) => {
+                if let Some(source_id) = self.entry_source_object(Some(entry)) {
+                    let value = self
+                        .characteristics
+                        .extra_loyalty_activations_for_object
+                        .entry(source_id)
+                        .or_insert_with(|| 0.into());
+                    *value = value.plus(&1.into());
+                }
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::ControlPlayerTurn {
+                controller: ctrl_sel,
+                scope,
+            }) => {
+                let ctrl_seats = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    ctrl_sel,
+                    cursor_snap.as_ref(),
+                )?;
+                let ctrl_seat = ctrl_seats.first().copied().unwrap_or(controller);
+                for target_seat in seats {
+                    self.pending_turn_controls
+                        .push((target_seat, ctrl_seat, *scope));
+                }
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalStep {
+                step,
+                is_beginning_phase,
+                after_phase,
+                count,
+            }) => {
+                let raw = self.resolve_value_expr(controller, count)?;
+                let n = if raw.is_positive() {
+                    raw.to_usize().unwrap_or(0).min(64)
+                } else {
+                    0
+                };
+                if n > 0 {
+                    if *after_phase && self.additional_steps.is_empty() {
+                        self.additional_step_after_phase = true;
+                    }
+                    for _ in 0..n {
+                        if *is_beginning_phase {
+                            self.additional_steps.push_back(crate::turn::Step::Untap);
+                            self.additional_steps.push_back(crate::turn::Step::Upkeep);
+                            self.additional_steps.push_back(crate::turn::Step::Draw);
+                        } else {
+                            self.additional_steps.push_back(*step);
+                        }
+                    }
+                }
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::ReverseTurnOrder) => {
+                self.window.reverse_turn_order();
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::ChooseHowPlayersVote) => {
+                let seats = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    &spec.players,
+                    self.resolution_cursor(),
+                )?;
+                for seat in seats {
+                    self.turn_vote_chooser = Some(seat);
+                }
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::RestartGame {
+                keep_exiled,
+                bind_preserved,
+            }) => {
+                // CR 725.1-725.4: Collect exiled cards to keep in exile before resetting the game.
+                let source_id = self.entry_source_object(Some(entry));
+                let preserved: Vec<ObjectId> = if let Some(filter) = keep_exiled.as_deref() {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    evaluated
+                        .objects
+                        .iter()
+                        .filter(|(_, o)| {
+                            o.zone == ObjectZone::Exile
+                                && self.matches_object_filter(
+                                    *filter, o, controller, source_id, &excluded, &evaluated,
+                                )
+                        })
+                        .map(|(&id, _)| id)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let preserved_set: BTreeSet<ObjectId> = preserved.iter().copied().collect();
+
+                // Reset stack, objects, active player (CR 725.3), and opening hands (CR 725.2).
+                self.window = self
+                    .window
+                    .restart_game(entry.id(), controller, &preserved_set)?;
+                self.prune_payloads();
+
+                // Reset life totals to each player's configured starting life total (CR 725.2).
+                self.life.reset_to_starting();
+
+                // Clear all transient/game-scoped state for the restarted game.
+                let preserve_damage_track = self.characteristics.track_damage_dealt_by;
+                let preserve_commander_colors =
+                    self.characteristics.commander_chosen_colors.clone();
+                *self.characteristics = crate::characteristics::CharacteristicState::default();
+                self.characteristics.track_damage_dealt_by = preserve_damage_track;
+                self.characteristics.commander_chosen_colors = preserve_commander_colors;
+
+                self.mana.clear();
+                self.restricted_mana.clear();
+                self.triggered_mana_queue.clear();
+                self.combat = None;
+                self.damage.clear();
+                self.deathtouch_damage.clear();
+                self.regeneration_shields.clear();
+                self.damage_exile_until_cleanup.clear();
+                self.extra_turns.clear();
+                self.additional_combats = 0;
+                self.additional_combats_no_main = 0;
+                self.additional_steps.clear();
+                self.additional_step_after_phase = false;
+                self.additional_step_resume = None;
+                self.pending_turn_controls.clear();
+                self.active_turn_controller = None;
+                self.skip_turns_remaining.clear();
+                self.skip_steps_remaining.clear();
+                self.skipped_turns.clear();
+                self.triggers.clear_waiting_at_end_turn();
+                self.current_turn_number = 1;
+                self.cards_drawn_this_turn.clear();
+                self.extra_draws_this_turn.clear();
+                self.creatures_died_this_turn = 0.into();
+                self.token_creators_this_turn.clear();
+                self.spells_cast_by_player.clear();
+                self.activated_this_turn.clear();
+                self.temporary_rules.clear();
+                self.goaded.clear();
+                self.permanent_goaded.clear();
+                self.timed_goads.clear();
+                self.object_tags = Default::default();
+                self.state_tracks = Default::default();
+
+                // Expose preserved exiled cards to follow-up instructions (CR 725.4).
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_moved_objects = preserved.clone();
+                    cursor.results.last_action_succeeded = true;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(preserved.len()));
+                    if let Some(slot) = bind_preserved {
+                        cursor
+                            .env
+                            .bind(*slot, crate::toolbox::ExecValue::Objects(preserved));
+                    }
+                }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
                 untap,
@@ -1684,7 +2303,34 @@ impl EffectWindow {
                     },
                 }
             }
+            PlayerMutation::KeywordAction(PlayerKeywordAction::DoubleTriggerSpellX) => {
+                let trigger_objects: Vec<ObjectId> = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .map(|t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .filter_map(|cause| cause.subject_object_id())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for obj_id in trigger_objects {
+                    if self.window.double_spell_chosen_x(obj_id) {
+                        break;
+                    }
+                }
+            }
             PlayerMutation::KeywordAction(PlayerKeywordAction::Proliferate) => {
+                if self.pending_proliferates.is_none() {
+                    let chooser = seats.first().copied().unwrap_or_else(|| entry.controller());
+                    let count = self.proliferate_repeat_count(chooser)?;
+                    if count == 0 {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    self.pending_proliferates = Some(count);
+                }
                 let choice = self.proliferate_choice()?;
                 if choice.domain().is_empty() {
                     self.proliferate(&choice, vec![], ctx.append)?;
@@ -1704,6 +2350,40 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 }
                 return self.execute_add_mana(ctx, entry, index, recipient, yield_kind);
+            }
+            PlayerMutation::EmptyManaPool => {
+                const MANA_TAGS: [(crate::mana::ManaType, &str); 6] = [
+                    (crate::mana::ManaType::White, "mana_lost_W"),
+                    (crate::mana::ManaType::Blue, "mana_lost_U"),
+                    (crate::mana::ManaType::Black, "mana_lost_B"),
+                    (crate::mana::ManaType::Red, "mana_lost_R"),
+                    (crate::mana::ManaType::Green, "mana_lost_G"),
+                    (crate::mana::ManaType::Colourless, "mana_lost_C"),
+                ];
+                let mut total_lost = RulesInteger::from(0);
+                for (mt, tag) in MANA_TAGS {
+                    let mut lost_of_type = RulesInteger::from(0);
+                    for &seat in &seats {
+                        lost_of_type = lost_of_type.plus(&self.mana(seat, mt));
+                    }
+                    total_lost = total_lost.plus(&lost_of_type);
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Global(tag.to_owned()),
+                        crate::toolbox::StateTrackValue::Int(lost_of_type),
+                    );
+                }
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Global("mana_lost_this_way".to_owned()),
+                    crate::toolbox::StateTrackValue::Int(total_lost),
+                );
+                for &seat in &seats {
+                    self.floating_mana.clear_player(seat);
+                    self.mana.retain(|&(player, _), _| player != seat);
+                    self.restricted_mana
+                        .retain(|&(player, _, _), _| player != seat);
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
             }
             PlayerMutation::LibraryTop(_)
             | PlayerMutation::Designation(

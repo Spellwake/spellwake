@@ -63,6 +63,12 @@ impl CardTypeMask {
         Self(self.0 | other.0)
     }
 
+    /// True when both masks share at least one card type bit.
+    #[must_use]
+    pub const fn intersects(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
     /// Add one [`CardType`] to this mask.
     #[must_use]
     pub const fn with(self, kind: CardType) -> Self {
@@ -147,6 +153,12 @@ impl SupertypeMask {
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
+    }
+
+    /// Whether this mask contains every bit set in `other`.
+    #[must_use]
+    pub const fn contains_all(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
     }
 
     /// Whether `supertypes` contains every bit in this mask.
@@ -261,6 +273,17 @@ pub enum ObjectColorFilter {
         any_of: ColorMask,
         none_of: ColorMask,
     },
+    /// Object must have (or not have, when `negated`) an exact number of colors.
+    ColorCount {
+        count: u8,
+        negated: bool,
+    },
+    /// Compare object's colors against the color last chosen by its controller (e.g. Selective Obliteration).
+    ControllerChosenColor {
+        only_that_color: bool,
+        exclude_colorless: bool,
+        negated: bool,
+    },
 }
 
 impl ObjectColorFilter {
@@ -312,6 +335,11 @@ impl ObjectColorFilter {
             Self::Mask { any_of, none_of } => {
                 any_of.matches_any(colors) && none_of.matches_none(colors)
             }
+            Self::ColorCount { count, negated } => {
+                let eq = colors.len() == usize::from(count);
+                if negated { !eq } else { eq }
+            }
+            Self::ControllerChosenColor { .. } => true,
         }
     }
 }
@@ -368,6 +396,14 @@ pub struct SubtypeList {
 }
 
 impl SubtypeList {
+    /// Construct a single-element canonical subtype list in a `const` context.
+    #[must_use]
+    pub const fn single(item: SingleSubtype) -> Self {
+        let mut items = [SingleSubtype::Aura; MAX_INLINE_SUBTYPES];
+        items[0] = item;
+        Self { len: 1, items }
+    }
+
     /// Construct a canonical list from `slice`, returning `None` if empty or longer than [`MAX_INLINE_SUBTYPES`].
     #[must_use]
     pub fn from_slice(slice: &[SingleSubtype]) -> Option<Self> {
@@ -513,6 +549,8 @@ pub enum SubtypeFilter {
     Spell(super::SpellSubtype),
     /// Object is an Aura enchantment.
     Aura,
+    /// Object has the first creature subtype and lacks the second (e.g. "Vampire that isn't a Demon").
+    HasAndLacks(CreatureTypeId, CreatureTypeId),
 }
 
 impl SubtypeFilter {
@@ -579,6 +617,7 @@ impl SubtypeFilter {
             Self::Planeswalker(kind) => planeswalkers.contains(&kind),
             Self::Spell(kind) => spells.contains(&kind),
             Self::Aura => is_aura,
+            Self::HasAndLacks(req, forb) => creatures.contains(&req) && !creatures.contains(&forb),
             Self::ExceptChosenSlot(_) | Self::MatchesChosenSlot(_) | Self::OutsideNamedSlots => {
                 return None;
             }
@@ -594,6 +633,10 @@ impl SubtypeFilter {
         };
         match self {
             Self::Has(kind) | Self::Lacks(kind) => replace(kind),
+            Self::HasAndLacks(req, forb) => {
+                replace(req);
+                replace(forb);
+            }
             Self::AnyOf(kinds) | Self::NoneOf(kinds) => {
                 for kind in kinds {
                     replace(kind);
@@ -636,6 +679,10 @@ impl SubtypeFilter {
         };
         match self {
             Self::Has(kind) | Self::Lacks(kind) => check(kind),
+            Self::HasAndLacks(req, forb) => {
+                check(req)?;
+                check(forb)
+            }
             Self::AnyOf(kinds) | Self::NoneOf(kinds) => {
                 for kind in kinds {
                     check(kind)?;
@@ -698,6 +745,12 @@ pub enum ControllerFilter {
     EnchantedPlayer,
     /// Controlled by this exact player.
     Player(SeatId),
+    /// Controlled by an opponent of the related player (or of a concrete seat once bound).
+    OpponentOf(Option<SeatId>),
+    /// Controlled by the active player immediately to the left (next in turn order) of the acting player.
+    PlayerToLeft,
+    /// Controlled by the active player immediately to the right (previous in turn order) of the acting player.
+    PlayerToRight,
 }
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
@@ -811,6 +864,12 @@ pub enum SourceRelation {
     OtherThanAbilitySource,
     /// Unbound trigger/ability source exclusion, materialized via [`ObjectFilter::with_ability_source`].
     OtherThanTriggerSource,
+    /// Excludes the triggering event's subject object (for example, "another creature other than that creature").
+    OtherThanTriggerSubject,
+    /// Excludes both the ability's own source permanent and the permanent currently attached to it.
+    OtherThanAbilitySourceAndAttachedHost,
+    /// Excludes both the ability's own source permanent and the triggering event's subject object.
+    OtherThanAbilitySourceAndTriggerSubject,
     /// Excludes this exact permanent incarnation.
     OtherThanBound(ObjectId),
     /// Must share a current name with the ability's source permanent.
@@ -829,7 +888,7 @@ pub enum PowerFilter {
     /// Power is at least `minimum`.
     AtLeast(i16),
     /// Power is at most `maximum`.
-    AtMost(u16),
+    AtMost(i16),
     /// Power equals `exact`.
     Equal(i16),
     /// Power is at most the announced X (bound at activation time).
@@ -896,6 +955,12 @@ pub enum ManaValueFilter {
     },
     Even,
     Odd,
+    /// Printed mana cost consists solely of a generic mana symbol in `min..=max`
+    /// (no colored/colorless/hybrid/X symbols, and must have a mana cost; CR 202.1b).
+    ExactGenericOnly {
+        min: u8,
+        max: u8,
+    },
 }
 
 /// Combat-state predicate on a battlefield creature.
@@ -1283,8 +1348,6 @@ impl ObjectFilterFlags {
     pub const CAN_ENCHANT_SOURCE: Self = Self::hi_bit(82);
     pub const NOT_DECLARED_AS_ATTACKER: Self = Self::hi_bit(83);
     pub const ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP: Self = Self::hi_bit(84);
-    pub const FIRST_TIME_TAPPED_THIS_TURN: Self = Self::hi_bit(85);
-    pub const FIRST_TIME_COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(86);
     pub const SINGLE_TARGET_SPELL: Self = Self::hi_bit(87);
     pub const ATTACKED_CONTROLLER_THIS_TURN: Self = Self::hi_bit(88);
     pub const ATTACKED_OPPONENT_THIS_TURN: Self = Self::hi_bit(89);
@@ -1321,12 +1384,12 @@ impl ObjectFilterFlags {
     pub const HAS_ANOTHER_ACTIVATED_ABILITY: Self = Self::hi_bit(120);
     /// Battle permanent currently protected by an opponent of the evaluating controller.
     pub const PROTECTED_BY_OPPONENT: Self = Self::hi_bit(121);
-    /// Object that has had one or more counters put on it this turn.
-    pub const COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(122);
-    /// Object that has had one or more +1/+1 counters put on it this turn.
-    pub const PLUS_ONE_COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(123);
-    /// Object regenerated at least once this turn (`CharacteristicState::regenerated_this_turn`).
-    pub const REGENERATED_THIS_TURN: Self = Self::hi_bit(124);
+    /// Spell or card with a Phyrexian mana symbol in its mana cost (CR 107.4f).
+    pub const HAS_PHYREXIAN_IN_COST: Self = Self::hi_bit(122);
+    /// Card in exile that was exiled via warp (CR 702.185).
+    pub const WARPED: Self = Self::hi_bit(123);
+    /// Creature that was eligible to attack during a declare attackers step this turn (e.g. Season of the Witch).
+    pub const COULD_ATTACK_THIS_TURN: Self = Self::hi_bit(124);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1345,10 +1408,26 @@ impl ObjectFilterFlags {
     }
 
     #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self {
+            lo: self.lo & !other.lo,
+            hi: self.hi & !other.hi,
+        }
+    }
+
+    #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self {
             lo: self.lo | other.lo,
             hi: self.hi | other.hi,
+        }
+    }
+
+    #[must_use]
+    pub const fn difference(self, other: Self) -> Self {
+        Self {
+            lo: self.lo & !other.lo,
+            hi: self.hi & !other.hi,
         }
     }
 
@@ -1486,6 +1565,405 @@ pub struct BoundObjectRelation {
     pub relation: ObjectRelation,
 }
 
+/// Which numeric characteristic of a candidate or reference object is compared in [`DynamicStatBound`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FilterStatKind {
+    Power,
+    Toughness,
+    ManaValue,
+    TotalPowerAndToughness,
+    /// Number of cards in the candidate object's controller's graveyard.
+    ObjectControllerGraveyardSize,
+    /// Number of lands the candidate object's controller controls.
+    ObjectControllerLandCount,
+    /// Number of distinct creatures of `CreatureTypeId` that dealt combat damage to the candidate object's controller this turn (e.g. Admiral Beckett Brass).
+    ObjectControllerCombatDamageSourcesOfSubtype(CreatureTypeId),
+    /// Constant integer left-hand side (for example, `1 <= CandidateColorManaSymbols(Blue)`).
+    Const(u8),
+    /// Number of distinct colors of the object (CR 105.2; 0 for colorless, 1..=5 for colored).
+    ColorCount,
+    /// `1` if the object's copiable definition is a modal spell (CR 700.2), else `0`.
+    IsModal,
+}
+
+/// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DynamicBoundValue {
+    /// Constant integer threshold (for example, `ObjectControllerGraveyardSize >= 8`).
+    Const(i16),
+    /// Controller's devotion to `colors`.
+    Devotion(ColorMask),
+    /// Number of basic land types among lands controlled by the resolving controller (Domain).
+    ControllerDomain,
+    /// Number of cards in the candidate object's controller's hand (e.g. Noetic Scales).
+    ObjectControllerHandSize,
+    /// Number of counters of `kind` on the candidate object itself (e.g. Corrosion).
+    CandidateCounters(crate::effects::CounterKind),
+    /// Total life lost by opponents of the resolving controller this turn (e.g. Abaddon).
+    OpponentsLifeLostThisTurn,
+    /// Numeric stat of the permanent to which the ability source is attached (e.g. Ironclaw Curse).
+    AttachedHostStat(FilterStatKind),
+    /// Permanents controlled by the resolving controller matching either creature subtype.
+    ControllerSubtypeUnionCount(CreatureTypeId, Option<CreatureTypeId>),
+    /// Numeric stat of the most recently moved/exiled/sacrificed object plus a constant offset.
+    LastMovedStatOffset { stat: FilterStatKind, offset: i8 },
+    /// Numeric stat of the triggering object (e.g. Wild Pair total P+T).
+    TriggerSubjectStat(FilterStatKind),
+    /// Number of colored mana symbols matching `colors` in the candidate object's mana cost.
+    CandidateColorManaSymbols(ColorMask),
+}
+
+impl DynamicBoundValue {
+    pub(crate) fn rewrite(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
+        if let Self::ControllerSubtypeUnionCount(first, second) = self {
+            if *first == from {
+                *first = to;
+            }
+            if let Some(sec) = second
+                && *sec == from
+            {
+                *sec = to;
+            }
+        }
+    }
+
+    pub(crate) fn validate_vocabulary(
+        self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        if let Self::ControllerSubtypeUnionCount(first, second) = self {
+            if vocabulary.label(first).is_none() {
+                return Err(DefinitionError::ForeignCreatureType);
+            }
+            if let Some(sec) = second
+                && vocabulary.label(sec).is_none()
+            {
+                return Err(DefinitionError::ForeignCreatureType);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Compositional dynamic stat bound on an [`ObjectClause`], keeping new dynamic comparisons
+/// out of the capped [`DynamicStatAnchor`] enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DynamicStatBound {
+    pub stat: FilterStatKind,
+    pub op: super::Comparison,
+    pub value: DynamicBoundValue,
+}
+
+/// Shared characteristic tested by [`ObjectRelationPredicate`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SharedObjectProperty {
+    Color,
+    CardType,
+    PermanentType,
+    CreatureType,
+    LandType,
+    Name,
+    ManaValue,
+    Controller,
+    /// Candidate is an Aura whose enchant restriction permits attaching to the reference permanent.
+    CanEnchant,
+    /// Candidate permanent can be legally enchanted by the reference Aura.
+    CanBeEnchantedBy,
+    /// Candidate is attacking the same player, planeswalker, or battle as the reference creature.
+    AttackedTarget,
+    /// Candidate permanent has the reference permanent attached to it.
+    AttachedBy,
+    /// Candidate permanent was put onto the battlefield by an ability of the reference permanent (CR 607.2).
+    PutOntoBattlefieldWith,
+    /// Candidate attacking creature became blocked by only the reference creature this combat.
+    SoleBlockerThisCombat,
+    /// Candidate has the exact same set of colors as the reference object (neither is a color the other isn't).
+    ExactColorSet,
+    /// Candidate permanent is soulbond-paired with the reference permanent (CR 702.95).
+    PairedWith,
+}
+
+/// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RelationReference {
+    /// The resolving spell or ability's source object.
+    Source,
+    /// The triggering event's subject object.
+    TriggerSubject,
+    /// The resolving spell or ability's targeted object.
+    Target,
+    /// The permanent to which the ability source is attached.
+    AttachedHost,
+    /// The most recently moved, exiled, discarded, sacrificed, or chosen object(s).
+    LastMoved,
+    /// Object(s) bound in `ExecEnv` at `BindingId`.
+    Bound(crate::toolbox::BindingId),
+    /// Any other permanent currently on the battlefield (e.g. Eye of Singularity).
+    AnotherBattlefieldPermanent,
+    /// Any other permanent controlled by the same controller on the battlefield.
+    AnotherSameControllerPermanent,
+    /// Top card of the resolving controller's library (e.g. Crown of Convergence).
+    ControllerTopLibraryCard,
+    /// Another object (`oid != id`) in the most recently moved/revealed/exiled set.
+    AnotherInLastMoved,
+    /// Another object (`oid != id`) in the `ExecEnv` object set bound at `BindingId`.
+    AnotherInBound(crate::toolbox::BindingId),
+    /// Any spell cast by any player during the current turn (e.g. Twinning Glass).
+    SpellCastThisTurn,
+    /// Any card currently exiled with the ability source (e.g. Cemetery Illuminator).
+    ExiledWithSource,
+    /// Creatures that were tapped to pay the convoke cost of the resolving spell (e.g. Everything Comes to Dust).
+    ConvokedSource,
+    /// Cards that were spliced onto the resolving spell's targeted spell (CR 702.47, e.g. Minamo's Meddling).
+    SplicedOntoTargetSpell,
+}
+
+/// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing
+/// checks without allocating new [`ObjectFilterFlags`] bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ObjectRelationPredicate {
+    pub property: SharedObjectProperty,
+    pub reference: RelationReference,
+    /// When true, requires the candidate NOT to share `property` with `reference`.
+    pub negated: bool,
+    /// When true, requires sharing with every object in `reference`; otherwise any object.
+    pub match_all: bool,
+}
+
+/// Compositional requirement on the targets of a stack spell or ability (e.g. "targets a
+/// permanent or player", "targets you or a permanent you control", "targets a creature you
+/// control with power 7 or greater"), avoiding one-off [`ObjectFilterFlags`] bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SpellTargetRequirement {
+    /// When `Some`, targeting a player matching this controller relation satisfies the check.
+    pub player: Option<ControllerFilter>,
+    /// When true, targeting any battlefield permanent matching `object_controller` and
+    /// `min_power` satisfies the check.
+    pub any_permanent: bool,
+    /// When non-empty, targeting a battlefield permanent with any of these card types (and
+    /// matching `object_controller` and `min_power`) satisfies the check.
+    pub object_types: CardTypeMask,
+    /// Required controller relation for a matching target permanent.
+    pub object_controller: ControllerFilter,
+    /// Optional minimum power for a matching target permanent.
+    pub min_power: Option<i16>,
+}
+
+/// Compact 16-byte ASCII-case-insensitive 128-bit fingerprint of an exact English card name,
+/// used inside nested `ObjectClause` predicates to avoid bloating `ObjectFilter` stack frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExactNameFingerprint(std::num::NonZeroU128);
+
+impl ExactNameFingerprint {
+    const FNV_OFFSET_BASIS: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const FNV_PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+
+    #[must_use]
+    const fn hash_ascii_lower(raw: &[u8]) -> std::num::NonZeroU128 {
+        let mut h = Self::FNV_OFFSET_BASIS;
+        let mut i = 0;
+        while i < raw.len() {
+            let b = raw[i].to_ascii_lowercase();
+            h ^= b as u128;
+            h = h.wrapping_mul(Self::FNV_PRIME);
+            i += 1;
+        }
+        match std::num::NonZeroU128::new(h) {
+            Some(nz) => nz,
+            None => std::num::NonZeroU128::MIN,
+        }
+    }
+
+    /// Validate and fingerprint an exact English card name label.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        let raw = name.as_bytes();
+        if raw.is_empty() || raw.len() > MAX_EXACT_NAME_BYTES {
+            return None;
+        }
+        if spellwake_contracts::names::EnglishCardName::new(name.to_owned()).is_err() {
+            return None;
+        }
+        Some(Self(Self::hash_ascii_lower(raw)))
+    }
+
+    /// Match against `names` and `name_rules` (ASCII case-insensitively).
+    #[must_use]
+    pub fn matches_with_rules(
+        self,
+        names: &spellwake_contracts::names::ObjectNames,
+        name_rules: &spellwake_contracts::names::NameRules,
+    ) -> bool {
+        if names
+            .iter()
+            .any(|held| Self::hash_ascii_lower(held.as_str().as_bytes()) == self.0)
+        {
+            return true;
+        }
+        name_rules.groups().iter().any(|group| {
+            group
+                .iter()
+                .any(|n| Self::hash_ascii_lower(n.as_str().as_bytes()) == self.0)
+                && group
+                    .iter()
+                    .any(|n| names.iter().any(|held| held.as_str() == n.as_str()))
+        })
+    }
+}
+
+/// Compositional predicate forbidding (when `negated == true`) or requiring the candidate object
+/// to currently be targeted by a stack spell or ability matching this specification (e.g. Goblin Artisans).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StackTargetedByFilter {
+    /// When `true`, the candidate must NOT be targeted by any matching stack entry.
+    pub negated: bool,
+    /// When `true`, only stack abilities match; when `false`, spells or abilities match.
+    pub ability_only: bool,
+    /// Required card types on the stack entry's source object (empty = any).
+    pub source_any_types: CardTypeMask,
+    /// Required relation of the stack entry's source object to the evaluating ability source.
+    pub source_relation: SourceRelation,
+    /// Optional exact English card name fingerprint required on the stack entry's source object.
+    pub source_exact_name: Option<ExactNameFingerprint>,
+}
+
+/// Compositional predicate on the battlefield permanent an Aura, Equipment, or Fortification
+/// is attached to (CR 303.4 / 701.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AttachedHostFilter {
+    pub any_types: CardTypeMask,
+    pub required_types: CardTypeMask,
+    pub forbidden_types: CardTypeMask,
+    pub controller: ControllerFilter,
+    pub owner: ControllerFilter,
+    pub combat: CombatFilter,
+    pub tapped: Option<bool>,
+    pub token: Option<bool>,
+    pub color: ObjectColorFilter,
+}
+
+impl AttachedHostFilter {
+    /// Convert this host filter into a standalone [`ObjectClause`] with no nested attachment filter.
+    #[must_use]
+    pub const fn to_clause(self) -> ObjectClause {
+        let mut clause = ObjectClause::any();
+        clause.any_types = self.any_types;
+        clause.required_types = self.required_types;
+        clause.forbidden_types = self.forbidden_types;
+        clause.controller = self.controller;
+        clause.owner = self.owner;
+        clause.combat = self.combat;
+        clause.tapped = self.tapped;
+        clause.token = self.token;
+        clause.color = self.color;
+        clause
+    }
+
+    /// Extract an [`AttachedHostFilter`] from a plain [`ObjectClause`], returning `None` if the
+    /// clause uses predicates outside the host-filter subset so callers fail closed.
+    #[must_use]
+    pub fn from_clause(clause: ObjectClause) -> Option<Self> {
+        let candidate = Self {
+            any_types: clause.any_types,
+            required_types: clause.required_types,
+            forbidden_types: clause.forbidden_types,
+            controller: clause.controller,
+            owner: clause.owner,
+            combat: clause.combat,
+            tapped: clause.tapped,
+            token: clause.token,
+            color: clause.color,
+        };
+        if candidate.to_clause() == clause {
+            Some(candidate)
+        } else {
+            None
+        }
+    }
+}
+
+/// Parameterized turn-history predicate on an [`ObjectClause`], keeping one-off turn checks
+/// out of the fixed 256-bit [`ObjectFilterFlags`] mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ObjectTurnHistory {
+    /// Counters were put on this object this turn (`times_counters_put_on_object_this_turn == 1`
+    /// when `exact_once`, else `>= 1`; additionally requires `kind` count `>= 1` when `Some`,
+    /// and placed by the resolving controller when `by_controller` is true).
+    CountersPutThisTurn {
+        kind: Option<crate::effects::CounterKind>,
+        exact_once: bool,
+        by_controller: bool,
+    },
+    /// Object was tapped this turn (`times_tapped_this_turn == 1` when `exact_once`, else `>= 1`).
+    TappedThisTurn { exact_once: bool },
+    /// Object was regenerated at least once this turn.
+    RegeneratedThisTurn,
+    /// Object was dealt damage this turn by a source matching `(card_types, subtype, controlled_by_you, combat_filter)`.
+    /// `combat_filter == Some(true)` requires combat damage; `Some(false)` requires noncombat damage; `None` accepts any.
+    DealtDamageBy {
+        card_types: CardTypeMask,
+        subtype: Option<CreatureTypeId>,
+        controlled_by_you: bool,
+        combat_filter: Option<bool>,
+    },
+    /// Object blocked or was blocked this turn by a creature matching `(required_supertypes, subtype)`.
+    BlockedOrBlockedByThisTurn {
+        required_supertypes: SupertypeMask,
+        subtype: Option<CreatureTypeId>,
+    },
+    /// Creature attacked during its current controller's most recent completed turn (e.g. Halls of Mist).
+    AttackedDuringControllersLastTurn,
+    /// Creature blocked or was blocked by the resolving spell/ability's target creature this turn.
+    BlockedOrBlockedByTargetThisTurn,
+    /// Creature crewed the ability's source Vehicle this turn (e.g. Golden Argosy).
+    CrewedSourceThisTurn,
+    /// Creature is currently attacking a player with the most life or tied for most life (e.g. Scourge of the Throne).
+    AttackingMostLifePlayer,
+    /// Creature was tapped this turn to pay for the ability source's activated abilities (e.g. Vodalian War Machine).
+    TappedForSourceAbilitiesThisTurn,
+    /// Creature attacked a battle this turn (e.g. War Historian, War-Trained Slasher, Thrashing Frontliner).
+    AttackedBattleThisTurn,
+    /// Spell (or permanent cast as a spell) was the `ordinal`-th spell matching `(card_types, subtype)`
+    /// cast by its controller this turn (1-based; e.g. Codespell Cleric, Alania, Vengevine).
+    NthSpellCastThisTurn {
+        ordinal: u8,
+        card_types: CardTypeMask,
+        subtype: Option<CreatureTypeId>,
+    },
+    /// Permanent was on the battlefield and untapped at the beginning of the current turn (e.g. Rasputin Dreamweaver).
+    StartedTurnUntapped,
+    /// Creature enlisted another creature during the current turn/combat (e.g. Aradesh, the Founder).
+    EnlistedThisTurn,
+    /// Creature was forced to attack (goaded or must-attack) during the current turn/combat (e.g. Firkraag).
+    HadToAttackThisTurn,
+    /// Creature attacked the current loop player directly this turn (CR 508.5; e.g. Angel of Destiny).
+    AttackedLoopPlayer,
+    /// Object dealt damage (or combat damage when `combat_only` is true) to any player this turn.
+    DealtDamageToPlayerThisTurn { combat_only: bool },
+}
+
+/// Sticker kind filter predicate on an [`ObjectClause`] (Unfinity sticker kinds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StickerKindFilter {
+    Any,
+    Name,
+    Art,
+    Ability,
+    PowerToughness,
+}
+
+/// Graveyard-position predicate (CR 404.2) on an [`ObjectClause`], checking cards above
+/// the candidate card in its owner's graveyard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GraveyardPositionFilter {
+    /// Required card types on matching cards above this card (`CardTypeMask::EMPTY` matches any card).
+    pub card_types: CardTypeMask,
+    /// Minimum number of matching cards above this card when `directly_above` is false.
+    pub min_count: u8,
+    /// When true, tests only the single card immediately above this card in graveyard order.
+    pub directly_above: bool,
+}
+
 /// One conjunctive clause of orthogonal object predicates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectClause {
@@ -1506,11 +1984,15 @@ pub struct ObjectClause {
     pub keyword: Option<KeywordAbility>,
     pub forbidden_keyword: Option<KeywordAbility>,
     pub forbidden_keyword_extra: Option<KeywordAbility>,
+    pub forbidden_keyword_extra_2: Option<KeywordAbility>,
+    pub forbidden_keyword_extra_3: Option<KeywordAbility>,
     pub tapped: Option<bool>,
     pub token: Option<bool>,
     pub flags: ObjectFilterFlags,
-    /// Require at least one counter of this specific permanent counter kind on the object.
+    /// Require at least one counter (or `required_counter_min` when >= 2) of this counter kind.
     pub required_counter_kind: Option<crate::effects::CounterKind>,
+    /// Minimum number of counters of `required_counter_kind` required (`0` or `1` means `>= 1`).
+    pub required_counter_min: u8,
     /// Forbid any counter of this specific permanent counter kind on the object.
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
@@ -1534,6 +2016,22 @@ pub struct ObjectClause {
     pub bound_relation: Option<BoundObjectRelation>,
     /// Require the object's controller to control at least one land with this land subtype.
     pub controller_controls_land_type: Option<crate::land::LandType>,
+    /// Optional parameterized turn-history check on the candidate object.
+    pub turn_history: Option<ObjectTurnHistory>,
+    /// Optional graveyard-position check (CR 404.2) on the candidate object.
+    pub graveyard_position: Option<GraveyardPositionFilter>,
+    /// Optional sticker-kind requirement on the candidate object.
+    pub required_sticker_kind: Option<StickerKindFilter>,
+    /// Optional compositional dynamic stat bound on the candidate object.
+    pub dynamic_stat_bound: Option<DynamicStatBound>,
+    /// Optional compositional relational property-sharing predicate on the candidate object.
+    pub relation_predicate: Option<ObjectRelationPredicate>,
+    /// Optional compositional requirement on what a stack spell or ability targets.
+    pub target_requirement: Option<SpellTargetRequirement>,
+    /// Optional compositional predicate on stack spells/abilities targeting the candidate object.
+    pub targeted_by: Option<StackTargetedByFilter>,
+    /// Optional compositional predicate on the battlefield permanent this object is attached to.
+    pub attached_host: Option<AttachedHostFilter>,
 }
 
 impl ObjectClause {
@@ -1557,10 +2055,13 @@ impl ObjectClause {
             keyword: None,
             forbidden_keyword: None,
             forbidden_keyword_extra: None,
+            forbidden_keyword_extra_2: None,
+            forbidden_keyword_extra_3: None,
             tapped: None,
             token: None,
             flags: ObjectFilterFlags::EMPTY,
             required_counter_kind: None,
+            required_counter_min: 0,
             forbidden_counter_kind: None,
             exact_name: None,
             required_keyword_tag: None,
@@ -1573,6 +2074,14 @@ impl ObjectClause {
             bound_color_filter: None,
             bound_relation: None,
             controller_controls_land_type: None,
+            turn_history: None,
+            graveyard_position: None,
+            required_sticker_kind: None,
+            dynamic_stat_bound: None,
+            relation_predicate: None,
+            target_requirement: None,
+            targeted_by: None,
+            attached_host: None,
         }
     }
 
@@ -1844,10 +2353,54 @@ impl ObjectClause {
     pub const fn without_keyword(mut self, keyword: KeywordAbility) -> Self {
         if self.forbidden_keyword.is_none() {
             self.forbidden_keyword = Some(keyword);
-        } else {
+        } else if self.forbidden_keyword_extra.is_none() {
             self.forbidden_keyword_extra = Some(keyword);
+        } else if self.forbidden_keyword_extra_2.is_none() {
+            self.forbidden_keyword_extra_2 = Some(keyword);
+        } else {
+            self.forbidden_keyword_extra_3 = Some(keyword);
         }
         self
+    }
+
+    /// All forbidden keyword ability slots on this clause.
+    #[must_use]
+    pub const fn forbidden_keywords(&self) -> [Option<KeywordAbility>; 4] {
+        [
+            self.forbidden_keyword,
+            self.forbidden_keyword_extra,
+            self.forbidden_keyword_extra_2,
+            self.forbidden_keyword_extra_3,
+        ]
+    }
+
+    /// Whether any forbidden keyword ability slot is populated on this clause.
+    #[must_use]
+    pub const fn has_forbidden_keyword(&self) -> bool {
+        self.forbidden_keyword.is_some()
+            || self.forbidden_keyword_extra.is_some()
+            || self.forbidden_keyword_extra_2.is_some()
+            || self.forbidden_keyword_extra_3.is_some()
+    }
+
+    /// Insert `keyword` into the next free forbidden keyword slot (idempotent if already present).
+    /// Returns `false` if all 4 slots are already occupied by other keywords.
+    pub fn add_forbidden_keyword(&mut self, keyword: KeywordAbility) -> bool {
+        for slot in [
+            &mut self.forbidden_keyword,
+            &mut self.forbidden_keyword_extra,
+            &mut self.forbidden_keyword_extra_2,
+            &mut self.forbidden_keyword_extra_3,
+        ] {
+            if *slot == Some(keyword) {
+                return true;
+            }
+            if slot.is_none() {
+                *slot = Some(keyword);
+                return true;
+            }
+        }
+        false
     }
 
     #[must_use]
@@ -1905,6 +2458,42 @@ impl ObjectClause {
     #[must_use]
     pub const fn with_flags(mut self, flags: ObjectFilterFlags) -> Self {
         self.flags = self.flags.union(flags);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_turn_history(mut self, history: ObjectTurnHistory) -> Self {
+        self.turn_history = Some(history);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_graveyard_position(mut self, pos: GraveyardPositionFilter) -> Self {
+        self.graveyard_position = Some(pos);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_dynamic_stat_bound(mut self, bound: DynamicStatBound) -> Self {
+        self.dynamic_stat_bound = Some(bound);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_relation_predicate(mut self, pred: ObjectRelationPredicate) -> Self {
+        self.relation_predicate = Some(pred);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_target_requirement(mut self, req: SpellTargetRequirement) -> Self {
+        self.target_requirement = Some(req);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_targeted_by(mut self, filter: StackTargetedByFilter) -> Self {
+        self.targeted_by = Some(filter);
         self
     }
 
@@ -2031,14 +2620,18 @@ impl ObjectClause {
         self
     }
 
-    /// Bind `ControllerFilter::RelatedPlayer` to a concrete player seat.
+    /// Bind `ControllerFilter::RelatedPlayer` and `OpponentOf(None)` to a concrete player seat.
     #[must_use]
     pub const fn bind_related_player(mut self, seat: SeatId) -> Self {
         if matches!(self.controller, ControllerFilter::RelatedPlayer) {
             self.controller = ControllerFilter::Player(seat);
+        } else if matches!(self.controller, ControllerFilter::OpponentOf(None)) {
+            self.controller = ControllerFilter::OpponentOf(Some(seat));
         }
         if matches!(self.owner, ControllerFilter::RelatedPlayer) {
             self.owner = ControllerFilter::Player(seat);
+        } else if matches!(self.owner, ControllerFilter::OpponentOf(None)) {
+            self.owner = ControllerFilter::OpponentOf(Some(seat));
         }
         self
     }
@@ -2121,13 +2714,11 @@ impl ObjectClause {
         {
             return false;
         }
-        if let Some(keyword) = self.forbidden_keyword
-            && keywords_match_ability(&p.keywords, keyword)
-        {
-            return false;
-        }
-        if let Some(keyword) = self.forbidden_keyword_extra
-            && keywords_match_ability(&p.keywords, keyword)
+        if self
+            .forbidden_keywords()
+            .into_iter()
+            .flatten()
+            .any(|keyword| keywords_match_ability(&p.keywords, keyword))
         {
             return false;
         }
@@ -2232,6 +2823,13 @@ impl ObjectClause {
         }
         if self
             .flags
+            .contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+            && !p.defined.has_phyrexian_in_cost
+        {
+            return false;
+        }
+        if self
+            .flags
             .contains(ObjectFilterFlags::HAS_ACTIVATED_NON_MANA_ABILITY)
             && p.abilities.activated.is_empty()
             && p.granted_activated.is_empty()
@@ -2276,8 +2874,11 @@ impl ObjectClause {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_LOYALTY_ABILITY)
-            && p.printed_text.loyalty_costs.is_empty()
-            && p.printed_text.variable_loyalty_costs.is_empty()
+            && p.printed_text.activation_tables.loyalty_costs.is_empty()
+            && p.printed_text
+                .activation_tables
+                .variable_loyalty_costs
+                .is_empty()
         {
             return false;
         }
@@ -2369,7 +2970,9 @@ impl ObjectClause {
                 mana_value().is_some_and(|value| value == i64::from(exact).into())
             }
             ManaValueFilter::AtMostX | ManaValueFilter::EqualX | ManaValueFilter::AtLeastX => false,
-            ManaValueFilter::CompareAnchor { .. } => true,
+            ManaValueFilter::CompareAnchor { .. } | ManaValueFilter::ExactGenericOnly { .. } => {
+                true
+            }
             ManaValueFilter::Even => mana_value().is_some_and(|value| {
                 value.nonnegative_half_rounded_up() == value.nonnegative_half_rounded_down()
             }),
@@ -2912,6 +3515,36 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn with_turn_history(self, history: ObjectTurnHistory) -> Self {
+        map_const_clauses!(self, with_turn_history, history)
+    }
+
+    #[must_use]
+    pub const fn with_graveyard_position(self, pos: GraveyardPositionFilter) -> Self {
+        map_const_clauses!(self, with_graveyard_position, pos)
+    }
+
+    #[must_use]
+    pub const fn with_dynamic_stat_bound(self, bound: DynamicStatBound) -> Self {
+        map_const_clauses!(self, with_dynamic_stat_bound, bound)
+    }
+
+    #[must_use]
+    pub const fn with_relation_predicate(self, pred: ObjectRelationPredicate) -> Self {
+        map_const_clauses!(self, with_relation_predicate, pred)
+    }
+
+    #[must_use]
+    pub const fn with_target_requirement(self, req: SpellTargetRequirement) -> Self {
+        map_const_clauses!(self, with_target_requirement, req)
+    }
+
+    #[must_use]
+    pub const fn with_targeted_by(self, filter: StackTargetedByFilter) -> Self {
+        map_const_clauses!(self, with_targeted_by, filter)
+    }
+
+    #[must_use]
     pub const fn with_subtype(self, kind: CreatureTypeId) -> Self {
         map_const_clauses!(self, with_subtype, kind)
     }
@@ -3087,6 +3720,8 @@ impl ObjectFilter {
                 c.source_relation,
                 SourceRelation::OtherThanAbilitySource
                     | SourceRelation::OtherThanAbilitySourceSharingName
+                    | SourceRelation::OtherThanAbilitySourceAndAttachedHost
+                    | SourceRelation::OtherThanAbilitySourceAndTriggerSubject
             )
         }
         any_const_clause!(self, excludes)
@@ -3160,19 +3795,19 @@ impl ObjectFilter {
                 value as i16
             };
             clause.power = match clause.power {
-                PowerFilter::AtMostX => PowerFilter::AtMost(value),
+                PowerFilter::AtMostX => PowerFilter::AtMost(signed),
                 PowerFilter::EqualX => PowerFilter::Equal(signed),
                 PowerFilter::AtLeastX => PowerFilter::AtLeast(signed),
                 PowerFilter::CompareAnchor {
                     op,
                     anchor: DynamicStatAnchor::ChosenX,
                 } => match op {
-                    super::Comparison::LessOrEqual => PowerFilter::AtMost(value),
+                    super::Comparison::LessOrEqual => PowerFilter::AtMost(signed),
                     super::Comparison::Equal => PowerFilter::Equal(signed),
                     super::Comparison::GreaterOrEqual => PowerFilter::AtLeast(signed),
-                    super::Comparison::Less => PowerFilter::AtMost(value.saturating_sub(1)),
+                    super::Comparison::Less => PowerFilter::AtMost(signed.saturating_sub(1)),
                     super::Comparison::Greater => PowerFilter::AtLeast(signed.saturating_add(1)),
-                    super::Comparison::NotEqual => clause.power,
+                    super::Comparison::NotEqual | super::Comparison::IsPrime => clause.power,
                 },
                 other => other,
             };
@@ -3191,7 +3826,7 @@ impl ObjectFilter {
                     super::Comparison::Greater => {
                         ToughnessFilter::AtLeast(signed.saturating_add(1))
                     }
-                    super::Comparison::NotEqual => clause.toughness,
+                    super::Comparison::NotEqual | super::Comparison::IsPrime => clause.toughness,
                 },
                 other => other,
             };
@@ -3235,7 +3870,7 @@ impl ObjectFilter {
                     super::Comparison::GreaterOrEqual => ManaValueFilter::AtLeast(value),
                     super::Comparison::Less => ManaValueFilter::AtMost(value.saturating_sub(1)),
                     super::Comparison::Greater => ManaValueFilter::AtLeast(value.saturating_add(1)),
-                    super::Comparison::NotEqual => clause.mana_value,
+                    super::Comparison::NotEqual | super::Comparison::IsPrime => clause.mana_value,
                 },
                 other => other,
             };
@@ -3248,8 +3883,13 @@ impl ObjectFilter {
     #[must_use]
     pub const fn has_related_player(self) -> bool {
         const fn has_rp(c: ObjectClause) -> bool {
-            matches!(c.controller, ControllerFilter::RelatedPlayer)
-                || matches!(c.owner, ControllerFilter::RelatedPlayer)
+            matches!(
+                c.controller,
+                ControllerFilter::RelatedPlayer | ControllerFilter::OpponentOf(None)
+            ) || matches!(
+                c.owner,
+                ControllerFilter::RelatedPlayer | ControllerFilter::OpponentOf(None)
+            )
         }
         any_const_clause!(self, has_rp)
     }
@@ -3408,26 +4048,26 @@ impl ObjectFilter {
                 }
                 super::Comparison::Less => {
                     let max = target_power.saturating_sub(1);
-                    if max < 0 {
-                        PowerFilter::Equal(i16::MIN)
+                    PowerFilter::AtMost(i16::try_from(max).unwrap_or(if max < 0 {
+                        i16::MIN
                     } else {
-                        PowerFilter::AtMost(u16::try_from(max).unwrap_or(u16::MAX))
-                    }
+                        i16::MAX
+                    }))
                 }
-                super::Comparison::LessOrEqual => {
-                    if target_power < 0 {
-                        PowerFilter::Equal(i16::MIN)
+                super::Comparison::LessOrEqual => PowerFilter::AtMost(
+                    i16::try_from(target_power).unwrap_or(if target_power < 0 {
+                        i16::MIN
                     } else {
-                        PowerFilter::AtMost(u16::try_from(target_power).unwrap_or(u16::MAX))
-                    }
-                }
+                        i16::MAX
+                    }),
+                ),
                 super::Comparison::Greater => PowerFilter::AtLeast(
                     i16::try_from(target_power.saturating_add(1)).unwrap_or(i16::MAX),
                 ),
                 super::Comparison::GreaterOrEqual => {
                     PowerFilter::AtLeast(i16::try_from(target_power).unwrap_or(i16::MAX))
                 }
-                super::Comparison::NotEqual => pf,
+                super::Comparison::NotEqual | super::Comparison::IsPrime => pf,
             }
         };
         let bind_toughness = |tf: ToughnessFilter| -> ToughnessFilter {
@@ -3463,7 +4103,7 @@ impl ObjectFilter {
                 super::Comparison::GreaterOrEqual => {
                     ToughnessFilter::AtLeast(i16::try_from(target_power).unwrap_or(i16::MAX))
                 }
-                super::Comparison::NotEqual => tf,
+                super::Comparison::NotEqual | super::Comparison::IsPrime => tf,
             }
         };
         let bind_mv = |mf: ManaValueFilter| -> ManaValueFilter {
@@ -3499,7 +4139,7 @@ impl ObjectFilter {
                 super::Comparison::GreaterOrEqual => {
                     ManaValueFilter::AtLeast(u32::try_from(target_power.max(0)).unwrap_or(u32::MAX))
                 }
-                super::Comparison::NotEqual => mf,
+                super::Comparison::NotEqual | super::Comparison::IsPrime => mf,
             }
         };
         self.map_clauses(|mut c| {
@@ -3535,8 +4175,13 @@ impl ObjectFilter {
     #[must_use]
     pub const fn has_concrete_player(self) -> bool {
         const fn has_cp(c: ObjectClause) -> bool {
-            matches!(c.controller, ControllerFilter::Player(_))
-                || matches!(c.owner, ControllerFilter::Player(_))
+            matches!(
+                c.controller,
+                ControllerFilter::Player(_) | ControllerFilter::OpponentOf(Some(_))
+            ) || matches!(
+                c.owner,
+                ControllerFilter::Player(_) | ControllerFilter::OpponentOf(Some(_))
+            )
         }
         any_const_clause!(self, has_cp)
     }
@@ -3622,6 +4267,15 @@ impl ObjectFilter {
             if let ManaValueFilter::CompareAnchor { anchor, .. } = &mut c.mana_value {
                 anchor.rewrite(from, to);
             }
+            if let Some(bound) = &mut c.dynamic_stat_bound {
+                if let FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(ct) =
+                    &mut bound.stat
+                    && *ct == from
+                {
+                    *ct = to;
+                }
+                bound.value.rewrite(from, to);
+            }
         }
         match self {
             Self::Clause(a) => rewrite_clause(a, from, to),
@@ -3656,6 +4310,14 @@ impl ObjectFilter {
             }
             if let ManaValueFilter::CompareAnchor { anchor, .. } = c.mana_value {
                 anchor.validate_vocabulary(vocabulary)?;
+            }
+            if let Some(bound) = c.dynamic_stat_bound {
+                if let FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(ct) = bound.stat
+                    && vocabulary.label(ct).is_none()
+                {
+                    return Err(DefinitionError::ForeignCreatureType);
+                }
+                bound.value.validate_vocabulary(vocabulary)?;
             }
             Ok(())
         }
@@ -3728,11 +4390,12 @@ impl ObjectFilter {
                 || c.tapped.is_some()
                 || c.token.is_some()
                 || c.keyword.is_some()
-                || c.forbidden_keyword.is_some()
+                || c.has_forbidden_keyword()
                 || c.flags.contains(ObjectFilterFlags::HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::NON_HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE)
                 || c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST)
+                || c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
                 || c.exact_name.is_some()
@@ -3740,6 +4403,14 @@ impl ObjectFilter {
                 || c.bound_color_filter.is_some()
                 || c.bound_relation.is_some()
                 || c.controller_controls_land_type.is_some()
+                || c.turn_history.is_some()
+                || c.graveyard_position.is_some()
+                || c.required_sticker_kind.is_some()
+                || c.dynamic_stat_bound.is_some()
+                || c.relation_predicate.is_some()
+                || c.target_requirement.is_some()
+                || c.targeted_by.is_some()
+                || c.attached_host.is_some()
             {
                 return false;
             }
@@ -3822,6 +4493,11 @@ impl ObjectFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.has_x_in_cost {
                 return false;
             }
+            if c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+                && !spell.has_phyrexian_in_cost
+            {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_TOXIC) && !spell.has_toxic {
                 return false;
             }
@@ -3848,8 +4524,9 @@ impl ObjectFilter {
             if !c.color.matches(&spell.colors) {
                 return false;
             }
-            let is_aura = spell.types.contains(&CardType::Enchantment)
-                && spell.enchantment_subtypes.is_empty();
+            let is_aura = spell
+                .enchantment_subtypes
+                .contains(&EnchantmentSubtype::Aura);
             c.subtypes
                 .matches_sets(
                     &spell.creature_subtypes,
@@ -3891,6 +4568,11 @@ impl ObjectFilter {
                     source.attached_to
                         != Some(crate::targets::TargetRef::Object(object.object.id()))
                 }
+                SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
+                    !same
+                        && source.attached_to
+                            != Some(crate::targets::TargetRef::Object(object.object.id()))
+                }
                 SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
                     !same
                 }
@@ -3910,7 +4592,9 @@ impl ObjectFilter {
                             .iter()
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
-                SourceRelation::MatchesNamedAgendaSlot => false,
+                SourceRelation::MatchesNamedAgendaSlot
+                | SourceRelation::OtherThanTriggerSubject
+                | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
             };
             if !source_ok {
                 return false;
@@ -3929,13 +4613,19 @@ impl ObjectFilter {
                 | ControllerFilter::TargetOpponent
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
-                | ControllerFilter::FirstTargetController => false,
+                | ControllerFilter::FirstTargetController
+                | ControllerFilter::PlayerToLeft
+                | ControllerFilter::PlayerToRight => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
                         if object.object.controller() == Some(seat)
                 ),
                 ControllerFilter::Player(seat) => object.object.controller() == Some(seat),
+                ControllerFilter::OpponentOf(Some(seat)) => {
+                    object.object.controller().is_some_and(|cand| cand != seat)
+                }
+                ControllerFilter::OpponentOf(None) => false,
             };
             if !controller_ok {
                 return false;
@@ -3953,13 +4643,17 @@ impl ObjectFilter {
                 | ControllerFilter::TargetOpponent
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
-                | ControllerFilter::FirstTargetController => false,
+                | ControllerFilter::FirstTargetController
+                | ControllerFilter::PlayerToLeft
+                | ControllerFilter::PlayerToRight => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
                         if object.object.owner() == seat
                 ),
                 ControllerFilter::Player(seat) => object.object.owner() == seat,
+                ControllerFilter::OpponentOf(Some(seat)) => object.object.owner() != seat,
+                ControllerFilter::OpponentOf(None) => false,
             };
             if !owner_ok {
                 return false;
@@ -4081,10 +4775,22 @@ impl ObjectFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !object.has_x_in_cost {
                 return false;
             }
+            if c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+                && !object.has_phyrexian_in_cost
+            {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_TOXIC) && !object.has_toxic {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::NO_ABILITIES) && !object.has_no_abilities {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::TRANSFORMED) && !object.object.transformed() {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::FACE_DOWN) && object.object.face_down().is_none()
+            {
                 return false;
             }
             if let Some(exact) = c.exact_name
@@ -4147,8 +4853,10 @@ impl ObjectFilter {
             {
                 return false;
             }
-            if let Some(keyword) = c.forbidden_keyword
-                && keywords_match_ability(&object.keywords, keyword)
+            if c.forbidden_keywords()
+                .into_iter()
+                .flatten()
+                .any(|keyword| keywords_match_ability(&object.keywords, keyword))
             {
                 return false;
             }
@@ -4231,6 +4939,8 @@ pub enum EffectSubject {
     LastMoved,
     /// First permanent in a two-target linked pair (`legal_linked_targets`).
     LinkedFirst,
+    /// Permanent chosen as the resolving source entered the battlefield (CR 607.2d).
+    EntryChosenPermanent,
     /// Every battlefield permanent matching this composable filter at resolution.
     Matching(ObjectFilter),
     /// The targeted permanent plus every other battlefield permanent matching this filter with the same name as the target.
@@ -4596,5 +5306,37 @@ mod wave14_object_filter_tests {
             enchanted.affected_players(),
             AffectedPlayers::One(super::super::ResolvingPlayer::EnchantedPlayer)
         );
+    }
+
+    #[test]
+    fn color_count_and_negative_power_bound_match_accurately() {
+        let mut two = BTreeSet::new();
+        two.insert(Color::White);
+        two.insert(Color::Blue);
+        let mut one = BTreeSet::new();
+        one.insert(Color::Red);
+
+        let exact_two = ObjectColorFilter::ColorCount {
+            count: 2,
+            negated: false,
+        };
+        assert!(exact_two.matches(&two));
+        assert!(!exact_two.matches(&one));
+
+        let not_two = ObjectColorFilter::ColorCount {
+            count: 2,
+            negated: true,
+        };
+        assert!(!not_two.matches(&two));
+        assert!(not_two.matches(&one));
+
+        let neg_power = ObjectFilter::creature().with_power(PowerFilter::AtMost(-1));
+        assert!(matches!(
+            neg_power,
+            ObjectFilter::Clause(ObjectClause {
+                power: PowerFilter::AtMost(-1),
+                ..
+            })
+        ));
     }
 }

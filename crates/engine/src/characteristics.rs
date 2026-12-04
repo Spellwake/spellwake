@@ -30,7 +30,8 @@ pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{
     TriggerEvalOverlay, WorldEvalCtx, eval_world_condition, eval_world_condition_expr,
-    eval_world_condition_expr_with_overlay, eval_world_value_expr, matches_world_object_filter,
+    eval_world_condition_expr_with_overlay, eval_world_value_expr, graveyard_card_counts_as_named,
+    matches_world_object_filter,
 };
 
 use crate::priority::SeatId;
@@ -73,11 +74,26 @@ pub enum DungeonId {
     Undercity,
 }
 
+impl DungeonId {
+    /// Bitmask bit representing completion of this specific dungeon.
+    #[must_use]
+    pub const fn completed_bit(self) -> u8 {
+        match self {
+            Self::LostMineOfPhandelver => 1 << 0,
+            Self::DungeonOfTheMadMage => 1 << 1,
+            Self::TombOfAnnihilation => 1 << 2,
+            Self::Undercity => 1 << 3,
+        }
+    }
+}
+
 /// Per-player dungeon venture progress (CR 309, 701.46).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DungeonProgress {
     pub active: Option<(DungeonId, u8)>,
     pub completed: u16,
+    /// Bitmask of specific [`DungeonId`]s completed by this player (using [`DungeonId::completed_bit`]).
+    pub completed_mask: u8,
 }
 
 /// Nested canonical state under EffectWindow, never a final-stat cache.
@@ -85,6 +101,8 @@ pub struct DungeonProgress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CastSpellTurnRecord {
     pub(crate) object: ObjectId,
+    pub(crate) card: Option<CardId>,
+    pub(crate) name: Option<crate::program::ExactNameKey>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
     pub(crate) supertypes: crate::program::SupertypeMask,
@@ -95,11 +113,39 @@ pub(crate) struct CastSpellTurnRecord {
 }
 
 /// Compact per-event turn history record for filtered graveyard-arrival and sacrifice queries.
+/// Snapshot of one declared blocker/attacker pair this turn, preserving both creatures'
+/// evaluated supertypes and creature subtypes at block declaration (CR 608.2h).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TurnBlockRecord {
+    pub blocker: ObjectId,
+    pub attacker: ObjectId,
+    pub blocker_supertypes: crate::program::SupertypeMask,
+    pub blocker_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+    pub attacker_supertypes: crate::program::SupertypeMask,
+    pub attacker_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+}
+
+/// Snapshot of one positive damage event dealt this turn, preserving the source's
+/// evaluated characteristics at the moment damage was dealt (CR 608.2h / 700.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TurnDamageRecord {
+    pub source: ObjectId,
+    pub source_controller: Option<SeatId>,
+    pub source_types: crate::program::CardTypeMask,
+    pub source_colors: crate::program::ColorMask,
+    pub source_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+    pub target_player: Option<SeatId>,
+    pub target_object: Option<ObjectId>,
+    pub combat: bool,
+    pub amount: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) owner: SeatId,
     pub(crate) previous_controller: Option<SeatId>,
     pub(crate) from_battlefield: bool,
+    pub(crate) from_zone: Option<crate::program::SourceZoneKind>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
     pub(crate) supertypes: crate::program::SupertypeMask,
@@ -112,6 +158,8 @@ pub(crate) struct CharacteristicState {
     /// Physical commander designations used by rules that inspect the evaluated battlefield.
     pub(crate) commander_cards: BTreeSet<CardId>,
     pub(crate) entry_copies: BTreeMap<ObjectId, std::sync::Arc<crate::program::Program>>,
+    /// Entry copies that expire at cleanup of the turn they entered (e.g. Cursed Mirror).
+    pub(crate) until_eot_entry_copies: BTreeSet<ObjectId>,
     /// Component additions that postdate an individual copy effect, for this permanent only.
     mutated_copies: BTreeMap<
         (ObjectId, ContinuousEffectId),
@@ -153,6 +201,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) creatures_entered_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_left_battlefield_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_discarded_this_turn: BTreeMap<SeatId, u16>,
+    pub(crate) cards_cycled_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_sacrificed_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_drawn_this_turn_counts: BTreeMap<SeatId, u16>,
     pub(crate) descended_this_turn: BTreeSet<SeatId>,
@@ -171,6 +220,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) tokens_created_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) attacking_creatures_this_turn: BTreeMap<SeatId, BTreeSet<ObjectId>>,
     pub(crate) attacked_objects_this_turn: BTreeSet<ObjectId>,
+    pub(crate) attacked_battle_this_turn: BTreeSet<ObjectId>,
     pub(crate) attacked_records_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     pub(crate) blocked_objects_this_turn: BTreeSet<ObjectId>,
     pub(crate) entered_objects_this_turn: BTreeSet<ObjectId>,
@@ -184,12 +234,18 @@ pub(crate) struct CharacteristicState {
     pub(crate) lands_entered_this_turn: BTreeMap<SeatId, u16>,
     /// Number of dice rolled by each player this turn.
     pub(crate) dice_rolled_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of coin-flip events performed by each player this turn.
+    pub(crate) coin_flips_this_turn: BTreeMap<SeatId, u16>,
+    /// Player who exiled a specific linked-exile object (for per-player linked exile permissions such as Uba Mask and Shared Fate).
+    pub(crate) linked_exile_actors: BTreeMap<ObjectId, SeatId>,
     /// Total mana value of spells cast by each player this turn.
     pub(crate) other_spells_mv_this_turn: BTreeMap<SeatId, u32>,
     /// Battlefield permanents that entered directly from a graveyard.
     pub(crate) entered_from_graveyard: BTreeSet<ObjectId>,
     /// Battlefield permanents cast via an alternative or conditional keyword cost.
     pub(crate) paid_alternative_objects: BTreeSet<ObjectId>,
+    /// Power/toughness of the creature sacrificed to pay a spell's Emerge cost, keyed by spell/permanent ObjectId.
+    pub(crate) emerge_sacrificed_pt: BTreeMap<ObjectId, (RulesInteger, RulesInteger)>,
     /// Graveyard object incarnations that died (moved battlefield -> graveyard) this turn.
     pub(crate) died_this_turn: BTreeSet<ObjectId>,
     /// Graveyard object incarnations put into a graveyard from anywhere this turn.
@@ -204,6 +260,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
     /// Players dealt combat damage since their last turn ended (cleared for a player when their turn ends).
     pub(crate) players_dealt_combat_damage_since_last_turn: BTreeSet<SeatId>,
+    /// `(damaged_player, source_name)` pairs for combat damage dealt by objects this game (e.g. Gollum, Obsessed Stalker).
+    pub(crate) players_dealt_combat_damage_by_name_this_game: BTreeSet<(SeatId, String)>,
     /// Greatest amount of damage dealt by a single source in a single damage event this turn.
     pub(crate) max_damage_dealt_by_single_source_this_turn: RulesInteger,
     /// Players under whose control a permanent entered the battlefield face down this turn.
@@ -226,6 +284,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) cards_exiled_this_turn: u32,
     /// Filtered graveyard-arrival records this turn.
     pub(crate) cards_put_into_graveyard_this_turn: Vec<ZoneMoveTurnRecord>,
+    pub(crate) cards_left_graveyard_records_this_turn: Vec<ZoneMoveTurnRecord>,
     /// Filtered sacrifice records per player this turn.
     pub(crate) sacrificed_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     /// Whether any definition in this game queries per-source damage-dealt turn provenance.
@@ -236,18 +295,37 @@ pub(crate) struct CharacteristicState {
     pub(crate) damage_dealt_to_opponents_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt any positive damage this turn.
     pub(crate) objects_that_dealt_damage_this_turn: BTreeSet<ObjectId>,
+    /// Detailed per-event turn damage records preserving source characteristics at the moment damage was dealt.
+    pub(crate) turn_damage_records: Vec<TurnDamageRecord>,
     /// Players dealt any positive damage by each source object this turn.
     pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt combat damage to a player this turn.
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
-    /// Permanent objects that received excess damage this turn.
-    pub(crate) excess_damage_received_this_turn: BTreeSet<ObjectId>,
+    /// Total excess damage received by each permanent object this turn (CR 120.4a).
+    pub(crate) excess_damage_received_this_turn: BTreeMap<ObjectId, RulesInteger>,
+    /// Card types of permanents controlled by each seat that received excess damage this turn (CR 120.4a).
+    pub(crate) excess_damage_received_by_controller_this_turn:
+        BTreeMap<SeatId, crate::program::CardTypeMask>,
+    /// Seats that were directly attacked during the current step (CR 508.1).
+    pub(crate) players_attacked_this_step: BTreeSet<SeatId>,
     /// Objects that attacked during the previous turn (rotated on turn start).
     pub(crate) attacked_objects_last_turn: BTreeSet<ObjectId>,
+    /// Objects that attacked during each player's most recent completed turn (updated at cleanup).
+    pub(crate) attacked_during_controllers_last_turn: BTreeMap<SeatId, BTreeSet<ObjectId>>,
+    /// Permanents currently goaded by at least one player (synced from effect state).
+    pub(crate) goaded_objects: BTreeSet<ObjectId>,
     /// Attacking creatures that became blocked this turn.
     pub(crate) was_blocked_this_turn: BTreeSet<ObjectId>,
     /// Permanents turned face up this turn.
     pub(crate) turned_face_up_this_turn: BTreeSet<ObjectId>,
+    /// Battlefield permanents that were untapped at the beginning of the current turn.
+    pub(crate) started_turn_untapped: BTreeSet<ObjectId>,
+    /// Creatures that enlisted another creature during the current combat/turn.
+    pub(crate) enlisted_this_turn: BTreeSet<ObjectId>,
+    /// Creatures that were forced to attack (goaded or must-attack) during the current turn.
+    pub(crate) forced_attackers_this_turn: BTreeSet<ObjectId>,
+    /// Creatures that were eligible to declare as attackers during a declare attackers step this turn.
+    pub(crate) could_attack_this_turn: BTreeSet<ObjectId>,
     /// Creatures that fought another creature this turn.
     pub(crate) fought_this_turn: BTreeSet<ObjectId>,
     /// Cards milled into a graveyard this turn.
@@ -302,20 +380,34 @@ pub(crate) struct CharacteristicState {
     pub(crate) attacked_planeswalker_controller_this_turn: BTreeSet<(SeatId, SeatId)>,
     /// `(attacker_seat, defender_seat)` pairs rotated from `attacked_player_this_turn` at turn start.
     pub(crate) attacked_player_last_turn: BTreeSet<(SeatId, SeatId)>,
+    /// For each player `attacker_seat`, the set of players they attacked during `attacker_seat`'s
+    /// most recently completed turn (persists across intervening opponents' turns in multiplayer).
+    pub(crate) attacked_player_during_own_last_turn: BTreeMap<SeatId, BTreeSet<SeatId>>,
     /// Seats dealt noncombat damage during the previous turn (rotated from `players_dealt_noncombat_damage_this_turn`).
     pub(crate) dealt_noncombat_damage_last_turn: BTreeSet<SeatId>,
     /// Seats that had zero cards in hand as the current turn began.
     pub(crate) empty_hand_at_turn_start: BTreeSet<SeatId>,
     /// Monotone total number of spells cast across the entire game (for `IsFirstSpellCastThisGame`).
     pub(crate) spells_cast_this_game: u32,
+    pub(crate) spells_cast_by_player_this_game: BTreeMap<SeatId, u32>,
     /// Seats that searched a library during the current turn.
     pub(crate) searched_library_this_turn: BTreeSet<SeatId>,
     /// Seats that scried or surveilled during the current turn.
     pub(crate) scried_or_surveilled_this_turn: BTreeSet<SeatId>,
+    /// Seats that surveilled during the current turn.
+    pub(crate) surveilled_players_this_turn: BTreeSet<SeatId>,
+    /// Seats that played a land or cast a spell from exile during the current turn.
+    pub(crate) played_from_exile_this_turn: BTreeSet<SeatId>,
+    /// Detailed token-creation records per creator during the current turn.
+    pub(crate) tokens_created_records_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
+    pub(crate) spells_countered_by_opponent_records_this_turn:
+        BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     /// Player who held the monarch designation as the current turn began.
     pub(crate) monarch_at_turn_start: Option<SeatId>,
-    /// Permanent game-long player designation for `StaticModifierRule::Storied` (mirrors `city_blessing`).
+    /// Permanent game-long player designation for `ThresholdDesignation::EnduringStory` (mirrors `city_blessing`).
     pub(crate) enduring_story_players: BTreeSet<SeatId>,
+    /// Active Haunt links (CR 702.55): exiled haunting card `ObjectId` -> haunted permanent `ObjectId`.
+    pub(crate) haunting_target: BTreeMap<ObjectId, ObjectId>,
     /// Number of times each object became tapped during the current turn.
     pub(crate) times_tapped_this_turn: BTreeMap<ObjectId, u16>,
     /// Number of counter-placement events on each object during the current turn.
@@ -326,6 +418,8 @@ pub(crate) struct CharacteristicState {
     /// Total counters of each kind placed on each object by a specific seat during the current turn.
     pub(crate) counters_put_by_controller_this_turn:
         BTreeMap<(ObjectId, SeatId, crate::effects::CounterKind), u16>,
+    pub(crate) counters_removed_by_controller_this_turn:
+        BTreeMap<(ObjectId, SeatId, crate::effects::CounterKind), u16>,
     /// Number of times each object regenerated during the current turn.
     pub(crate) regenerated_this_turn: BTreeMap<ObjectId, u16>,
     /// Number of times each object was declared as an attacker during the current turn.
@@ -334,6 +428,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) dealt_damage_by_source_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// Current 1-based game turn number synchronized at turn start.
     pub(crate) current_turn_number: u64,
+    /// Number of turns each seat has started this game (incremented at each turn start).
+    pub(crate) turns_started_by_seat: BTreeMap<SeatId, u32>,
     /// Borrowable unspent mana snapshot per seat and mana type for world-eval queries.
     pub(crate) unspent_mana_by_seat: BTreeMap<SeatId, BTreeMap<crate::mana::ManaType, u32>>,
     /// Optional additional-cost payment count from the most recent cast/resolution event.
@@ -378,14 +474,18 @@ pub(crate) struct CharacteristicState {
     pub(crate) token_creations_this_turn: BTreeMap<SeatId, u16>,
     /// Number of activated ability activations per seat during the current turn (`FirstActivatedAbilityThisTurn`).
     pub(crate) activated_abilities_this_turn: BTreeMap<SeatId, u16>,
-    /// Number of end steps that have begun during the current turn (`IsFirstEndStepOfTurn`).
-    pub(crate) end_steps_begun_this_turn: u8,
+    /// Number of times each step has begun during the current turn (`StepCountThisTurn`).
+    pub(crate) steps_begun_this_turn: BTreeMap<crate::turn::Step, u8>,
     /// Number chosen as a permanent entered the battlefield (Shapeshifter).
     pub(crate) entry_chosen_numbers: BTreeMap<ObjectId, u32>,
     /// Number of permanents sacrificed as a permanent entered the battlefield (Wood Elemental).
     pub(crate) entry_sacrificed_counts: BTreeMap<ObjectId, u32>,
     /// Permanent chosen as a source permanent entered the battlefield (Scheming Fence).
     pub(crate) entry_chosen_permanents: BTreeMap<ObjectId, ObjectId>,
+    /// Planeswalker subtype chosen as a source permanent entered the battlefield (Deification).
+    pub(crate) entry_planeswalker_types: BTreeMap<ObjectId, crate::program::PlaneswalkerSubtype>,
+    /// Land subtype chosen as a source entered or resolved (March from Velis Vel, basic/nonbasic land type choices).
+    pub(crate) entry_land_types: BTreeMap<ObjectId, crate::land::LandType>,
     /// Objects that dealt combat damage during the current turn (`NotDealtCombatDamageYet`).
     pub(crate) dealt_combat_damage_objects_this_turn: BTreeSet<ObjectId>,
     /// Number of creatures devoured by each permanent as it entered (CR 702.82).
@@ -397,6 +497,10 @@ pub(crate) struct CharacteristicState {
     /// Blocker -> set of attacking creatures blocked by that blocker during the current turn
     /// (`BLOCKED_BY_TARGET_THIS_TURN`, Glyph of Doom, Triton Tactics, Glyph of Reincarnation).
     pub(crate) blocked_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Detailed per-pair turn block snapshots preserving supertypes and subtypes at block declaration.
+    pub(crate) turn_block_records: Vec<TurnBlockRecord>,
+    /// Game-scoped `(seat, card_name) -> count` of spells cast by each player this game (Approach of the Second Sun).
+    pub(crate) spells_cast_names_this_game: BTreeMap<(SeatId, String), u16>,
     /// Graveyard object incarnations put into a graveyard during the current combat phase
     /// (`NOT_PUT_INTO_GY_THIS_COMBAT`, Storrev).
     pub(crate) put_into_gy_this_combat: BTreeSet<ObjectId>,
@@ -417,11 +521,20 @@ pub(crate) struct CharacteristicState {
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// CR 610.3: exiled cards linked via `UntilSourceLeaves` that came from a hand return to hand.
+    pub(crate) linked_exile_return_to_hand: BTreeSet<ObjectId>,
+    /// Linked-exile objects tied to a source without an automatic Banishing-Light LTB return
+    /// (e.g. cards with explicit LTB triggers or static/activated linked-exile queries, CR 607.2a).
+    pub(crate) linked_exile_no_auto_return: BTreeSet<ObjectId>,
+    pub(crate) linked_put_onto_battlefield: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) granted_suspend: BTreeSet<ObjectId>,
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
+    pub(crate) entry_color_masks: BTreeMap<ObjectId, crate::program::ColorMask>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
+    pub(crate) entry_player_option_choices: BTreeMap<(ObjectId, SeatId), u8>,
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
+    pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
     pub(crate) indestructible_counters: BTreeMap<ObjectId, RulesInteger>,
     indestructible_grants: BTreeMap<ObjectId, ContinuousEffectId>,
     keyword_counter_grants: BTreeMap<(ObjectId, crate::effects::CounterKind), ContinuousEffectId>,
@@ -437,6 +550,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) loyalty_used: BTreeMap<ObjectId, RulesInteger>,
     pub(crate) loyalty_activators: BTreeSet<SeatId>,
     pub(crate) extra_loyalty_activations: BTreeMap<SeatId, RulesInteger>,
+    pub(crate) extra_loyalty_activations_for_object: BTreeMap<ObjectId, RulesInteger>,
     pub(crate) extra_loyalty_used: BTreeMap<(ObjectId, SeatId), RulesInteger>,
     pub(crate) emblems: BTreeMap<crate::emblem::EmblemId, crate::emblem::Emblem>,
     pub(crate) no_max_hand_size_players: BTreeSet<SeatId>,
@@ -454,6 +568,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) end_step_casts: BTreeMap<ObjectId, crate::program::EndStepCast>,
     /// Cast provenance and mana-spent summary carried from spell resolution onto the battlefield permanent (CR 400.7a).
     pub(crate) cast_summaries: BTreeMap<ObjectId, crate::mana::CastManaSummary>,
+    /// Number of times modes were chosen when casting each modal stack spell (CR 700.2).
+    pub(crate) spell_chosen_mode_counts: BTreeMap<ObjectId, usize>,
     /// Ring temptation level (0..=4) per player (CR 701.52).
     pub(crate) ring_level: BTreeMap<SeatId, u8>,
     /// Current Ring-bearer creature per player (CR 701.52).
@@ -478,6 +594,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) kicker_counts: BTreeMap<ObjectId, BTreeMap<usize, RulesInteger>>,
     pub(crate) bestowed_spells: BTreeSet<ObjectId>,
     pub(crate) bestowed_auras: BTreeMap<ObjectId, ContinuousEffectId>,
+    /// Tracks the battlefield permanent most recently put onto the battlefield by an Aura's ability
+    /// (for CR 303.4 "enchant creature put onto the battlefield with this Aura").
+    pub(crate) source_returned_permanent: BTreeMap<ObjectId, ObjectId>,
     reconfigure_effects: BTreeMap<ObjectId, ContinuousEffectId>,
     next_effect: u64,
     next_timestamp: u64,
@@ -488,12 +607,16 @@ pub(crate) struct CharacteristicState {
     counters: BTreeMap<ObjectId, PowerToughnessCounters>,
     next_world_tenure: u64,
     world_tenures: BTreeMap<ObjectId, WorldTenure>,
+    /// Mirror of object-scoped integer `StateTrack` entries for pure world evaluation
+    /// (e.g. as-enters sacrificed count or convoked count read by static CDAs).
+    pub(crate) object_state_track_ints: BTreeMap<(ObjectId, String), RulesInteger>,
 }
 impl Default for CharacteristicState {
     fn default() -> Self {
         Self {
             commander_cards: BTreeSet::new(),
             entry_copies: BTreeMap::new(),
+            until_eot_entry_copies: BTreeSet::new(),
             mutated_copies: BTreeMap::new(),
             mutated_entry_faces: BTreeMap::new(),
             commander_chosen_colors: BTreeMap::new(),
@@ -520,6 +643,7 @@ impl Default for CharacteristicState {
             creatures_entered_this_turn: BTreeMap::new(),
             permanents_left_battlefield_this_turn: BTreeMap::new(),
             cards_discarded_this_turn: BTreeMap::new(),
+            cards_cycled_this_turn: BTreeMap::new(),
             permanents_sacrificed_this_turn: BTreeMap::new(),
             cards_drawn_this_turn_counts: BTreeMap::new(),
             descended_this_turn: BTreeSet::new(),
@@ -538,6 +662,7 @@ impl Default for CharacteristicState {
             tokens_created_this_turn: BTreeMap::new(),
             attacking_creatures_this_turn: BTreeMap::new(),
             attacked_objects_this_turn: BTreeSet::new(),
+            attacked_battle_this_turn: BTreeSet::new(),
             attacked_records_this_turn: BTreeMap::new(),
             blocked_objects_this_turn: BTreeSet::new(),
             entered_objects_this_turn: BTreeSet::new(),
@@ -546,9 +671,12 @@ impl Default for CharacteristicState {
             counters_placed_on_creatures_this_turn: BTreeMap::new(),
             lands_entered_this_turn: BTreeMap::new(),
             dice_rolled_this_turn: BTreeMap::new(),
+            coin_flips_this_turn: BTreeMap::new(),
+            linked_exile_actors: BTreeMap::new(),
             other_spells_mv_this_turn: BTreeMap::new(),
             entered_from_graveyard: BTreeSet::new(),
             paid_alternative_objects: BTreeSet::new(),
+            emerge_sacrificed_pt: BTreeMap::new(),
             died_this_turn: BTreeSet::new(),
             put_into_gy_this_turn: BTreeSet::new(),
             put_into_gy_from_library_this_turn: BTreeSet::new(),
@@ -558,6 +686,7 @@ impl Default for CharacteristicState {
             players_dealt_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_since_last_turn: BTreeSet::new(),
+            players_dealt_combat_damage_by_name_this_game: BTreeSet::new(),
             max_damage_dealt_by_single_source_this_turn: 0.into(),
             players_entered_face_down_this_turn: BTreeSet::new(),
             players_turned_face_up_this_turn: BTreeSet::new(),
@@ -568,17 +697,27 @@ impl Default for CharacteristicState {
             spells_cast_last_turn: BTreeMap::new(),
             cards_exiled_this_turn: 0,
             cards_put_into_graveyard_this_turn: Vec::new(),
+            cards_left_graveyard_records_this_turn: Vec::new(),
             sacrificed_this_turn: BTreeMap::new(),
             track_damage_dealt_by: false,
             damage_dealt_this_turn_by: BTreeMap::new(),
             damage_dealt_to_opponents_this_turn: BTreeMap::new(),
             objects_that_dealt_damage_this_turn: BTreeSet::new(),
+            turn_damage_records: Vec::new(),
             damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
-            excess_damage_received_this_turn: BTreeSet::new(),
+            excess_damage_received_this_turn: BTreeMap::new(),
+            excess_damage_received_by_controller_this_turn: BTreeMap::new(),
+            players_attacked_this_step: BTreeSet::new(),
             attacked_objects_last_turn: BTreeSet::new(),
+            attacked_during_controllers_last_turn: BTreeMap::new(),
+            goaded_objects: BTreeSet::new(),
             was_blocked_this_turn: BTreeSet::new(),
             turned_face_up_this_turn: BTreeSet::new(),
+            started_turn_untapped: BTreeSet::new(),
+            enlisted_this_turn: BTreeSet::new(),
+            forced_attackers_this_turn: BTreeSet::new(),
+            could_attack_this_turn: BTreeSet::new(),
             fought_this_turn: BTreeSet::new(),
             milled_this_turn: BTreeSet::new(),
             surveilled_this_turn: BTreeSet::new(),
@@ -606,21 +745,30 @@ impl Default for CharacteristicState {
             attacked_player_this_turn: BTreeSet::new(),
             attacked_planeswalker_controller_this_turn: BTreeSet::new(),
             attacked_player_last_turn: BTreeSet::new(),
+            attacked_player_during_own_last_turn: BTreeMap::new(),
             dealt_noncombat_damage_last_turn: BTreeSet::new(),
             empty_hand_at_turn_start: BTreeSet::new(),
             spells_cast_this_game: 0,
+            spells_cast_by_player_this_game: BTreeMap::new(),
             searched_library_this_turn: BTreeSet::new(),
             scried_or_surveilled_this_turn: BTreeSet::new(),
+            surveilled_players_this_turn: BTreeSet::new(),
+            played_from_exile_this_turn: BTreeSet::new(),
+            tokens_created_records_this_turn: BTreeMap::new(),
+            spells_countered_by_opponent_records_this_turn: BTreeMap::new(),
             monarch_at_turn_start: None,
             enduring_story_players: BTreeSet::new(),
+            haunting_target: BTreeMap::new(),
             times_tapped_this_turn: BTreeMap::new(),
             times_counters_put_on_object_this_turn: BTreeMap::new(),
             counters_put_by_kind_this_turn: BTreeMap::new(),
             counters_put_by_controller_this_turn: BTreeMap::new(),
+            counters_removed_by_controller_this_turn: BTreeMap::new(),
             regenerated_this_turn: BTreeMap::new(),
             times_attacked_this_turn: BTreeMap::new(),
             dealt_damage_by_source_this_turn: BTreeMap::new(),
             current_turn_number: 1,
+            turns_started_by_seat: BTreeMap::new(),
             unspent_mana_by_seat: BTreeMap::new(),
             last_additional_cost_paid_count: 0,
             last_vote_counts_by_player: BTreeMap::new(),
@@ -643,15 +791,19 @@ impl Default for CharacteristicState {
             creatures_left_graveyard_this_turn: BTreeSet::new(),
             token_creations_this_turn: BTreeMap::new(),
             activated_abilities_this_turn: BTreeMap::new(),
-            end_steps_begun_this_turn: 0,
+            steps_begun_this_turn: BTreeMap::new(),
             entry_chosen_numbers: BTreeMap::new(),
             entry_sacrificed_counts: BTreeMap::new(),
             entry_chosen_permanents: BTreeMap::new(),
+            entry_planeswalker_types: BTreeMap::new(),
+            entry_land_types: BTreeMap::new(),
             dealt_combat_damage_objects_this_turn: BTreeSet::new(),
             devoured_counts: BTreeMap::new(),
             players_who_lost_game: BTreeSet::new(),
             attacked_by_objects_this_turn: BTreeMap::new(),
             blocked_by_this_turn: BTreeMap::new(),
+            turn_block_records: Vec::new(),
+            spells_cast_names_this_game: BTreeMap::new(),
             put_into_gy_this_combat: BTreeSet::new(),
             paradigm_resolved_names: BTreeSet::new(),
             active_player_seat: None,
@@ -668,11 +820,17 @@ impl Default for CharacteristicState {
             imprinted_cards: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
+            linked_exile_return_to_hand: BTreeSet::new(),
+            linked_exile_no_auto_return: BTreeSet::new(),
+            linked_put_onto_battlefield: BTreeMap::new(),
             granted_suspend: BTreeSet::new(),
             chosen_entry_players: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
+            entry_color_masks: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
+            entry_player_option_choices: BTreeMap::new(),
             entry_player_choices: BTreeMap::new(),
+            name_stickers: BTreeMap::new(),
             indestructible_counters: BTreeMap::new(),
             indestructible_grants: BTreeMap::new(),
             keyword_counter_grants: BTreeMap::new(),
@@ -688,6 +846,7 @@ impl Default for CharacteristicState {
             loyalty_used: BTreeMap::new(),
             loyalty_activators: BTreeSet::new(),
             extra_loyalty_activations: BTreeMap::new(),
+            extra_loyalty_activations_for_object: BTreeMap::new(),
             extra_loyalty_used: BTreeMap::new(),
             emblems: BTreeMap::new(),
             next_emblem: 1,
@@ -700,6 +859,7 @@ impl Default for CharacteristicState {
             prepared: BTreeSet::new(),
             end_step_casts: BTreeMap::new(),
             cast_summaries: BTreeMap::new(),
+            spell_chosen_mode_counts: BTreeMap::new(),
             ring_level: BTreeMap::new(),
             ring_bearer: BTreeMap::new(),
             initiative: None,
@@ -714,6 +874,7 @@ impl Default for CharacteristicState {
             kicker_counts: BTreeMap::new(),
             bestowed_spells: BTreeSet::new(),
             bestowed_auras: BTreeMap::new(),
+            source_returned_permanent: BTreeMap::new(),
             reconfigure_effects: BTreeMap::new(),
             next_effect: 1,
             next_timestamp: 1,
@@ -724,11 +885,68 @@ impl Default for CharacteristicState {
             counters: BTreeMap::new(),
             next_world_tenure: 1,
             world_tenures: BTreeMap::new(),
+            object_state_track_ints: BTreeMap::new(),
         }
     }
 }
 #[allow(dead_code)]
 impl CharacteristicState {
+    pub(crate) fn object_state_track_int(&self, object: ObjectId, name: &str) -> RulesInteger {
+        self.object_state_track_ints
+            .get(&(object, name.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    }
+
+    pub(crate) fn set_object_state_track_int(
+        &mut self,
+        object: ObjectId,
+        name: String,
+        value: RulesInteger,
+    ) {
+        self.object_state_track_ints.insert((object, name), value);
+    }
+
+    pub(crate) fn clear_object_state_track_key(&mut self, name: &str) {
+        self.object_state_track_ints
+            .retain(|(_, key_name), _| key_name != name);
+    }
+
+    pub(crate) fn add_object_state_track_int(
+        &mut self,
+        object: ObjectId,
+        name: String,
+        delta: &RulesInteger,
+    ) {
+        let key = (object, name);
+        let next = self
+            .object_state_track_ints
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+            .plus(delta);
+        self.object_state_track_ints.insert(key, next);
+    }
+
+    pub(crate) fn clear_object_state_track_int(&mut self, object: ObjectId, name: &str) {
+        self.object_state_track_ints
+            .remove(&(object, name.to_owned()));
+    }
+
+    pub(crate) fn transfer_object_state_track_ints(&mut self, from: ObjectId, to: ObjectId) {
+        let keys: Vec<(ObjectId, String)> = self
+            .object_state_track_ints
+            .keys()
+            .filter(|(id, _)| *id == from)
+            .cloned()
+            .collect();
+        for key in keys {
+            if let Some(val) = self.object_state_track_ints.remove(&key) {
+                self.object_state_track_ints.insert((to, key.1), val);
+            }
+        }
+    }
+
     pub(crate) fn attack_allocation_mark(&self) -> [u64; 4] {
         [
             self.next_effect,
@@ -1209,12 +1427,16 @@ impl CharacteristicState {
         let Some(keyword) = kind.keyword_counter_ability() else {
             return Ok(());
         };
+        let mut change = AbilityChange::grant_keywords([keyword]);
+        if kind == crate::effects::CounterKind::Decayed {
+            change
+                .granted_combat_keywords
+                .push(crate::program::CombatTriggerKeyword::Decayed);
+        }
         let effect = self.add_effect(
             entry,
             object,
-            ResolvedParts(vec![ResolvedPart::Abilities(
-                AbilityChange::grant_keywords([keyword]),
-            )]),
+            ResolvedParts(vec![ResolvedPart::Abilities(change)]),
             ResolvedDuration::NoStatedDuration,
         )?;
         self.clear_keyword_counter_grant(object, kind);
@@ -1291,11 +1513,41 @@ impl CharacteristicState {
             parts,
             duration,
             condition_object,
+            related_player: None,
+            trigger_subject: None,
+            creator_controller: None,
         };
         self.resolved.insert(id, effect.clone());
         self.next_effect = next_effect;
         self.next_timestamp = next_timestamp;
         Ok(effect)
+    }
+    pub(crate) fn set_effect_trigger_context(
+        &mut self,
+        id: ContinuousEffectId,
+        related_player: Option<SeatId>,
+        trigger_subject: Option<ObjectId>,
+    ) {
+        if let Some(effect) = self.resolved.get_mut(&id) {
+            effect.related_player = related_player;
+            effect.trigger_subject = trigger_subject;
+        }
+    }
+
+    pub(crate) fn set_effect_creator_controller(
+        &mut self,
+        id: ContinuousEffectId,
+        controller: SeatId,
+    ) {
+        if let Some(effect) = self.resolved.get_mut(&id) {
+            effect.creator_controller = Some(controller);
+        }
+    }
+
+    pub(crate) fn effect_creator_controller(&self, id: ContinuousEffectId) -> Option<SeatId> {
+        self.resolved
+            .get(&id)
+            .and_then(|effect| effect.creator_controller)
     }
     pub(crate) fn take_plus_one_counter(
         &mut self,
@@ -1349,6 +1601,15 @@ impl CharacteristicState {
     pub(crate) fn counters(&self, object: ObjectId) -> PowerToughnessCounters {
         self.counters.get(&object).cloned().unwrap_or_default()
     }
+    pub(crate) fn clear_pt_counters(&mut self, object: ObjectId, plus_one: bool) {
+        if let Some(entry) = self.counters.get_mut(&object) {
+            if plus_one {
+                entry.plus_one = 0.into();
+            } else {
+                entry.minus_one = 0.into();
+            }
+        }
+    }
     pub(crate) fn next_effect_sequence(&self) -> u64 {
         self.next_effect
     }
@@ -1386,12 +1647,49 @@ impl CharacteristicState {
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
         self.player_color_protection.clear();
+        for id in std::mem::take(&mut self.until_eot_entry_copies) {
+            self.entry_copies.remove(&id);
+        }
+        let active_attackers = self
+            .attacking_creatures_this_turn
+            .get(&active)
+            .cloned()
+            .unwrap_or_default();
+        self.attacked_during_controllers_last_turn
+            .insert(active, active_attackers);
         self.expire_effects_matching(|duration| duration.expires_at_cleanup(active, turn))
     }
 
     pub(crate) fn expire_at_end_of_combat(&mut self) -> Vec<ContinuousEffectId> {
         self.put_into_gy_this_combat.clear();
         self.expire_effects_matching(ResolvedDuration::expires_at_end_of_combat)
+    }
+
+    /// Expire event-ended continuous effects that end when a player casts a matching spell (CR 611.2b).
+    pub(crate) fn expire_on_spell_cast(
+        &mut self,
+        cast_types: crate::program::CardTypeMask,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| {
+            matches!(
+                duration,
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilSpellCast { card_types }
+                ) if card_types.is_empty() || cast_types.intersects(*card_types)
+            )
+        })
+    }
+
+    /// Expire event-ended continuous effects that end when any player rolls a specific die result (CR 611.2b).
+    pub(crate) fn expire_on_die_roll(&mut self, result: u16) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| {
+            matches!(
+                duration,
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilEndOfTurnOrDieRoll { value }
+                ) if u16::from(*value) == result
+            )
+        })
     }
 
     fn rotate_last_turn_history(&mut self) {
@@ -1427,12 +1725,18 @@ impl CharacteristicState {
         self.counters_placed_on_creatures_this_turn.clear();
         self.lands_entered_this_turn.clear();
         self.dice_rolled_this_turn.clear();
+        self.coin_flips_this_turn.clear();
         self.other_spells_mv_this_turn.clear();
+        self.attacked_battle_this_turn.clear();
         self.attacked_records_this_turn.clear();
         self.put_into_gy_this_turn.clear();
         self.put_into_gy_from_library_this_turn.clear();
         self.was_blocked_this_turn.clear();
         self.turned_face_up_this_turn.clear();
+        self.started_turn_untapped.clear();
+        self.enlisted_this_turn.clear();
+        self.forced_attackers_this_turn.clear();
+        self.could_attack_this_turn.clear();
         self.max_damage_dealt_by_single_source_this_turn = 0.into();
         self.players_entered_face_down_this_turn.clear();
         self.players_turned_face_up_this_turn.clear();
@@ -1458,12 +1762,19 @@ impl CharacteristicState {
         self.returned_to_hand_from_bf_this_turn.clear();
         self.attacked_player_this_turn.clear();
         self.attacked_planeswalker_controller_this_turn.clear();
+        self.players_attacked_this_step.clear();
+        self.excess_damage_received_by_controller_this_turn.clear();
         self.searched_library_this_turn.clear();
         self.scried_or_surveilled_this_turn.clear();
+        self.surveilled_players_this_turn.clear();
+        self.played_from_exile_this_turn.clear();
+        self.tokens_created_records_this_turn.clear();
+        self.spells_countered_by_opponent_records_this_turn.clear();
         self.times_tapped_this_turn.clear();
         self.times_counters_put_on_object_this_turn.clear();
         self.counters_put_by_kind_this_turn.clear();
         self.counters_put_by_controller_this_turn.clear();
+        self.counters_removed_by_controller_this_turn.clear();
         self.regenerated_this_turn.clear();
         self.times_attacked_this_turn.clear();
         self.dealt_damage_by_source_this_turn.clear();
@@ -1478,10 +1789,11 @@ impl CharacteristicState {
         self.creatures_left_graveyard_this_turn.clear();
         self.token_creations_this_turn.clear();
         self.activated_abilities_this_turn.clear();
-        self.end_steps_begun_this_turn = 0;
+        self.steps_begun_this_turn.clear();
         self.dealt_combat_damage_objects_this_turn.clear();
         self.attacked_by_objects_this_turn.clear();
         self.blocked_by_this_turn.clear();
+        self.turn_block_records.clear();
         self.put_into_gy_this_combat.clear();
         self.last_cast_spell_colors = crate::program::ColorMask::EMPTY;
         // Keep game-scoped `dealt_damage_by_source_this_game`, `most_recent_spell_colors`,
@@ -1497,6 +1809,13 @@ impl CharacteristicState {
         if let Some(prev_active) = self.active_player_seat {
             self.players_dealt_combat_damage_since_last_turn
                 .remove(&prev_active);
+            let players_attacked_by_prev: BTreeSet<SeatId> = self
+                .attacked_player_this_turn
+                .iter()
+                .filter_map(|&(atk, def)| (atk == prev_active).then_some(def))
+                .collect();
+            self.attacked_player_during_own_last_turn
+                .insert(prev_active, players_attacked_by_prev);
         }
         self.current_turn_number = turn.max(1);
         self.active_player_seat = Some(active);
@@ -1519,6 +1838,16 @@ impl CharacteristicState {
         active: crate::priority::SeatId,
     ) -> Vec<ContinuousEffectId> {
         self.expire_effects_matching(|duration| duration.expires_at_upkeep_start(active))
+    }
+
+    pub(crate) fn expire_at_upkeep_end(
+        &mut self,
+        active: crate::priority::SeatId,
+        current_turn: u64,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| {
+            duration.expires_at_upkeep_end(active, current_turn)
+        })
     }
 
     pub(crate) fn expire_at_skipped_turns(
@@ -1626,11 +1955,17 @@ impl CharacteristicState {
             let name_rules = spellwake_contracts::names::NameRules::literal_names();
             let eval_cond = |cond: &crate::program::ResolutionCondition,
                              source: ObjectId,
-                             controller: SeatId|
+                             controller: SeatId,
+                             related_player: Option<SeatId>,
+                             trigger_subject: Option<ObjectId>|
              -> bool {
-                if !cond.is_world_evaluable()
-                    || !world_eval::can_eval_in_characteristics_prune(cond)
-                {
+                let evaluable = if related_player.is_some() || trigger_subject.is_some() {
+                    cond.left.is_trigger_world_evaluable()
+                        && cond.right.is_trigger_world_evaluable()
+                } else {
+                    cond.is_world_evaluable()
+                };
+                if !evaluable || !world_eval::can_eval_in_characteristics_prune(cond) {
                     return true;
                 }
                 let ctx = world_eval::WorldEvalCtx {
@@ -1646,9 +1981,10 @@ impl CharacteristicState {
                     source,
                     controller,
                     name_rules: &name_rules,
-                    trigger_subject: None,
-                    related_player: None,
+                    trigger_subject,
+                    related_player,
                     defending_player: None,
+                    mana: None,
                 };
                 world_eval::eval_world_condition(&ctx, cond)
             };
@@ -1667,13 +2003,22 @@ impl CharacteristicState {
                                 .map(crate::object_identity::GameObject::owner)
                         })
                         .unwrap_or(SeatId(0));
-                    resolved_cond_ok.insert(id, eval_cond(cond, source, controller));
+                    resolved_cond_ok.insert(
+                        id,
+                        eval_cond(
+                            cond,
+                            source,
+                            controller,
+                            effect.related_player,
+                            effect.trigger_subject,
+                        ),
+                    );
                 }
             }
             for (&id, temp) in &self.temporary_statics {
                 if let ResolvedDuration::WhileCondition(cond) = &temp.duration {
                     let source = temp.source_object.unwrap_or(ObjectId::SENTINEL);
-                    temp_cond_ok.insert(id, eval_cond(cond, source, temp.controller));
+                    temp_cond_ok.insert(id, eval_cond(cond, source, temp.controller, None, None));
                 }
             }
         }
@@ -1769,6 +2114,19 @@ impl CharacteristicState {
                     .or(fallback_watch)
                     .is_none_or(|watch| in_source_zone(watch, *zone)),
                 ResolvedDuration::WhileCondition(_) => cond_result.unwrap_or(true),
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhilePlayerIsMonarch {
+                        player: Some(seat),
+                    },
+                ) => self.monarch == Some(*seat),
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhileAttached {
+                        attachment: Some(att),
+                    },
+                ) => cards.get(*att).is_some_and(|card| {
+                    card.zone() == crate::object_identity::ObjectZone::Battlefield
+                        && cards.phased_out_under(*att).is_none()
+                }),
                 _ => true,
             }
         };
@@ -1801,6 +2159,17 @@ impl CharacteristicState {
                         && cards
                             .get(watch)
                             .is_some_and(|card| card.tapped() == Some(true))
+                }
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhileAttached {
+                        attachment: Some(att),
+                    },
+                ) => {
+                    on_bf
+                        && evaluated.get(*att).is_some_and(|a| {
+                            a.zone == crate::object_identity::ObjectZone::Battlefield
+                                && a.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                        })
                 }
                 _ => true,
             }
@@ -1884,11 +2253,37 @@ impl CharacteristicState {
         });
         removed
     }
+    /// Return the combined color mask chosen as `object` entered (supports single-color and multi-color entry choices).
+    #[must_use]
+    pub(crate) fn entry_chosen_color_mask(&self, object: ObjectId) -> crate::program::ColorMask {
+        if let Some(&mask) = self.entry_color_masks.get(&object) {
+            return mask;
+        }
+        if let Some(&color) = self.entry_color_choices.get(&object) {
+            return crate::program::ColorMask::from_color(color);
+        }
+        crate::program::ColorMask::EMPTY
+    }
+
+    pub(crate) fn migrate_counters(&mut self, old: ObjectId, new: ObjectId) {
+        if let Some(pt) = self.counters.remove(&old) {
+            self.counters.insert(new, pt);
+        }
+        for map in self.named_counters.values_mut() {
+            if let Some(count) = map.remove(&old) {
+                map.insert(new, count);
+            }
+        }
+    }
+
     pub(crate) fn retain_battlefield(
         &mut self,
         live: &BTreeSet<ObjectId>,
         linked_counter_sources: &BTreeSet<ObjectId>,
+        cards: &GameObjects,
     ) {
+        self.source_returned_permanent
+            .retain(|src, _| live.contains(src));
         self.entry_copies.retain(|id, _| live.contains(id));
         self.mutated_entry_faces
             .retain(|object, _| live.contains(object));
@@ -1915,12 +2310,18 @@ impl CharacteristicState {
             .retain(|source, _| live.contains(source));
         self.ability_donors_in_exile
             .retain(|source, _| live.contains(source));
+        self.linked_put_onto_battlefield
+            .retain(|source, _| live.contains(source));
         self.chosen_entry_players
             .retain(|source, _| live.contains(source));
         self.entry_color_choices
             .retain(|source, _| live.contains(source));
+        self.entry_color_masks
+            .retain(|source, _| live.contains(source));
         self.entry_option_choices
             .retain(|source, _| live.contains(source));
+        self.entry_player_option_choices
+            .retain(|(source, _), _| live.contains(source));
         self.entry_player_choices
             .retain(|source, _| live.contains(source));
         self.indestructible_counters
@@ -1945,13 +2346,34 @@ impl CharacteristicState {
         self.age.retain(|id, _| live.contains(id));
         self.renowned.retain(|id| live.contains(id));
         self.resolved.retain(|_, effect| {
-            effect.affected.retain(|object| live.contains(object));
+            let allows_graveyard = effect.parts.0.iter().any(|part| {
+                matches!(
+                    part,
+                    ResolvedPart::GrantActivated(ab)
+                        | ResolvedPart::GrantActivatedRestricted { ability: ab, .. }
+                        if matches!(
+                            ab.source_cost,
+                            crate::activated::SourceCost::Exile {
+                                from_graveyard: true,
+                                ..
+                            }
+                        )
+                )
+            });
+            if !allows_graveyard {
+                effect.affected.retain(|object| live.contains(object));
+            }
             !effect.affected.is_empty()
         });
         self.attachments.retain(|source, host| {
             live.contains(source)
                 && match host {
-                    crate::targets::TargetRef::Object(object) => live.contains(object),
+                    crate::targets::TargetRef::Object(object) => {
+                        live.contains(object)
+                            || cards
+                                .get(*object)
+                                .is_some_and(|card| matches!(card.zone(), ObjectZone::Graveyard(_)))
+                    }
                     crate::targets::TargetRef::Player(_) => true,
                     crate::targets::TargetRef::Stack(_) => false,
                 }
@@ -1993,10 +2415,16 @@ impl CharacteristicState {
             .retain(|object, _| live.contains(object));
         self.entry_chosen_permanents
             .retain(|source, chosen| live.contains(source) && live.contains(chosen));
+        self.entry_planeswalker_types
+            .retain(|source, _| live.contains(source));
+        self.entry_land_types
+            .retain(|source, _| live.contains(source));
         self.devoured_counts
             .retain(|object, _| live.contains(object));
         self.paid_alternative_objects
             .retain(|object| live.contains(object));
+        self.emerge_sacrificed_pt
+            .retain(|object, _| live.contains(object));
         self.saddled.retain(|object| live.contains(object));
         self.ring_bearer.retain(|_, object| live.contains(object));
         self.unlocked_doors
@@ -2007,7 +2435,8 @@ impl CharacteristicState {
             .retain(|object| live.contains(object));
         self.exhausted
             .retain(|(object, _, _, _)| live.contains(object));
-        self.counters.retain(|object, _| live.contains(object));
+        self.counters
+            .retain(|object, _| live.contains(object) || linked_counter_sources.contains(object));
         self.controlled_continuously_since_turn_start
             .retain(|object| live.contains(object));
         self.object_timestamps
@@ -2151,20 +2580,31 @@ impl CharacteristicState {
         self.monarch_at_turn_start == Some(seat)
     }
 
-    #[allow(dead_code)]
+    /// Extract any resolved continuous effects affecting `from` so they can be re-attached
+    /// to the newly created battlefield permanent after `complete_at_cut` (e.g. Dracoplasm as-enters).
+    pub(crate) fn take_resolved_effects_for_object(
+        &mut self,
+        from: ObjectId,
+    ) -> Vec<(ResolvedParts, ResolvedDuration)> {
+        let mut out = Vec::new();
+        self.resolved.retain(|_, effect| {
+            if effect.affected.remove(&from) {
+                out.push((effect.parts.clone(), effect.duration.clone()));
+            }
+            !effect.affected.is_empty()
+        });
+        out
+    }
+
     #[must_use]
     pub(crate) fn has_enduring_story(&self, seat: SeatId) -> bool {
         self.enduring_story_players.contains(&seat)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn grant_enduring_story(&mut self, seat: SeatId) -> bool {
         self.enduring_story_players.insert(seat)
     }
 
-    /// Mirror `update_city_blessing`: award enduring story to any participant who controls a
-    /// `StaticModifierRule::Storied` permanent and 3+ artifacts, legendaries, and/or Sagas.
-    #[allow(dead_code)]
     #[allow(dead_code)]
     pub(crate) fn record_crewed_this_turn(&mut self, vehicle: ObjectId, crewer: ObjectId) {
         self.crewed_by_this_turn
@@ -2562,14 +3002,14 @@ impl CharacteristicState {
             .unwrap_or(0)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn record_end_step_begun_this_turn(&mut self) {
-        self.end_steps_begun_this_turn = self.end_steps_begun_this_turn.saturating_add(1);
+    pub(crate) fn record_step_begun_this_turn(&mut self, step: crate::turn::Step) {
+        let count = self.steps_begun_this_turn.entry(step).or_insert(0);
+        *count = count.saturating_add(1);
     }
 
     #[must_use]
-    pub(crate) fn end_steps_begun_this_turn(&self) -> u8 {
-        self.end_steps_begun_this_turn
+    pub(crate) fn step_count_this_turn(&self, step: crate::turn::Step) -> u8 {
+        self.steps_begun_this_turn.get(&step).copied().unwrap_or(0)
     }
 
     #[allow(dead_code)]
@@ -2637,7 +3077,6 @@ impl CharacteristicState {
         self.players_who_lost_game.len()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn record_attacked_by_object_this_turn(
         &mut self,
         victim: SeatId,

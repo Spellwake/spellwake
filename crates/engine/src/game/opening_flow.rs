@@ -58,12 +58,21 @@ impl GameState {
         Ok(())
     }
     fn opening_pregame_eligible(&self, player: SeatId) -> Vec<ObjectId> {
+        let starting_player = self.execution.window().active_player();
         self.opening_hand(player)
             .into_iter()
             .filter(|&id| {
                 self.execution
                     .copiable_program(id)
-                    .is_some_and(|p| p.opening_hand_battlefield)
+                    .is_some_and(|p| match &p.opening_hand_action {
+                        crate::program::OpeningHandAction::None => false,
+                        crate::program::OpeningHandAction::PutOntoBattlefield
+                        | crate::program::OpeningHandAction::RevealAndExecute(_) => true,
+                        crate::program::OpeningHandAction::PutOntoBattlefieldConditional {
+                            require_not_starting_player,
+                            ..
+                        } => !require_not_starting_player || player != starting_player,
+                    })
             })
             .collect()
     }
@@ -99,6 +108,11 @@ impl GameState {
                     eligible: self.opening_pregame_eligible(player),
                 })
             }
+            OpeningStage::PregameExile { player, count, .. } => Ok(OpeningDecision::PregameExile {
+                player: *player,
+                count: *count,
+                hand: self.opening_hand(*player),
+            }),
             _ => Err(OpeningError::WrongStage.into()),
         }
     }
@@ -174,6 +188,24 @@ impl GameState {
                 let opening = self.opening.as_mut().ok_or(OpeningError::NotOpening)?;
                 if let OpeningStage::PregameBattlefield { pending, .. } = &mut opening.stage {
                     *pending = Some((*player, selected));
+                } else {
+                    return Err(OpeningError::WrongStage.into());
+                }
+            }
+            (
+                OpeningDecision::PregameExile { count, hand, .. },
+                DecisionReply::OpeningBattlefield(selected),
+            ) => {
+                let chosen: BTreeSet<_> = selected.iter().copied().collect();
+                if selected.len() != *count
+                    || chosen.len() != selected.len()
+                    || !chosen.iter().all(|id| hand.contains(id))
+                {
+                    return Err(OpeningError::InvalidBottom.into());
+                }
+                let opening = self.opening.as_mut().ok_or(OpeningError::NotOpening)?;
+                if let OpeningStage::PregameExile { pending, .. } = &mut opening.stage {
+                    *pending = Some(selected);
                 } else {
                     return Err(OpeningError::WrongStage.into());
                 }
@@ -304,19 +336,70 @@ impl GameState {
                 }
                 OpeningStage::PregameBattlefield { cursor, pending } => {
                     if let Some((player, selected)) = pending {
+                        let mut exile_count: usize = 0;
                         if !selected.is_empty() {
-                            let transition = self.execution.opening_enter_battlefield(
-                                self.execution.revision(),
-                                player,
-                                &selected,
-                            )?;
-                            self.accept_execution(transition, facts);
+                            let mut to_battlefield = Vec::new();
+                            let mut to_reveal = Vec::new();
+                            for id in selected {
+                                match self
+                                    .execution
+                                    .copiable_program(id)
+                                    .map(|p| &p.opening_hand_action)
+                                {
+                                    Some(crate::program::OpeningHandAction::PutOntoBattlefield) => {
+                                        to_battlefield.push(id);
+                                    }
+                                    Some(
+                                        crate::program::OpeningHandAction::PutOntoBattlefieldConditional {
+                                            exile_from_hand,
+                                            ..
+                                        },
+                                    ) => {
+                                        to_battlefield.push(id);
+                                        exile_count =
+                                            exile_count.saturating_add(usize::from(*exile_from_hand));
+                                    }
+                                    Some(crate::program::OpeningHandAction::RevealAndExecute(
+                                        _,
+                                    )) => {
+                                        to_reveal.push(id);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if !to_battlefield.is_empty() {
+                                let transition = self.execution.opening_enter_battlefield(
+                                    self.execution.revision(),
+                                    player,
+                                    &to_battlefield,
+                                )?;
+                                self.accept_execution(transition, facts);
+                            }
+                            if !to_reveal.is_empty() {
+                                let transition = self.execution.opening_reveal_schedule(
+                                    self.execution.revision(),
+                                    player,
+                                    &to_reveal,
+                                )?;
+                                self.accept_execution(transition, facts);
+                            }
                         }
-                        self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
-                            OpeningStage::PregameBattlefield {
-                                cursor: cursor + 1,
-                                pending: None,
-                            };
+                        let required_exile = exile_count.min(self.opening_hand(player).len());
+                        if required_exile > 0 {
+                            self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                                OpeningStage::PregameExile {
+                                    cursor,
+                                    player,
+                                    count: required_exile,
+                                    pending: None,
+                                };
+                        } else {
+                            self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                                OpeningStage::PregameBattlefield {
+                                    cursor: cursor + 1,
+                                    pending: None,
+                                };
+                        }
                         continue;
                     }
                     let order = self.opening_order()?;
@@ -326,6 +409,31 @@ impl GameState {
                         continue;
                     };
                     if self.opening_pregame_eligible(player).is_empty() {
+                        self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
+                            OpeningStage::PregameBattlefield {
+                                cursor: cursor + 1,
+                                pending: None,
+                            };
+                        continue;
+                    }
+                    self.bind_decision(RuleFrame::Opening(self.opening_decision()?))?;
+                    return Ok(());
+                }
+                OpeningStage::PregameExile {
+                    cursor,
+                    player,
+                    pending,
+                    ..
+                } => {
+                    if let Some(selected) = pending {
+                        if !selected.is_empty() {
+                            let transition = self.execution.opening_exile_from_hand(
+                                self.execution.revision(),
+                                player,
+                                &selected,
+                            )?;
+                            self.accept_execution(transition, facts);
+                        }
                         self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
                             OpeningStage::PregameBattlefield {
                                 cursor: cursor + 1,

@@ -291,6 +291,7 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         let mut used = BTreeSet::new();
         let mut bargained = false;
+        let mut casualty_paid = false;
         let mut teamwork_power = RulesInteger::from(0);
         let mut teamwork_count = 0usize;
         for &resource in resources {
@@ -308,9 +309,12 @@ impl EffectWindow {
                 resource,
                 CastResource::Bargain(_)
                     | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
                     | CastResource::SacrificeForSpell(_)
                     | CastResource::FlashbackSacrifice(_)
-            ) && evaluated.sacrifice_prohibited(id)
+            ) && (evaluated.sacrifice_prohibited(id)
+                || self.cost_sacrifice_prohibited(evaluated, id))
             {
                 return Err(EffectError::InvalidCastResource);
             }
@@ -449,7 +453,7 @@ impl EffectWindow {
                     continue;
                 }
                 CastResource::WebSlinging(_) | CastResource::Sneak(_) => continue, // The announcement already checked the returned creature for this price.
-                CastResource::Emerge(_) => continue, // Chosen and priced when the total cost was locked.
+                CastResource::Emerge(_) | CastResource::Offering(_) => continue, // Chosen and priced when the total cost was locked.
                 CastResource::Bargain(_) => {
                     if bargained
                         || !(spell.has_keyword(KeywordAbility::Bargain)
@@ -468,6 +472,31 @@ impl EffectWindow {
                         return Err(EffectError::InvalidCastResource);
                     }
                     bargained = true;
+                    continue;
+                }
+                CastResource::Casualty(_) => {
+                    let Some(spec) = self.copiable_program(spell.object).and_then(|p| p.casualty)
+                    else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    if casualty_paid
+                        || subject.zone != ObjectZone::Battlefield
+                        || subject.controller != Some(actor)
+                        || !subject.is_creature()
+                    {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    if let crate::program::CasualtyThreshold::Fixed(min_power) = spec.threshold {
+                        let power = subject
+                            .power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                            .unwrap_or_else(|| 0.into());
+                        if power < RulesInteger::from(i64::from(min_power)) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
+                    casualty_paid = true;
                     continue;
                 }
                 CastResource::DiscardForSpell(_)
@@ -548,12 +577,24 @@ impl EffectWindow {
                 }
                 CastResource::ExtraCost(_)
                     if !spell.printed_text.extra_cast_costs.is_empty()
+                        || self.copiable_program(spell.object).is_some_and(|p| {
+                            matches!(
+                                p.conditional_flash,
+                                Some(crate::program::SelfFlashPermission::PayExtraCost(_))
+                            )
+                        })
                         || !spell.printed_text.flashback_extra_costs.is_empty()
+                        || spell
+                            .printed_text
+                            .madness
+                            .as_ref()
+                            .is_some_and(|m| !m.extra_costs.is_empty())
                         || matches!(
                             spell.printed_text.graveyard_self_cast,
                             Some(
                                 crate::program::GraveyardSelfCast::WithExtraCost(_)
                                     | crate::program::GraveyardSelfCast::WithAlternativeCost { .. }
+                                    | crate::program::GraveyardSelfCast::ConditionalAlternative { .. }
                             )
                         )
                         || spell.printed_text.additional_cast_costs.iter().any(|cost| {
@@ -561,14 +602,32 @@ impl EffectWindow {
                                 cost,
                                 crate::program::AdditionalCastCost::KickerExtra { extra, .. }
                                 | crate::program::AdditionalCastCost::BuybackExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::EntwineExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::MultikickerExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::ReplicateExtra { extra, .. }
                                     if !extra.is_empty()
                             )
                         })
+                        || !self
+                            .collect_static_spell_extra_costs(evaluated, spell, actor, 1)
+                            .is_empty()
                         || matches!(
                             &spell.printed_text.conditional_cost,
                             Some(
                                 crate::program::ConditionalCastCost::Alternative { extra, .. }
                                     | crate::program::ConditionalCastCost::EvokeExtra {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                                    | crate::program::ConditionalCastCost::EndStepExtra {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                                    | crate::program::ConditionalCastCost::Bestow {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                                    | crate::program::ConditionalCastCost::Freerunning {
                                         extra_costs: extra,
                                         ..
                                     }
@@ -727,6 +786,20 @@ impl EffectWindow {
         for (index, &resource) in resources.iter().enumerate() {
             if matches!(resource, CastResource::ExtraCost(_)) {
                 continue;
+            }
+            if let CastResource::Convoke { creature, .. } = resource
+                && let Some(spell_obj) = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| self.window.spell_object(e))
+            {
+                self.object_tags.set(
+                    creature,
+                    crate::toolbox::TagKey::LinkedSource(spell_obj),
+                    crate::toolbox::TagValue::Text("convoke".to_owned()),
+                );
             }
             if matches!(resource, CastResource::ExileHandForAlternative(_)) {
                 if !hand_exiles_paid {
@@ -1083,6 +1156,8 @@ impl EffectWindow {
                     | CastResource::Retrace(_)
                     | CastResource::JumpStart(_)
                     | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
                     | CastResource::Bargain(_)
                     | CastResource::SacrificeForSpell(_)
             ) && self.begin_cast_cost_replacement(entry, resource, &[resource.object()])?
@@ -1111,6 +1186,8 @@ impl EffectWindow {
                     | CastResource::Retrace(_)
                     | CastResource::JumpStart(_)
                     | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
                     | CastResource::Bargain(_)
                     | CastResource::SacrificeForSpell(_)
             ) {
@@ -1124,11 +1201,66 @@ impl EffectWindow {
             } else {
                 None
             };
-            if let CastResource::SacrificeForSpell(object) = resource {
+            if let CastResource::Convoke { creature, .. } = resource
+                && let Some(spell_obj) = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| match e.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    })
+            {
+                self.object_tags.set(
+                    creature,
+                    crate::toolbox::TagKey::LinkedSource(spell_obj),
+                    crate::toolbox::TagValue::Text("convoke".to_owned()),
+                );
+                self.state_tracks.add_int(
+                    crate::toolbox::StateTrackKey::Object(spell_obj, "convoked_count".to_owned()),
+                    &RulesInteger::from(1),
+                );
+            }
+            if let CastResource::SacrificeForSpell(object)
+            | CastResource::Emerge(object)
+            | CastResource::Offering(object)
+            | CastResource::Casualty(object) = resource
+            {
                 let mana_value = self.permanent_mana_value(object);
                 let evaluated = before.view().evaluated;
                 let creature = evaluated.get(object).filter(|value| value.is_creature());
                 let stats = creature.and_then(|value| value.power_toughness.as_ref());
+                let spell_obj = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| match e.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    });
+                if matches!(resource, CastResource::Emerge(_))
+                    && let Some(pt) = stats
+                    && let Some(spell_obj) = spell_obj
+                {
+                    self.characteristics.emerge_sacrificed_pt.insert(
+                        spell_obj,
+                        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+                    );
+                }
+                if matches!(resource, CastResource::Casualty(_))
+                    && let Some(spell_obj) = spell_obj
+                {
+                    let power = stats
+                        .map(|pt| pt.derived.power.clone())
+                        .unwrap_or_else(|| 0.into());
+                    let casualty_x = if power.is_positive() { power } else { 0.into() };
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Object(spell_obj, "casualty_x".to_owned()),
+                        crate::toolbox::StateTrackValue::Int(casualty_x),
+                    );
+                }
                 if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
                     payload.sacrificed_creature_power = stats.map(|pt| pt.derived.power.clone());
                     payload.sacrificed_creature_toughness =
@@ -1165,6 +1297,8 @@ impl EffectWindow {
                         }
                         CastResource::SacrificeForSpell(_)
                         | CastResource::Emerge(_)
+                        | CastResource::Offering(_)
+                        | CastResource::Casualty(_)
                         | CastResource::Bargain(_)
                         | CastResource::Delve(_)
                         | CastResource::Retrace(_)
@@ -1175,6 +1309,8 @@ impl EffectWindow {
                                 CastResource::SacrificeForSpell(_)
                                     | CastResource::Bargain(_)
                                     | CastResource::Emerge(_)
+                                    | CastResource::Offering(_)
+                                    | CastResource::Casualty(_)
                             ) {
                                 ZoneReason::SacrificeCost
                             } else if matches!(resource, CastResource::Delve(_)) {
@@ -1265,27 +1401,56 @@ impl EffectWindow {
             return Ok(());
         };
         let mut supplementary = Vec::new();
-        if stack_entry.paid_conditional_cost() {
-            match &program.conditional_cost {
-                Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) => {
+        if stack_entry.paid_conditional_cost()
+            && let Some(
+                crate::program::ConditionalCastCost::Alternative {
+                    extra: extra_costs, ..
+                }
+                | crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
+                | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. }
+                | crate::program::ConditionalCastCost::Bestow { extra_costs, .. }
+                | crate::program::ConditionalCastCost::Freerunning { extra_costs, .. }
+                | crate::program::ConditionalCastCost::Escape { extra_costs, .. },
+            ) = &program.conditional_cost
+        {
+            supplementary.extend(
+                extra_costs
+                    .iter()
+                    .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
+                    .cloned(),
+            );
+        }
+        for (&index, times) in stack_entry.kicker_choices() {
+            match program.additional_cast_costs.get(index) {
+                Some(crate::program::AdditionalCastCost::KickerExtra { extra, .. }) => {
                     supplementary.extend(extra.iter().cloned());
                 }
-                Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) => {
-                    supplementary.extend(
-                        extra_costs
-                            .iter()
-                            .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
-                            .cloned(),
-                    );
+                Some(crate::program::AdditionalCastCost::MultikickerExtra { extra, .. }) => {
+                    for _ in 0..times.to_usize().unwrap_or(0) {
+                        supplementary.extend(extra.iter().cloned());
+                    }
                 }
                 _ => {}
             }
         }
-        for &index in stack_entry.kicker_choices().keys() {
-            if let Some(crate::program::AdditionalCastCost::KickerExtra { extra, .. }) =
+        for (&index, times) in stack_entry.replicate_choices() {
+            if let Some(crate::program::AdditionalCastCost::ReplicateExtra { extra, .. }) =
                 program.additional_cast_costs.get(index)
             {
-                supplementary.extend(extra.iter().cloned());
+                for _ in 0..times.to_usize().unwrap_or(0) {
+                    supplementary.extend(extra.iter().cloned());
+                }
+            }
+        }
+        if let ProgramKind::Spell(spell) = &program.kind
+            && let Some(modes) = &spell.modes
+            && let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
+            && payload.modes.len() > usize::from(modes.maximum)
+        {
+            for cost in &program.additional_cast_costs {
+                if let crate::program::AdditionalCastCost::EntwineExtra { extra, .. } = cost {
+                    supplementary.extend(extra.iter().cloned());
+                }
             }
         }
         if stack_entry.bought_back() {
@@ -1296,7 +1461,32 @@ impl EffectWindow {
             }
         }
         if stack_entry.cast_with_flashback() && !program.flashback_extra_costs.is_empty() {
-            supplementary.extend(program.flashback_extra_costs.iter().cloned());
+            supplementary.extend(
+                program
+                    .flashback_extra_costs
+                    .iter()
+                    .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
+                    .cloned(),
+            );
+        }
+        if stack_entry.cast_summary.cast_with_madness
+            && let Some(madness) = &program.madness
+            && !madness.extra_costs.is_empty()
+        {
+            supplementary.extend(madness.extra_costs.iter().cloned());
+        }
+        if stack_entry.cast_summary.cast_with_flash_extra_cost
+            && let Some(crate::program::SelfFlashPermission::PayExtraCost(extra)) =
+                &program.conditional_flash
+        {
+            supplementary.extend(extra.iter().cloned());
+        }
+        if stack_entry.paid_conditional_cost()
+            && let Some(crate::program::ConditionalCastCost::Escape { extra_costs, .. }) =
+                &program.conditional_cost
+            && !extra_costs.is_empty()
+        {
+            supplementary.extend(extra_costs.iter().cloned());
         }
         let paid_other_gy_alt = stack_entry.paid_conditional_cost()
             && matches!(
@@ -1318,10 +1508,25 @@ impl EffectWindow {
                 .any(|r| matches!(r, CastResource::Retrace(_)))
             && let Some(
                 crate::program::GraveyardSelfCast::WithExtraCost(extra)
-                | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. },
+                | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. }
+                | crate::program::GraveyardSelfCast::ConditionalAlternative { extra, .. },
             ) = &program.graveyard_self_cast
         {
             supplementary.extend(extra.iter().cloned());
+        }
+        let evaluated_for_static = self.evaluated_characteristics()?;
+        if let Some(spell_view) = self
+            .window
+            .spell_object(&stack_entry)
+            .and_then(|obj| evaluated_for_static.get(obj))
+        {
+            let target_count = i64::try_from(stack_entry.targets().targets().len()).unwrap_or(0);
+            supplementary.extend(self.collect_static_spell_extra_costs(
+                &evaluated_for_static,
+                spell_view,
+                stack_entry.controller(),
+                target_count,
+            ));
         }
         let extra_objects: Vec<ObjectId> = resources
             .iter()
@@ -1343,7 +1548,7 @@ impl EffectWindow {
         };
         self.pay_extra_costs_at_cut(
             stack_entry.controller(),
-            None,
+            self.window.spell_object(&stack_entry),
             entry,
             EventCause::CastLifePayment { entry },
             &supplementary,
@@ -1352,5 +1557,99 @@ impl EffectWindow {
             turn,
             append,
         )
+    }
+
+    /// Collect non-life static [`SpellCostModifier::AdditionalExtraCost`] surcharges
+    /// (such as Drought's "Sacrifice a Swamp for each {B} in the spell's mana cost")
+    /// that apply to `spell` cast by `actor`.
+    pub(super) fn collect_static_spell_extra_costs(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        spell: &ObjectCharacteristics,
+        actor: SeatId,
+        target_count: i64,
+    ) -> Vec<crate::activated::ExtraActivationCost> {
+        let mut out = Vec::new();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for rule in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                            filter,
+                            cost: extra_cost,
+                            is_activation: false,
+                            self_only: false,
+                            scale,
+                            ..
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                // PayLife surcharges are already accumulated into `life_payment` in `casting.rs`.
+                if matches!(
+                    extra_cost.as_ref(),
+                    crate::activated::ExtraActivationCost::PayLife(_)
+                ) {
+                    continue;
+                }
+                let (c0, c1) = filter.clauses();
+                let spell_matches = std::iter::once(&c0).chain(c1.as_ref()).any(|clause| {
+                    let ctrl_ok = match clause.controller {
+                        crate::program::ControllerFilter::Any => true,
+                        crate::program::ControllerFilter::You => perm_ctrl == actor,
+                        crate::program::ControllerFilter::Opponent => perm_ctrl != actor,
+                        _ => false,
+                    };
+                    if !ctrl_ok {
+                        return false;
+                    }
+                    if !clause.any_types.is_empty()
+                        && !spell
+                            .current_types
+                            .iter()
+                            .any(|ct| clause.any_types.contains(*ct))
+                    {
+                        return false;
+                    }
+                    if !clause.forbidden_types.is_empty()
+                        && spell
+                            .current_types
+                            .iter()
+                            .any(|ct| clause.forbidden_types.contains(*ct))
+                    {
+                        return false;
+                    }
+                    true
+                });
+                if !spell_matches {
+                    continue;
+                }
+                let mult = match scale {
+                    crate::characteristics::AdditionalCostScale::Fixed => 1usize,
+                    crate::characteristics::AdditionalCostScale::PerTarget => {
+                        usize::try_from(target_count.max(0)).unwrap_or(0)
+                    }
+                    crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => self
+                        .copiable_program(spell.object)
+                        .and_then(|p| p.printed_mana_cost())
+                        .and_then(|c| c.required.get(mt))
+                        .and_then(RulesInteger::to_usize)
+                        .unwrap_or(0),
+                };
+                for _ in 0..mult {
+                    out.push((**extra_cost).clone());
+                }
+            }
+        }
+        out
     }
 }

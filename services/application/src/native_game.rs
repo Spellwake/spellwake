@@ -272,6 +272,7 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Stun => Self::Stun,
             Native::Shield => Self::Shield,
             Native::Finality => Self::Finality,
+            Native::Decayed => Self::Custom("decayed".to_owned()),
             Native::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
             Native::Custom(key) => Self::Custom(key.as_str().to_owned()),
             Native::Poison | Native::Experience | Native::Energy | Native::Rad => {

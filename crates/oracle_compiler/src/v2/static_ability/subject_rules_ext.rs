@@ -305,6 +305,7 @@ pub(super) fn parse_static_subject_tail(
                         && let Ok(val) = try_parse(ts, parse_value_expr)
                     {
                         parts.push(StaticAbility::DynamicBasePT {
+                            subject: Some(subject.clone()),
                             power: Some(val.clone()),
                             toughness: Some(val),
                         });

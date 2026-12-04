@@ -735,6 +735,19 @@ impl EffectWindow {
                 .contains(&effect_controller))
     }
 
+    pub(super) fn opposing_discard_prohibited(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        effect_controller: SeatId,
+    ) -> Result<bool, EffectError> {
+        Ok(evaluated.ignores_opposing_discards(player)
+            && self
+                .combat_rules
+                .opponents(self.window.participants(), player)?
+                .contains(&effect_controller))
+    }
+
     /// Send an already-chosen group through ordinary sacrifice replacement and ordering.
     pub(super) fn begin_fixed_sacrifice(
         &mut self,
@@ -1641,6 +1654,12 @@ impl EffectWindow {
                             .extend(new_ids.iter().copied());
                     }
                 }
+                DelayedReturnTiming::UntilOpponentBecomesMonarch => {
+                    for &exiled_id in &new_ids {
+                        self.monarch_linked_exiles
+                            .push((exiled_id, entry.controller()));
+                    }
+                }
                 DelayedReturnTiming::LinkedGroup(group) => {
                     if let Some(src) = source_id {
                         self.independent_exile_links
@@ -1793,9 +1812,20 @@ impl EffectWindow {
                             )?;
                             cursor.results.last_amassed_army = Some(*object);
                             cursor.last_created_tokens = vec![*object];
+                            self.pending_work = Some(PendingWork::Resolution(cursor));
+                            self.advance_instruction()?;
+                            return Ok(None);
                         }
+                        // CR 701.44a: Controller controls no Army creature -> create a 0/0 black
+                        // <subtype> Army creature token first, then place mount +1/+1 counters
+                        // on it in inish_token_entry.
+                        let army_program = self.build_amass_army_token_program(army, subtype)?;
                         self.pending_work = Some(PendingWork::Resolution(cursor));
-                        self.advance_instruction()?;
+                        self.begin_materialized_token_entries(
+                            vec![(selection.player, 1, army_program, false)],
+                            None,
+                            false,
+                        )?;
                         return Ok(None);
                     }
                     if let ResolutionSelectionOperation::Bolster {
@@ -1820,6 +1850,7 @@ impl EffectWindow {
                             },
                             append,
                         )?;
+                        cursor.results.last_moved_objects = selection.objects.to_vec();
                         self.pending_work = Some(PendingWork::Resolution(cursor));
                         self.advance_instruction()?;
                         return Ok(None);

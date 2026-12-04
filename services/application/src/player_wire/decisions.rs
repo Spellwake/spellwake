@@ -2007,7 +2007,8 @@ impl PlayerDecision {
                 PlayerPromptDomain::Objects {
                     candidates, hidden, ..
                 } => *hidden || candidates.iter().all(|h| objects.contains(h)),
-                PlayerPromptDomain::Partition { candidates, .. } => {
+                PlayerPromptDomain::Partition { candidates, .. }
+                | PlayerPromptDomain::Distribute { candidates, .. } => {
                     candidates.iter().all(|h| objects.contains(h))
                 }
                 PlayerPromptDomain::Players { seats, .. } => {
@@ -2212,6 +2213,10 @@ pub enum PlayerPromptDomain {
         #[serde(rename = "minPerPile")]
         min_per_pile: u8,
     },
+    Distribute {
+        candidates: Vec<PlayerHandle>,
+        total: u16,
+    },
 }
 impl PlayerPromptDomain {
     fn valid(&self) -> bool {
@@ -2249,6 +2254,7 @@ impl PlayerPromptDomain {
                 pile_count,
                 ..
             } => list(candidates) && unique(candidates.iter()) && (2..=16).contains(pile_count),
+            Self::Distribute { candidates, .. } => list(candidates) && unique(candidates.iter()),
         }
     }
     fn allows(&self, reply: &PlayerPromptReply) -> bool {
@@ -2313,6 +2319,20 @@ impl PlayerPromptDomain {
                             && unique(flat.iter().copied())
                             && flat.iter().all(|h| candidates.contains(h))
                     }
+            }
+            (
+                Self::Distribute { candidates, total },
+                PlayerPromptReply::Distribution { allocations },
+            ) => {
+                let mut sum: u32 = 0;
+                let mut seen = std::collections::BTreeSet::new();
+                for (handle, share) in allocations {
+                    if !candidates.contains(handle) || !seen.insert(handle) {
+                        return false;
+                    }
+                    sum = sum.saturating_add(u32::from(*share));
+                }
+                sum == u32::from(*total)
             }
             _ => false,
         }

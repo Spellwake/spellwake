@@ -675,14 +675,15 @@ impl EffectWindow {
                                 .push(movement.after.id());
                         }
                         if playable {
-                            self.card_play_permissions.insert(CardPlayPermission {
+                            self.grant_card_play_permission(CardPlayPermission {
                                 zone: CardPlayZone::Exile,
                                 object: movement.after.id(),
                                 player: chooser,
-                                duration: play_duration,
+                                duration: play_duration.clone(),
                                 any_color,
                                 free,
                                 cast_only,
+                                one_shot_group: None,
                             });
                         }
                     }

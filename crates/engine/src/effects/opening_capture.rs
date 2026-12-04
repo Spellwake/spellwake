@@ -155,8 +155,45 @@ impl EffectWindow {
             ..self.clone()
         };
         for movement in &movements {
-            next.characteristics
-                .register_battlefield_entry(movement.after.id())?;
+            let after_id = movement.after.id();
+            next.characteristics.register_battlefield_entry(after_id)?;
+            if let Some(crate::program::OpeningHandAction::PutOntoBattlefieldConditional {
+                counters,
+                ..
+            }) = self
+                .copiable_program(movement.before.id())
+                .map(|p| &p.opening_hand_action)
+            {
+                for &(kind, count) in counters {
+                    if count == 0 {
+                        continue;
+                    }
+                    let amount = spellwake_contracts::RulesInteger::from(i64::from(count));
+                    match kind {
+                        crate::effects::CounterKind::PlusOne => {
+                            let pt = crate::characteristics::PowerToughnessCounters {
+                                plus_one: amount,
+                                minus_one: 0.into(),
+                            };
+                            next.characteristics.place_counters(after_id, &pt)?;
+                        }
+                        crate::effects::CounterKind::MinusOne => {
+                            let pt = crate::characteristics::PowerToughnessCounters {
+                                plus_one: 0.into(),
+                                minus_one: amount,
+                            };
+                            next.characteristics.place_counters(after_id, &pt)?;
+                        }
+                        other => {
+                            let old = next.counters_of_kind(after_id, other);
+                            next.characteristics
+                                .named_permanent_counters_mut(other)
+                                .ok_or(EffectError::InconsistentProgram)?
+                                .insert(after_id, old.plus(&amount));
+                        }
+                    }
+                }
+            }
         }
         let mut append = RulesJournal::default();
         if !movements.is_empty() {
@@ -185,6 +222,135 @@ impl EffectWindow {
             )?;
         }
         Ok(RulesTransition::new(next, (), append))
+    }
+
+    /// Exile chosen opening-hand cards as a pregame follow-up cost (e.g. Gemstone Caverns, CR 103.6).
+    pub(crate) fn opening_exile_from_hand(
+        &self,
+        expected: u64,
+        player: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.window.phase() != WindowPhase::Opening
+            || self.pending_work.is_some()
+            || !self.state_based_losses.is_empty()
+        {
+            return Err(EffectError::WrongPhase);
+        }
+        let before = self.rules_snapshot(None)?;
+        let (window, movements) =
+            self.window
+                .opening_exile_with_movements(self.window.revision(), player, objects)?;
+        let mut next = Self {
+            revision,
+            window,
+            ..self.clone()
+        };
+        let mut append = RulesJournal::default();
+        if !movements.is_empty() {
+            next.emit_from(
+                EventCause::OpeningCardsMoved {
+                    phase: OpeningMovePhase::PregameBattlefield,
+                    cohort: vec![player],
+                },
+                &before,
+                None,
+                &mut append,
+                |previous, current, controllers| {
+                    movements
+                        .iter()
+                        .map(|movement| {
+                            zone_occurrence_at(
+                                previous,
+                                current,
+                                movement,
+                                ZoneReason::Opening(OpeningMovePhase::PregameBattlefield),
+                                controllers,
+                            )
+                        })
+                        .collect()
+                },
+            )?;
+        }
+        Ok(RulesTransition::new(next, (), append))
+    }
+
+    /// Reveal chosen opening-hand cards (e.g. Chancellors, Providence, CR 103.6) and schedule
+    /// their pregame delayed triggers before Turn 1 begins.
+    pub(crate) fn opening_reveal_schedule(
+        &self,
+        expected: u64,
+        player: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.window.phase() != WindowPhase::Opening
+            || self.pending_work.is_some()
+            || !self.state_based_losses.is_empty()
+        {
+            return Err(EffectError::WrongPhase);
+        }
+        let snapshot = self.rules_snapshot(None)?;
+        let mut next = Self {
+            revision,
+            ..self.clone()
+        };
+        for &card_id in objects {
+            let Some(program) = self.copiable_program(card_id) else {
+                continue;
+            };
+            let crate::program::OpeningHandAction::RevealAndExecute(insns) =
+                &program.opening_hand_action
+            else {
+                continue;
+            };
+            let appearance = snapshot
+                .view()
+                .appearance(card_id)
+                .ok_or(EffectError::InconsistentProgram)?;
+            for ins in insns {
+                match ins {
+                    crate::program::Instruction::ScheduleDelayedStepTrigger {
+                        step,
+                        own_step_only,
+                        step_owner,
+                        skip_current_turn: _,
+                        body,
+                    } => {
+                        let resolved_owner = step_owner.map(|_| player);
+                        next.triggers.delay_step_body_with_owner(
+                            appearance.clone(),
+                            player,
+                            *step,
+                            *own_step_only,
+                            resolved_owner,
+                            None,
+                            body.clone(),
+                        );
+                    }
+                    crate::program::Instruction::ScheduleDelayedEventTrigger {
+                        trigger,
+                        body,
+                        expires: _,
+                        once,
+                        bind_target: _,
+                    } => {
+                        next.triggers.delay_event_trigger(
+                            appearance.clone(),
+                            player,
+                            (**trigger).clone(),
+                            (**body).clone(),
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            *once,
+                            None,
+                        );
+                    }
+                    _ => return Err(EffectError::InconsistentProgram),
+                }
+            }
+        }
+        Ok(RulesTransition::new(next, (), RulesJournal::default()))
     }
 }
 

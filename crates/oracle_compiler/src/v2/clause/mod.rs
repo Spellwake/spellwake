@@ -555,6 +555,9 @@ fn mark_rounding_in_effects(effects: &mut [Effect], target: crate::ast::Rounding
             Effect::AdjustLife { amount, .. } | Effect::DealDamage { amount, .. } => {
                 mark_rounding_in_value(amount, target);
             }
+            Effect::CreateToken { count, .. } => {
+                mark_rounding_in_value(count, target);
+            }
             Effect::ZoneOp { count, subject, .. } => {
                 if let Some(cs) = count {
                     mark_rounding_in_value(&mut cs.count, target);
@@ -1186,6 +1189,58 @@ fn try_fold_reflexive_if_previous(
     Ok(())
 }
 
+/// Fold trailing `It loses ... and gains ...` mutations into an immediately preceding
+/// `IfPrevious { succeeded: false, body }` branch that returns the object as a non-Aura
+/// enchantment (e.g. `Takklemaggot`), so those mutations do not apply to the `succeeded: true` branch.
+fn try_fold_non_aura_entry_followup(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    use crate::v2::ir::AnaphoraRef;
+    if effs.is_empty()
+        || !effs.iter().all(|e| {
+            matches!(
+                e,
+                Effect::MutateObject {
+                    subject: SubjectRef::SelfObject
+                        | SubjectRef::Anaphora(
+                            AnaphoraRef::It
+                                | AnaphoraRef::ThatPermanent
+                                | AnaphoraRef::ThatCard
+                                | AnaphoraRef::ThatObject
+                        ),
+                    mutation: ObjectMutation::LoseQuotedAbility(_)
+                        | ObjectMutation::GrantAbility(_),
+                    ..
+                }
+            )
+        })
+    {
+        return Err(effs);
+    }
+    let Some(Effect::IfPrevious {
+        succeeded: false,
+        body,
+    }) = prev.last_mut()
+    else {
+        return Err(effs);
+    };
+    let has_non_aura_entry = body.iter().any(|e| {
+        matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::EnterAsNonAuraEnchantment,
+                ..
+            }
+        )
+    });
+    if !has_non_aura_entry {
+        return Err(effs);
+    }
+    body.extend(effs);
+    Ok(())
+}
+
 /// Fold a trailing `<subj> can't be regenerated.` sentence (`ObjectMutation::CantBeRegenerated`)
 /// into matching `Destroy` branches of an immediately preceding `ChooseBranch` (`Catastrophe`,
 /// `Reign of Terror`).
@@ -1669,6 +1724,13 @@ fn parse_effect_body_str_inner(
                             Ok(()) => return,
                             Err(e) => e,
                         };
+                    effs = match try_fold_non_aura_entry_followup(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs = match try_fold_choose_branch_cant_be_regenerated(
                         &mut out[prev_sentence_start..],
                         effs,
@@ -1684,6 +1746,19 @@ fn parse_effect_body_str_inner(
                         Ok(()) => return,
                         Err(e) => e,
                     };
+                }
+                if slice_has_creature_type_of_your_choice(slice)
+                    && !effects_already_prompt_creature_type(&effs)
+                {
+                    effs.insert(
+                        0,
+                        Effect::PromptChoice {
+                            chooser: PlayerRef::You,
+                            kind: crate::v2::ir::ChoiceKind::ChooseCharacteristic(
+                                crate::v2::ir::CharacteristicKind::CreatureType,
+                            ),
+                        },
+                    );
                 }
                 prev_sentence_start = out.len();
                 if let Some((expr, _)) = pending_count_x.take() {
@@ -1805,6 +1880,44 @@ fn parse_effect_body_str_inner(
             message: "dangling `count the number of` sentence".to_string(),
             text: body.get(span.start..span.end).unwrap_or(body).to_string(),
         });
+    }
+    // Fold a follow-up coin-flip result branch (`If you win/lose the flip, ...`) into a
+    // preceding `For each <object>, flip a coin.` loop when the loop body flips a coin
+    // (e.g. Fighting Chance).
+    let mut i = 0;
+    while i + 1 < out.len() {
+        let should_fold = matches!(
+            (&out[i], &out[i + 1]),
+            (
+                Effect::ForEach {
+                    over: ForEachDomain::Object(_),
+                    body,
+                },
+                Effect::BranchCondition {
+                    condition: crate::v2::ir::ConditionExpr::PlayerCheck {
+                        kind: crate::v2::ir::PlayerConditionKind::WonCoinFlip
+                            | crate::v2::ir::PlayerConditionKind::LostCoinFlip,
+                        ..
+                    }
+                    | crate::v2::ir::ConditionExpr::Flag(crate::v2::ir::ConditionFlag::WonCoinFlip),
+                    ..
+                }
+            ) if body.iter().any(|e| matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::Action(PlayerActionKind::FlipCoin),
+                    ..
+                }
+            ))
+        );
+        if should_fold {
+            let branch = out.remove(i + 1);
+            if let Effect::ForEach { body, .. } = &mut out[i] {
+                body.push(branch);
+            }
+        } else {
+            i += 1;
+        }
     }
     if errors.is_empty() {
         Ok(out)
@@ -2057,11 +2170,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         out.extend(body);
                         return Ok(out);
                     }
-                    return Ok(vec![Effect::BindVariable {
-                        var: VarName::X,
-                        expr: x_expr,
-                        body,
-                    }]);
+                    return Ok(wrap_bind_var_x_preserving_prior_action(x_expr, body));
                 }
             }
             if expr_ts.eat_comma() && !expr_ts.is_eof() {
@@ -2084,11 +2193,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         out.extend(body);
                         return Ok(out);
                     }
-                    return Ok(vec![Effect::BindVariable {
-                        var: VarName::X,
-                        expr: x_expr,
-                        body,
-                    }]);
+                    return Ok(wrap_bind_var_x_preserving_prior_action(x_expr, body));
                 }
             }
         }
@@ -4085,12 +4190,12 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         const EXTRA_STEPS: &[(&[&str], crate::ast::TurnStepAst, crate::v2::ir::StepOwner)] = &[
             (
                 &["that", "player's", "next", "declare", "attackers", "step"],
-                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::ast::TurnStepAst::DeclareAttackers,
                 crate::v2::ir::StepOwner::ThatPlayer,
             ),
             (
                 &["their", "next", "declare", "attackers", "step"],
-                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::ast::TurnStepAst::DeclareAttackers,
                 crate::v2::ir::StepOwner::ThatPlayer,
             ),
             (
@@ -4252,7 +4357,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 return Ok(effs);
             }
             ts.restore(rcp);
-            if ts.eat_rounded_modifier().is_some() && ts.is_eof() {
+            if let Some(round_up) = ts.eat_rounded_modifier()
+                && ts.is_eof()
+            {
+                mark_rounding_in_effects(
+                    &mut effs,
+                    if round_up {
+                        crate::ast::Rounding::Up
+                    } else {
+                        crate::ast::Rounding::Down
+                    },
+                );
                 return Ok(effs);
             }
             ts.restore(rcp);
@@ -5271,6 +5386,10 @@ fn parse_single_clause(
                     | SubjectRef::PlayerWithCondition { .. }
                     | SubjectRef::PlayerOtherThanController { .. }
                     | SubjectRef::PlayersDealtCombatDamageBy { .. }
+            ) || matches!(
+                subj,
+                SubjectRef::TargetPlayer { count, .. }
+                    if !matches!(count, crate::v2::ir::TargetCount::Exact(1))
             );
             if is_player_matching_subj {
                 let _ = ts.eat_word("each");
@@ -5573,4 +5692,88 @@ pub(super) fn eat_possessive_next_turn_owner(ts: &mut TokenStream<'_>) -> Option
     TABLE
         .iter()
         .find_map(|&(phrase, player)| ts.eat_phrase(phrase).then_some(player))
+}
+
+fn filter_depends_on_prior_action(filter: &ObjectFilter) -> bool {
+    filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            crate::v2::ir::FilterPredicate::AffectedByPriorAction(_)
+                | crate::v2::ir::FilterPredicate::AmongPriorCards
+                | crate::v2::ir::FilterPredicate::PutIntoHandThisWay { .. }
+        )
+    })
+}
+
+fn value_expr_depends_on_prior_action(expr: &ValueExpr) -> bool {
+    match expr {
+        ValueExpr::PriorActionCount(_)
+        | ValueExpr::ManaPaidThisWay
+        | ValueExpr::PriorDifference
+        | ValueExpr::CountersChangedThisWay { .. }
+        | ValueExpr::OpponentsDealtDamageThisWay { .. }
+        | ValueExpr::ManaByPlayerThisWay { .. }
+        | ValueExpr::ManaColorsSpentThisWay(_) => true,
+        ValueExpr::Count(filter) => filter_depends_on_prior_action(filter),
+        ValueExpr::Add(a, b)
+        | ValueExpr::Sub(a, b)
+        | ValueExpr::Mul(a, b)
+        | ValueExpr::Min(a, b) => {
+            value_expr_depends_on_prior_action(a) || value_expr_depends_on_prior_action(b)
+        }
+        ValueExpr::Div { expr, .. } => value_expr_depends_on_prior_action(expr),
+        _ => false,
+    }
+}
+
+/// CR 608.2c: When `, where X is <prior-action count>` trails a multi-effect sentence like
+/// `"Destroy all creatures, then create an X/X token, where X is the number of creatures
+/// destroyed this way"`, keep leading effects that do not reference `X` BEFORE `BindVariable`
+/// so `X` is evaluated after the preceding action has executed.
+fn wrap_bind_var_x_preserving_prior_action(
+    x_expr: ValueExpr,
+    mut body: Vec<Effect>,
+) -> Vec<Effect> {
+    if value_expr_depends_on_prior_action(&x_expr)
+        && let Some(first_x) = body
+            .iter()
+            .position(|eff| effects_reference_var_x(std::slice::from_ref(eff)))
+        && first_x > 0
+    {
+        let bound_tail = body.split_off(first_x);
+        body.push(Effect::BindVariable {
+            var: VarName::X,
+            expr: x_expr,
+            body: bound_tail,
+        });
+        return body;
+    }
+    vec![Effect::BindVariable {
+        var: VarName::X,
+        expr: x_expr,
+        body,
+    }]
+}
+
+fn slice_has_creature_type_of_your_choice(slice: &[Token<'_>]) -> bool {
+    const PHRASE: [&str; 7] = ["of", "the", "creature", "type", "of", "your", "choice"];
+    slice.windows(PHRASE.len()).any(|win| {
+        win.iter().zip(PHRASE.iter()).all(|(tok, expected)| {
+            matches!(tok.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case(expected))
+        })
+    })
+}
+
+fn effects_already_prompt_creature_type(effs: &[Effect]) -> bool {
+    effs.iter().any(|eff| {
+        matches!(
+            eff,
+            Effect::PromptChoice {
+                kind: crate::v2::ir::ChoiceKind::ChooseCharacteristic(
+                    crate::v2::ir::CharacteristicKind::CreatureType
+                ),
+                ..
+            }
+        )
+    })
 }
