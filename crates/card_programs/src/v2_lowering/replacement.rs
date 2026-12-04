@@ -2048,9 +2048,39 @@ fn lower_replacement_with_condition(
             );
             Ok(())
         }
-        v2::Replacement::CyclingDrawInstead { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-cycling-draw-instead",
-        )),
+        v2::Replacement::CyclingDrawInstead { filter, instead } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            let prev_in_trigger = ctx.in_trigger;
+            ctx.in_trigger = true;
+            let body_res = super::effect::lower_effect_body(instead, ctx);
+            ctx.in_trigger = prev_in_trigger;
+            let body = body_res?;
+            if body.instructions.is_empty() || !matches!(body.target, BodyTarget::None) {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-cycling-draw-instead",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::CyclingDraw {
+                        player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                        filter: ef,
+                    },
+                    action: StaticReplacementAction::ReplaceWithBody {
+                        optional: false,
+                        body: Box::new(body),
+                    },
+                    condition: cond.map(Box::new),
+                },
+                None,
+            )
+        }
         v2::Replacement::LandEnterWithExcessSacrifice { player } => {
             if !matches!(
                 player,
@@ -2203,9 +2233,36 @@ fn lower_replacement_with_condition(
         v2::Replacement::EntersFromExileShuffleInstead { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-enters-from-exile-shuffle-instead",
         )),
-        v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-enters-or-turned-face-up-as-copy",
-        )),
+        v2::Replacement::EntersOrTurnedFaceUpAsCopy {
+            optional,
+            filter,
+            exceptions,
+            duration,
+        } => {
+            let until_turned_face_down = matches!(duration, v2::Duration::UntilTurnedFaceDown(_));
+            let until_end_of_turn = matches!(duration, v2::Duration::UntilEndOfTurn);
+            if !until_turned_face_down
+                && !until_end_of_turn
+                && !matches!(duration, v2::Duration::Permanent)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-enters-or-turned-face-up-as-copy",
+                ));
+            }
+            lower_enter_as_copy(*optional, filter, exceptions, &[], condition, program, ctx)?;
+            if let Some(EntryCopyRule::MatchingExt(spec)) = &mut program.entry_copy {
+                spec.on_turn_face_up = true;
+                spec.until_turned_face_down = until_turned_face_down;
+                if until_end_of_turn {
+                    spec.until_end_of_turn = true;
+                }
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-enters-or-turned-face-up-as-copy",
+                ))
+            }
+        }
         v2::Replacement::SpellResolvesToHandInstead { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-spell-resolves-to-hand-instead",
         )),

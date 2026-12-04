@@ -882,6 +882,12 @@ pub enum ReplaceableEvent {
         to: crate::program::PublicZoneDestination,
         filter: crate::program::ObjectFilter,
     },
+    /// Cycling draw replacement when a cycling ability of a card matching `filter` would cause
+    /// a player matching `player` to draw a card (CR 614.1a / 702.29, e.g. Unpredictable Cyclone).
+    CyclingDraw {
+        player: crate::program::AffectedPlayers,
+        filter: crate::program::ObjectFilter,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -2244,7 +2250,8 @@ impl StaticContinuousAbility {
                 if let ReplaceableEvent::Explore { filter }
                 | ReplaceableEvent::Connive { filter }
                 | ReplaceableEvent::Untap { filter, .. }
-                | ReplaceableEvent::Destroy { filter } = event
+                | ReplaceableEvent::Destroy { filter }
+                | ReplaceableEvent::CyclingDraw { filter, .. } = event
                 {
                     filter.rewrite_creature_type(change.from, change.to);
                 }
@@ -2805,14 +2812,27 @@ impl StaticContinuousAbility {
                             && body.instructions.is_empty()
                             && body.target == crate::program::BodyTarget::None;
                         if !is_optional_skip {
-                            let rep_spec = crate::program::TriggerSpec::new(
-                                crate::program::TriggerEvent::StepBegan {
-                                    step: crate::turn::Step::Upkeep,
-                                    player: crate::program::TriggerPlayerScope::Relation(
-                                        crate::program::PlayerRelation::AnyParticipant,
-                                    ),
-                                },
-                            );
+                            let rep_spec = if matches!(event, ReplaceableEvent::CyclingDraw { .. })
+                            {
+                                crate::program::TriggerSpec::new(
+                                    crate::program::TriggerEvent::PutIntoGraveyard {
+                                        subject: crate::program::ObjectFilter::any(),
+                                        player: crate::program::PlayerRelation::AnyParticipant,
+                                        from_library: false,
+                                        own_turn_only: false,
+                                        exclude_battlefield: false,
+                                    },
+                                )
+                            } else {
+                                crate::program::TriggerSpec::new(
+                                    crate::program::TriggerEvent::StepBegan {
+                                        step: crate::turn::Step::Upkeep,
+                                        player: crate::program::TriggerPlayerScope::Relation(
+                                            crate::program::PlayerRelation::AnyParticipant,
+                                        ),
+                                    },
+                                )
+                            };
                             body.validate_in(
                                 vocabulary,
                                 crate::program::BodyContext::TriggerBound {
@@ -2821,9 +2841,11 @@ impl StaticContinuousAbility {
                                 },
                             )
                             .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
-                            if !crate::effects::event_replacement::is_inline_replacement_body_supported(
-                                body,
-                            ) {
+                            if !matches!(event, ReplaceableEvent::CyclingDraw { .. })
+                                && !crate::effects::event_replacement::is_inline_replacement_body_supported(
+                                    body,
+                                )
+                            {
                                 return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
                             }
                         }

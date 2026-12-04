@@ -113439,3 +113439,389 @@ fn wave_c55_spikeshell_harrier_relative_speed_and_reduce_speed_floor() {
         "Spikeshell Harrier's floor must prevent reducing Bob's speed below 1"
     );
 }
+
+#[test]
+fn wave_b64_vesuvan_shapeshifter_turn_face_up_copy_and_face_down_expiry() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    use spellwake_engine::program::EntryCopyRule;
+
+    let vocab = test_vocab();
+    let shapeshifter = compile_card(
+        &vocab,
+        "Vesuvan Shapeshifter",
+        "Creature — Shapeshifter",
+        Some("{3}{U}{U}"),
+        Some(("0", "0")),
+        "As this creature enters or is turned face up, you may choose another creature on the battlefield. If you do, until this creature is turned face down, it becomes a copy of that creature, except it has \"At the beginning of your upkeep, you may turn this creature face down.\"\nMorph {1}{U}",
+    );
+    match &shapeshifter.entry_copy {
+        Some(EntryCopyRule::MatchingExt(spec)) => {
+            assert!(spec.optional);
+            assert!(spec.on_turn_face_up);
+            assert!(spec.until_turned_face_down);
+            assert_eq!(spec.extra_triggered.len(), 1);
+        }
+        other => panic!("expected EntryCopyRule::MatchingExt, got {other:?}"),
+    }
+
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let serra_angel = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature — Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let turn_down_spell = compile_card(
+        &vocab,
+        "Ixidron Pulse",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Turn target creature face down.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shapeshifter,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: serra_angel,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: turn_down_spell,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6), (ALICE, ManaType::Blue, 4)],
+    );
+
+    // 1. Cast Vesuvan Shapeshifter face down as a 2/2 morph creature.
+    let ss_hand = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: ss_hand,
+            kind: spellwake_engine::face_down::FaceDownKind::Morph,
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let ss_bf = object(&game, 1).id();
+    let giant_bf = object(&game, 2).id();
+    let angel_bf = object(&game, 3).id();
+
+    let eval_fd = game.execution().evaluated_characteristics().expect("eval");
+    let fd_pt = eval_fd
+        .get(ss_bf)
+        .expect("ss")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(fd_pt.derived.power, 2.into());
+    assert_eq!(fd_pt.derived.toughness, 2.into());
+
+    // 2. Negative check: cannot choose itself when turning face up ("another creature").
+    let self_err = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::TurnFaceUp {
+            permanent: ss_bf,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Blue, 1)]),
+            selected_objects: vec![ss_bf],
+        },
+    });
+    assert!(
+        self_err.is_err(),
+        "Vesuvan Shapeshifter must not be able to choose itself as another creature"
+    );
+
+    // 3. Turn face up paying {1}{U}, choosing Hill Giant (3/3).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: ss_bf,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Blue, 1)]),
+            selected_objects: vec![giant_bf],
+        },
+    )
+    .into_state();
+    let eval_giant = game.execution().evaluated_characteristics().expect("eval");
+    let ss_view = eval_giant.get(ss_bf).expect("ss");
+    let giant_pt = ss_view.power_toughness.as_ref().expect("pt");
+    assert_eq!(giant_pt.derived.power, 3.into());
+    assert_eq!(giant_pt.derived.toughness, 3.into());
+    assert!(
+        !ss_view.abilities.triggered.is_empty(),
+        "Copy must retain the granted upkeep turn-face-down trigger"
+    );
+
+    // 4. Turn Vesuvan Shapeshifter face down; the Hill Giant copy effect must end (CR 708.8).
+    let td_hand = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Cast {
+            spell: td_hand,
+            target: TargetRef::Object(ss_bf),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(object(&game, 1).face_down().is_some());
+
+    // 5. Turn face up a second time, choosing Serra Angel (4/4 flying, vigilance).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: ss_bf,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Blue, 1)]),
+            selected_objects: vec![angel_bf],
+        },
+    )
+    .into_state();
+    let eval_angel = game.execution().evaluated_characteristics().expect("eval");
+    let ss_view2 = eval_angel.get(ss_bf).expect("ss");
+    let angel_pt = ss_view2.power_toughness.as_ref().expect("pt");
+    assert_eq!(angel_pt.derived.power, 4.into());
+    assert_eq!(angel_pt.derived.toughness, 4.into());
+    assert!(
+        ss_view2.keywords.contains(&KeywordAbility::Flying),
+        "Second turn-face-up copy must have Serra Angel's flying"
+    );
+}
+
+#[test]
+fn wave_b64_unpredictable_cyclone_cycling_draw_replacement() {
+    let vocab = test_vocab();
+    let cyclone = compile_card(
+        &vocab,
+        "Unpredictable Cyclone",
+        "Enchantment",
+        Some("{3}{R}{R}"),
+        None,
+        "If a cycling ability of another nonland card would cause you to draw a card, instead exile cards from the top of your library until you exile a card that shares a card type with the cycled card. You may cast that card without paying its mana cost. Then put the exiled cards that weren't cast this way on the bottom of your library in a random order.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+    );
+    assert_eq!(
+        cyclone.activated.len(),
+        1,
+        "Cycling {{2}} activated ability"
+    );
+    assert!(
+        cyclone.continuous.is_some(),
+        "CyclingDraw replacement static"
+    );
+
+    let cyclable_creature = compile_card(
+        &vocab,
+        "Drannith Stinger",
+        "Creature — Human Wizard",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Cycling {1}",
+    );
+    let cyclable_land = compile_card(
+        &vocab,
+        "Forgotten Cave",
+        "Land",
+        None,
+        None,
+        "{T}: Add {R}.\nCycling {R}",
+    );
+    let lib_instant = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let lib_creature = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let lib_land = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let cyclable_creature_id = cyclable_creature.activated[0].id;
+    let cyclable_land_id = cyclable_land.activated[0].id;
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cyclone,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cyclable_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cyclable_land,
+            },
+            // Library bottom-to-top: Mountain (6), Grizzly Bears (5), Shock (4) on top.
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: lib_land,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: lib_creature,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: lib_instant,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+    );
+
+    // 1. Cycle nonland creature (CardId 2): replaces draw -> exiles Shock (4) and Grizzly Bears (5),
+    //    casts Grizzly Bears for free, puts Shock on bottom of library.
+    let stinger_cycle = cyclable_creature_id;
+    let stinger_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Cycle {
+            source: stinger_id,
+            ability: stinger_cycle,
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+
+    // Pass priority to resolve the cycling ability; accept any optional free cast decision.
+    let mut safety = 0;
+    while !game.execution().window().entries().is_empty() || game.pending_decision().is_some() {
+        safety += 1;
+        assert!(safety < 30, "stuck resolving Unpredictable Cyclone");
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                RuleFrame::PromptChoice(frame) => {
+                    let chosen = match &frame.domain {
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                            candidates,
+                            ..
+                        } => candidates.first().copied().into_iter().collect(),
+                        other => panic!("unexpected prompt domain: {other:?}"),
+                    };
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(chosen),
+                        ),
+                    );
+                }
+                other => {
+                    panic!("unexpected frame during Unpredictable Cyclone resolution: {other:?}")
+                }
+            }
+        } else {
+            game = pass(&game);
+        }
+    }
+
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears (sharing Creature type with cycled card) must be cast for free onto battlefield"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Library(ALICE),
+        "Shock (exiled card not cast) must be put on the bottom of Alice's library"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Cycled Drannith Stinger must be in Alice's graveyard"
+    );
+
+    // 2. Cycle a Land card (Forgotten Cave, CardId 3): filter forbids land, so Alice draws normally!
+    let hand_before: usize = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let cave_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Cycle {
+            source: cave_id,
+            ability: cyclable_land_id,
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let hand_after: usize = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_after, hand_before,
+        "Cycling a land must NOT trigger Unpredictable Cyclone and must draw a card normally (discard 1 + draw 1 = net 0)"
+    );
+}

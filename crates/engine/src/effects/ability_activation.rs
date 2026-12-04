@@ -3016,6 +3016,10 @@ impl EffectWindow {
             }
             value.spell_target_mana_value = spell_target_mana_value;
             value.source_lki = Some(Box::new(current.clone()));
+            value.is_cycling_ability = matches!(
+                selected.source_cost,
+                SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+            );
         }
         if let StackPayload::Instructions(value) = &mut payload
             && matches!(

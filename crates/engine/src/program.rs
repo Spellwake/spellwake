@@ -2782,6 +2782,10 @@ pub struct EntryCopySpecExt {
     pub on_copy_rider: Option<Box<ExecutableBody>>,
     /// When true, the entry copy expires at the cleanup step of the turn it entered (e.g. Cursed Mirror).
     pub until_end_of_turn: bool,
+    /// When true, this copy replacement also applies as the permanent is turned face up (CR 707.2 / 708.8, e.g. Vesuvan Shapeshifter).
+    pub on_turn_face_up: bool,
+    /// When true, the copy effect ends as soon as the permanent is turned face down (CR 708.8, e.g. Vesuvan Shapeshifter).
+    pub until_turned_face_down: bool,
     /// When true, the permanent retains its own printed abilities other than the entry-copy replacement (CR 707.9a, e.g. Sakashima of a Thousand Faces).
     pub keep_own_other_abilities: bool,
     /// Dynamic or X-counted entry counter abilities applied as part of the copy exception (e.g. Altered Ego).
@@ -2829,6 +2833,8 @@ impl EntryCopySpecExt {
             extra_mana: Vec::new(),
             on_copy_rider: None,
             until_end_of_turn: false,
+            on_turn_face_up: false,
+            until_turned_face_down: false,
             keep_own_other_abilities: false,
             extra_counter_abilities: Vec::new(),
             condition: None,

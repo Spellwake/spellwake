@@ -979,6 +979,13 @@ impl EffectWindow {
                     }
                     self.window
                         .set_orientation(id, Some(crate::face_down::FaceDownKind::Morph))?;
+                    if self
+                        .characteristics
+                        .until_turned_face_down_entry_copies
+                        .remove(&id)
+                    {
+                        self.characteristics.entry_copies.remove(&id);
+                    }
                     mutated.push(id);
                 }
                 succeeded = !mutated.is_empty();

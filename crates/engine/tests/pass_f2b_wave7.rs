@@ -1822,6 +1822,8 @@ fn entry_copy_matching_ext_keeps_name_grants_keywords_and_conditional_counters()
         extra_mana: vec![],
         on_copy_rider: None,
         until_end_of_turn: false,
+        on_turn_face_up: false,
+        until_turned_face_down: false,
         keep_own_other_abilities: false,
         extra_counter_abilities: vec![],
         condition: None,

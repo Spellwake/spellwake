@@ -1815,6 +1815,11 @@ impl EffectWindow {
             if copy.until_end_of_turn {
                 self.characteristics.until_eot_entry_copies.insert(id);
             }
+            if copy.until_turned_face_down {
+                self.characteristics
+                    .until_turned_face_down_entry_copies
+                    .insert(id);
+            }
         }
         for member in admitted.iter().filter(|member| member.enters_tapped) {
             let id = by_member[&member.member];

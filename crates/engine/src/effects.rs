@@ -1829,6 +1829,10 @@ struct InstructionPayload {
     sacrificed_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     /// Last-known characteristics of an activated ability's source at activation time (CR 113.7a).
     source_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
+    /// True when this stack entry is an activated cycling ability (CR 702.29).
+    is_cycling_ability: bool,
+    /// True once a `ReplaceableEvent::CyclingDraw` replacement has replaced this cycling draw (CR 614.5).
+    cycling_draw_replaced: bool,
     paid_creature_taps: usize,
     paid_named_counters: Option<RulesInteger>,
     paid_energy: Option<RulesInteger>,
@@ -1952,6 +1956,8 @@ impl StackPayload {
             sacrificed_creature_subtypes: BTreeSet::new(),
             sacrificed_lki: None,
             source_lki: None,
+            is_cycling_ability: false,
+            cycling_draw_replaced: false,
             paid_creature_taps: 0,
             paid_named_counters: None,
             paid_energy: None,
@@ -4187,6 +4193,8 @@ impl EffectWindow {
                     sacrificed_creature_subtypes: BTreeSet::new(),
                     sacrificed_lki: None,
                     source_lki: None,
+                    is_cycling_ability: false,
+                    cycling_draw_replaced: false,
                     paid_creature_taps: 0,
                     paid_named_counters: None,
                     paid_energy: None,
@@ -10075,6 +10083,11 @@ impl EffectWindow {
             if copy.until_end_of_turn {
                 self.characteristics.until_eot_entry_copies.insert(new);
             }
+            if copy.until_turned_face_down {
+                self.characteristics
+                    .until_turned_face_down_entry_copies
+                    .insert(new);
+            }
         }
         if let Some(controller) = self.prospective_entry_controllers.remove(&old) {
             if self
@@ -12660,6 +12673,17 @@ impl EffectWindow {
             .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_TRIGGER)
             && !resolving_trigger_subject()
                 .and_then(|tid| evaluated.get(tid))
+                .or_else(|| {
+                    self.window
+                        .resolving()
+                        .and_then(|entry| self.payloads.get(&entry.id()))
+                        .and_then(|payload| match payload {
+                            StackPayload::Instructions(ins) if ins.is_cycling_ability => {
+                                ins.source_lki.as_deref()
+                            }
+                            _ => None,
+                        })
+                })
                 .is_some_and(|tv| p.current_types.iter().any(|t| tv.current_types.contains(t)))
         {
             return false;
