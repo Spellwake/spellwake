@@ -120,8 +120,7 @@ export function TableChat({
           className={s.chatPanel}
           aria-label="Table chat"
           data-table-chat={watching ? "watching" : "open"}
-          initial={reduced ? false : { opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={false}
           exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
           transition={{
             duration: reduced ? 0 : 0.24,

@@ -7,7 +7,6 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
   Check,
@@ -41,7 +40,6 @@ import type {
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
-import { motionLanguage as m } from "../../lib/motion";
 import { ArtworkPane } from "./ArtworkPane";
 import { DangerPane } from "./DangerPane";
 import { useCommand, useNotice } from "./operation";
@@ -766,31 +764,9 @@ export function AccountSettingsDialog({
         </aside>
 
         <section className={s.rightPane} aria-label="Account settings">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={`${activeView}:${source.status}`}
-              className={s.paneMotion}
-              initial={{ opacity: 0, x: m.travel / 2 }}
-              animate={{
-                opacity: 1,
-                x: 0,
-                transition: {
-                  duration: m.duration.settle,
-                  ease: m.ease.arrive,
-                },
-              }}
-              exit={{
-                opacity: 0,
-                x: -m.travel / 3,
-                transition: {
-                  duration: m.duration.feedback / 2,
-                  ease: m.ease.depart,
-                },
-              }}
-            >
-              {rightContent}
-            </motion.div>
-          </AnimatePresence>
+          <div key={`${activeView}:${source.status}`} className={s.paneMotion}>
+            {rightContent}
+          </div>
 
           <div className={s.notice}>
             <FeedbackMessages
