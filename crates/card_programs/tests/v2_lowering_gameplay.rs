@@ -121797,3 +121797,330 @@ fn wave_c58_enchanted_player_cannot_gain_life() {
         "Grievous Wound must not prevent unenchanted players (Alice) from gaining life"
     );
 }
+
+#[test]
+fn wave_a56_infinity_stone_harness_soul_and_mind_stone() {
+    let vocab = test_vocab();
+
+    // Program sanity audit for The Soul Stone
+    let soul_stone = compile_card(
+        &vocab,
+        "The Soul Stone",
+        "Legendary Artifact — Infinity Stone",
+        Some("{1}{B}"),
+        None,
+        "Indestructible\n{T}: Add {B}.\n{6}{B}, {T}, Exile a creature you control: Harness The Soul Stone. (Once harnessed, its \u{221e} ability is active.)\n\u{221e} — At the beginning of your upkeep, return target creature card from your graveyard to the battlefield.",
+    );
+    assert_eq!(
+        soul_stone.mana.len(),
+        1,
+        "The Soul Stone's {{T}}: Add {{B}} must lower as a CR 605 mana ability"
+    );
+    assert_eq!(
+        soul_stone.activated.len(),
+        1,
+        "The Soul Stone must have 1 non-mana activated ability (Harness)"
+    );
+    assert!(
+        soul_stone
+            .activation_tables
+            .extra_costs
+            .contains_key(&soul_stone.activated[0].id),
+        "The Soul Stone's Harness ability must require exiling a creature as an extra cost"
+    );
+    assert_eq!(
+        soul_stone.triggered.len(),
+        1,
+        "The Soul Stone must have 1 triggered ability (infinity upkeep)"
+    );
+    assert!(
+        soul_stone.triggered[0].condition.intervening_if.is_some(),
+        "The Soul Stone's infinity upkeep trigger must be gated by the harnessed condition"
+    );
+
+    // Program sanity audit + live GameState execution for The Mind Stone
+    let mind_stone = compile_card(
+        &vocab,
+        "The Mind Stone",
+        "Legendary Artifact — Infinity Stone",
+        Some("{1}{W}"),
+        None,
+        "Indestructible\n{T}: Add {W}.\n{5}{W}, {T}: Harness The Mind Stone. (Once harnessed, its \u{221e} ability is active.)\n\u{221e} — At the beginning of your end step, exile up to one other target nonland permanent you control, then return that card to the battlefield under its owner's control.",
+    );
+    assert_eq!(
+        mind_stone.mana.len(),
+        1,
+        "The Mind Stone's {{T}}: Add {{W}} must lower as a CR 605 mana ability"
+    );
+    assert_eq!(
+        mind_stone.activated.len(),
+        1,
+        "The Mind Stone must have 1 non-mana activated ability (Harness)"
+    );
+    assert_eq!(
+        mind_stone.triggered.len(),
+        1,
+        "The Mind Stone must have 1 triggered ability (infinity end step)"
+    );
+    assert!(
+        mind_stone.triggered[0].condition.intervening_if.is_some(),
+        "The Mind Stone's infinity end-step trigger must be gated by the harnessed condition"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let harness_ab_id = mind_stone.activated[0].id;
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mind_stone.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 6)],
+        8,
+        Step::PrecombatMain,
+    );
+
+    let bear_id_before = object(&g, 2).id();
+
+    // Before harnessing: pass through ALICE's end step; infinity trigger must NOT fire.
+    let mut saw_trigger_before_harness = false;
+    let mut safety = 0;
+    while safety < 40 {
+        safety += 1;
+        if let Some(dec) = g.pending_decision() {
+            if matches!(dec.frame(), RuleFrame::TriggerTarget(_)) {
+                saw_trigger_before_harness = true;
+            }
+            break;
+        }
+        if g.turn().is_some_and(|t| t.position().number >= 2) {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        !saw_trigger_before_harness,
+        "The Mind Stone's infinity end-step trigger must NOT fire while unharnessed"
+    );
+    assert_eq!(
+        object(&g, 2).id(),
+        bear_id_before,
+        "Grizzly Bears must remain the same battlefield object before harnessing"
+    );
+
+    // Fresh game: activate Harness ({5}{W}, {T}) on Main 1, resolve it, then pass to End Step.
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mind_stone,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 6)],
+        8,
+        Step::PrecombatMain,
+    );
+    let stone_id2 = object(&g2, 1).id();
+    let bear_id2_before = object(&g2, 2).id();
+
+    // Activate Harness ({5}{W}, {T}) and resolve it.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: stone_id2,
+            ability: harness_ab_id,
+            payment: pay_mana(&[(ManaType::White, 6)]),
+        },
+    )
+    .into_state();
+    while !g2.execution().window().entries().is_empty() {
+        g2 = pass(&g2);
+    }
+
+    // Pass to ALICE's End Step: infinity trigger MUST now fire and flicker Grizzly Bears!
+    let mut saw_trigger_after_harness = false;
+    let mut safety = 0;
+    while safety < 48 {
+        safety += 1;
+        if let Some(dec) = g2.pending_decision() {
+            match dec.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    saw_trigger_after_harness = true;
+                    g2 = reply(
+                        &g2,
+                        DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(
+                            bear_id2_before,
+                        )]),
+                    );
+                }
+                _ => break,
+            }
+        } else if g2.turn().is_some_and(|t| t.position().number >= 2) {
+            break;
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+
+    assert!(
+        saw_trigger_after_harness,
+        "The Mind Stone's infinity end-step trigger must fire once harnessed"
+    );
+    let bear_after = object(&g2, 2);
+    assert_eq!(
+        bear_after.zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears must have returned to the battlefield"
+    );
+    assert_ne!(
+        bear_after.id(),
+        bear_id2_before,
+        "Grizzly Bears must be a new battlefield object after being exiled and returned"
+    );
+}
+
+#[test]
+fn wave_a56_goblin_assassin_per_player_coin_flip() {
+    let vocab = test_vocab();
+    let goblin_assassin = compile_card(
+        &vocab,
+        "Goblin Assassin",
+        "Creature — Goblin Assassin",
+        Some("{3}{R}{R}"),
+        Some(("2", "2")),
+        "Whenever this creature or another Goblin enters, each player flips a coin. Each player whose coin comes up tails sacrifices a creature of their choice.",
+    );
+    assert_eq!(
+        goblin_assassin.triggered.len(),
+        1,
+        "Goblin Assassin must have 1 ETB triggered ability"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    // Entropy [1, 0]: one player flips heads and keeps their creatures, the other flips tails
+    // and sacrifices a creature.
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: goblin_assassin,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5)],
+        vec![1, 0],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    let mut safety = 0;
+    while safety < 48 {
+        safety += 1;
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::PromptChoice(p) => {
+                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates,
+                        ..
+                    } = &p.domain
+                    {
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                                candidates[0],
+                            ])),
+                        );
+                    } else {
+                        panic!("Unexpected prompt domain: {:?}", p.domain);
+                    }
+                }
+                other => panic!("Unexpected decision during Goblin Assassin ETB: {other:?}"),
+            }
+        } else if g.execution().window().entries().is_empty() {
+            break;
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    let alice_bf_creatures = [1u64, 2u64]
+        .into_iter()
+        .filter(|&cid| object(&g, cid).zone() == ObjectZone::Battlefield)
+        .count();
+    let bob_bf_creatures = usize::from(object(&g, 3).zone() == ObjectZone::Battlefield);
+    assert_eq!(
+        alice_bf_creatures + bob_bf_creatures,
+        2,
+        "Exactly one player must have flipped tails and sacrificed 1 creature (alice_bf={alice_bf_creatures}, bob_bf={bob_bf_creatures})"
+    );
+}

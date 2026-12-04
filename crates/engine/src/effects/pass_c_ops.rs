@@ -3755,6 +3755,28 @@ impl EffectWindow {
                             return Ok(StepOutcome::Continue);
                         }
                         let won = cursor_snap.results.last_coin_flip_won == Some(true);
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                flipper,
+                                "last_coin_flip_heads".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(if won {
+                                1
+                            } else {
+                                0
+                            })),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                flipper,
+                                "last_coin_flip_tails".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(if won {
+                                0
+                            } else {
+                                1
+                            })),
+                        );
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.coin_flip_ready = false;
                         }

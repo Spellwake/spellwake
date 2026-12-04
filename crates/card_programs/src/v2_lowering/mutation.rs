@@ -7416,9 +7416,31 @@ fn lower_object_state_action(
         v2::ObjectStateAction::PreventDestruction => Err(LoweringError::Unsupported(
             "v2:state-action-prevent-destruction",
         )),
-        v2::ObjectStateAction::Harness => Err(LoweringError::Unsupported(
-            "v2:stage4c:state-action-harness",
-        )),
+        v2::ObjectStateAction::Harness => {
+            if !matches!(duration, v2::Duration::Instant | v2::Duration::Permanent) {
+                return Err(LoweringError::Unsupported("v2:harness-unexpected-duration"));
+            }
+            let obj_query = match subject {
+                v2::SubjectRef::SelfObject => ObjectQuery::Source,
+                other => {
+                    let (src, sel) = lower_mutation_source_and_selection(other, acc, ctx)?;
+                    if !matches!(sel, ZoneSelection::All) {
+                        return Err(LoweringError::Unsupported("v2:harness-selection"));
+                    }
+                    src
+                }
+            };
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(obj_query)),
+                    name: "harnessed".to_owned(),
+                }),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                    EngineValueExpr::literal(RulesInteger::from(1)),
+                )),
+            });
+            Ok(())
+        }
         v2::ObjectStateAction::PhaseIn => {
             require_instant_duration(duration, "v2:phase-in-unexpected-duration")?;
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
@@ -7821,6 +7843,32 @@ fn lower_player_action(
         }
         v2::PlayerActionKind::FlipCoin => {
             require_instant_duration(duration, "v2:flip-coin-duration")?;
+            if matches!(
+                player,
+                v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachOtherPlayer
+            ) && !ctx.in_loop_player
+            {
+                let ps = atoms::lower_player_ref(player, acc, ctx)?;
+                acc.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(ps),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutatePlayer(Box::new(
+                            MutatePlayerSpec::flip_coins(
+                                ResolvingPlayer::LoopPlayer,
+                                CoinFlipMode::Single,
+                                None,
+                                None,
+                                None,
+                            ),
+                        ))],
+                    )),
+                });
+                return Ok(());
+            }
             let rp = atoms::lower_resolving_player(player, acc, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::flip_coins(rp, CoinFlipMode::Single, None, None, None),

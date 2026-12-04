@@ -7982,8 +7982,21 @@ fn lower_player_check_condition(
                 "v2:cond:player:unsupported-pillar5",
             )),
         },
-        v2::PlayerConditionKind::CoinOutcome { .. } => {
-            Err(LoweringError::Unsupported("v2:stage4c:player-cond"))
+        v2::PlayerConditionKind::CoinOutcome { heads } => {
+            let rp = lower_world_resolving_player(player, ctx)?;
+            let track_name = if heads {
+                "last_coin_flip_heads"
+            } else {
+                "last_coin_flip_tails"
+            };
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: track_name.to_owned(),
+                },
+            ))))
         }
     }
 }
