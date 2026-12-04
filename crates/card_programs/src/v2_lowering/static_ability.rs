@@ -19409,10 +19409,6 @@ fn lower_filter_rule_into_program(
             cleaned.controller = None;
             let spell_filter = if cleaned == v2::ObjectFilter::default() {
                 None
-            } else if cleaned.owner.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-spend-mana-as-any-color-owner",
-                ));
             } else if cleaned
                 == (v2::ObjectFilter {
                     any_spell: true,
