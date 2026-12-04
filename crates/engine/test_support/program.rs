@@ -4103,6 +4103,11 @@ enum DefiningPartWire {
     CreatureTypes {
         types: DefiningTypesWire,
     },
+    LandTypes {
+        types: Vec<String>,
+        #[serde(default)]
+        keep_existing: bool,
+    },
     PowerToughness {
         #[serde(deserialize_with = "required_nullable")]
         power: Option<Box<Expression>>,
@@ -4123,6 +4128,13 @@ impl DefiningPartWire {
                     subtype_set(types, vocabulary, "defining creature subtype")?,
                 ),
             }),
+            Self::LandTypes {
+                types,
+                keep_existing,
+            } => DefiningPart::LandTypes {
+                types: land_types(types)?,
+                keep_existing,
+            },
             Self::PowerToughness { power, toughness } => DefiningPart::PowerToughness {
                 power: power
                     .map(|p| (*p).native(vocabulary).map(Box::new))
@@ -9111,8 +9123,12 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
                     json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
                 }
-                ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
-                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
+                ResolvedPart::RetainSourceAttachmentOnProtection {
+                    source,
+                    controller,
+                    scope,
+                } => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source:?}"),"controller":format!("{controller:?}"),"scope":format!("{scope:?}")})
                 }
                 ResolvedPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
@@ -10661,7 +10677,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
                 StaticPart::GrantProtectionChosenColor => json!({"tag":"GrantProtectionChosenColor"}),
                 StaticPart::GrantProtectionChosenPlayer => json!({"tag":"GrantProtectionChosenPlayer"}),
-                StaticPart::RetainSourceAttachmentOnProtection => json!({"tag":"RetainSourceAttachmentOnProtection"}),
+                StaticPart::RetainSourceAttachmentOnProtection(scope) => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","scope":format!("{scope:?}")})
+                }
                 StaticPart::GrantProtectionControlledColors => json!({"tag":"GrantProtectionControlledColors"}),
                 StaticPart::BlockingRestriction(value) => blocking_restriction(value),
                 StaticPart::CombatDeclarationTax(tax) => {

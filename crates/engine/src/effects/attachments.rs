@@ -404,19 +404,29 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let Some(host) = host else { return false };
+        let att_kind = attachment
+            .attachment_kind
+            .or_else(|| self.attachment_kind(attachment.object));
+        let already_attached = self.attached_to(attachment.object) == Some(host);
         let exempt_from_protection = matches!(
             host,
             TargetRef::Object(host_id)
-                if evaluated
-                    .get(host_id)
-                    .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
+                if evaluated.get(host_id).is_some_and(|view| {
+                    view.is_exempt_from_protection_attachment(
+                        attachment.object,
+                        att_kind,
+                        attachment.controller,
+                        already_attached,
+                    )
+                })
         );
-        let blocked_other_aura = match self.attachment_kind(attachment.object) {
+        let blocked_other_aura = match att_kind {
             Some(AttachmentKind::Aura(_)) => matches!(
                 host,
                 TargetRef::Object(host_id)
                     if evaluated.get(host_id).is_some_and(|view| {
-                        view.cannot_be_enchanted
+                        (view.cannot_be_enchanted
+                            && !view.is_exempt_from_cannot_be_enchanted(att_kind, already_attached))
                             || view
                                 .cannot_be_enchanted_by_other_auras
                                 .iter()

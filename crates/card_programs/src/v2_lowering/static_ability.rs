@@ -2898,6 +2898,69 @@ pub(crate) fn lower_static_into_program(
                 }
                 return Ok(());
             }
+            // Non-attachment permanent with a sibling `RetainAttachment` clause
+            // (e.g. Guardian Beast: "As long as this creature is untapped, noncreature artifacts
+            // you control can't be enchanted... This effect doesn't remove Auras already attached
+            // to those artifacts.").
+            if program.permanent().and_then(|p| p.attachment).is_none()
+                && flat_parts.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::RetainAttachment(_))
+                    )
+                })
+            {
+                let mut retention_target: Option<(&v2::SubjectRef, Option<&v2::ConditionExpr>)> =
+                    None;
+                for part in &flat_parts {
+                    match part {
+                        v2::StaticAbility::RuleRestriction {
+                            subject: Some(subj),
+                            rule: v2::RuleRestrictionKind::CantBeEnchanted,
+                            condition,
+                        } => {
+                            retention_target = Some((subj, condition.as_ref()));
+                            break;
+                        }
+                        v2::StaticAbility::GrantKeywords {
+                            subject,
+                            condition,
+                            ..
+                        } if retention_target.is_none() => {
+                            retention_target = Some((subject, condition.as_ref()));
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some((subj, cond_ir)) = retention_target {
+                    let sel = lower_subject_to_zoned_permanent_selector(subj, ctx)?;
+                    let cond = lower_opt_static_cond(cond_ir, ctx)?;
+                    for part in &flat_parts {
+                        if let v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::RetainAttachment(
+                            scope,
+                        )) = part
+                        {
+                            let engine_scope = lower_retain_attachment_scope(*scope);
+                            push_static_ability(
+                                program,
+                                StaticContinuousAbility::Battlefield {
+                                    id: ctx.alloc_static_id(),
+                                    selector: sel.clone(),
+                                    parts: StaticParts(vec![
+                                        StaticPart::RetainSourceAttachmentOnProtection(
+                                            engine_scope,
+                                        ),
+                                    ]),
+                                },
+                                cond.clone(),
+                            )?;
+                        } else {
+                            lower_static_into_program(part, program, ctx)?;
+                        }
+                    }
+                    return Ok(());
+                }
+            }
             if let [
                 v2::StaticAbility::ZoneCastPermission {
                     player: v2::PlayerRef::You,
@@ -3965,8 +4028,55 @@ pub(crate) fn lower_static_into_program(
                 "v2:static-cost-modifier-max-cap",
             ))
         }
-        v2::StaticAbility::PtModifierMaxCap { .. } => {
-            Err(LoweringError::Unsupported("v2:static-pt-modifier-max-cap"))
+        v2::StaticAbility::PtModifierMaxCap { inner, max } => {
+            let had_continuous = program.continuous.is_some();
+            let prev_add_len = program.additional_battlefield_abilities.len();
+            lower_static_into_program(inner, program, ctx)?;
+            let cap_val = RulesInteger::from(i64::from(*max));
+            let mut capped_any = false;
+            let mut cap_ability = |ab: &mut StaticContinuousAbility| {
+                if let StaticContinuousAbility::Battlefield { parts, .. } = ab {
+                    for part in &mut parts.0 {
+                        if let StaticPart::ModifyPT(pair) = part {
+                            let is_zero = |e: &NumericExpression| {
+                                matches!(e, NumericExpression::Literal(v) if *v == RulesInteger::from(0))
+                            };
+                            if !is_zero(&pair.power) {
+                                let prev = std::mem::replace(
+                                    &mut pair.power,
+                                    NumericExpression::Literal(0.into()),
+                                );
+                                pair.power = NumericExpression::Cap {
+                                    expr: Box::new(prev),
+                                    max: cap_val.clone(),
+                                };
+                                capped_any = true;
+                            }
+                            if !is_zero(&pair.toughness) {
+                                let prev = std::mem::replace(
+                                    &mut pair.toughness,
+                                    NumericExpression::Literal(0.into()),
+                                );
+                                pair.toughness = NumericExpression::Cap {
+                                    expr: Box::new(prev),
+                                    max: cap_val.clone(),
+                                };
+                                capped_any = true;
+                            }
+                        }
+                    }
+                }
+            };
+            if !had_continuous && let Some(ab) = program.continuous.as_mut() {
+                cap_ability(ab);
+            }
+            for ab in &mut program.additional_battlefield_abilities[prev_add_len..] {
+                cap_ability(ab);
+            }
+            if !capped_any {
+                return Err(LoweringError::Unsupported("v2:static-pt-modifier-max-cap"));
+            }
+            Ok(())
         }
         v2::StaticAbility::CumulativeUpkeepAction { body } => {
             lower_cumulative_upkeep_action(body, program, ctx)
@@ -4143,9 +4253,43 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::MulliganExileHandDraw => Err(LoweringError::Unsupported(
             "v2:static-mulligan-exile-hand-draw",
         )),
-        v2::StaticAbility::LandwalkOfBasicTypesAmong { .. } => Err(LoweringError::Unsupported(
-            "v2:static-landwalk-of-basic-types-among",
-        )),
+        v2::StaticAbility::LandwalkOfBasicTypesAmong { subject, filter } => {
+            let selector = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+            for (land_type_label, landwalk_kw) in [
+                ("Plains", KeywordAbility::Plainswalk),
+                ("Island", KeywordAbility::Islandwalk),
+                ("Swamp", KeywordAbility::Swampwalk),
+                ("Mountain", KeywordAbility::Mountainwalk),
+                ("Forest", KeywordAbility::Forestwalk),
+            ] {
+                let mut flt = filter.clone();
+                flt.subtypes.push(land_type_label.to_string());
+                let ef = lower_object_filter(&flt, ctx)?;
+                let cond = spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(
+                    spellwake_engine::program::ResolutionCondition {
+                        left: EngineValueExpr::Count {
+                            zone: ValueZone::Battlefield,
+                            filter: Box::new(ef),
+                            controller_scope: None,
+                        },
+                        comparison: Comparison::GreaterOrEqual,
+                        right: EngineValueExpr::literal(1),
+                    },
+                ));
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: selector.clone(),
+                        parts: StaticParts(vec![StaticPart::Abilities(
+                            AbilityChange::grant_keywords([landwalk_kw]),
+                        )]),
+                    },
+                    Some(cond),
+                )?;
+            }
+            Ok(())
+        }
         v2::StaticAbility::IgnoreEffectWithCost {
             player,
             cost,
@@ -18825,38 +18969,27 @@ fn lower_global_flag_into_program(
             program.draft_metadata.get_or_insert_default().draft_face_up = true;
             Ok(())
         }
-        v2::StaticFlagKind::RetainAttachment(scope) => match scope {
-            v2::RetainAttachmentScope::SelfOnly => {
-                if program.permanent().and_then(|p| p.attachment).is_none() {
-                    return Err(LoweringError::Unsupported(
-                        "v2:static-retain-attachment-non-attachment",
-                    ));
-                }
-                push_static_ability(
-                    program,
-                    StaticContinuousAbility::Battlefield {
-                        id: ctx.alloc_static_id(),
-                        selector: PermanentSelector {
-                            attached_to_source: true,
-                            ..PermanentSelector::default()
-                        },
-                        parts: StaticParts(vec![StaticPart::RetainSourceAttachmentOnProtection]),
+        v2::StaticFlagKind::RetainAttachment(scope) => {
+            if program.permanent().and_then(|p| p.attachment).is_none() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-retain-attachment-non-attachment",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector {
+                        attached_to_source: true,
+                        ..PermanentSelector::default()
                     },
-                    None,
-                )
-            }
-            v2::RetainAttachmentScope::Auras => Err(LoweringError::Unsupported(
-                "v2:static-retain-attachment-auras",
-            )),
-            v2::RetainAttachmentScope::AurasAlreadyAttached => Err(LoweringError::Unsupported(
-                "v2:static-retain-attachment-auras-already-attached",
-            )),
-            v2::RetainAttachmentScope::AurasAndEquipmentAlreadyAttached { .. } => {
-                Err(LoweringError::Unsupported(
-                    "v2:static-retain-attachment-auras-and-equipment-already-attached",
-                ))
-            }
-        },
+                    parts: StaticParts(vec![StaticPart::RetainSourceAttachmentOnProtection(
+                        lower_retain_attachment_scope(scope),
+                    )]),
+                },
+                None,
+            )
+        }
         v2::StaticFlagKind::DevotionBonus(_) => {
             Err(LoweringError::Unsupported("v2:static-flag-devotion-bonus"))
         }
@@ -21638,7 +21771,32 @@ fn try_lower_per_recipient_pt_scale(
                 spellwake_engine::characteristics::RecipientMetric::AttachedMatching(Box::new(ef)),
             ))
         }
+        Some(v2::ValueExpr::DistinctSubtypesOfSubject(sub))
+            if is_own_color_count_subject(sub, subject) =>
+        {
+            Ok(Some(
+                spellwake_engine::characteristics::RecipientMetric::CreatureTypeCount,
+            ))
+        }
         _ => Ok(None),
+    }
+}
+
+fn lower_retain_attachment_scope(
+    scope: v2::RetainAttachmentScope,
+) -> spellwake_engine::characteristics::AttachmentRetentionScope {
+    use spellwake_engine::characteristics::AttachmentRetentionScope;
+    match scope {
+        v2::RetainAttachmentScope::SelfOnly => AttachmentRetentionScope::SourceOnly,
+        v2::RetainAttachmentScope::Auras => AttachmentRetentionScope::AllAuras,
+        v2::RetainAttachmentScope::AurasAlreadyAttached => {
+            AttachmentRetentionScope::AlreadyAttachedAuras
+        }
+        v2::RetainAttachmentScope::AurasAndEquipmentAlreadyAttached { you_control } => {
+            AttachmentRetentionScope::AlreadyAttachedAurasAndEquipment {
+                source_controller_only: you_control,
+            }
+        }
     }
 }
 

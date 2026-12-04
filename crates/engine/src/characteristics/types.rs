@@ -1208,8 +1208,13 @@ pub enum ResolvedPart {
         ability: Box<crate::program::ZoneReplacementAbility>,
         extra: Option<Box<crate::program::ZoneReplacementExtra>>,
     },
-    /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
-    RetainSourceAttachmentOnProtection(ObjectId),
+    /// CR 702.16n / 704.5m-n: Protection or `cannot_be_enchanted` granted by `source` does not
+    /// remove attachments matching `scope`.
+    RetainSourceAttachmentOnProtection {
+        source: ObjectId,
+        controller: SeatId,
+        scope: AttachmentRetentionScope,
+    },
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
     CompoundAbilities(Vec<ResolvedPart>),
     SetPT(PowerToughness),
@@ -1243,7 +1248,7 @@ impl ResolvedPart {
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_)
             | Self::GrantZoneReplacement { .. }
-            | Self::RetainSourceAttachmentOnProtection(_)
+            | Self::RetainSourceAttachmentOnProtection { .. }
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
@@ -1828,6 +1833,8 @@ pub enum RecipientMetric {
     BushidoTotal,
     /// Number of counters of `kind` (or all counters when `None`) on the recipient (CR 613.4c / 122.1).
     CounterCount(Option<crate::effects::CounterKind>),
+    /// Number of distinct creature subtypes on the recipient (CR 205.3m, e.g. Diligent Zookeeper).
+    CreatureTypeCount,
 }
 
 /// Numeric expression evaluated in characteristic layers.
@@ -1934,7 +1941,9 @@ impl NumericExpression {
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
             Self::PerRecipient(
-                RecipientMetric::BushidoTotal | RecipientMetric::CounterCount(_),
+                RecipientMetric::BushidoTotal
+                | RecipientMetric::CounterCount(_)
+                | RecipientMetric::CreatureTypeCount,
             ) => Ok(()),
         }
     }
@@ -1946,6 +1955,24 @@ pub struct NumericPair {
 }
 // `BlockingRestriction` embeds an inline `ObjectFilter` (Copy), while `SetPT` embeds `NumericPair`.
 #[allow(clippy::large_enum_variant)]
+/// Scope of attachments retained by a `"This effect doesn't remove ..."` static rule
+/// (CR 702.16n, CR 704.5m-n).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AttachmentRetentionScope {
+    /// Protection granted by the source Aura does not remove that source Aura itself
+    /// (e.g. Ward cycle, Floating Shield).
+    SourceOnly,
+    /// Protection granted by the source does not remove any Aura (e.g. Spectra Ward).
+    AllAuras,
+    /// Protection or `cannot_be_enchanted` does not remove Auras already attached to the
+    /// permanent (e.g. Guardian Beast).
+    AlreadyAttachedAuras,
+    /// Protection does not remove Auras and Equipment (optionally only those controlled by
+    /// the source's controller) that are already attached to the permanent
+    /// (e.g. Benevolent Blessing).
+    AlreadyAttachedAurasAndEquipment { source_controller_only: bool },
+}
+
 /// Which defender(s) an attack-declaration tax applies to (CR 508.1d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CombatTaxDefenderScope {
@@ -2042,8 +2069,9 @@ pub enum StaticPart {
     GrantProtectionChosenColor,
     /// Grant layer-six protection against the player chosen as the source entered the battlefield (e.g. True-Name Nemesis).
     GrantProtectionChosenPlayer,
-    /// CR 702.16n: Protection granted by the source Aura does not remove that source Aura from the affected permanent (Green/Red/Black/White/Blue/Flickering/Pentarch Ward, Floating Shield).
-    RetainSourceAttachmentOnProtection,
+    /// CR 702.16n / 704.5m-n: Protection or `cannot_be_enchanted` granted by the source does not
+    /// remove attachments matching this scope (Ward cycle, Spectra Ward, Guardian Beast, Benevolent Blessing).
+    RetainSourceAttachmentOnProtection(AttachmentRetentionScope),
     /// Grant layer-six protection from each color among permanents controlled by the source's controller (Empty-Shrine Kannushi, Pledge of Loyalty).
     GrantProtectionControlledColors,
     Abilities(AbilityChange),
@@ -2097,7 +2125,7 @@ impl StaticPart {
             | Self::GrantSubtypeProtection { .. }
             | Self::GrantProtectionChosenColor
             | Self::GrantProtectionChosenPlayer
-            | Self::RetainSourceAttachmentOnProtection
+            | Self::RetainSourceAttachmentOnProtection(_)
             | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
@@ -3639,6 +3667,8 @@ pub struct ObjectCharacteristics {
     pub cannot_be_equipped: bool,
     /// Source Aura object IDs whose protection effect explicitly does not remove them from this permanent (CR 702.16n: Ward cycle).
     pub protection_exempt_attachments: BTreeSet<ObjectId>,
+    /// Attachment retention rules granted to this permanent (`(source_id, source_controller, scope)`).
+    pub attachment_retention_rules: BTreeSet<(ObjectId, SeatId, AttachmentRetentionScope)>,
     /// Seats that may target this permanent as though it did not have hexproof.
     pub hexproof_ignored_by: BTreeSet<SeatId>,
     pub shroud_ignored_by: BTreeSet<SeatId>,
@@ -3727,6 +3757,73 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || self.printed_text.conditional_cost.is_none())
             && !self.defined.has_adventure
+    }
+
+    /// Whether an attachment is exempt from protection-based detachment or non-targeting
+    /// attachment checks on this host permanent (CR 702.16n).
+    #[must_use]
+    pub(crate) fn is_exempt_from_protection_attachment(
+        &self,
+        attachment_id: ObjectId,
+        attachment_kind: Option<crate::attachment::AttachmentKind>,
+        attachment_controller: Option<SeatId>,
+        already_attached: bool,
+    ) -> bool {
+        if self.protection_exempt_attachments.contains(&attachment_id) {
+            return true;
+        }
+        self.attachment_retention_rules
+            .iter()
+            .any(|&(source_id, source_ctrl, scope)| match scope {
+                AttachmentRetentionScope::SourceOnly => attachment_id == source_id,
+                AttachmentRetentionScope::AllAuras => {
+                    matches!(
+                        attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    )
+                }
+                AttachmentRetentionScope::AlreadyAttachedAuras => {
+                    already_attached
+                        && matches!(
+                            attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                }
+                AttachmentRetentionScope::AlreadyAttachedAurasAndEquipment {
+                    source_controller_only,
+                } => {
+                    already_attached
+                        && matches!(
+                            attachment_kind,
+                            Some(
+                                crate::attachment::AttachmentKind::Aura(_)
+                                    | crate::attachment::AttachmentKind::Equipment
+                            )
+                        )
+                        && (!source_controller_only || attachment_controller == Some(source_ctrl))
+                }
+            })
+    }
+
+    /// Whether an already-attached Aura is exempt from `cannot_be_enchanted` SBA detachment
+    /// (e.g. Guardian Beast).
+    #[must_use]
+    pub(crate) fn is_exempt_from_cannot_be_enchanted(
+        &self,
+        attachment_kind: Option<crate::attachment::AttachmentKind>,
+        already_attached: bool,
+    ) -> bool {
+        already_attached
+            && matches!(
+                attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(_))
+            )
+            && self
+                .attachment_retention_rules
+                .iter()
+                .any(|&(_, _, scope)| {
+                    matches!(scope, AttachmentRetentionScope::AlreadyAttachedAuras)
+                })
     }
 
     /// Evaluate non-static keyword flags (flashback, cycling, foretell, escape, etc.)

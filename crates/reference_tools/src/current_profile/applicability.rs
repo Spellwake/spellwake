@@ -1002,7 +1002,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::GrantRestriction(_)
         | ResolvedPart::GrantStatic(_)
         | ResolvedPart::GrantZoneReplacement { .. }
-        | ResolvedPart::RetainSourceAttachmentOnProtection(_)
+        | ResolvedPart::RetainSourceAttachmentOnProtection { .. }
         | ResolvedPart::CompoundAbilities(_)
         | ResolvedPart::CombatDeclarationTax(_)
         | ResolvedPart::WordTextChange(_) => Err(ApplicabilityError),
