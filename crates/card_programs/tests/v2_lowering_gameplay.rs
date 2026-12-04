@@ -110901,3 +110901,745 @@ fn wave_c54_excess_damage_combat_trigger_overclocked_electromancer() {
         "1/1 Llanowar Elves must die to lethal combat damage"
     );
 }
+
+// =========================================================================
+// Lane B Wave B62: Nowhere to Run, Land Equilibrium, Rain of Riches,
+// Emblazoned Golem
+// =========================================================================
+
+#[test]
+fn wave_b62_nowhere_to_run_ignores_hexproof_and_suppresses_ward() {
+    let vocab = test_vocab();
+    let nowhere = compile_card(
+        &vocab,
+        "Nowhere to Run",
+        "Enchantment",
+        Some("{1}{B}"),
+        None,
+        "Flash\nWhen this enchantment enters, target creature an opponent controls gets -3/-3 until end of turn.\nCreatures your opponents control can be the targets of spells and abilities as though they didn't have hexproof. Ward abilities of those creatures don't trigger.",
+    );
+    assert!(
+        nowhere
+            .printed_keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flash)
+    );
+    assert_eq!(nowhere.triggered.len(), 1);
+    assert!(
+        nowhere
+            .continuous
+            .iter()
+            .chain(&nowhere.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                    rule: spellwake_engine::characteristics::StaticRestriction::IgnoreOpponentsHexproof {
+                        all_players: true,
+                        include_shroud: false,
+                        ..
+                    },
+                    ..
+                }
+            )),
+        "Nowhere to Run must lower IgnoreOpponentsHexproof {{ all_players: true }}"
+    );
+    assert!(
+        nowhere
+            .continuous
+            .iter()
+            .chain(&nowhere.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                    rule: spellwake_engine::characteristics::StaticRestriction::SuppressEntersTriggers {
+                        entering,
+                        ward_only: true,
+                        ..
+                    },
+                    ..
+                } if matches!(
+                    entering.controller,
+                    spellwake_engine::characteristics::ControllerSelector::Opponents
+                )
+            )),
+        "Nowhere to Run must lower Ward suppression scoped to opponents' creatures"
+    );
+
+    let hexproof_bear = compile_card(
+        &vocab,
+        "Hexproof Beast",
+        "Creature — Beast",
+        Some("{2}{G}"),
+        Some(("4", "4")),
+        "Hexproof",
+    );
+    let ward_bear = compile_card(
+        &vocab,
+        "Ward Beast",
+        "Creature — Beast",
+        Some("{2}{U}"),
+        Some(("4", "4")),
+        "Ward {2}",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Ping Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Ping Bolt deals 1 damage to target creature.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: nowhere,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hexproof_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: ward_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ward_bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Red, 1),
+            (BOB, ManaType::Red, 1),
+        ],
+    );
+
+    let hex_id = object(&game, 2).id();
+    let bob_ward_id = object(&game, 3).id();
+    let alice_ward_id = object(&game, 4).id();
+    let bolt1_id = object(&game, 5).id();
+
+    // Before Nowhere to Run enters, Alice CANNOT target Bob's Hexproof creature.
+    let err_hex = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: bolt1_id,
+            target: Some(TargetRef::Object(hex_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_hex.is_err(),
+        "Hexproof creature must not be targetable before Nowhere to Run enters"
+    );
+
+    // Alice casts Nowhere to Run; its ETB trigger targets Bob's Hexproof creature (allowed now!).
+    let nowhere_hand = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: nowhere_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(d) = game.pending_decision()
+        && matches!(d.frame(), RuleFrame::TriggerTarget(_))
+    {
+        game = reply(
+            &game,
+            DecisionReply::TriggerTarget(TargetRef::Object(hex_id)),
+        );
+    }
+    game = resolve_top(&game);
+    let hex_view = game
+        .execution()
+        .current_characteristics(hex_id)
+        .expect("eval")
+        .expect("hex creature");
+    assert_eq!(
+        hex_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&1.into())
+    );
+    assert_eq!(
+        hex_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.toughness),
+        Some(&1.into())
+    );
+
+    // Alice casts Ping Bolt targeting Bob's Ward {2} creature: Ward must NOT trigger!
+    let bolt1_id = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt1_id,
+            target: Some(TargetRef::Object(bob_ward_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Bob's creature's Ward must NOT trigger under Nowhere to Run"
+    );
+    game = resolve_top(&game);
+
+    // Pass priority to Bob; Bob casts Ping Bolt targeting ALICE's Ward {2} creature:
+    // Alice's creature's Ward MUST still trigger!
+    game = pass(&game);
+    let bob_bolt_id = object(&game, 6).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_bolt_id,
+            target: Some(TargetRef::Object(alice_ward_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        2,
+        "Alice's own creature's Ward MUST still trigger under Alice's Nowhere to Run"
+    );
+}
+
+#[test]
+fn wave_b62_land_equilibrium_excess_sacrifice_on_land_entry() {
+    let vocab = test_vocab();
+    let land_eq = compile_card(
+        &vocab,
+        "Land Equilibrium",
+        "Enchantment",
+        Some("{2}{U}{U}"),
+        None,
+        "If an opponent who controls at least as many lands as you do would put a land onto the battlefield, that player instead puts that land onto the battlefield then sacrifices a land of their choice.",
+    );
+    assert!(
+        land_eq
+            .continuous
+            .iter()
+            .chain(&land_eq.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: spellwake_engine::characteristics::ReplaceableEvent::EnterBattlefield {
+                        opponents_only: true,
+                        ..
+                    },
+                    action: spellwake_engine::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. },
+                    ..
+                }
+            )),
+        "Land Equilibrium must lower EnterBattlefield + EnterThenSacrificeExcess"
+    );
+
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: land_eq,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    let advance_to_bob_main = |mut g: GameState| -> GameState {
+        let start_turn = g.turn().map(|t| t.position().number).unwrap_or(0);
+        for _ in 0..120 {
+            let cur_turn = g.turn().map(|t| t.position().number).unwrap_or(0);
+            if g.execution().window().active_player() == BOB
+                && g.turn().map(|t| t.position().step) == Some(Step::PrecombatMain)
+                && cur_turn > start_turn
+            {
+                break;
+            }
+            if let Some(d) = g.pending_decision()
+                && matches!(d.frame(), RuleFrame::Combat(_))
+            {
+                g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                continue;
+            }
+            g = pass(&g);
+        }
+        assert_eq!(g.execution().window().active_player(), BOB);
+        g
+    };
+
+    // Bob's first turn: Bob controls 0 lands (< Alice's 1). Playing Forest #1 does NOT sacrifice.
+    game = advance_to_bob_main(game);
+    let f1 = object(&game, 3).id();
+    game = advance(&game, BOB, GameCommand::PlayLand { land: f1 }).into_state();
+    let bob_bf_lands = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.controller() == Some(BOB))
+        .count();
+    assert_eq!(
+        bob_bf_lands, 1,
+        "Bob had fewer lands than Alice before playing Forest #1, so no land should be sacrificed"
+    );
+
+    // Bob's next turn: Bob controls 1 land (>= Alice's 1). Playing Forest #2 triggers Land Equilibrium sacrifice!
+    game = advance_to_bob_main(game);
+    let f2 = object(&game, 4).id();
+    game = advance(&game, BOB, GameCommand::PlayLand { land: f2 }).into_state();
+    let bob_bf_lands_after = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.controller() == Some(BOB))
+        .count();
+    let bob_gy_lands_after = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Graveyard(BOB))
+        .count();
+    assert_eq!(
+        bob_bf_lands_after, 1,
+        "Bob had at least as many lands as Alice before playing Forest #2, so one land must be sacrificed"
+    );
+    assert_eq!(bob_gy_lands_after, 1);
+}
+
+#[test]
+fn wave_b62_rain_of_riches_first_treasure_spell_cascade() {
+    let vocab = test_vocab();
+    let rain = compile_card(
+        &vocab,
+        "Rain of Riches",
+        "Enchantment",
+        Some("{3}{R}{R}"),
+        None,
+        "When this enchantment enters, create two Treasure tokens.\nThe first spell you cast each turn that mana from a Treasure was spent to cast has cascade.",
+    );
+    assert_eq!(rain.triggered.len(), 1);
+    assert!(
+        rain.continuous
+            .iter()
+            .chain(&rain.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        spellwake_engine::characteristics::CastPermissionRule::GrantSpellCascade {
+                            mana_source_trait: Some(
+                                spellwake_engine::program::ManaSourceTrait::Treasure
+                            ),
+                            first_with_trait_each_turn: true,
+                            ..
+                        },
+                    ..
+                }
+            )),
+        "Rain of Riches must lower GrantSpellCascade gated on Treasure mana and first_with_trait_each_turn"
+    );
+
+    let vanilla_3 = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{2}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let vanilla_1 = compile_card(
+        &vocab,
+        "Raging Goblin",
+        "Creature — Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rain,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vanilla_3.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vanilla_3.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vanilla_3,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: vanilla_1,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 12)],
+    );
+
+    // 1. Cast Rain of Riches -> resolves, ETB creates 2 Treasure tokens.
+    let rain_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: rain_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // resolves Rain of Riches -> puts ETB trigger on stack
+    game = resolve_top(&game); // begins resolving ETB trigger (may prompt TimestampOrder for 2 tokens)
+    if let Some(d) = game.pending_decision()
+        && let RuleFrame::TimestampOrder(frame) = d.frame()
+    {
+        let order: Vec<_> = frame.members().iter().map(|m| m.member).collect();
+        game = reply(&game, DecisionReply::TimestampOrder(order));
+    }
+
+    let treasures: Vec<spellwake_engine::object_identity::ObjectId> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.is_token() && o.controller() == Some(ALICE)
+        })
+        .map(|o| o.id())
+        .collect();
+    assert_eq!(
+        treasures.len(),
+        2,
+        "Rain of Riches ETB must create 2 Treasure tokens"
+    );
+
+    // 2. Cast Spell #1 WITHOUT Treasure mana -> must NOT trigger Cascade!
+    let spell1 = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Spell cast without Treasure mana must NOT trigger Cascade"
+    );
+    game = resolve_top(&game);
+
+    // 3. Sacrifice Treasure #1 for Blue mana and cast Spell #2 using that Treasure mana -> MUST trigger Cascade!
+    let t1 = treasures[0];
+    let t1_ab = game
+        .execution()
+        .current_characteristics(t1)
+        .expect("eval")
+        .expect("treasure")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("treasure mana ability");
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: t1,
+            ability: t1_ab,
+        },
+    )
+    .into_state();
+    if let Some(d) = game.pending_decision()
+        && matches!(d.frame(), RuleFrame::ManaColor(_))
+    {
+        game = reply(&game, DecisionReply::ManaColor(ManaType::Blue));
+    }
+    let spell2 = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        2,
+        "First spell cast with Treasure mana MUST trigger Cascade"
+    );
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::CascadeCast {
+                target: None,
+                payment: CastingPayment::default(),
+            },
+        );
+        game = resolve_top(&game);
+    }
+    game = resolve_top(&game);
+
+    // 4. Sacrifice Treasure #2 for Green mana and cast Spell #3 using Treasure mana in the SAME turn -> must NOT trigger Cascade!
+    let t2 = treasures[1];
+    let t2_ab = game
+        .execution()
+        .current_characteristics(t2)
+        .expect("eval")
+        .expect("treasure")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("treasure mana ability");
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: t2,
+            ability: t2_ab,
+        },
+    )
+    .into_state();
+    if let Some(d) = game.pending_decision()
+        && matches!(d.frame(), RuleFrame::ManaColor(_))
+    {
+        game = reply(&game, DecisionReply::ManaColor(ManaType::Green));
+    }
+    let spell3 = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell3,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Second spell cast with Treasure mana in the same turn must NOT trigger Cascade"
+    );
+}
+
+#[test]
+fn wave_b62_emblazoned_golem_colored_max_one_per_color_x_kicker() {
+    let vocab = test_vocab();
+    let golem = compile_card(
+        &vocab,
+        "Emblazoned Golem",
+        "Artifact Creature — Golem",
+        Some("{2}"),
+        Some(("1", "2")),
+        "Kicker {X}\nSpend only colored mana on X. No more than one mana of each color may be spent this way.\nIf this creature was kicked, it enters with X +1/+1 counters on it.",
+    );
+    let spellwake_engine::program::ProgramKind::Permanent(ref perm_def) = golem.kind else {
+        panic!("Emblazoned Golem must be a Permanent");
+    };
+    assert_eq!(perm_def.x_mana_allowed_types.len(), 5);
+    assert!(perm_def.x_mana_max_one_per_color);
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: golem,
+        }],
+        &[
+            (ALICE, ManaType::Colourless, 3),
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+        ],
+    );
+    let golem_id = object(&game, 1).id();
+
+    // 1. Negative: spending colorless mana on X (X=2, paying {C}{C} + {C}{W}) MUST fail.
+    let err_colorless = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: golem_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                additional: BTreeMap::from([(0, 1.into())]),
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_colorless.is_err(),
+        "Spending colorless mana on Emblazoned Golem's X must be rejected"
+    );
+
+    // 2. Negative: spending 2 mana of the SAME color on X (X=2, paying {C}{C} + {W}{W}) MUST fail.
+    let err_dup = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: golem_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                additional: BTreeMap::from([(0, 1.into())]),
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_dup.is_err(),
+        "Spending two White mana on Emblazoned Golem's X=2 must be rejected"
+    );
+
+    // 3. Positive: spending 3 distinct colors on X (X=3, paying {C}{C} + {W}{U}{B}) MUST succeed
+    // and enter with 3 +1/+1 counters (4/5).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: golem_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(3.into()),
+                additional: BTreeMap::from([(0, 1.into())]),
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 2),
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let golem_bf = object(&game, 1).id();
+    let view = game
+        .execution()
+        .current_characteristics(golem_bf)
+        .expect("eval")
+        .expect("golem");
+    assert_eq!(
+        view.power_toughness.as_ref().map(|pt| &pt.derived.power),
+        Some(&4.into())
+    );
+    assert_eq!(
+        view.power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.toughness),
+        Some(&5.into())
+    );
+}
