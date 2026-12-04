@@ -4341,6 +4341,24 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             && r_ts.is_eof()
         {
             ts.commit_substream_eof(ts.tokens.len(), &r_ts);
+            if left_effs.len() == 1
+                && let Effect::Optional { actor, body } = &left_effs[0]
+                && !matches!(actor, PlayerRef::You)
+            {
+                let chooser = match actor {
+                    PlayerRef::AnyPlayer | PlayerRef::AnyOpponent | PlayerRef::AnyOtherPlayer => {
+                        PlayerRef::ThatPlayer
+                    }
+                    other => *other,
+                };
+                return Ok(vec![Effect::Optional {
+                    actor: *actor,
+                    body: vec![Effect::PromptChoice {
+                        chooser,
+                        kind: ChoiceKind::ChooseBranch(vec![body.clone(), right_effs]),
+                    }],
+                }]);
+            }
             return Ok(vec![Effect::PromptChoice {
                 chooser: PlayerRef::You,
                 kind: ChoiceKind::ChooseBranch(vec![left_effs, right_effs]),

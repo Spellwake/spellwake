@@ -14285,9 +14285,56 @@ pub(super) fn rewrite_offer_cost_effects(
                 spec: spec.clone(),
                 modifiers: modifiers.clone(),
             },
+            v2::Effect::PromptChoice {
+                chooser,
+                kind: v2::ChoiceKind::ChooseBranch(branches),
+            } => v2::Effect::PromptChoice {
+                chooser: rewrite_offer_actor_ref(*chooser, offer_actor),
+                kind: v2::ChoiceKind::ChooseBranch(
+                    branches
+                        .iter()
+                        .map(|branch| rewrite_offer_cost_effects(offer_actor, branch))
+                        .collect(),
+                ),
+            },
             other => other.clone(),
         })
         .collect()
+}
+
+/// Extract optional follow-up paid/declined branches immediately following an
+/// `Optional { actor: AnyPlayer | AnyOpponent, .. }` effect (`IfPrevious` or
+/// `BranchCondition(Flag(PlayerDoesEither))`).
+pub(super) fn extract_offer_any_player_followup(
+    effects: &[v2::Effect],
+    i: usize,
+) -> (Option<&[v2::Effect]>, Option<&[v2::Effect]>, usize) {
+    match effects.get(i + 1) {
+        Some(v2::Effect::IfPrevious {
+            succeeded: true,
+            body: paid,
+        }) => match effects.get(i + 2) {
+            Some(v2::Effect::IfPrevious {
+                succeeded: false,
+                body: declined,
+            }) => (Some(paid.as_slice()), Some(declined.as_slice()), i + 3),
+            _ => (Some(paid.as_slice()), None, i + 2),
+        },
+        Some(v2::Effect::IfPrevious {
+            succeeded: false,
+            body: declined,
+        }) => (None, Some(declined.as_slice()), i + 2),
+        Some(v2::Effect::BranchCondition {
+            condition: v2::ConditionExpr::Flag(v2::ConditionFlag::PlayerDoesEither),
+            then_body,
+            else_body,
+        }) => (
+            Some(then_body.as_slice()),
+            (!else_body.is_empty()).then_some(else_body.as_slice()),
+            i + 2,
+        ),
+        _ => (None, None, i + 1),
+    }
 }
 
 /// Lower `[StartingWith(start_player, [Optional(EachPlayer, [MutatePlayer(EachPlayer, PayCost(PayAnyAmountLife))])]), RepeatProcess(until: Not(PlayerPaysCost(AnyPlayer, PayAnyAmountLife)))]`

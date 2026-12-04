@@ -632,8 +632,15 @@ impl EffectWindow {
                             players,
                             enchanted_player,
                             allow_loyalty,
+                            cycling_only,
                         } => {
-                            if *allow_loyalty && loyalty_cost.is_some() {
+                            if (*cycling_only
+                                && !matches!(
+                                    selected.source_cost,
+                                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                                ))
+                                || (*allow_loyalty && loyalty_cost.is_some())
+                            {
                                 false
                             } else if *enchanted_player {
                                 active.source_object.is_some_and(|src| {
@@ -689,8 +696,15 @@ impl EffectWindow {
                             players,
                             enchanted_player,
                             allow_loyalty,
+                            cycling_only,
                         } => {
-                            if *allow_loyalty && loyalty_cost.is_some() {
+                            if (*cycling_only
+                                && !matches!(
+                                    selected.source_cost,
+                                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                                ))
+                                || (*allow_loyalty && loyalty_cost.is_some())
+                            {
                                 false
                             } else if *enchanted_player {
                                 permanent.attached_to == Some(TargetRef::Player(actor))

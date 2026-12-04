@@ -3222,6 +3222,7 @@ pub(crate) fn lower_static_into_program(
                     rule: StaticRestriction::CantPlayLands {
                         player: rel,
                         player_condition,
+                        from_hand_only: false,
                     },
                 },
                 cond,
@@ -11649,6 +11650,7 @@ fn lower_rule_restriction_into_program(
                     players: None,
                     enchanted_player: false,
                     allow_loyalty: false,
+                    cycling_only: false,
                 }
             } else {
                 StaticRestriction::PreventMatchingActivations {
@@ -12987,6 +12989,7 @@ fn lower_player_restriction_into_program(
             v2::PlayerRestrictionKind::CantPlayLands => StaticRestriction::CantPlayLands {
                 player: rel,
                 player_condition,
+                from_hand_only: false,
             },
             _ => unreachable!(),
         };
@@ -13026,6 +13029,7 @@ fn lower_player_restriction_into_program(
                     players: None,
                     enchanted_player: false,
                     allow_loyalty: false,
+                    cycling_only: false,
                 }
             } else {
                 StaticRestriction::PreventMatchingActivations {
@@ -13172,7 +13176,34 @@ fn lower_player_restriction_into_program(
             }
         },
         v2::PlayerRestrictionKind::CantPlayFromHand => {
-            return Err(LoweringError::Unsupported("v2:static-cant-play-from-hand"));
+            let rel = lower_static_player_relation(player)?;
+            let (cond, player_condition) = lower_opt_player_scoped_static_cond(condition, ctx)?;
+            let mut hand_filter = SpellFilter::any();
+            hand_filter.cast_zone = spellwake_engine::program::SpellCastZoneFilter::Hand;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::CantPlayLands {
+                        player: rel,
+                        player_condition: player_condition.clone(),
+                        from_hand_only: true,
+                    },
+                },
+                cond.clone(),
+            )?;
+            return push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::ProhibitCasting {
+                        player: rel,
+                        filter: Box::new(hand_filter),
+                        player_condition,
+                    },
+                },
+                cond,
+            );
         }
         v2::PlayerRestrictionKind::DontLoseUnspentMana(colors) => {
             let players = match player {
@@ -13275,6 +13306,7 @@ fn lower_player_restriction_into_program(
                 rule: StaticRestriction::CantPlayLands {
                     player: rel,
                     player_condition: None,
+                    from_hand_only: false,
                 },
             }
         }
@@ -13311,7 +13343,20 @@ fn lower_player_restriction_into_program(
             }
         }
         v2::PlayerRestrictionKind::CantCycle => {
-            return Err(LoweringError::Unsupported("v2:static-cant-cycle"));
+            let (players, enchanted_player) = match player {
+                v2::PlayerRef::EnchantedPlayer => (None, true),
+                other => (Some(lower_static_player_relation(other)?), false),
+            };
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PreventMatchingNonManaActivations {
+                    selector: Box::default(),
+                    players,
+                    enchanted_player,
+                    allow_loyalty: false,
+                    cycling_only: true,
+                },
+            }
         }
         v2::PlayerRestrictionKind::CantSpendManaToCastSelf => {
             return Err(LoweringError::Unsupported(
@@ -13348,6 +13393,7 @@ fn lower_player_restriction_into_program(
                     players,
                     enchanted_player,
                     allow_loyalty: true,
+                    cycling_only: false,
                 },
             }
         }
@@ -19614,6 +19660,7 @@ fn lower_temp_rule_restriction(
                     players: None,
                     enchanted_player: false,
                     allow_loyalty: false,
+                    cycling_only: false,
                 }
             } else {
                 StaticRestriction::PreventMatchingActivations {

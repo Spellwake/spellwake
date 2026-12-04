@@ -120606,3 +120606,597 @@ fn wave_b68_filtered_ability_source_targeting_thrun() {
         "Controller's own nongreen spell must be able to target and resolve on Thrun"
     );
 }
+
+#[test]
+fn wave_b69_stabilizer_prohibits_cycling_for_all_players() {
+    let vocab = test_vocab();
+    let stabilizer = compile_card(
+        &vocab,
+        "Stabilizer",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "Players can't cycle cards.",
+    );
+    let cycler = compile_card(&vocab, "Drifting Meadow", "Land", None, None, "Cycling {2}");
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: This creature deals 1 damage to any target.",
+    );
+    let shatter = compile_card(
+        &vocab,
+        "Shatter",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Destroy target artifact.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: stabilizer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cycler.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: cycler,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pinger,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shatter,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 5),
+            (ALICE, ManaType::Red, 2),
+            (BOB, ManaType::Colourless, 2),
+        ],
+    );
+
+    let stab_id = object(&game, 1).id();
+    let alice_cycler_id = object(&game, 2).id();
+    let alice_cycler_ab = first_activated_id(&game, 2);
+    let bob_cycler_id = object(&game, 3).id();
+    let bob_cycler_ab = first_activated_id(&game, 3);
+    let pinger_id = object(&game, 6).id();
+    let pinger_ab = first_activated_id(&game, 6);
+    let shatter_id = object(&game, 7).id();
+
+    // 1. Alice cannot cycle while Stabilizer is on the battlefield.
+    let err_alice = wave_b68_try_advance(
+        &game,
+        ALICE,
+        GameCommand::Cycle {
+            source: alice_cycler_id,
+            ability: alice_cycler_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    );
+    assert!(
+        err_alice.is_err(),
+        "Stabilizer must prohibit controller from cycling"
+    );
+
+    // 2. Non-cycling activated abilities still work while Stabilizer is on the battlefield.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: pinger_id,
+            ability: pinger_ab,
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // 3. Pass priority to Bob with pinger on stack; Bob also cannot cycle under Stabilizer.
+    game = pass(&game);
+    let err_bob = wave_b68_try_advance(
+        &game,
+        BOB,
+        GameCommand::Cycle {
+            source: bob_cycler_id,
+            ability: bob_cycler_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    );
+    assert!(
+        err_bob.is_err(),
+        "Stabilizer must prohibit opponents from cycling"
+    );
+
+    // Resolve pinger ability (returns priority to Alice in PrecombatMain without emptying mana).
+    game = pass(&game);
+    assert_eq!(
+        life(&game, BOB),
+        19.into(),
+        "Non-cycling activated ability must still function under Stabilizer"
+    );
+
+    // 4. Destroy Stabilizer with Shatter; afterwards Alice can cycle normally and draw a card.
+    // Advance to Alice's priority (still on Alice's turn, or next main phase if step advanced)
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shatter_id,
+            target: Some(TargetRef::Object(stab_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Cycle {
+            source: alice_cycler_id,
+            ability: alice_cycler_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Cycled card must be discarded to graveyard once Stabilizer is gone"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Cycling must draw a card once Stabilizer is gone"
+    );
+}
+
+#[test]
+fn wave_b69_experimental_frenzy_prohibits_hand_plays_allows_library_top() {
+    let vocab = test_vocab();
+    let frenzy = compile_card(
+        &vocab,
+        "Experimental Frenzy",
+        "Enchantment",
+        Some("{3}{R}"),
+        None,
+        "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library.\nYou can't play lands or cast spells from your hand.\n{3}{R}: Destroy this enchantment.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: frenzy,
+            },
+            // Alice's hand: Mountain (2) and Lightning Bolt (3)
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            // Alice's library (last pushed is top): Bolt (4) below Mountain (5)
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+            // Bob's hand: Lightning Bolt (6)
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::Red, 4),
+            (BOB, ManaType::Red, 2),
+        ],
+    );
+
+    let frenzy_id = object(&game, 1).id();
+    let frenzy_ab = first_activated_id(&game, 1);
+    let hand_mountain_id = object(&game, 2).id();
+    let hand_bolt_id = object(&game, 3).id();
+    let lib_bolt_id = object(&game, 4).id();
+    let lib_mountain_id = object(&game, 5).id();
+    let bob_bolt_id = object(&game, 6).id();
+
+    // 1. Alice cannot play a land from her hand.
+    assert!(
+        wave_b68_try_advance(
+            &game,
+            ALICE,
+            GameCommand::PlayLand {
+                land: hand_mountain_id,
+            },
+        )
+        .is_err(),
+        "Experimental Frenzy must prohibit playing lands from controller's hand"
+    );
+
+    // 2. Alice cannot cast a spell from her hand.
+    assert!(
+        wave_b68_try_advance(
+            &game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: hand_bolt_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .is_err(),
+        "Experimental Frenzy must prohibit casting spells from controller's hand"
+    );
+
+    // 3. Alice CAN play the top card of her library (Mountain).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::PlayLand {
+            land: lib_mountain_id,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Battlefield,
+        "Controller must be able to play a land from the top of their library"
+    );
+
+    // 4. Alice CAN cast the new top card of her library (Lightning Bolt).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: lib_bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Controller must be able to cast a spell from the top of their library"
+    );
+
+    // 5. Bob (opponent) is NOT restricted from casting spells from his hand.
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_bolt_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        17.into(),
+        "Opponent must still be able to cast spells from hand"
+    );
+
+    // 6. Alice activates {3}{R}: Destroy Experimental Frenzy, then casts Bolt from hand!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: frenzy_id,
+            ability: frenzy_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: hand_bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        14.into(),
+        "After destroying Experimental Frenzy, controller can cast spells from hand again"
+    );
+}
+
+#[test]
+fn wave_b69_worms_of_the_earth_upkeep_any_player_choice() {
+    let vocab = test_vocab();
+    let worms = compile_card(
+        &vocab,
+        "Worms of the Earth",
+        "Enchantment",
+        Some("{2}{B}{B}{B}"),
+        None,
+        "Players can't play lands.\nLands can't enter the battlefield.\nAt the beginning of each upkeep, any player may sacrifice two lands of their choice or have this enchantment deal 5 damage to that player. If a player does either, destroy this enchantment.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    // Scenario A: Bob accepts and chooses to take 5 damage -> Bob takes 5, Worms is destroyed.
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: worms.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+        ],
+        &[],
+    );
+
+    // Players cannot play lands while Worms of the Earth is on the battlefield.
+    assert!(
+        wave_b68_try_advance(
+            &game,
+            ALICE,
+            GameCommand::PlayLand {
+                land: object(&game, 2).id(),
+            },
+        )
+        .is_err(),
+        "Worms of the Earth must prohibit playing lands"
+    );
+
+    // Advance to Bob's upkeep so Worms of the Earth's upkeep trigger fires.
+    game = wave_a21_advance_to_step(game, BOB, Step::Upkeep);
+
+    // Pass priority to resolve the trigger (active player is BOB).
+    game = pass(&game);
+    game = pass(&game);
+
+    // OfferAnyPlayer prompts active player (BOB) first in APNAP order: Bob accepts (0).
+    assert!(
+        matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::OptionIndex(f)) if f.chooser() == BOB
+        ),
+        "Active player Bob must be prompted first (APNAP): {:?}",
+        game.pending_decision()
+    );
+    game = reply(&game, DecisionReply::OptionIndex(0));
+
+    // Bob now chooses between branch 0 (sacrifice 2 lands) and branch 1 (take 5 damage).
+    assert!(
+        matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(f)) if f.chooser == BOB
+        ),
+        "Bob must choose between sacrificing two lands or taking 5 damage: {:?}",
+        game.pending_decision()
+    );
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+
+    assert_eq!(
+        life(&game, BOB),
+        15.into(),
+        "Bob must take 5 damage from Worms of the Earth"
+    );
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Worms of the Earth must be destroyed when Bob chooses to take 5 damage"
+    );
+
+    // Scenario B: Bob declines, Alice accepts and chooses to sacrifice 2 lands -> both lands sacrificed and Worms destroyed.
+    let mut game_sac = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: worms,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+        ],
+        &[],
+    );
+
+    let land1_id = object(&game_sac, 2).id();
+    let land2_id = object(&game_sac, 3).id();
+
+    game_sac = wave_a21_advance_to_step(game_sac, BOB, Step::Upkeep);
+    game_sac = pass(&game_sac);
+    game_sac = pass(&game_sac);
+
+    // Bob declines (1), Alice accepts (0), chooses branch 0 (sacrifice 2 lands).
+    game_sac = reply(&game_sac, DecisionReply::OptionIndex(1));
+    game_sac = reply(&game_sac, DecisionReply::OptionIndex(0));
+    game_sac = reply(
+        &game_sac,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    if matches!(
+        game_sac.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::ResolutionSelect(_))
+    ) {
+        game_sac = reply(
+            &game_sac,
+            DecisionReply::SelectResolution(vec![land1_id, land2_id]),
+        );
+    }
+
+    assert_eq!(
+        object(&game_sac, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "First sacrificed Mountain must be in Alice's graveyard"
+    );
+    assert_eq!(
+        object(&game_sac, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Second sacrificed Mountain must be in Alice's graveyard"
+    );
+    assert_eq!(
+        object(&game_sac, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Worms of the Earth must be destroyed when Alice sacrifices two lands"
+    );
+    assert_eq!(
+        life(&game_sac, ALICE),
+        20.into(),
+        "Alice must not take damage when she chose to sacrifice two lands"
+    );
+}

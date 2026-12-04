@@ -10419,23 +10419,8 @@ fn try_lower_optional_sequence(
         *actor,
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent
     ) {
-        let (paid_effs, declined_effs, next_i) = match effects.get(i + 1) {
-            Some(v2::Effect::IfPrevious {
-                succeeded: true,
-                body: paid,
-            }) => match effects.get(i + 2) {
-                Some(v2::Effect::IfPrevious {
-                    succeeded: false,
-                    body: declined,
-                }) => (Some(paid.as_slice()), Some(declined.as_slice()), i + 3),
-                _ => (Some(paid.as_slice()), None, i + 2),
-            },
-            Some(v2::Effect::IfPrevious {
-                succeeded: false,
-                body: declined,
-            }) => (None, Some(declined.as_slice()), i + 2),
-            _ => (None, None, i + 1),
-        };
+        let (paid_effs, declined_effs, next_i) =
+            super::mutation::extract_offer_any_player_followup(effects, i);
         lower_offer_any_player(*actor, body, paid_effs, declined_effs, acc, ctx)?;
         return Ok(Some(next_i));
     }

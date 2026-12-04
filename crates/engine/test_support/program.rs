@@ -10081,8 +10081,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ControllerCantWinOpponentsCantLose => {
                     json!({"tag":"ControllerCantWinOpponentsCantLose","id":id.0})
                 }
-                StaticRestriction::CantPlayLands { player: rel, .. } => {
-                    json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}")})
+                StaticRestriction::CantPlayLands {
+                    player: rel,
+                    from_hand_only,
+                    ..
+                } => {
+                    if *from_hand_only {
+                        json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}"),"from_hand_only":true})
+                    } else {
+                        json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}")})
+                    }
                 }
                 StaticRestriction::PreventCounters {
                     selector,
@@ -10107,8 +10115,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     players,
                     enchanted_player,
                     allow_loyalty,
+                    cycling_only,
                 } => {
-                    json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty})
+                    if *cycling_only {
+                        json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty,"cycling_only":true})
+                    } else {
+                        json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty})
+                    }
                 }
                 StaticRestriction::PreventGraveyardTargeting => {
                     json!({"tag":"PreventGraveyardTargeting","id":id.0})
