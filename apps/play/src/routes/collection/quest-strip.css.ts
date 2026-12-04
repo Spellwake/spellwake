@@ -105,9 +105,7 @@ export const dial = style({
   display: "grid",
   placeItems: "center",
   background:
-    "radial-gradient(circle at 50% 24%, rgba(30, 38, 56, 0.92) 0%, rgba(13, 17, 27, 0.95) 68%, rgba(8, 10, 16, 0.98) 100%)",
-  backdropFilter: "blur(12px)",
-  WebkitBackdropFilter: "blur(12px)",
+    "radial-gradient(circle at 50% 24%, rgba(30, 38, 56, 0.95) 0%, rgba(13, 17, 27, 0.97) 68%, rgba(8, 10, 16, 0.99) 100%)",
   border: "1.5px solid rgba(215, 183, 124, 0.48)",
   boxShadow:
     "inset 0 1px 0 rgba(255, 245, 220, 0.14), inset 0 0 0 4px rgba(10, 13, 20, 0.82), inset 0 0 0 5px rgba(215, 183, 124, 0.18), 0 16px 34px rgba(0, 0, 0, 0.56)",

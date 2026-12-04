@@ -120,7 +120,7 @@ function QuestMedallion({
       data-tier={isHighTier ? "high" : "standard"}
       data-phoenix={phoenixPhase}
       aria-busy={rerolling}
-      initial={animate ? { opacity: 0, y: 12, scale: 0.92 } : false}
+      initial={false}
       animate={
         quest.done && animate
           ? { opacity: 1, y: 0, scale: [1, 1.07, 1.02] }
