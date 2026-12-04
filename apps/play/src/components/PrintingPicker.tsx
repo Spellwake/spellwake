@@ -6,6 +6,7 @@ import { ownerBearer } from "../data/account";
 import { scryfallImage } from "../data/scryfall-images";
 import { useWholeInventory } from "../collection/connected-inventory";
 import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import { SetBadge } from "./SetBadge";
 
 export type PrintingChoice = {
   printingId: string;
@@ -13,15 +14,15 @@ export type PrintingChoice = {
   finish: string;
   promoTypes: readonly string[] | null;
   setCode: string | null;
+  setName: string | null;
   collectorNumber: string | null;
   ownedCopies: number | null;
 };
 
 /**
- * Shared exact printing + finish/treatment picker for Deck Builder and Cube
- * Builder inspectors. In Collection mode, highlights and prioritizes printings
- * you own with copy counts; in Open Play mode, offers every catalogue printing
- * and finish for the selected card.
+ * Shared compact printing + finish/treatment picker for Deck Builder and Cube
+ * Builder inspectors. Displays each printing with its official Scryfall set
+ * symbol, set name, and finish/treatment (e.g. "Foundations · Extended Art Foil").
  */
 export function PrintingPicker({
   definitionId,
@@ -99,6 +100,7 @@ export function PrintingPicker({
         }),
         promoTypes,
         setCode: printing.set.code?.toUpperCase() ?? null,
+        setName: printing.set.name?.trim() || null,
         collectorNumber: printing.collectorNumber,
         ownedCopies: owned,
       };
@@ -110,7 +112,7 @@ export function PrintingPicker({
       return [...list].sort(
         (a, b) =>
           (b.ownedCopies ?? 0) - (a.ownedCopies ?? 0) ||
-          (a.setCode ?? "").localeCompare(b.setCode ?? "") ||
+          (a.setName ?? a.setCode ?? "").localeCompare(b.setName ?? b.setCode ?? "") ||
           (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "") ||
           a.finish.localeCompare(b.finish),
       );
@@ -118,7 +120,7 @@ export function PrintingPicker({
 
     return [...mapped].sort(
       (a, b) =>
-        (a.setCode ?? "").localeCompare(b.setCode ?? "") ||
+        (a.setName ?? a.setCode ?? "").localeCompare(b.setName ?? b.setCode ?? "") ||
         (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "") ||
         a.finish.localeCompare(b.finish),
     );
@@ -144,13 +146,7 @@ export function PrintingPicker({
   if (!definitionId || choices.length === 0 || !active) return null;
 
   const formatOptionLabel = (choice: PrintingChoice): string => {
-    const setPart = choice.setCode
-      ? choice.collectorNumber
-        ? `${choice.setCode} #${choice.collectorNumber}`
-        : choice.setCode
-      : choice.collectorNumber
-        ? `#${choice.collectorNumber}`
-        : "Printing";
+    const setPart = choice.setName ?? choice.setCode ?? "Printing";
     const base = `${setPart} · ${choice.finish}`;
     return mode === "collection" &&
       choice.ownedCopies !== null &&
@@ -163,10 +159,19 @@ export function PrintingPicker({
     <div style={{ width: "100%" }}>
       <SelectMenu
         label="Printing"
+        size="compact"
         value={active.printingId}
         options={choices.map((choice) => ({
           value: choice.printingId,
           label: formatOptionLabel(choice),
+          leading: choice.setCode ? (
+            <SetBadge
+              setCode={choice.setCode}
+              setName={null}
+              variant="icon"
+              size="sm"
+            />
+          ) : undefined,
         }))}
         onValueChange={(nextId) => {
           const picked = choices.find((c) => c.printingId === nextId);

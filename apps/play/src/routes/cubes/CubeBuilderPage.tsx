@@ -777,6 +777,40 @@ function ReadyCubeBuilder({
                   </div>
                   {selectedEntry && !previewSearchCard && (
                     <>
+                      <div className={s.moves}>
+                        <div className={s.movePair}>
+                          <ActionButton
+                            treatment="compact-form"
+                            icon={<Minus />}
+                            onClick={() => adjustQuantity(selectedEntry.id, -1)}
+                          >
+                            Remove
+                          </ActionButton>
+                          <ActionButton
+                            treatment="compact-form"
+                            icon={<Plus />}
+                            onClick={() => adjustQuantity(selectedEntry.id, 1)}
+                          >
+                            Add copy
+                          </ActionButton>
+                        </div>
+                        <ActionButton
+                          treatment="compact-form"
+                          className={s.faceCard}
+                          disabled={
+                            faceDefinitionId === selectedEntry.definitionId
+                          }
+                          onClick={() => {
+                            setFaceDefinitionId(selectedEntry.definitionId);
+                            markDirty();
+                            toast.success("Showcase card updated.");
+                          }}
+                        >
+                          {faceDefinitionId === selectedEntry.definitionId
+                            ? "Showcase card"
+                            : "Set as showcase card"}
+                        </ActionButton>
+                      </div>
                       <PrintingPicker
                         definitionId={selectedEntry.definitionId}
                         selectedPrintingId={selectedEntry.printingId}
@@ -817,40 +851,6 @@ function ReadyCubeBuilder({
                           markDirty();
                         }}
                       />
-                      <div className={s.moves}>
-                        <div className={s.movePair}>
-                          <ActionButton
-                            treatment="compact-form"
-                            icon={<Minus />}
-                            onClick={() => adjustQuantity(selectedEntry.id, -1)}
-                          >
-                            Remove
-                          </ActionButton>
-                          <ActionButton
-                            treatment="compact-form"
-                            icon={<Plus />}
-                            onClick={() => adjustQuantity(selectedEntry.id, 1)}
-                          >
-                            Add copy
-                          </ActionButton>
-                        </div>
-                        <ActionButton
-                          treatment="compact-form"
-                          className={s.faceCard}
-                          disabled={
-                            faceDefinitionId === selectedEntry.definitionId
-                          }
-                          onClick={() => {
-                            setFaceDefinitionId(selectedEntry.definitionId);
-                            markDirty();
-                            toast.success("Showcase card updated.");
-                          }}
-                        >
-                          {faceDefinitionId === selectedEntry.definitionId
-                            ? "Showcase card"
-                            : "Set as showcase card"}
-                        </ActionButton>
-                      </div>
 
                       {/* Per-card Cube tags */}
                       <div

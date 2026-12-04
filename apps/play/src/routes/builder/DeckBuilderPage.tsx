@@ -33,6 +33,7 @@ import {
   Tooltip,
   toast,
 } from "@spellwake/ui";
+import { WorkbenchEmptyCard } from "../../components/stage";
 import { ColorSelector } from "../../components/ColorSelector";
 import { FormatSelector } from "../../components/FormatSelector";
 import {
@@ -990,7 +991,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   },
                 ]
               : []),
-            { id: "export", label: "Export", leading: <Upload /> },
+            {
+              id: "export",
+              label: "Export",
+              leading: <Upload />,
+              disabled: draft.lines.length === 0,
+            },
             ...(source.remove
               ? [
                   {
@@ -1051,30 +1057,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             {selectedEntry && faceCardBadge(selectedEntry.name)}
             <div className={s.inspector}>
               {!selection || (selection.origin === "deck" && !selectedEntry) ? (
-                <div className={s.inspectorEmpty}>
-                  <div className={s.inspectorEmptyContent}>
-                    <div className={s.inspectorCardGhost} aria-hidden="true">
-                      <span className={s.inspectorGhostTitleBar} />
-                      <span className={s.inspectorGhostArt} />
-                      <span className={s.inspectorGhostTypeBar} />
-                      <span className={s.inspectorGhostRules}>
-                        <span
-                          className={s.inspectorGhostLine}
-                          style={{ width: "86%" }}
-                        />
-                        <span
-                          className={s.inspectorGhostLine}
-                          style={{ width: "72%" }}
-                        />
-                        <span
-                          className={s.inspectorGhostLine}
-                          style={{ width: "54%" }}
-                        />
-                      </span>
-                    </div>
-                    <p className={s.inspectorEmptyLabel}>Select a card</p>
-                  </div>
-                </div>
+                <WorkbenchEmptyCard />
               ) : (
                 <motion.div
                   key={
@@ -1122,41 +1105,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                           selectedEntry?.name ??
                           (selection.origin === "search" ? selection.name : "")
                         }
-                      />
-                    )}
-                    {selectedEntry && (
-                      <PrintingPicker
-                        definitionId={selectedEntry.card?.definitionId ?? null}
-                        selectedPrintingId={selectedEntry.card?.printingId ?? null}
-                        mode={deck.mode === "open" ? "open" : "collection"}
-                        onResolveActive={(choice) => {
-                          setActivePrinting(
-                            choice
-                              ? { entryId: selectedEntry.id, choice }
-                              : null,
-                          );
-                        }}
-                        onSelect={(choice) => {
-                          setActivePrinting({
-                            entryId: selectedEntry.id,
-                            choice,
-                          });
-                          const defId = selectedEntry.card?.definitionId;
-                          if (!defId) return;
-                          editEntries((entries) =>
-                            entries.map((entry) =>
-                              entry.id === selectedEntry.id
-                                ? {
-                                    ...entry,
-                                    card: {
-                                      definitionId: defId,
-                                      printingId: choice.printingId,
-                                    },
-                                  }
-                                : entry,
-                            ),
-                          );
-                        }}
                       />
                     )}
                     {selectedEntry ? (
@@ -1314,6 +1262,41 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                           {roleAction(selectedCard, selection)}
                         </div>
                       )
+                    )}
+                    {selectedEntry && (
+                      <PrintingPicker
+                        definitionId={selectedEntry.card?.definitionId ?? null}
+                        selectedPrintingId={selectedEntry.card?.printingId ?? null}
+                        mode={deck.mode === "open" ? "open" : "collection"}
+                        onResolveActive={(choice) => {
+                          setActivePrinting(
+                            choice
+                              ? { entryId: selectedEntry.id, choice }
+                              : null,
+                          );
+                        }}
+                        onSelect={(choice) => {
+                          setActivePrinting({
+                            entryId: selectedEntry.id,
+                            choice,
+                          });
+                          const defId = selectedEntry.card?.definitionId;
+                          if (!defId) return;
+                          editEntries((entries) =>
+                            entries.map((entry) =>
+                              entry.id === selectedEntry.id
+                                ? {
+                                    ...entry,
+                                    card: {
+                                      definitionId: defId,
+                                      printingId: choice.printingId,
+                                    },
+                                  }
+                                : entry,
+                            ),
+                          );
+                        }}
+                      />
                     )}
                 </motion.div>
               )}

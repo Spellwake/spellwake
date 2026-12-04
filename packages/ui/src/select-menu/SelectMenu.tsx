@@ -15,6 +15,7 @@ export interface SelectMenuProps {
   label: string;
   leadingIcon?: ReactNode;
   valuePrefix?: string;
+  size?: "default" | "compact";
   value: string;
   options: readonly SelectOption[];
   onValueChange: (value: string) => void;
@@ -28,15 +29,22 @@ export function SelectMenu({
   options,
   leadingIcon,
   valuePrefix,
+  size = "default",
   ...props
 }: SelectMenuProps) {
   const selectedOption = options.find((option) => option.value === props.value);
   const triggerLeading = selectedOption?.leading ?? leadingIcon;
   const usesOptionLeading = selectedOption?.leading !== undefined;
+  const isCompact = size === "compact";
 
   return (
     <Select.Root {...props}>
-      <Select.Trigger aria-label={label} className={s.trigger}>
+      <Select.Trigger
+        aria-label={label}
+        className={s.trigger}
+        data-size={isCompact ? "compact" : undefined}
+        title={selectedOption?.label}
+      >
         {triggerLeading || valuePrefix ? (
           <span
             className={s.triggerLabel}
@@ -55,13 +63,25 @@ export function SelectMenu({
               </span>
             )}
             {valuePrefix}
-            <Select.Value />
+            <span
+              style={{
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Select.Value />
+            </span>
           </span>
         ) : (
           <Select.Value />
         )}
         <Select.Icon className={s.caret}>
-          <ChevronDown size={designPixels(20)} aria-hidden="true" />
+          <ChevronDown
+            size={isCompact ? designPixels(16) : designPixels(20)}
+            aria-hidden="true"
+          />
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal>
@@ -79,6 +99,8 @@ export function SelectMenu({
                 value={option.value}
                 disabled={option.disabled ?? false}
                 className={s.option}
+                data-size={isCompact ? "compact" : undefined}
+                title={option.label}
               >
                 {option.leading ? (
                   <span
@@ -86,6 +108,9 @@ export function SelectMenu({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: "0.5em",
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                     }}
                   >
                     <span
@@ -101,7 +126,10 @@ export function SelectMenu({
                   <Select.ItemText>{option.label}</Select.ItemText>
                 )}
                 <Select.ItemIndicator className={s.caret}>
-                  <Check size={designPixels(20)} aria-hidden="true" />
+                  <Check
+                    size={isCompact ? designPixels(15) : designPixels(20)}
+                    aria-hidden="true"
+                  />
                 </Select.ItemIndicator>
               </Select.Item>
             ))}
