@@ -8,6 +8,7 @@ pub(super) struct EntryCopyResult {
     pub(super) extra_counters: usize,
     pub(super) on_copy_rider: Option<(Box<ExecutableBody>, ObjectId)>,
     pub(super) until_end_of_turn: bool,
+    pub(super) until_turned_face_down: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +198,7 @@ impl EntryCopyPool {
             extra_counters: previous.map_or(0, |copy| copy.extra_counters),
             on_copy_rider: previous.and_then(|copy| copy.on_copy_rider.clone()),
             until_end_of_turn: previous.is_some_and(|copy| copy.until_end_of_turn),
+            until_turned_face_down: previous.is_some_and(|copy| copy.until_turned_face_down),
         })
     }
 
@@ -909,11 +911,16 @@ impl EntryCopyPool {
             EntryCopyRule::MatchingExt(spec) => spec.until_end_of_turn,
             _ => previous.is_some_and(|copy| copy.until_end_of_turn),
         };
+        let until_turned_face_down = match rule {
+            EntryCopyRule::MatchingExt(spec) => spec.until_turned_face_down,
+            _ => previous.is_some_and(|copy| copy.until_turned_face_down),
+        };
         Ok(EntryCopyResult {
             definition,
             extra_counters,
             on_copy_rider,
             until_end_of_turn,
+            until_turned_face_down,
         })
     }
 }

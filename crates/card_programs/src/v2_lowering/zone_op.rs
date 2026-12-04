@@ -3104,6 +3104,9 @@ fn lower_exile_until_reveal(
         {
             c_opt
         }
+        (c_opt, v2::SubjectRef::TopCardOf(zone_ref)) if zone_ref.zone == v2::ZoneKind::Library => {
+            c_opt
+        }
         _ => {
             return Err(LoweringError::Unsupported(
                 "v2:exile-until-reveal-unsupported-subject",

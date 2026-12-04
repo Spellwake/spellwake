@@ -180,10 +180,60 @@ impl EffectWindow {
             None
         };
         let price = &adjusted_price;
+        let turn_up_copy_rule = self
+            .window
+            .cards()
+            .get(object)
+            .and_then(|c| c.card_id())
+            .and_then(|cid| self.programs.get(&cid))
+            .and_then(|prog| prog.entry_copy.as_ref())
+            .filter(|r| {
+                matches!(
+                    r,
+                    crate::program::EntryCopyRule::MatchingExt(spec) if spec.on_turn_face_up
+                )
+            });
         let extra_costs = rule.map_or(&[][..], FaceUpAbility::extra_costs);
-        if extra_costs.is_empty() && !selected_objects.is_empty() {
-            return Err(EffectError::InvalidCastResource);
-        }
+        let turn_up_copy = if extra_costs.is_empty() {
+            if let Some(copy_rule) = turn_up_copy_rule {
+                match selected_objects {
+                    [] => None,
+                    [donor] => {
+                        if let crate::program::EntryCopyRule::MatchingExt(spec) = copy_rule
+                            && let Some(donor_view) = evaluated.get(*donor)
+                            && !self.matches_object_filter(
+                                spec.filter,
+                                donor_view,
+                                actor,
+                                Some(object),
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                        {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        let pool = super::entry_copy::EntryCopyPool::capture(self, &evaluated)?;
+                        if !pool.domain(copy_rule, actor).contains(donor) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        Some(pool.select_for_entrant(
+                            copy_rule,
+                            actor,
+                            *donor,
+                            None,
+                            Some(object),
+                        )?)
+                    }
+                    _ => return Err(EffectError::InvalidCastResource),
+                }
+            } else if !selected_objects.is_empty() {
+                return Err(EffectError::InvalidCastResource);
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let face_up_action = if prospective.is_creature() {
             crate::mana::ManaSpecialAction::TurnCreatureFaceUp
         } else {
@@ -231,6 +281,30 @@ impl EffectWindow {
         }
         let before = next.rules_snapshot(turn)?;
         next.window = next.window.record_turn_face_up(actor, object)?;
+        if let Some(copy) = turn_up_copy {
+            next.characteristics
+                .entry_copies
+                .insert(object, copy.definition);
+            if copy.until_end_of_turn {
+                next.characteristics.until_eot_entry_copies.insert(object);
+            }
+            if copy.until_turned_face_down {
+                next.characteristics
+                    .until_turned_face_down_entry_copies
+                    .insert(object);
+            }
+            if copy.extra_counters > 0 {
+                let current = next.evaluated_characteristics()?;
+                let add = PowerToughnessCounters {
+                    plus_one: RulesInteger::from_usize(copy.extra_counters),
+                    minus_one: 0.into(),
+                };
+                let adj = next.adjusted_pt_counters(&current, object, add, None)?;
+                if adj.valid_placement() {
+                    next.characteristics.place_counters(object, &adj)?;
+                }
+            }
+        }
         next.spend_mana_lots(
             actor,
             &spend,

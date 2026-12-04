@@ -160,6 +160,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_copies: BTreeMap<ObjectId, std::sync::Arc<crate::program::Program>>,
     /// Entry copies that expire at cleanup of the turn they entered (e.g. Cursed Mirror).
     pub(crate) until_eot_entry_copies: BTreeSet<ObjectId>,
+    /// Entry/turn-face-up copies that end when the permanent is turned face down (CR 708.8, e.g. Vesuvan Shapeshifter).
+    pub(crate) until_turned_face_down_entry_copies: BTreeSet<ObjectId>,
     /// Component additions that postdate an individual copy effect, for this permanent only.
     mutated_copies: BTreeMap<
         (ObjectId, ContinuousEffectId),
@@ -622,6 +624,7 @@ impl Default for CharacteristicState {
             commander_cards: BTreeSet::new(),
             entry_copies: BTreeMap::new(),
             until_eot_entry_copies: BTreeSet::new(),
+            until_turned_face_down_entry_copies: BTreeSet::new(),
             mutated_copies: BTreeMap::new(),
             mutated_entry_faces: BTreeMap::new(),
             commander_chosen_colors: BTreeMap::new(),
@@ -2294,6 +2297,8 @@ impl CharacteristicState {
         self.source_returned_permanent
             .retain(|src, _| live.contains(src));
         self.entry_copies.retain(|id, _| live.contains(id));
+        self.until_turned_face_down_entry_copies
+            .retain(|id| live.contains(id));
         self.mutated_entry_faces
             .retain(|object, _| live.contains(object));
         self.mutated_copies

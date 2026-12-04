@@ -5667,6 +5667,7 @@ impl EffectWindow {
                                                 spec.duration,
                                                 crate::characteristics::ResolvedDuration::UntilEndOfTurn
                                             ),
+                                            until_turned_face_down: false,
                                         },
                                     );
                                 }

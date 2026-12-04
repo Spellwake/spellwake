@@ -1183,6 +1183,90 @@ impl EffectWindow {
             return Ok(StepOutcome::Continue);
         }
 
+        if matches!(&instruction, Instruction::DrawCards(_))
+            && let Some(cycled_lki) = self.payloads.get(&entry.id()).and_then(|p| match p {
+                StackPayload::Instructions(ins)
+                    if ins.is_cycling_ability && !ins.cycling_draw_replaced =>
+                {
+                    ins.source_lki.clone()
+                }
+                _ => None,
+            })
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            let excluded = BTreeSet::new();
+            let mut matched_body: Option<Vec<Instruction>> = None;
+            let draw_player = entry.controller();
+            for perm in evaluated.objects.values() {
+                if perm.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(perm_ctrl) = perm.controller else {
+                    continue;
+                };
+                for ab in perm.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        event:
+                            crate::characteristics::ReplaceableEvent::CyclingDraw { player, filter },
+                        condition,
+                        action:
+                            crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                body,
+                                ..
+                            },
+                        ..
+                    } = ab
+                    {
+                        let player_ok = match player {
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::Controller,
+                            ) => draw_player == perm_ctrl,
+                            crate::program::AffectedPlayers::EachPlayer => true,
+                            crate::program::AffectedPlayers::EachOpponent => {
+                                draw_player != perm_ctrl
+                            }
+                            _ => false,
+                        };
+                        if !player_ok {
+                            continue;
+                        }
+                        if let Some(cond) = condition
+                            && !self.eval_static_source_condition_at(
+                                &evaluated,
+                                cond.as_ref(),
+                                Some(perm.object),
+                                perm_ctrl,
+                                None,
+                            )
+                        {
+                            continue;
+                        }
+                        if self.matches_object_filter(
+                            *filter,
+                            &cycled_lki,
+                            perm_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            &evaluated,
+                        ) {
+                            matched_body = Some(body.instructions.clone());
+                            break;
+                        }
+                    }
+                }
+                if matched_body.is_some() {
+                    break;
+                }
+            }
+            if let Some(replacement_ins) = matched_body
+                && let Some(StackPayload::Instructions(ins)) = self.payloads.get_mut(&entry.id())
+            {
+                ins.cycling_draw_replaced = true;
+                ins.body.instructions.splice(index..=index, replacement_ins);
+                return Ok(StepOutcome::Continue);
+            }
+        }
+
         if let Instruction::DrawCards(spec) = &instruction
             && let crate::program::ValueExpr::PlayerStat(
                 crate::program::PlayerStatExpr::CardsShortOfHandSize(required),
