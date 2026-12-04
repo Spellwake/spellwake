@@ -133555,3 +133555,616 @@ fn wave_a63_creeping_dread_simultaneous_discard_shared_card_type() {
         "Opponent who discarded an Artifact matching an Artifact Creature must lose 3 life"
     );
 }
+
+// =============================================================================
+// Wave B82: Feature-First Live GameState Execution Tests
+// =============================================================================
+
+#[test]
+fn b82_original_expansion_city_in_a_bottle_sylex_and_chime() {
+    let vocab = test_vocab();
+    let city = compile_card(
+        &vocab,
+        "City in a Bottle",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "Whenever one or more other nontoken permanents with a name originally printed in the Arabian Nights expansion are on the battlefield, their controllers sacrifice them.\nPlayers can't cast spells or play lands with a name originally printed in the Arabian Nights expansion.",
+    );
+    let sylex = compile_card(
+        &vocab,
+        "Golgothian Sylex",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{1}, {T}: Each nontoken permanent with a name originally printed in the Antiquities expansion is sacrificed by its controller.",
+    );
+    let chime = compile_card(
+        &vocab,
+        "Apocalypse Chime",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{2}, {T}, Sacrifice this artifact: Destroy all nontoken permanents with a name originally printed in the Homelands expansion. They can't be regenerated.",
+    );
+
+    assert_eq!(
+        city.triggered.len(),
+        1,
+        "City in a Bottle has 1 state-triggered ability"
+    );
+    assert!(
+        city.continuous.is_some(),
+        "City in a Bottle has cast + land-play restrictions"
+    );
+    assert_eq!(
+        sylex.activated.len(),
+        1,
+        "Golgothian Sylex has 1 activated ability"
+    );
+    assert_eq!(
+        chime.activated.len(),
+        1,
+        "Apocalypse Chime has 1 activated ability"
+    );
+
+    let serendib = compile_card(
+        &vocab,
+        "Serendib Efreet",
+        "Creature — Efreet",
+        Some("{2}{U}"),
+        Some(("3", "4")),
+        "Flying",
+    );
+    let lib_alex = compile_card(
+        &vocab,
+        "Library of Alexandria",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let grizzly = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let candelabra = compile_card(
+        &vocab,
+        "Candelabra of Tawnos",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "",
+    );
+    let sengir = compile_card(
+        &vocab,
+        "Sengir Autocrat",
+        "Creature — Human",
+        Some("{3}{B}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let sylex_ab_id = sylex.activated[0].id;
+    let chime_ab_id = chime.activated[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: city,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: serendib.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: serendib,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: lib_alex,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: grizzly,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sylex,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: candelabra,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chime,
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sengir,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(16),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(17),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(18),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+    );
+
+    // Pass priority to trigger state-triggered check; City in a Bottle sacrifices Bob's
+    // battlefield Serendib Efreet (2) while sparing itself (1) and Grizzly Bears (6).
+    g = b78_advance_to_step(g, Step::PostcombatMain, ALICE);
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "City in a Bottle must make Bob sacrifice Serendib Efreet (Arabian Nights)"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "City in a Bottle must NOT sacrifice itself ('other nontoken permanents')"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "City in a Bottle must NOT affect Grizzly Bears"
+    );
+
+    // Activate Golgothian Sylex ({1}, {T}): sacrifices Bob's Candelabra of Tawnos (11, Antiquities),
+    // leaves Grizzly Bears (6) and Sengir Autocrat (13) alone.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 16).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    let sylex_id = object(&g, 10).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: sylex_id,
+            ability: sylex_ab_id,
+            payment: pay_mana(&[(ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 11).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Golgothian Sylex must sacrifice Candelabra of Tawnos (Antiquities)"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "Golgothian Sylex must NOT affect Grizzly Bears"
+    );
+    assert_eq!(
+        object(&g, 13).zone(),
+        ObjectZone::Battlefield,
+        "Golgothian Sylex must NOT affect Sengir Autocrat (Homelands)"
+    );
+
+    // Activate Apocalypse Chime ({2}, {T}, Sacrifice): destroys Bob's Sengir Autocrat (13, Homelands),
+    // leaves Grizzly Bears (6) alone.
+    for card_num in [17, 18] {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, card_num).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    let chime_id = object(&g, 12).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: chime_id,
+            ability: chime_ab_id,
+            payment: pay_mana(&[(ManaType::Blue, 2)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 12).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Apocalypse Chime sacrifices itself as part of its activation cost"
+    );
+    assert_eq!(
+        object(&g, 13).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Apocalypse Chime must destroy Sengir Autocrat (Homelands)"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "Apocalypse Chime must NOT destroy Grizzly Bears"
+    );
+
+    // Advance to Bob's Main 1: verify City in a Bottle blocks Library of Alexandria (4) &
+    // Serendib Efreet (3), while ALLOWING basic Mountain (5, originally printed in Alpha)!
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    let lib_alex_id = object(&g, 4).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: BOB,
+            command: GameCommand::PlayLand { land: lib_alex_id }
+        })
+        .is_err(),
+        "City in a Bottle must prevent playing Library of Alexandria (Arabian Nights)"
+    );
+    for card_num in [7, 8, 9] {
+        let land_id = object(&g, card_num).id();
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    let serendib_hand_id = object(&g, 3).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastUntargeted {
+                spell: serendib_hand_id,
+                payment: pay_mana(&[(ManaType::Blue, 3)]),
+            },
+        })
+        .is_err(),
+        "City in a Bottle must prevent casting Serendib Efreet (Arabian Nights)"
+    );
+    let mountain_id = object(&g, 5).id();
+    g = advance(&g, BOB, GameCommand::PlayLand { land: mountain_id }).into_state();
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "City in a Bottle must ALLOW playing basic Mountain (originally printed in Alpha per CR 206.3c)"
+    );
+}
+
+#[test]
+fn b82_ertais_meddling_x_nonzero_delay_counters_and_stack_copy_return() {
+    let vocab = test_vocab();
+    let meddling = compile_card(
+        &vocab,
+        "Ertai's Meddling",
+        "Instant",
+        Some("{X}{U}"),
+        None,
+        "X can't be 0.\nTarget spell's controller exiles it with X delay counters on it.\nAt the beginning of each of that player's upkeeps, if that card is exiled, remove a delay counter from it. If the card has no delay counters on it, the player puts it onto the stack as a copy of the original spell.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: meddling,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+        ],
+        &[],
+    );
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    let alice_start = life(&g, ALICE);
+
+    // Bob taps Mountain and casts Lightning Bolt targeting Alice.
+    let mtn_id = object(&g, 6).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: mtn_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    let bolt_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastPaid {
+            spell: bolt_id,
+            target: TargetRef::Player(ALICE),
+            payment: pay_mana(&[(ManaType::Red, 1)]).expect("bolt mana"),
+        },
+    )
+    .into_state();
+    let bolt_stack_id = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g); // Bob passes priority to Alice
+
+    // Alice taps 3 Islands ({U}{U}{U}).
+    for card_num in [3, 4, 5] {
+        let land_id = object(&g, card_num).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+
+    // Negative test: casting Ertai's Meddling with X = 0 MUST be rejected!
+    let meddling_id = object(&g, 1).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: meddling_id,
+                target: Some(TargetRef::Stack(bolt_stack_id)),
+                payment: CastingPayment {
+                    chosen_x: Some(0.into()),
+                    mana: pay_mana(&[(ManaType::Blue, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Ertai's Meddling must reject X = 0"
+    );
+
+    // Positive test: Alice casts Ertai's Meddling with X = 2 targeting Bob's Lightning Bolt.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: meddling_id,
+            target: Some(TargetRef::Stack(bolt_stack_id)),
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    // Lightning Bolt is now exiled with 2 delay counters; Alice took 0 damage.
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    assert_eq!(life(&g, ALICE), alice_start);
+
+    // Alice's upkeep passes: delay counters MUST NOT be removed on Alice's upkeep.
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Lightning Bolt must remain exiled after Alice's upkeep"
+    );
+
+    // Bob's 1st upkeep: 1st delay counter removed (1 remaining), still exiled.
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Lightning Bolt must still be exiled after Bob's 1st upkeep (1 delay counter left)"
+    );
+    assert_eq!(life(&g, ALICE), alice_start);
+
+    // Bob's 2nd upkeep: 2nd delay counter removed (0 remaining) -> Lightning Bolt put onto stack
+    // as a copy of the original spell targeting Alice, resolves for 3 damage!
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    assert_eq!(
+        life(&g, ALICE),
+        alice_start.minus(&3.into()),
+        "Lightning Bolt must return to the stack on Bob's 2nd upkeep and deal 3 damage to Alice"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Resolved delayed Lightning Bolt must move to Bob's graveyard"
+    );
+}

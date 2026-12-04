@@ -4818,8 +4818,17 @@ fn apply_predicates_to_clause(
                     match_all: false,
                 });
             }
+            v2::FilterPredicate::OriginallyPrintedInExpansion(expansion_name) => {
+                let Some(expansion) =
+                    spellwake_engine::characteristics::OriginalExpansion::from_expansion_name(
+                        expansion_name,
+                    )
+                else {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                };
+                clause.original_expansion = Some(expansion);
+            }
             v2::FilterPredicate::WithSticker { .. }
-            | v2::FilterPredicate::OriginallyPrintedInExpansion(_)
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
             | v2::FilterPredicate::ExiledWithCardsNamed(_)

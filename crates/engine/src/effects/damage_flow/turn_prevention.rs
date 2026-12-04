@@ -44,6 +44,7 @@ impl EffectWindow {
                     || clause.required_counter_kind.is_some()
                     || clause.forbidden_counter_kind.is_some()
                     || clause.exact_name.is_some()
+                    || clause.original_expansion.is_some()
                     || clause.power != crate::program::PowerFilter::Any
                     || clause.toughness != crate::program::ToughnessFilter::Any
                     || clause.mana_value != crate::program::ManaValueFilter::Any

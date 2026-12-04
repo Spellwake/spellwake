@@ -77,6 +77,11 @@ impl EffectWindow {
             {
                 return false;
             }
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&program.names)
+            {
+                return false;
+            }
             if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
                 return false;
             }

@@ -3721,6 +3721,7 @@ impl Instruction {
                             | crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. }
                             | crate::toolbox::DelayedZoneAction::ExileObjects(_)
+                            | crate::toolbox::DelayedZoneAction::TickDelayedSpellExile { .. }
                     ),
                     _ => true,
                 }
@@ -5991,6 +5992,16 @@ impl ExecutableBody {
                                 }
                                 None
                             }
+                            crate::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                                count,
+                                ..
+                            } => {
+                                count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                                match &self.target {
+                                    BodyTarget::Spell { .. } => Some(OperandFamily::Spell),
+                                    _ => return Err(DefinitionError::InvalidInstruction),
+                                }
+                            }
                             crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
                             | crate::toolbox::DelayedZoneAction::ReturnPermanentToHand(_)
                             | crate::toolbox::DelayedZoneAction::ReturnGraveyardCard(_)
@@ -5998,7 +6009,8 @@ impl ExecutableBody {
                             | crate::toolbox::DelayedZoneAction::SacrificeObjects(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExile(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
-                            | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_) => {
+                            | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_)
+                            | crate::toolbox::DelayedZoneAction::TickDelayedSpellExile { .. } => {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                         }

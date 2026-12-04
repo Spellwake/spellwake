@@ -2683,6 +2683,7 @@ fn lower_face_v2_inner(
     // 1. Lower spell effects for Instant/Sorcery faces (or reject spell effects on permanents).
     let mut spell_exec_effects: Vec<v2::Effect> = Vec::new();
     let mut spell_x_mana_allowed: BTreeSet<spellwake_engine::mana::ManaType> = BTreeSet::new();
+    let mut consumed_delayed_spell_ability: Option<usize> = None;
     if is_spell {
         let mut spell_restrictions: Vec<v2::ActivationRestriction> = Vec::new();
         let mut spell_x_non_zero = false;
@@ -3379,7 +3380,17 @@ fn lower_face_v2_inner(
                 .keywords
                 .iter()
                 .any(|kw| kw.kind == v2::KeywordKind::Tiered);
-            let spell_res = lower_spell_effects_v2(&spell_exec_effects, is_tiered, &mut ctx);
+            let spell_res = if let Some((body, ab_idx)) =
+                try_lower_delayed_spell_exile_with_upkeep_copy(
+                    &spell_exec_effects,
+                    &compiled.abilities,
+                    &mut ctx,
+                )? {
+                consumed_delayed_spell_ability = Some(ab_idx);
+                Ok((body, None))
+            } else {
+                lower_spell_effects_v2(&spell_exec_effects, is_tiered, &mut ctx)
+            };
             ctx.is_spell_body = prev_is_spell;
             ctx.has_exiled_cost_card = prev_exiled_cost;
             ctx.has_revealed_cost_card = prev_revealed_cost;
@@ -3777,7 +3788,10 @@ fn lower_face_v2_inner(
         .collect();
     let mut sticker_sheet = StickerSheetDef::default();
 
-    for ab in &compiled.abilities {
+    for (ab_idx, ab) in compiled.abilities.iter().enumerate() {
+        if consumed_delayed_spell_ability == Some(ab_idx) {
+            continue;
+        }
         match ab {
             v2::Ability::Activated {
                 cost,
@@ -7761,4 +7775,145 @@ fn try_lower_triggered_mana_rule(
         land_subtype,
         bonus,
     })
+}
+
+/// Lower a spell that exiles a target stack spell with N counters of `kind` and schedules a
+/// recurring upkeep trigger for that spell's controller to remove a counter each upkeep and put
+/// the exiled card onto the stack as a copy of the original spell when 0 counters remain
+/// (CR 603.7 / CR 707.10, e.g. `Ertai's Meddling`).
+fn try_lower_delayed_spell_exile_with_upkeep_copy(
+    spell_exec_effects: &[v2::Effect],
+    abilities: &[v2::Ability],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(ExecutableBody, usize)>> {
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::ThatSpellController,
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: Some((v2_kind, v2_count)),
+                },
+            subject:
+                v2::SubjectRef::TargetObject {
+                    filter: target_flt,
+                    count: v2::TargetCount::Exact(1),
+                    another: false,
+                },
+            from,
+            to: None,
+            except: None,
+            count: None,
+            ..
+        },
+    ] = spell_exec_effects
+    else {
+        return Ok(None);
+    };
+    if !from.is_empty() || !target_flt.any_spell {
+        return Ok(None);
+    }
+    let Some(ab_idx) = abilities.iter().position(|ab| {
+        let v2::Ability::Triggered { trigger, body } = ab else {
+            return false;
+        };
+        let [
+            v2::TriggerEvent::StepBegins {
+                step: spellwake_oracle_compiler::ast::TurnStepAst::Upkeep,
+                owner: v2::StepOwner::ThatPlayer,
+            },
+        ] = trigger.events.as_slice()
+        else {
+            return false;
+        };
+        let has_exiled_if = matches!(
+            &trigger.intervening_if,
+            Some(v2::ConditionExpr::SubjectMatches { subject, filter })
+                if matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)
+                ) && filter.predicates.iter().any(|p| matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+                ))
+        );
+        if !has_exiled_if {
+            return false;
+        }
+        let [
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                mutation:
+                    v2::ObjectMutation::RemoveCounters {
+                        kind: rm_kind,
+                        count: Some(v2::ValueExpr::Const(1)),
+                        all: false,
+                    },
+                ..
+            },
+            v2::Effect::BranchCondition {
+                condition:
+                    v2::ConditionExpr::Compare {
+                        lhs,
+                        op: spellwake_oracle_compiler::ast::CompareOp::Eq,
+                        rhs,
+                    },
+                then_body,
+                else_body,
+            },
+        ] = body.as_slice()
+        else {
+            return false;
+        };
+        let counter_zero_check = rm_kind == v2_kind
+            && matches!(
+                lhs.as_ref(),
+                v2::ValueExpr::CounterCount { kind: chk_kind, .. } if chk_kind == v2_kind
+            )
+            && matches!(rhs.as_ref(), v2::ValueExpr::Const(0));
+        counter_zero_check
+            && else_body.is_empty()
+            && matches!(
+                then_body.as_slice(),
+                [
+                    v2::Effect::ZoneOp {
+                        actor: v2::PlayerRef::ThatPlayer,
+                        op: v2::ZoneOpKind::Move,
+                        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        to: Some(v2::ZoneDest {
+                            zone: v2::ZoneKind::Stack,
+                            ..
+                        }),
+                        ..
+                    },
+                    v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        mutation: v2::ObjectMutation::BecomeCopyOfOriginalSpellOnStack,
+                        ..
+                    },
+                ]
+            )
+    }) else {
+        return Ok(None);
+    };
+    let counter_kind = crate::v2_lowering::atoms::lower_counter_kind(v2_kind)?;
+    let count = crate::v2_lowering::value::lower_value_expr(v2_count, ctx)?;
+    let body = ExecutableBody::new(
+        BodyTarget::Spell {
+            filter: spellwake_engine::program::SpellFilter::any(),
+            include_abilities: false,
+        },
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ZoneDest::Delayed(
+                    spellwake_engine::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                        count: Box::new(count),
+                        counter_kind,
+                    },
+                ),
+            ),
+        ))],
+    );
+    Ok(Some((body, ab_idx)))
 }

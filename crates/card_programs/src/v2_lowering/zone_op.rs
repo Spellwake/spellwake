@@ -7427,3 +7427,48 @@ pub(super) fn try_lower_choose_pile_immediate_play(
     )));
     Ok(Some(next_i))
 }
+
+pub(super) fn delayed_body_moves_under_its_owner(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp {
+            to:
+                Some(
+                    v2::ZoneDest {
+                        under_control: Some(v2::ZoneOwner::ItsOwner),
+                        ..
+                    }
+                    | v2::ZoneDest {
+                        owner: v2::ZoneOwner::ItsOwner,
+                        ..
+                    },
+                ),
+            ..
+        }
+        | v2::Effect::EntersTappedAndAttacking {
+            to:
+                v2::ZoneDest {
+                    under_control: Some(v2::ZoneOwner::ItsOwner),
+                    ..
+                }
+                | v2::ZoneDest {
+                    owner: v2::ZoneOwner::ItsOwner,
+                    ..
+                },
+            ..
+        } => true,
+        v2::Effect::Optional { body: inner, .. }
+        | v2::Effect::ScopedDuration { body: inner, .. }
+        | v2::Effect::Unless { body: inner, .. }
+        | v2::Effect::IfPrevious { body: inner, .. }
+        | v2::Effect::BindVariable { body: inner, .. } => delayed_body_moves_under_its_owner(inner),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            delayed_body_moves_under_its_owner(then_body)
+                || delayed_body_moves_under_its_owner(else_body)
+        }
+        _ => false,
+    })
+}

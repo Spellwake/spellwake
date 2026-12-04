@@ -1615,9 +1615,13 @@ impl EffectWindow {
                         crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
                         | crate::toolbox::DelayedZoneAction::ExileObjects(_)
                         | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_)
-                        | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. } => {
+                        | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. }
+                        | crate::toolbox::DelayedZoneAction::TickDelayedSpellExile { .. } => {
                             Err(EffectError::InconsistentProgram)
                         }
+                        crate::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                            ..
+                        } => Ok(true),
                         crate::toolbox::DelayedZoneAction::ReturnGraveyardCard(object) => {
                             Ok(self.delayed_graveyard_return_player(*object).is_some())
                         }

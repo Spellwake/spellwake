@@ -2009,6 +2009,8 @@ pub struct ObjectClause {
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
     pub exact_name: Option<ExactNameKey>,
+    /// Require the object's current name to have been originally printed in this expansion (CR 206.3c).
+    pub original_expansion: Option<crate::characteristics::OriginalExpansion>,
     /// Require the object to have this parameterized or non-static keyword tag.
     pub required_keyword_tag: Option<KeywordTag>,
     /// Forbid the object from having this parameterized or non-static keyword tag.
@@ -2076,6 +2078,7 @@ impl ObjectClause {
             required_counter_min: 0,
             forbidden_counter_kind: None,
             exact_name: None,
+            original_expansion: None,
             required_keyword_tag: None,
             forbidden_keyword_tag: None,
             min_card_types: None,
@@ -2112,6 +2115,15 @@ impl ObjectClause {
     #[must_use]
     pub const fn named(mut self, name: ExactNameKey) -> Self {
         self.exact_name = Some(name);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_original_expansion(
+        mut self,
+        expansion: crate::characteristics::OriginalExpansion,
+    ) -> Self {
+        self.original_expansion = Some(expansion);
         self
     }
 
@@ -2756,6 +2768,11 @@ impl ObjectClause {
         }
         if let Some(exact) = self.exact_name
             && !exact.matches_exact_names(&p.current_names)
+        {
+            return false;
+        }
+        if let Some(expansion) = self.original_expansion
+            && !expansion.matches_object_names(&p.current_names)
         {
             return false;
         }
@@ -4448,6 +4465,7 @@ impl ObjectFilter {
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
                 || c.exact_name.is_some()
+                || c.original_expansion.is_some()
                 || c.min_creature_types.is_some()
                 || c.bound_color_filter.is_some()
                 || c.bound_relation.is_some()
@@ -4564,6 +4582,11 @@ impl ObjectFilter {
             }
             if let Some(exact) = c.exact_name
                 && !exact.matches_exact_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&spell.current_names)
             {
                 return false;
             }
@@ -4844,6 +4867,11 @@ impl ObjectFilter {
             }
             if let Some(exact) = c.exact_name
                 && !exact.matches_exact_names(&object.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&object.current_names)
             {
                 return false;
             }
