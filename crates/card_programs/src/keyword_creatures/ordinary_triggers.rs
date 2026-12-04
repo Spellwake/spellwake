@@ -236,6 +236,7 @@ pub(super) fn compile(
                                 attacking_defender: None,
                                 blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
                             },
                         ),
                         Instruction::BranchCondition {

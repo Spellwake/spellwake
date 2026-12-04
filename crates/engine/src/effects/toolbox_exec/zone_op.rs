@@ -1827,6 +1827,63 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        if !spec.conditional_entering_counters.is_empty()
+                            && let Ok(post_eval) = self.evaluated_characteristics()
+                            && let Some(view) = post_eval.get(new_id)
+                        {
+                            for (cond_filter, ck, amt_expr) in &spec.conditional_entering_counters {
+                                if !self.matches_object_filter(
+                                    *cond_filter,
+                                    view,
+                                    controller,
+                                    source_id,
+                                    &BTreeSet::new(),
+                                    &post_eval,
+                                ) {
+                                    continue;
+                                }
+                                let amt = self.resolve_value_expr_with_source(
+                                    controller,
+                                    amt_expr,
+                                    self.resolution_cursor(),
+                                    source_id,
+                                )?;
+                                if !amt.is_positive() {
+                                    continue;
+                                }
+                                match *ck {
+                                    CounterKind::PlusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: amt,
+                                                minus_one: 0.into(),
+                                            },
+                                        );
+                                    }
+                                    CounterKind::MinusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: 0.into(),
+                                                minus_one: amt,
+                                            },
+                                        );
+                                    }
+                                    other => {
+                                        if let Some(map) =
+                                            self.characteristics.named_permanent_counters_mut(other)
+                                        {
+                                            let cur = map
+                                                .get(&new_id)
+                                                .cloned()
+                                                .unwrap_or_else(|| 0.into());
+                                            map.insert(new_id, cur.plus(&amt));
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if let Some(host) = attach_hosts
                             .iter()
                             .copied()

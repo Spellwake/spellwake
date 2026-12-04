@@ -3202,6 +3202,105 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2d2. Fuse `[ApplyReplacement(ConditionalEnters(It matches f_i -> EntersWithCounters(Them|It, kind_i, count_i)))+,
+        //               ZoneOp(Move, Them|It -> Battlefield)]` into a single simultaneous battlefield
+        //        return with `conditional_entering_counters` (CR 614.1c, e.g. Semester's End).
+        if let v2::Effect::ApplyReplacement { replacement, .. } = &effects[i]
+            && matches!(
+                replacement.as_ref(),
+                v2::Replacement::ConditionalEnters { .. }
+            )
+        {
+            let mut k = i;
+            let mut cond_specs: Vec<(&v2::ObjectFilter, &v2::CounterKind, &v2::ValueExpr)> =
+                Vec::new();
+            while k < effects.len() {
+                if let v2::Effect::ApplyReplacement { replacement, .. } = &effects[k]
+                    && let v2::Replacement::ConditionalEnters { condition, inner } =
+                        replacement.as_ref()
+                    && let v2::ConditionExpr::SubjectMatches {
+                        subject: cond_subj,
+                        filter: cond_filter,
+                    } = condition
+                    && matches!(
+                        cond_subj.as_ref(),
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                    )
+                    && let v2::Replacement::EntersWithCounters {
+                        subject: Some(counter_subj),
+                        kind,
+                        count,
+                        ..
+                    } = inner.as_ref()
+                    && matches!(
+                        counter_subj,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::Them
+                                | v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThoseCards
+                                | v2::AnaphoraRef::ThosePermanents
+                        )
+                    )
+                {
+                    cond_specs.push((cond_filter.as_ref(), kind, count));
+                    k += 1;
+                } else {
+                    break;
+                }
+            }
+            if !cond_specs.is_empty()
+                && k < effects.len()
+                && let v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Move,
+                    subject: move_subj,
+                    to:
+                        Some(v2::ZoneDest {
+                            zone: v2::ZoneKind::Battlefield,
+                            ..
+                        }),
+                    ..
+                } = &effects[k]
+                && matches!(
+                    move_subj,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThoseCards
+                            | v2::AnaphoraRef::ThosePermanents
+                    )
+                )
+            {
+                let mut lowered_cond_counters = Vec::with_capacity(cond_specs.len());
+                for (cf, ck, cv) in cond_specs {
+                    let ef = filter::lower_object_filter(cf, ctx)?;
+                    let ek = atoms::lower_counter_kind(ck)?;
+                    if !ek.is_permanent() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:replacement-nonpermanent-counter",
+                        ));
+                    }
+                    let ev = value::lower_value_expr(cv, ctx)?;
+                    lowered_cond_counters.push((ef, ek, Box::new(ev)));
+                }
+                let prev_len = acc.instructions.len();
+                lower_one_effect(&effects[k], acc, ctx)?;
+                if let Some(Instruction::ZoneOp(spec)) =
+                    acc.instructions[prev_len..].iter_mut().rev().find(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::ZoneOp(s)
+                                if matches!(s.destination, EngineZoneDest::Battlefield { .. })
+                        )
+                    })
+                {
+                    spec.conditional_entering_counters
+                        .extend(lowered_cond_counters);
+                    i = k + 1;
+                    continue;
+                }
+            }
+        }
+
         // 3a2e. Fuse `[PromptChoice(ChooseObject(Counted { filter: f1(ctrl=TargetPlayer), any_number: true })),
         //              PromptChoice(ChooseObject(Counted { filter: f2(ctrl=TargetPlayer), count: ThatMany })),
         //              ExchangeControl(Anaphora(ThoseCreatures|ThosePermanents|Them))]`

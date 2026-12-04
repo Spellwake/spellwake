@@ -362,6 +362,9 @@ pub struct ZoneOpSpec {
     /// When `true`, append moved/snapshot/unchosen bindings onto existing `ExecEnv` lists
     /// rather than overwriting (used inside multi-player `ForEachPlayerQuery` loops).
     pub append_bindings: bool,
+    /// Conditional entering counters placed on each object entering the battlefield whose
+    /// characteristics match the paired [`ObjectFilter`] (CR 614.1c, e.g. Semester's End).
+    pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
 }
 
 impl ZoneOpSpec {
@@ -381,6 +384,7 @@ impl ZoneOpSpec {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -457,6 +461,7 @@ impl ZoneOpSpec {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -489,6 +494,7 @@ impl ZoneOpSpec {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -626,6 +632,7 @@ impl ZoneOpSpec {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -645,6 +652,7 @@ impl ZoneOpSpec {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }
     }
 
@@ -852,6 +860,10 @@ impl ZoneOpSpec {
                 .blocking_attacker
                 .as_ref()
                 .is_some_and(ObjectQuery::uses_target)
+            || self
+                .conditional_entering_counters
+                .iter()
+                .any(|(_, _, expr)| expr.uses_target())
     }
 
     /// Validate nested queries, filters, and value expressions against `vocabulary`.

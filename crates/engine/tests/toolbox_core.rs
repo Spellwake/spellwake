@@ -157,6 +157,7 @@ fn zone_op_exile_captures_lki_and_chains_through_exec_env() {
                 attacking_defender: None,
                 blocking_attacker: None,
                 append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
             // Skip state-track update if nothing was exiled.
             Instruction::BranchCondition {
@@ -263,6 +264,7 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }))],
         &vocab,
     );
@@ -318,6 +320,7 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }))],
         &vocab,
     );
@@ -337,6 +340,7 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             attacking_defender: None,
             blocking_attacker: None,
             append_bindings: false,
+            conditional_entering_counters: Vec::new(),
         }))],
         &vocab,
     );
@@ -559,6 +563,7 @@ fn instant_custom_card_partition_sectors_dilemma_trigger_and_atomic_rejection() 
                 attacking_defender: None,
                 blocking_attacker: None,
                 append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
             Instruction::UpdateStateTrack {
                 key: Box::new(StateTrackKeySpec {
@@ -1193,6 +1198,7 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
                 attacking_defender: None,
                 blocking_attacker: None,
                 append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
         ],
         &vocab,
@@ -1901,6 +1907,7 @@ fn apply_continuous_play_permission_and_prevent_damage() {
                 attacking_defender: None,
                 blocking_attacker: None,
                 append_bindings: false,
+                conditional_entering_counters: Vec::new(),
             })),
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::play_permission(
                 ObjectQuery::Bound(BindingId(0)),
