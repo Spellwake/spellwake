@@ -115240,3 +115240,490 @@ fn wave_a53_eye_of_ojer_taq_craft_shared_type_and_apex_observatory_free_cast() {
         "Serra Angel cast for free via Apex Observatory must resolve onto the battlefield"
     );
 }
+
+#[test]
+fn wave_b65_susan_foreman_planeswalk_look_reorder_replacement() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b65-susan".to_string(),
+            [0u8; 32],
+            ["Lord", "Time"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+
+    let susan = compile_card(
+        &vocab,
+        "Susan Foreman",
+        "Legendary Creature \u{2014} Time Lord",
+        Some("{1}{G}"),
+        Some(("1", "1")),
+        "If you would planeswalk, instead look at the top two cards of your planar deck, put one on the bottom of your planar deck and the other on top, then planeswalk.\n{T}: Add {G}.\nDoctor's companion (You can have two commanders if the other is the Doctor.)",
+    );
+    let planeswalk_spell = compile_card(
+        &vocab,
+        "Test Planeswalk Spell",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "You planeswalk.",
+    );
+
+    // Program sanity audit against Oracle text & MTG CR 901.9 / 614.1a / 605.
+    assert!(
+        susan.mana.len() == 1 && susan.activated.is_empty(),
+        "Susan Foreman's {{T}}: Add {{G}} must be a CR 605 mana ability, not a stack-bound activated ability"
+    );
+    let has_planeswalk_rep = susan
+        .continuous
+        .iter()
+        .chain(susan.additional_battlefield_abilities.iter())
+        .any(|ab| {
+            matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: spellwake_engine::characteristics::ReplaceableEvent::Planeswalk {
+                        player: spellwake_engine::program::AffectedPlayers::One(
+                            spellwake_engine::program::ResolvingPlayer::Controller
+                        ),
+                    },
+                    action: spellwake_engine::characteristics::StaticReplacementAction::PlaneswalkLookReorder {
+                        look: 2,
+                        bottom: 1,
+                    },
+                    ..
+                }
+            )
+        });
+    assert!(
+        has_planeswalk_rep,
+        "Susan Foreman must lower to ReplaceableEvent::Planeswalk + PlaneswalkLookReorder {{ look: 2, bottom: 1 }}"
+    );
+
+    // Build a Planechase game with active plane "Gavony" and planar deck ["Kessig", "Nephalia"].
+    let dummy_plane_id = object(
+        &start_game(
+            Arc::clone(&vocab),
+            vec![SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: susan.clone(),
+            }],
+            &[],
+        ),
+        1,
+    )
+    .id();
+    let planechase = spellwake_engine::variants::PlanechaseState::new(vec![
+        spellwake_engine::variants::PlaneCard {
+            object_id: dummy_plane_id,
+            name: "Gavony".to_string(),
+            is_phenomenon: false,
+        },
+        spellwake_engine::variants::PlaneCard {
+            object_id: dummy_plane_id,
+            name: "Kessig".to_string(),
+            is_phenomenon: false,
+        },
+        spellwake_engine::variants::PlaneCard {
+            object_id: dummy_plane_id,
+            name: "Nephalia".to_string(),
+            is_phenomenon: false,
+        },
+    ])
+    .expect("planechase");
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let susan_mana_id = susan.mana[0].id;
+    let mut seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: susan,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: planeswalk_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: planeswalk_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: planeswalk_spell,
+            },
+        ],
+        vec![CardId(1)],
+        vec![FloatingMana {
+            player: ALICE,
+            mana_type: ManaType::Blue,
+            amount: 1.into(),
+        }],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed.planechase = Some(planechase);
+    let mut game = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("start planechase")
+    .into_state();
+
+    // 1. Alice casts Planeswalk with Susan Foreman on her battlefield.
+    //    Susan Foreman replaces planeswalking: Alice looks at top 2 ("Kessig", "Nephalia"),
+    //    chooses index 0 ("Put Kessig on bottom"), so "Nephalia" stays on top and becomes active!
+    let spell_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+
+    let pending = game
+        .pending_decision()
+        .expect("Susan Foreman must prompt Alice to choose which of the top 2 planar cards to put on bottom");
+    let labels = match pending.frame() {
+        RuleFrame::OptionIndex(frame) => frame.labels().to_vec(),
+        other => panic!("expected OptionIndex frame for Susan Foreman, got {other:?}"),
+    };
+    assert_eq!(
+        labels.len(),
+        2,
+        "must offer the top 2 planar cards: {labels:?}"
+    );
+    assert!(
+        labels[0].contains("Kessig"),
+        "first option must be Kessig: {labels:?}"
+    );
+    assert!(
+        labels[1].contains("Nephalia"),
+        "second option must be Nephalia: {labels:?}"
+    );
+
+    game = reply(&game, DecisionReply::OptionIndex(0));
+    assert_eq!(
+        game.execution()
+            .planechase()
+            .expect("pc")
+            .active_plane()
+            .expect("active")
+            .name,
+        "Nephalia",
+        "Putting Kessig on bottom must cause Alice to planeswalk into Nephalia"
+    );
+    assert_eq!(
+        game.execution()
+            .planechase()
+            .expect("pc")
+            .planar_deck()
+            .front()
+            .expect("top")
+            .name,
+        "Kessig",
+        "Kessig (put on bottom before Gavony was moved to bottom) must now be at front of the 2-card planar deck"
+    );
+
+    // Advance to Alice's next turn so Susan Foreman is no longer summoning-sick (CR 302.6).
+    let mut guard = 0;
+    while !game
+        .turn()
+        .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+    {
+        guard += 1;
+        assert!(guard < 80, "stuck advancing to Alice's next turn");
+        game = pass(&game);
+    }
+
+    // 2. Susan Foreman's {T}: Add {G} mana ability produces {G} without using the stack (CR 605).
+    let susan_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: susan_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(susan_mana_id),
+        },
+    )
+    .into_state();
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "CR 605 mana ability must not use the stack"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Green),
+        1.into(),
+        "Susan Foreman's mana ability must add {{G}}"
+    );
+}
+
+#[test]
+fn wave_b65_vedalken_squirrel_whacker_die_roll_base_stat_exchange() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b65-whacker".to_string(),
+            [0u8; 32],
+            ["Guest", "Vedalken"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+
+    let whacker = compile_card(
+        &vocab,
+        "Vedalken Squirrel-Whacker",
+        "Creature \u{2014} Vedalken Guest",
+        Some("{3}{U}"),
+        Some(("0", "0")),
+        "As this creature enters, roll a six-sided die twice. Its base power becomes the first result and its base toughness becomes the second result.\nIf you would roll one or more six-sided dice, instead roll them and you may exchange one result with this creature's base power or base toughness.",
+    );
+    let roll_d6 = compile_card(
+        &vocab,
+        "Test Roll d6",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Roll a d6. You gain X life, where X is the result.",
+    );
+    let roll_d20 = compile_card(
+        &vocab,
+        "Test Roll d20",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Roll a d20. You gain X life, where X is the result.",
+    );
+
+    // Program sanity audit against Oracle text & MTG CR 706.6 / 613.4b.
+    assert!(
+        matches!(
+            &whacker.kind,
+            spellwake_engine::program::ProgramKind::Permanent(def) if def.as_enters_body.is_some()
+        ),
+        "Vedalken Squirrel-Whacker must lower its AsEnters roll-and-set-base-PT into as_enters_body"
+    );
+    let has_die_exchange = whacker
+        .continuous
+        .iter()
+        .chain(whacker.additional_battlefield_abilities.iter())
+        .any(|ab| {
+            matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
+                        player: spellwake_engine::program::AffectedPlayers::One(
+                            spellwake_engine::program::ResolvingPlayer::Controller
+                        ),
+                        planar: false,
+                        sides: Some(6),
+                    },
+                    action: spellwake_engine::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat,
+                    ..
+                }
+            )
+        });
+    assert!(
+        has_die_exchange,
+        "Vedalken Squirrel-Whacker must lower to ReplaceableEvent::RollDice(sides: Some(6)) + ExchangeDieResultWithSourceBaseStat"
+    );
+
+    // Entropy stream:
+    // - Test Roll d6 rolls 1 d6: word 5 -> roll 6.
+    // - Test Roll d20 rolls 1 d20: word 14 -> roll 15.
+    let mut game = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: whacker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d6,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d20,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4), (ALICE, ManaType::Red, 2)],
+        vec![5, 14],
+    );
+
+    // 1. Cast Vedalken Squirrel-Whacker: enters with base P/T in 1..=6 without prompting its own replacement (CR 614.12).
+    let whacker_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: whacker_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "Vedalken Squirrel-Whacker must NOT apply its own RollDice replacement while entering (CR 614.12)"
+    );
+    let whacker_bf = object(&game, 1);
+    assert_eq!(whacker_bf.zone(), ObjectZone::Battlefield);
+    let eval_before = game.execution().evaluated_characteristics().expect("eval");
+    let pt_before = eval_before
+        .objects
+        .get(&whacker_bf.id())
+        .and_then(|o| o.power_toughness.as_ref())
+        .expect("whacker pt");
+    let init_p = pt_before.base.power.to_usize().expect("base power 1..=6");
+    let init_t = pt_before
+        .base
+        .toughness
+        .to_usize()
+        .expect("base toughness 1..=6");
+    assert!(
+        (1..=6).contains(&init_p) && (1..=6).contains(&init_t),
+        "Vedalken Squirrel-Whacker must enter with base P/T in 1..=6 from its two d6 rolls, got {init_p}/{init_t}"
+    );
+
+    // 2. Cast Test Roll d6 (rolls 6): Vedalken Squirrel-Whacker offers to exchange 6 with base power or base toughness.
+    //    Alice picks index 1 (exchange with base power):
+    //    - Vedalken Squirrel-Whacker becomes 6/{init_t}!
+    //    - The die roll result becomes {init_p}, so Alice gains {init_p} life instead of 6!
+    let d6_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: d6_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+
+    let pending = game
+        .pending_decision()
+        .expect("Vedalken Squirrel-Whacker must prompt Alice after rolling a d6");
+    let labels = match pending.frame() {
+        RuleFrame::OptionIndex(frame) => frame.labels().to_vec(),
+        other => panic!("expected OptionIndex frame for Vedalken Squirrel-Whacker, got {other:?}"),
+    };
+    assert_eq!(
+        labels.len(),
+        3,
+        "must offer Keep, Exchange power, Exchange toughness: {labels:?}"
+    );
+    assert!(
+        labels[1].contains(&format!("base power ({init_p})")),
+        "option 1 must offer exchanging with base power ({init_p}): {labels:?}"
+    );
+    assert!(
+        labels[2].contains(&format!("base toughness ({init_t})")),
+        "option 2 must offer exchanging with base toughness ({init_t}): {labels:?}"
+    );
+
+    game = reply(&game, DecisionReply::OptionIndex(1));
+    let eval_after = game.execution().evaluated_characteristics().expect("eval");
+    let pt_after = eval_after
+        .objects
+        .get(&object(&game, 1).id())
+        .and_then(|o| o.power_toughness.as_ref())
+        .expect("whacker pt after");
+    assert_eq!(
+        (
+            pt_after.derived.power.clone(),
+            pt_after.derived.toughness.clone()
+        ),
+        (6.into(), (init_t as i64).into()),
+        "Exchanging die roll 6 with base power {init_p} must set Vedalken Squirrel-Whacker's base P/T to 6/{init_t}"
+    );
+    let expected_life_after_d6 = 20 + init_p as i64;
+    assert_eq!(
+        life(&game, ALICE),
+        expected_life_after_d6.into(),
+        "Exchanged die result ({init_p}) must cause Alice to gain {init_p} life (20 -> {expected_life_after_d6})"
+    );
+
+    // 3. Negative check: Cast Test Roll d20 (rolls 15).
+    //    Vedalken Squirrel-Whacker only replaces six-sided dice, so NO exchange prompt is offered
+    //    and Alice gains 15 life directly.
+    let d20_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: d20_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "Rolling a d20 must NOT trigger Vedalken Squirrel-Whacker's six-sided die replacement"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        (expected_life_after_d6 + 15).into(),
+        "d20 roll 15 must resolve unmodified"
+    );
+}

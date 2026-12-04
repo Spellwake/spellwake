@@ -821,10 +821,12 @@ pub enum ReplaceableEvent {
         player: crate::program::AffectedPlayers,
         step: crate::turn::Step,
     },
-    /// Die-roll replacement for matching players (CR 706.6 / 901.9, e.g. Wyll, Barbarian Class, Pixie Guide, Ichor Elixir).
+    /// Die-roll replacement for matching players (CR 706.6 / 901.9, e.g. Wyll, Barbarian Class, Pixie Guide, Ichor Elixir, Vedalken Squirrel-Whacker).
     RollDice {
         player: crate::program::AffectedPlayers,
         planar: bool,
+        /// Optional required die side count (e.g. `Some(6)` for six-sided dice only; `None` matches any die).
+        sides: Option<u8>,
     },
     /// Coin-flip replacement for matching players (CR 705.1 / 614.1a, e.g. Krark's Thumb, Edgar, King of Figaro).
     FlipCoin {
@@ -887,6 +889,10 @@ pub enum ReplaceableEvent {
     CyclingDraw {
         player: crate::program::AffectedPlayers,
         filter: crate::program::ObjectFilter,
+    },
+    /// Planeswalk replacement for matching players (CR 901.9 / 614.1a, e.g. Susan Foreman).
+    Planeswalk {
+        player: crate::program::AffectedPlayers,
     },
 }
 
@@ -964,6 +970,13 @@ pub enum StaticReplacementAction {
     RollExtraDieIgnoreHighest,
     /// Roll one additional die and choose one result to ignore (CR 706.5 / 901.9, e.g. Ichor Elixir, Krark's Other Thumb).
     RollExtraDieIgnoreChosen,
+    /// Instead of planeswalking directly, look at the top `look` cards of the planar deck,
+    /// put `bottom` of them on the bottom and the rest on top, then planeswalk
+    /// (CR 901.9 / 614.1a, e.g. Susan Foreman).
+    PlaneswalkLookReorder { look: u8, bottom: u8 },
+    /// After rolling one or more matching dice, optionally exchange one rolled result with
+    /// this permanent's base power or base toughness (CR 706.6 / 613.4b, e.g. Vedalken Squirrel-Whacker).
+    ExchangeDieResultWithSourceBaseStat,
     /// Permanent enters the battlefield under this rule's controller's control instead (Gather Specimens).
     EnterUnderRuleController,
     /// Permanent enters the battlefield, then if its controller controlled at least as many
@@ -2266,6 +2279,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
                     | StaticReplacementAction::RollExtraDieIgnoreChosen
+                    | StaticReplacementAction::PlaneswalkLookReorder { .. }
+                    | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::EnterThenSacrificeExcess { .. }
@@ -2777,6 +2792,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
                     | StaticReplacementAction::RollExtraDieIgnoreChosen
+                    | StaticReplacementAction::PlaneswalkLookReorder { .. }
+                    | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::EnterThenSacrificeExcess { .. }

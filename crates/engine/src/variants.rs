@@ -428,6 +428,38 @@ impl PlanechaseState {
         self.rolls_this_turn = 0;
     }
 
+    /// Record a planar die roll without resolving the outcome yet (used when a planeswalk
+    /// replacement effect suspends for a player choice before completing the planeswalk).
+    pub fn record_planar_die_roll(&mut self) {
+        self.rolls_this_turn = self.rolls_this_turn.saturating_add(1);
+    }
+
+    /// Look at the top `look` cards of the planar deck and move the card at `bottom_index`
+    /// (within `0..look.min(planar_deck.len())`) to the bottom of the planar deck, leaving
+    /// the remaining looked-at cards on top in order (CR 901.9 / 614.1a).
+    ///
+    /// # Errors
+    /// Returns [`VariantError::EmptyPlanarDeck`] if the planar deck has no cards.
+    pub fn reorder_top_put_bottom(
+        &mut self,
+        look: usize,
+        bottom_index: usize,
+    ) -> Result<(), VariantError> {
+        let len = self.planar_deck.len();
+        if len == 0 {
+            return Err(VariantError::EmptyPlanarDeck);
+        }
+        let clamped_look = look.min(len);
+        if clamped_look <= 1 {
+            return Ok(());
+        }
+        let idx = bottom_index.min(clamped_look - 1);
+        if let Some(card) = self.planar_deck.remove(idx) {
+            self.planar_deck.push_back(card);
+        }
+        Ok(())
+    }
+
     /// Perform a planeswalk transition: move the active plane to the bottom and reveal the next.
     ///
     /// # Errors

@@ -1344,6 +1344,7 @@ pub(crate) fn lower_temporary_replacement(
                             event: ReplaceableEvent::RollDice {
                                 player: affected,
                                 planar: false,
+                                sides: None,
                             },
                             condition: None,
                             action: StaticReplacementAction::RollExtraDieIgnoreHighest,
@@ -1983,15 +1984,141 @@ fn lower_replacement_with_condition(
                 None,
             )
         }
-        v2::Replacement::PlaneswalkInstead(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-planeswalk-instead",
-        )),
+        v2::Replacement::PlaneswalkInstead(effs) => {
+            if let [
+                v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::You,
+                    op: v2::ZoneOpKind::LookTop { .. },
+                    from,
+                    count:
+                        Some(v2::CountSpec {
+                            count: look_val,
+                            up_to: false,
+                            any_number: false,
+                        }),
+                    ..
+                },
+                v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::You,
+                    op: v2::ZoneOpKind::Move,
+                    subject: v2::SubjectRef::OneOfThem(bottom_val),
+                    to:
+                        Some(v2::ZoneDest {
+                            zone: v2::ZoneKind::PlanarDeck,
+                            library_position: Some(v2::LibraryPosition::Bottom),
+                            ..
+                        }),
+                    ..
+                },
+                v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::You,
+                    op: v2::ZoneOpKind::Move,
+                    subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+                    to:
+                        Some(v2::ZoneDest {
+                            zone: v2::ZoneKind::PlanarDeck,
+                            library_position: Some(v2::LibraryPosition::Top),
+                            ..
+                        }),
+                    ..
+                },
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::Planeswalk),
+                    ..
+                },
+            ] = effs.as_slice()
+                && from.len() == 1
+                && from[0].zone == v2::ZoneKind::PlanarDeck
+                && let Some(look_i) = crate::v2_lowering::value::lower_value_const(look_val)
+                && let Some(bottom_i) = crate::v2_lowering::value::lower_value_const(bottom_val)
+                && let Ok(look) = u8::try_from(look_i)
+                && let Ok(bottom) = u8::try_from(bottom_i)
+                && look >= 2
+                && bottom == 1
+            {
+                let cond =
+                    super::static_ability::lower_opt_static_cond(condition, ctx)?.map(Box::new);
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::EventReplacement {
+                        id: ctx.alloc_static_id(),
+                        event: ReplaceableEvent::Planeswalk {
+                            player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                        },
+                        condition: cond,
+                        action: StaticReplacementAction::PlaneswalkLookReorder { look, bottom },
+                    },
+                    None,
+                )
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-planeswalk-instead",
+                ))
+            }
+        }
         v2::Replacement::AssembleContraptionMultiply { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-assemble-contraption-multiply",
         )),
-        v2::Replacement::RollDiceWithRider { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-roll-dice-with-rider",
-        )),
+        v2::Replacement::RollDiceWithRider { sides, rider } => {
+            let is_base_stat_exchange = matches!(
+                rider.as_slice(),
+                [v2::Effect::Optional {
+                    actor: v2::PlayerRef::You,
+                    body,
+                }] if matches!(
+                    body.as_slice(),
+                    [v2::Effect::PromptChoice {
+                        chooser: v2::PlayerRef::You,
+                        kind: v2::ChoiceKind::ChooseBranch(branches),
+                    }] if branches.len() == 2
+                        && matches!(
+                            branches[0].as_slice(),
+                            [v2::Effect::MutatePlayer {
+                                player: v2::PlayerRef::You,
+                                mutation: v2::PlayerMutation::ExchangeDieResultWithBaseStat {
+                                    subject,
+                                    stat: spellwake_oracle_compiler::ast::StatKind::Power,
+                                },
+                                ..
+                            }] if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                        )
+                        && matches!(
+                            branches[1].as_slice(),
+                            [v2::Effect::MutatePlayer {
+                                player: v2::PlayerRef::You,
+                                mutation: v2::PlayerMutation::ExchangeDieResultWithBaseStat {
+                                    subject,
+                                    stat: spellwake_oracle_compiler::ast::StatKind::Toughness,
+                                },
+                                ..
+                            }] if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                        )
+                )
+            );
+            if is_base_stat_exchange && *sides > 0 {
+                let cond =
+                    super::static_ability::lower_opt_static_cond(condition, ctx)?.map(Box::new);
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::EventReplacement {
+                        id: ctx.alloc_static_id(),
+                        event: ReplaceableEvent::RollDice {
+                            player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                            planar: false,
+                            sides: Some(*sides),
+                        },
+                        condition: cond,
+                        action: StaticReplacementAction::ExchangeDieResultWithSourceBaseStat,
+                    },
+                    None,
+                )
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-roll-dice-with-rider",
+                ))
+            }
+        }
         v2::Replacement::RollDicePlusOneOpponentIgnores { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-roll-dice-plus-one-opponent-ignores",
         )),
@@ -7289,6 +7416,7 @@ fn lower_player_replacement_static(
                 event: ReplaceableEvent::RollDice {
                     player: affected,
                     planar: false,
+                    sides: None,
                 },
                 condition: None,
                 action: StaticReplacementAction::RollExtraDieIgnoreLowest,
@@ -7395,6 +7523,7 @@ fn lower_player_replacement_static(
                 event: ReplaceableEvent::RollDice {
                     player: affected,
                     planar: *planar,
+                    sides: None,
                 },
                 condition: None,
                 action: StaticReplacementAction::RollExtraDieIgnoreChosen,

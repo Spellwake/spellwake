@@ -1379,6 +1379,7 @@ pub(crate) fn lower_static_into_program(
                     event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
                         player: affected,
                         planar: false,
+                        sides: None,
                     },
                     condition: None,
                     action: spellwake_engine::characteristics::StaticReplacementAction::ModifyDieRollResult {
@@ -3918,6 +3919,7 @@ pub(crate) fn lower_static_into_program(
                     event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
                         player: AffectedPlayers::One(ResolvingPlayer::Controller),
                         planar: false,
+                        sides: None,
                     },
                     condition: None,
                     action: spellwake_engine::characteristics::StaticReplacementAction::ModifyDieRollResult {
@@ -6845,7 +6847,7 @@ pub(super) fn try_lower_keyword_cost_formula_slice(
     }
 }
 
-fn lower_opt_static_cond(
+pub(super) fn lower_opt_static_cond(
     cond: Option<&v2::ConditionExpr>,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<spellwake_engine::toolbox::ConditionExpr>> {
