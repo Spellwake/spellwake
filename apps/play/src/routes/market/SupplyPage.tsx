@@ -10,6 +10,8 @@ import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { motion } from "motion/react";
 import { SealedProduct3D } from "@spellwake/sealed-products";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { ProductTypeSelector } from "../../components/ProductTypeSelector";
+import { SortSelector } from "../../components/SortSelector";
 import {
   ActionButton,
   CoinAmount,
@@ -116,7 +118,7 @@ function SoldOutSetStage({
 }): ReactElement {
   const symbol = useSetSymbol(setCode, setName);
   return (
-    <div className={s.stageButton} aria-hidden="true">
+    <div className={s.stageBox} aria-hidden="true">
       {symbol.url ? (
         <span
           className={s.setFallbackSymbol}
@@ -178,33 +180,26 @@ function Tile({
   const { primary, secondary } = displayTitles(tile);
 
   return (
-    <li
-      className={s.tile}
-      data-kind="product"
-      data-sold-out={isSoldOut ? "true" : "false"}
-      data-selected={selected ? "true" : undefined}
-      onClick={onSelect}
-    >
+    <li className={s.tileItem}>
       <button
         type="button"
-        className={s.stageButton}
+        className={s.tile}
+        data-kind="product"
+        data-sold-out={isSoldOut ? "true" : "false"}
+        data-selected={selected ? "true" : undefined}
         aria-pressed={selected}
-        aria-label={`Select ${tile.fullName}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onSelect();
-        }}
+        onClick={onSelect}
         onPointerMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const nx = (event.clientX - rect.left) / rect.width - 0.5;
           const ny = (event.clientY - rect.top) / rect.height - 0.5;
           event.currentTarget.style.setProperty(
             "--sw-tilt-x",
-            `${(-ny * 14).toFixed(2)}deg`,
+            `${(-ny * 10).toFixed(2)}deg`,
           );
           event.currentTarget.style.setProperty(
             "--sw-tilt-y",
-            `${(nx * 16).toFixed(2)}deg`,
+            `${(nx * 12).toFixed(2)}deg`,
           );
           event.currentTarget.style.setProperty("--sw-tilt-scale", "1.04");
         }}
@@ -214,38 +209,43 @@ function Tile({
           event.currentTarget.style.setProperty("--sw-tilt-scale", "1");
         }}
       >
-        <SealedProductStill
-          className={s.stageMedia}
-          setCode={tile.setCode ?? "MTG"}
-          setName={tile.setName}
-          title={tile.fullName}
-          productLine={tile.productLine ?? "play_booster"}
-          modelKind={tile.physicalModelKind ?? "booster_pack"}
-          artUrl={tile.keyArtUrl ?? null}
-          soldOut={isSoldOut}
-        />
-      </button>
-      <div className={s.copy}>
-        <h3 className={s.name} title={primary}>
-          {primary}
-        </h3>
-        <div className={s.metaRow}>
-          <span className={s.product} title={secondary}>
-            {secondary}
+        <span className={s.stageBox} aria-hidden="true">
+          <SealedProductStill
+            className={s.stageMedia}
+            setCode={tile.setCode ?? "MTG"}
+            setName={tile.setName}
+            title={tile.fullName}
+            productLine={tile.productLine ?? "play_booster"}
+            modelKind={tile.physicalModelKind ?? "booster_pack"}
+            artUrl={tile.keyArtUrl ?? null}
+            soldOut={isSoldOut}
+          />
+        </span>
+        <span className={s.copy}>
+          <span className={s.name} title={primary}>
+            {primary}
           </span>
-          <span className={s.remaining}>{countText}</span>
-        </div>
-        <div className={s.footerRow}>
-          <p className={s.price}>
-            {!isSoldOut && priceValue !== null ? (
-              <CoinAmount amount={priceValue} iconSrc={COIN} />
-            ) : (
-              "—"
-            )}
-          </p>
-          {isSoldOut && <span className={s.remaining}>Sold out</span>}
-        </div>
-      </div>
+          <span className={s.metaRow}>
+            <span className={s.product} title={secondary}>
+              {secondary}
+            </span>
+            <span className={s.remaining}>{countText}</span>
+          </span>
+          <span className={s.footerRow}>
+            <span className={s.price}>
+              {!isSoldOut && priceValue !== null ? (
+                <>
+                  <CoinAmount amount={priceValue} iconSrc={COIN} />
+                  <span className={m.productPriceUnit}>/ ea</span>
+                </>
+              ) : (
+                "—"
+              )}
+            </span>
+            {isSoldOut && <span className={s.remaining}>Sold out</span>}
+          </span>
+        </span>
+      </button>
     </li>
   );
 }
@@ -339,16 +339,11 @@ function SupplyInspector({
       ? Math.round(terms.total / activeQty)
       : (product.quote?.total ?? null);
 
-  const stockPct =
-    remaining !== null && totalCapacity && totalCapacity > 0
-      ? Math.max(0, Math.min(100, Math.round((remaining / totalCapacity) * 100)))
-      : null;
-
   const availabilityLabel =
     remaining === null
       ? "Checking availability…"
       : totalCapacity !== null && totalCapacity > 0
-        ? `${remaining.toLocaleString("en-US")} / ${totalCapacity.toLocaleString("en-US")}`
+        ? `${remaining.toLocaleString("en-US")} of ${totalCapacity.toLocaleString("en-US")}`
         : `${remaining.toLocaleString("en-US")} available`;
 
   const reason = isUnconfirmed
@@ -407,26 +402,11 @@ function SupplyInspector({
 
       <div className={m.bidAskCard}>
         <div className={m.bidAskHead}>
-          <span className={m.bidAskLabel}>Supply pool</span>
+          <span className={m.bidAskLabel}>Buy now</span>
           <span className={m.bidAskSubStack}>
             <span className={m.bidAskSub}>{availabilityLabel}</span>
           </span>
         </div>
-
-        {stockPct !== null && (
-          <>
-            <div className={s.stockBarTrack} aria-hidden="true">
-              <div
-                className={s.stockBarFill}
-                style={{ width: `${stockPct}%` }}
-              />
-            </div>
-            <div className={s.stockMetaRow}>
-              <span>{isWaveGated ? "Monthly wave stock" : "Available stock"}</span>
-              <span>{`${stockPct}%`}</span>
-            </div>
-          </>
-        )}
 
         <div className={m.bidAskPrice}>
           {unitPrice !== null ? (
@@ -478,12 +458,6 @@ function SupplyInspector({
           </div>
         )}
 
-        {reason && (
-          <p className={m.bidAskSub} role="alert" style={{ color: "#e98a7a" }}>
-            {reason}
-          </p>
-        )}
-
         <button
           type="button"
           className={m.inspectorAction}
@@ -516,6 +490,12 @@ function SupplyInspector({
             "Buy"
           )}
         </button>
+
+        {reason && (
+          <p className={m.buyAlert} role="alert">
+            {reason}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -684,26 +664,18 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         </div>
         <div className={s.filterControls}>
           <div className={s.productTypeSelect}>
-            <SelectMenu
-              label="Product type"
+            <ProductTypeSelector
               value={params.category}
-              options={CATEGORIES.map((value) => ({
-                value,
-                label: PRODUCT_CATEGORY_LABELS[value],
-              }))}
               onValueChange={(value) =>
                 void setParams({
-                  category:
-                    value === "all" ? null : (value as ProductCategory),
+                  category: value === "all" ? null : value,
                 })
               }
               disabled={!ready}
             />
           </div>
           <div className={s.filterSelect}>
-            <SelectMenu
-              label="Sort"
-              valuePrefix="Sort: "
+            <SortSelector
               value={params.sort}
               options={SORTS.map((value) => ({
                 value,
@@ -711,7 +683,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               }))}
               onValueChange={(value) =>
                 void setParams({
-                  sort: value === "default" ? null : (value as SupplySort),
+                  sort: value === "default" ? null : value,
                 })
               }
               disabled={!ready}

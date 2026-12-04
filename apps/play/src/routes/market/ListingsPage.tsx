@@ -16,7 +16,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpDown, Plus, SlidersHorizontal } from "@spellwake/ui/icons";
+import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ActionButton,
@@ -25,7 +25,6 @@ import {
   EmptyState,
   FeedbackMessages,
   FilterChip,
-  SelectMenu,
   SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
@@ -54,6 +53,7 @@ import {
   type ListingSort,
   type ListingsSource,
 } from "../../market/listing-sources";
+import { SortSelector } from "../../components/SortSelector";
 import { useArrival } from "../../lib/arrival";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useShellLayout } from "../../lib/display-scale";
@@ -716,12 +716,6 @@ export function ListingsPage({
           </div>
         )}
 
-        {(buyError || shortOfCoins) && !selected.isMine && (
-          <p className={s.bidAskSub} role="alert" style={{ color: "#e98a7a" }}>
-            {buyError ?? "Not enough available coins."}
-          </p>
-        )}
-
         {selected.isMine ? (
           <button
             ref={actionButton}
@@ -738,50 +732,57 @@ export function ListingsPage({
             Cancel listing
           </button>
         ) : (
-          <button
-            ref={actionButton}
-            type="button"
-            className={s.inspectorAction}
-            disabled={
-              isBuyingSelected ||
-              (!isBuyUnconfirmed &&
-                (!ready?.canTrade ||
-                  activeListingTotal === null ||
-                  shortOfCoins))
-            }
-            onClick={() => {
-              if (!ready) return;
-              if (isBuyUnconfirmed) {
-                ready.checkStatus();
-                return;
+          <>
+            <button
+              ref={actionButton}
+              type="button"
+              className={s.inspectorAction}
+              disabled={
+                isBuyingSelected ||
+                (!isBuyUnconfirmed &&
+                  (!ready?.canTrade ||
+                    activeListingTotal === null ||
+                    shortOfCoins))
               }
-              if (activeBuyOperation?.stage.kind === "rejected") {
-                ready.dismissOperation();
-              }
-              if (
-                canSelectListingQty(selected) &&
-                ready.buyPartial &&
-                activeListingQty < selected.quantity
-              ) {
-                ready.buyPartial(selected.id, activeListingQty);
-              } else {
-                ready.buy(selected.id);
-              }
-            }}
-          >
-            {isBuyingSelected ? (
-              "Buying…"
-            ) : isBuyUnconfirmed ? (
-              "Check status"
-            ) : activeListingTotal !== null ? (
-              <>
-                {`Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`}
-                <img className={s.inlineCoinBtn} src={COIN} alt="" />
-              </>
-            ) : (
-              "Buy"
+              onClick={() => {
+                if (!ready) return;
+                if (isBuyUnconfirmed) {
+                  ready.checkStatus();
+                  return;
+                }
+                if (activeBuyOperation?.stage.kind === "rejected") {
+                  ready.dismissOperation();
+                }
+                if (
+                  canSelectListingQty(selected) &&
+                  ready.buyPartial &&
+                  activeListingQty < selected.quantity
+                ) {
+                  ready.buyPartial(selected.id, activeListingQty);
+                } else {
+                  ready.buy(selected.id);
+                }
+              }}
+            >
+              {isBuyingSelected ? (
+                "Buying…"
+              ) : isBuyUnconfirmed ? (
+                "Check status"
+              ) : activeListingTotal !== null ? (
+                <>
+                  {`Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`}
+                  <img className={s.inlineCoinBtn} src={COIN} alt="" />
+                </>
+              ) : (
+                "Buy"
+              )}
+            </button>
+            {(buyError || shortOfCoins) && (
+              <p className={s.buyAlert} role="alert">
+                {buyError ?? "Not enough available coins."}
+              </p>
             )}
-          </button>
+          </>
         )}
       </div>
 
@@ -884,9 +885,8 @@ export function ListingsPage({
           aria-label="Market actions"
         >
           <div className={s.sortWrap}>
-            <SelectMenu
+            <SortSelector
               label="Sort listings"
-              leadingIcon={<ArrowUpDown />}
               value={query.sort}
               options={sorts.map((sort) => ({
                 value: sort,

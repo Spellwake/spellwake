@@ -149,7 +149,13 @@ export const gallery = style({
     [ONE]: { gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" },
   },
 });
+export const tileItem = style({
+  display: "flex",
+  minWidth: 0,
+});
 export const tile = style({
+  appearance: "none",
+  width: "100%",
   display: "flex",
   flexDirection: "column",
   gap: "12px",
@@ -163,13 +169,16 @@ export const tile = style({
   boxShadow: "0 16px 40px rgba(0, 0, 0, 0.40)",
   cursor: "pointer",
   textAlign: "left",
+  font: "inherit",
+  color: "inherit",
   transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
   selectors: {
     "&:hover": {
       borderColor: "rgba(226, 196, 137, 0.30)",
       boxShadow: "0 20px 48px rgba(0, 0, 0, 0.52)",
-      transform: "translateY(-1px)",
+      transform: "translateY(-2px)",
     },
+    "&:focus-visible": focus,
     '&[data-selected="true"]': {
       borderColor: "rgba(226, 196, 137, 0.65)",
       boxShadow:
@@ -185,53 +194,19 @@ export const tile = style({
     },
   },
 });
-export const stockBarTrack = style({
-  width: "100%",
-  height: "6px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(255, 255, 255, 0.08)",
-  overflow: "hidden",
-});
-export const stockBarFill = style({
-  height: "100%",
-  borderRadius: "999px",
-  background: "linear-gradient(90deg, #c9a25c 0%, #f0d7a0 100%)",
-  transition: "width 220ms ease",
-});
-export const stockMetaRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  fontSize: "12.5px",
-  color: "#c2b8a3",
-});
-export const stageButton = style({
-  appearance: "none",
+export const stageBox = style({
   position: "relative",
   width: "100%",
   aspectRatio: "4 / 3.05",
   padding: "14px",
   borderRadius: "12px",
-  backgroundColor: "#0b0e15",
+  backgroundColor: "rgba(7, 8, 12, 0.62)",
   border: "1px solid rgba(255, 255, 255, 0.06)",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   overflow: "hidden",
-  cursor: "pointer",
-  perspective: "720px",
-  transition: "border-color 150ms ease, background-color 150ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: "rgba(226, 196, 137, 0.28)",
-      backgroundColor: "#0e121b",
-    },
-    "&:disabled": {
-      cursor: "default",
-    },
-    "&:focus-visible": focus,
-  },
+  perspective: "780px",
 });
 export const stageMedia = style({
   width: "100%",
@@ -312,9 +287,13 @@ export const footerRow = style({
 });
 export const price = style({
   margin: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
   fontFamily: t.font.mono,
   fontSize: "22px",
   fontWeight: 600,
+  lineHeight: 1.1,
   fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
   selectors: {

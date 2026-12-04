@@ -2148,14 +2148,306 @@ export function paintPlaymatCanvas(
   return cancel ?? (() => undefined);
 }
 
+export type PlaymatPbrSurfaceFamily =
+  | "pm_neoprene_jersey"
+  | "pm_casino_felt"
+  | "pm_marble_slab"
+  | "pm_basalt_stone"
+  | "pm_pebble_leather"
+  | "pm_woven_linen"
+  | "pm_vellum_washi";
+
+export type PlaymatPbrEdgeFamily = "pm_edge_merrowed" | "pm_edge_saddle";
+
+export type PlaymatPbrProfile = {
+  readonly surface: PlaymatPbrSurfaceFamily;
+  readonly edge: PlaymatPbrEdgeFamily | null;
+  readonly heroSlug?: "obsidian_and_gold_marble";
+  readonly normalScale: number;
+  readonly sheen: number;
+  readonly sheenColor: number;
+  readonly clearcoat: number;
+  readonly clearcoatRoughness: number;
+  readonly aoMapIntensity: number;
+  readonly hasFoilGlint: boolean;
+  readonly foilGlintTint: readonly [number, number, number];
+};
+
+const SILVER_BRAND_SLUGS = new Set([
+  "slate-filigree",
+  "celestial-meridian",
+  "frostbound-aegis",
+  "lunar-eclipse",
+  "monochrome-slate",
+]);
+
+const COPPER_BRAND_SLUGS = new Set([
+  "sunken-foundry",
+  "crimson-sanctum",
+  "archivists-vellum",
+]);
+
 /**
- * Create a Three.js `CanvasTexture` for any locked playmat at 1024x640 resolution.
+ * Resolve the Blackwell 2K Universal PBR material profile for any of the 53 locked playmats.
+ */
+export function resolvePlaymatPbrProfile(spec: PlaymatSpec): PlaymatPbrProfile {
+  if (spec.group === "art") {
+    return {
+      surface: "pm_neoprene_jersey",
+      edge: spec.edge.kind === "merrowed" ? "pm_edge_merrowed" : null,
+      normalScale: 1.15,
+      sheen: 0.45,
+      sheenColor: 0xd8d2c6,
+      clearcoat: 0.0,
+      clearcoatRoughness: 0.5,
+      aoMapIntensity: 0.75,
+      hasFoilGlint: false,
+      foilGlintTint: [1.0, 0.86, 0.46],
+    };
+  }
+
+  if (spec.group === "brand") {
+    const tint: readonly [number, number, number] = SILVER_BRAND_SLUGS.has(
+      spec.slug,
+    )
+      ? [0.9, 0.94, 1.0]
+      : COPPER_BRAND_SLUGS.has(spec.slug)
+        ? [1.0, 0.68, 0.44]
+        : [1.0, 0.86, 0.46];
+    return {
+      surface: "pm_neoprene_jersey",
+      edge: spec.edge.kind === "merrowed" ? "pm_edge_merrowed" : null,
+      normalScale: 1.25,
+      sheen: 0.5,
+      sheenColor: 0x3d5c9e,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.28,
+      aoMapIntensity: 0.85,
+      hasFoilGlint: true,
+      foilGlintTint: tint,
+    };
+  }
+
+  // Tactile Materials (14)
+  switch (spec.slug) {
+    case "classic-casino-felt":
+      return {
+        surface: "pm_casino_felt",
+        edge: null,
+        normalScale: 1.35,
+        sheen: 0.9,
+        sheenColor: 0x3ba86f,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "burgundy-billiard-baize":
+      return {
+        surface: "pm_casino_felt",
+        edge: null,
+        normalScale: 1.35,
+        sheen: 0.9,
+        sheenColor: 0x993344,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "midnight-matte-neoprene":
+    case "charcoal-heather-neoprene":
+      return {
+        surface: "pm_neoprene_jersey",
+        edge: spec.edge.kind === "merrowed" ? "pm_edge_merrowed" : null,
+        normalScale: 1.2,
+        sheen: 0.5,
+        sheenColor: 0x5c6678,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "obsidian-and-gold-marble":
+      return {
+        surface: "pm_marble_slab",
+        edge: null,
+        heroSlug: "obsidian_and_gold_marble",
+        normalScale: 1.25,
+        sheen: 0.0,
+        sheenColor: 0x000000,
+        clearcoat: 0.96,
+        clearcoatRoughness: 0.03,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: true,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "carrara-white-marble":
+      return {
+        surface: "pm_marble_slab",
+        edge: null,
+        normalScale: 1.15,
+        sheen: 0.0,
+        sheenColor: 0x000000,
+        clearcoat: 0.94,
+        clearcoatRoughness: 0.04,
+        aoMapIntensity: 0.8,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "basalt-flagstone":
+      return {
+        surface: "pm_basalt_stone",
+        edge: null,
+        normalScale: 1.35,
+        sheen: 0.0,
+        sheenColor: 0x000000,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.9,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "saddle-espresso-leather":
+    case "oxblood-library-leather":
+    case "obsidian-grain-leather":
+      return {
+        surface: "pm_pebble_leather",
+        edge: "pm_edge_saddle",
+        normalScale: 1.45,
+        sheen: 0.0,
+        sheenColor: 0x000000,
+        clearcoat: 0.26,
+        clearcoatRoughness: 0.28,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "woven-natural-linen":
+    case "raw-indigo-canvas":
+      return {
+        surface: "pm_woven_linen",
+        edge: "pm_edge_merrowed",
+        normalScale: 1.45,
+        sheen: 0.55,
+        sheenColor: spec.slug === "raw-indigo-canvas" ? 0x4d6896 : 0xeee4d0,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    case "cartographers-vellum":
+    case "charcoal-washi-paper":
+      return {
+        surface: "pm_vellum_washi",
+        edge: null,
+        normalScale: 1.2,
+        sheen: 0.0,
+        sheenColor: 0x000000,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+    default:
+      return {
+        surface: "pm_neoprene_jersey",
+        edge: spec.edge.kind === "merrowed" ? "pm_edge_merrowed" : null,
+        normalScale: 1.2,
+        sheen: 0.5,
+        sheenColor: 0x5c6678,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.5,
+        aoMapIntensity: 0.85,
+        hasFoilGlint: false,
+        foilGlintTint: [1.0, 0.86, 0.46],
+      };
+  }
+}
+
+/**
+ * Extract a linear metallic foil mask from a rendered Brand playmat canvas so its
+ * gold, silver, and copper crests and filigree catch live 3D metallic glints.
+ */
+function paintBrandMetallicMask(
+  sourceCanvas: HTMLCanvasElement,
+  maskCanvas: HTMLCanvasElement,
+  isDarkSurface: boolean,
+): void {
+  const w = maskCanvas.width;
+  const h = maskCanvas.height;
+  const sctx = sourceCanvas.getContext("2d");
+  const mctx = maskCanvas.getContext("2d");
+  if (!sctx || !mctx) return;
+
+  // Downsample source to mask canvas dimensions first.
+  mctx.clearRect(0, 0, w, h);
+  mctx.drawImage(sourceCanvas, 0, 0, w, h);
+  const img = mctx.getImageData(0, 0, w, h);
+  const d = img.data;
+
+  // Border margin to exclude merrowed stitching from the metallic crest mask.
+  const bx = Math.round(w * 0.016);
+  const by = Math.round(h * 0.025);
+
+  for (let y = 0; y < h; y++) {
+    const inBorder = y < by || y >= h - by;
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (inBorder || x < bx || x >= w - bx) {
+        d[i] = 0;
+        d[i + 1] = 0;
+        d[i + 2] = 0;
+        d[i + 3] = 255;
+        continue;
+      }
+      const r = d[i]! / 255;
+      const g = d[i + 1]! / 255;
+      const b = d[i + 2]! / 255;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const warm = Math.max(0, r - b);
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+
+      let metal = 0;
+      if (isDarkSurface) {
+        // Gold/brass/copper strokes or bright silver strokes over dark matte fabric
+        const goldScore = Math.max(0, (lum - 0.24) * 2.4 + warm * 2.1);
+        const silverScore =
+          sat < 0.18 ? Math.max(0, (lum - 0.36) * 2.8) : 0;
+        metal = Math.min(1, Math.max(goldScore, silverScore));
+      } else {
+        // Dark ink/sepia/gold crest on parchment/ivory field
+        const darkOrnament = Math.max(0, (0.58 - lum) * 2.4);
+        const warmGold = warm > 0.18 && lum > 0.45 && lum < 0.85 ? warm * 2.5 : 0;
+        metal = Math.min(1, Math.max(darkOrnament * 0.75, warmGold));
+      }
+      const v = Math.round(metal * 255);
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+  }
+  mctx.putImageData(img, 0, 0);
+}
+
+/**
+ * Create a Three.js `CanvasTexture` for any locked playmat at 1024x640 resolution,
+ * plus an automatically extracted metallic foil mask for Brand playmats.
  * Automatically flags `needsUpdate` and calls `onReady` when async art/SVG paints.
  */
 export function createPlaymatThreeTexture(
   spec: PlaymatSpec,
   options: PlaymatRenderOptions = {},
-): { texture: THREE.CanvasTexture; cancel: () => void } {
+): {
+  texture: THREE.CanvasTexture;
+  metallicTexture?: THREE.CanvasTexture;
+  cancel: () => void;
+} {
   const width = 1024;
   const height = 640;
   const canvas = document.createElement("canvas");
@@ -2166,13 +2458,33 @@ export function createPlaymatThreeTexture(
   const ctx = canvas.getContext("2d");
   if (!ctx) return { texture, cancel: () => undefined };
 
+  let metallicCanvas: HTMLCanvasElement | null = null;
+  let metallicTexture: THREE.CanvasTexture | undefined;
+  if (spec.group === "brand") {
+    metallicCanvas = document.createElement("canvas");
+    metallicCanvas.width = 512;
+    metallicCanvas.height = 320;
+    metallicTexture = new THREE.CanvasTexture(metallicCanvas);
+    metallicTexture.colorSpace = THREE.NoColorSpace;
+  }
+
+  const refreshMetallic = () => {
+    if (!metallicCanvas || !metallicTexture) return;
+    paintBrandMetallicMask(canvas, metallicCanvas, isDarkPlaymatSurface(spec));
+    metallicTexture.needsUpdate = true;
+  };
+
   const cancel = paintPlaymatCanvas(ctx, width, height, spec, {
     ...options,
     onReady: () => {
       texture.needsUpdate = true;
+      refreshMetallic();
       options.onReady?.();
     },
   });
   texture.needsUpdate = true;
-  return { texture, cancel };
+  refreshMetallic();
+  return metallicTexture
+    ? { texture, metallicTexture, cancel }
+    : { texture, cancel };
 }

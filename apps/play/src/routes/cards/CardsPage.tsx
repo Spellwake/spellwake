@@ -16,15 +16,16 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpDown, ChevronDown } from "@spellwake/ui/icons";
+import { ChevronDown } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { SortSelector } from "../../components/SortSelector";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   ActionButton,
   Dialog,
   EmptyState,
   FeedbackMessages,
   FilterChip,
-  SelectMenu,
   SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
@@ -326,9 +327,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             {count > 0 ? `Filters (${count})` : "Filters"}
             <ChevronDown className={s.chevron} aria-hidden="true" />
           </button>
-          <SelectMenu
-            label="Sort"
-            leadingIcon={<ArrowUpDown />}
+          <SortSelector
             value={query.sort}
             options={sorts.map(({ key, label }) => ({ value: key, label }))}
             onValueChange={(value) => update({ sort: value as SortKey })}
@@ -407,7 +406,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             )}
           </div>
         ) : (
-          <div className={s.center}>
+          <StageEmpty>
             {source.status === "loading" ||
             (ready?.isAppending && ready.cards.length === 0) ? (
               <EmblemLoader label="Loading cards" />
@@ -427,7 +426,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             ) : (
               <EmptyState title="No cards yet" />
             )}
-          </div>
+          </StageEmpty>
         )}
       </div>
 

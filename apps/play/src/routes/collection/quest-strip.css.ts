@@ -34,6 +34,7 @@ export const header = style({
   gap: "14px",
   width: "100%",
   maxWidth: "560px",
+  marginBottom: "6px",
 });
 
 export const headerRule = style({
