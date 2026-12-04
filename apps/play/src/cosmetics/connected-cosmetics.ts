@@ -621,7 +621,16 @@ export function useConnectedCosmetics(): CosmeticsSource {
           kind,
           ...(diceSpec
             ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
-            : {}),
+            : sleeveSpec &&
+                (sleeveSpec.category === "Patreon Sleeve" ||
+                  sleeveSpec.category === "Patreon Card Back")
+              ? { subtitle: sleeveSpec.notes, badge: sleeveSpec.price }
+              : playmat && playmat.slug.startsWith("patreon-")
+                ? {
+                    subtitle: playmat.subtitle,
+                    badge: playmat.subtitle.split(" · ")[0] ?? "Patreon",
+                  }
+                : {}),
           look:
             back?.look ??
             (sleeveSpec

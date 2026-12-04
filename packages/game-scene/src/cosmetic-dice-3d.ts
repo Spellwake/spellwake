@@ -1284,6 +1284,12 @@ const SPEC_BY_SLUG = new Map<string, CosmeticDice3DSpec>(
 const LEGACY_DICE_ALIASES: Readonly<Record<string, string>> = {
   // Starter DB UUID ("Spellwake Obsidian Die")
   "00000000-0000-4000-8000-000000000003": "default-dice-classic-charcoal",
+  // Canonical Patreon Dice DB UUIDs
+  "e0000004-0001-4000-8000-000000000003": "patreon-01-initiate-dice",
+  "e0000004-0001-4000-8000-000000000007": "patreon-02-adept-dice",
+  "e0000004-0001-4000-8000-000000000011": "patreon-03-mage-dice",
+  "e0000004-0001-4000-8000-000000000015": "patreon-04-archmage-dice",
+  "e0000004-0001-4000-8000-000000000019": "patreon-05-benefactor-dice",
   // Legacy TabletopDiceStyle values
   cream: "default-dice-classic-cream",
   charcoal: "default-dice-classic-charcoal",
