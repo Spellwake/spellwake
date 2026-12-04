@@ -3492,6 +3492,11 @@ impl EffectWindow {
                                 .entry(ctrl)
                                 .or_insert(0);
                             *entered = entered.saturating_add(1);
+                            if !change.after.object.is_token() {
+                                self.characteristics
+                                    .nontoken_permanents_entered_this_turn
+                                    .insert(ctrl);
+                            }
                             let by_type = self
                                 .characteristics
                                 .entered_types_this_turn
@@ -4098,6 +4103,11 @@ impl EffectWindow {
                             .entry(ctrl)
                             .or_insert(0);
                         *entered = entered.saturating_add(1);
+                        if !after.object.is_token() {
+                            self.characteristics
+                                .nontoken_permanents_entered_this_turn
+                                .insert(ctrl);
+                        }
                         let by_type = self
                             .characteristics
                             .entered_types_this_turn

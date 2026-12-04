@@ -1047,7 +1047,8 @@ pub enum BlockingRestriction {
     CannotBeBlocked,
     OnlyBlockedBySubtype(CreatureTypeId),
     CannotBeBlockedByToughnessAtLeast(u16),
-    AtLeastThreeBlockers,
+    /// Attacker can't be blocked except by `n` or more creatures (CR 509.1b; e.g. 3 for Three-Headed Goblin, 6 for Hexmark Destroyer).
+    AtLeastBlockers(u32),
     AllDefendingCreaturesMustBlock,
     /// At least one eligible blocker must block this attacker when possible.
     MustBeBlocked,
@@ -4343,7 +4344,12 @@ impl EvaluatedCharacteristics {
                     matches!(
                         rule,
                         StaticContinuousAbility::Restriction {
-                            rule: StaticRestriction::ProhibitOpponentsCausingSacrifice,
+                            rule: StaticRestriction::ProhibitOpponentsCausingSacrifice {
+                                source_controller: crate::program::PlayerRelation::Opponent,
+                                triggered_abilities_only: false,
+                                affected_objects: None,
+                                ..
+                            },
                             ..
                         } | StaticContinuousAbility::OpponentEffectProhibition {
                             kind: super::OpponentEffectProhibitionKind::DiscardOrSacrifice,

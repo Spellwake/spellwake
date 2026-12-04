@@ -1468,7 +1468,7 @@ fn creature(
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying, hexproof"))
                     .ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice { source_controller: spellwake_engine::program::PlayerRelation::Opponent, triggered_abilities_only: false, affected_objects: None, prohibit_exile: false } });
             return Some(program);
         }
 
