@@ -1143,6 +1143,34 @@ pub(crate) fn evaluate(
         }
         if bucket == CharacteristicBucket::Abilities {
             for &id in &battlefield {
+                if world.state.ability_stickers.contains_key(&id) {
+                    let own_stickers = super::inheritance::inherit_ability_stickers(
+                        id,
+                        StaticAbilityId(0),
+                        std::iter::once(id),
+                        world.state,
+                    );
+                    if let Some(obj) = objects.get_mut(&id) {
+                        let self_key = EffectInstanceKey::Static {
+                            source: id,
+                            ability: StaticAbilityId(0),
+                        };
+                        for (k, (definition, terms)) in own_stickers.activated {
+                            obj.granted_activated.insert(k, definition);
+                            obj.inherited_activation_terms.insert(k, terms);
+                        }
+                        obj.inherited_mana.extend(own_stickers.mana);
+                        if !own_stickers.triggered.is_empty() {
+                            obj.granted_triggers
+                                .entry(self_key)
+                                .or_default()
+                                .extend(own_stickers.triggered);
+                        }
+                        obj.keywords.extend(own_stickers.keywords);
+                    }
+                }
+            }
+            for &id in &battlefield {
                 let Some(obj) = objects.get(&id) else {
                     continue;
                 };
@@ -4887,6 +4915,14 @@ fn generate(
                                     }
                                     res
                                 }
+                                InheritAbilityScope::AbilityStickers => {
+                                    super::inheritance::inherit_ability_stickers(
+                                        source,
+                                        ability.id(),
+                                        donors.iter().map(|donor| donor.object),
+                                        world.state,
+                                    )
+                                }
                                 _ => super::inheritance::inherit_activated_abilities(
                                     source,
                                     ability.id(),
@@ -4897,7 +4933,8 @@ fn generate(
                                 InheritAbilityScope::Activated
                                 | InheritAbilityScope::ProtectionKeywords
                                 | InheritAbilityScope::LandwalkKeywords
-                                | InheritAbilityScope::TriggeredOnly => {}
+                                | InheritAbilityScope::TriggeredOnly
+                                | InheritAbilityScope::AbilityStickers => {}
                                 InheritAbilityScope::ActivatedOnceEachTurn => {
                                     for (_, terms) in inherited.activated.values_mut() {
                                         let once =

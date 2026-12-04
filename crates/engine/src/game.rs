@@ -1236,6 +1236,24 @@ impl GameState {
     pub fn execution(&self) -> &EffectWindow {
         &self.execution
     }
+
+    /// Add a sticker sheet card to `seat`'s sticker side deck (CR 123.2).
+    pub fn add_sticker_sheet(&mut self, seat: SeatId, sheet_card: crate::object_identity::CardId) {
+        let deck = self
+            .execution
+            .side_decks_mut()
+            .get_mut_or_default(Some(seat), crate::toolbox::SideDeckKind::Sticker);
+        deck.cards.push(sheet_card);
+    }
+
+    /// Place an ability sticker row directly onto `object` (CR 123.5).
+    pub fn put_ability_sticker_row(
+        &mut self,
+        object: ObjectId,
+        row: crate::program::StickerAbilityRow,
+    ) {
+        self.execution.put_ability_sticker_row(object, row);
+    }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()
     }

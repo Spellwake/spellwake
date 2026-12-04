@@ -41,6 +41,10 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Necron".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
+        "Brushwagg".to_string(),
+        "Guest".to_string(),
+        "Rigger".to_string(),
+        "Employee".to_string(),
         "Ogre".to_string(),
         "Boar".to_string(),
         "Scientist".to_string(),
@@ -134166,5 +134170,655 @@ fn b82_ertais_meddling_x_nonzero_delay_counters_and_stack_copy_return() {
         object(&g, 2).zone(),
         ObjectZone::Graveyard(BOB),
         "Resolved delayed Lightning Bolt must move to Bob's graveyard"
+    );
+}
+
+// ============================================================================
+// Wave B83: Sticker sheet mana abilities, ability-sticker static inheritance,
+// YouControlAllListed intervening-if anaphora, and Contraption assembly
+// multiplication replacement
+// ============================================================================
+
+#[test]
+fn wave_b83_sticker_sheet_mana_ability_and_pin_collection_inheritance() {
+    let vocab = test_vocab();
+    let sheet_prog = compile_card(
+        &vocab,
+        "Unique Charmed Pants",
+        "Stickers",
+        None,
+        None,
+        "{TK}{TK} — {T}: Add one mana of any color.\n{TK}{TK}{TK} — Whenever this creature attacks, if it's not a Brushwagg, it gets +X/+0 until end of turn, where X is the number of supertypes, card types, and subtypes it has.\n{TK}{TK} — 5/1\n{TK}{TK}{TK}{TK} — 4/8",
+    );
+    let sheet_def = sheet_prog
+        .sticker_sheet
+        .as_deref()
+        .expect("Unique Charmed Pants must lower a StickerSheetDef");
+    assert_eq!(sheet_def.ability_rows.len(), 2);
+    assert_eq!(
+        sheet_def.ability_rows[0].mana.len(),
+        1,
+        "Unique Charmed Pants row 0 must carry its CR 605 mana ability"
+    );
+
+    let pin_collection = compile_card(
+        &vocab,
+        "Pin Collection",
+        "Artifact — Equipment",
+        Some("{X}"),
+        None,
+        "When this Equipment enters, you may put an ability sticker with ticket cost X or less on it without paying that sticker's ticket cost.\nEquipped creature gets +1/+1 and has all abilities of ability stickers on this Equipment.\nEquip {2}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pin_collection,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Exile,
+                program: sheet_prog,
+            },
+        ],
+        &[],
+    );
+    g.add_sticker_sheet(ALICE, CardId(5));
+
+    // Tap two Islands for {U}{U} and cast Pin Collection with X = 2.
+    for land_num in [3, 4] {
+        let land_id = object(&g, land_num).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    let pin_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: pin_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Pin Collection spell, then accept ETB optional ability sticker onto Pin Collection.
+    g = resolve_top(&g);
+    g = pass(&g);
+    g = pass(&g);
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+
+    let pin_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let eval_before = g.execution().evaluated_characteristics().expect("eval");
+    assert!(
+        !eval_before.objects[&pin_id].mana_abilities().is_empty(),
+        "Pin Collection must gain the ability sticker's mana ability itself (CR 123.5)"
+    );
+    assert!(
+        eval_before.objects[&bear_id].mana_abilities().is_empty(),
+        "Unequipped Grizzly Bears must NOT have Pin Collection's sticker mana ability"
+    );
+
+    // Advance to next Alice turn so Islands untap, then Equip Pin Collection onto Grizzly Bears.
+    g = b78_advance_to_step(g, Step::PrecombatMain, ALICE);
+    for land_num in [3, 4] {
+        let land_id = object(&g, land_num).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    let equip_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: pin_id,
+            ability: equip_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Blue, 2)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    let eval_after = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval after equip");
+    let bear_chars = &eval_after.objects[&bear_id];
+    let bear_pt = bear_chars.power_toughness.as_ref().expect("bear pt");
+    assert_eq!(bear_pt.derived.power, 3.into());
+    assert_eq!(bear_pt.derived.toughness, 3.into());
+    let inherited_mana = bear_chars.mana_abilities();
+    assert!(
+        !inherited_mana.is_empty(),
+        "Equipped Grizzly Bears must inherit Pin Collection's ability sticker mana ability"
+    );
+    // Activate the inherited mana ability on Grizzly Bears to add Green mana.
+    let mana_ref = *inherited_mana.iter().next().expect("mana ref");
+    let green_before = g.execution().mana(ALICE, ManaType::Green);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: bear_id,
+            ability: mana_ref,
+        },
+    )
+    .into_state();
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::ManaColor(ManaType::Green));
+    }
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Green),
+        green_before.plus(&1.into()),
+        "Activating inherited sticker mana ability on equipped creature must produce chosen color"
+    );
+}
+
+#[test]
+fn wave_b83_clandestine_chameleon_inherits_battlefield_and_graveyard_ability_stickers() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+    let chameleon = compile_card(
+        &vocab,
+        "Clandestine Chameleon",
+        "Creature — Lizard Guest",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "When Clandestine Chameleon enters, you get {TK}{TK}, then you may put a sticker on a nonland permanent you own.\nClandestine Chameleon has all abilities of ability stickers on other permanents you own and cards in your graveyard.",
+    );
+    let squirrel_sheet = compile_card(
+        &vocab,
+        "Happy Dead Squirrel",
+        "Stickers",
+        None,
+        None,
+        "{TK}{TK} — {T}: Add {C}{C}. Spend this mana only to cast noncreature spells.\n{TK}{TK}{TK} — Infect\n{TK}{TK} — 3/2\n{TK}{TK}{TK}{TK} — 4/7",
+    );
+    let squirrel_rows = squirrel_sheet
+        .sticker_sheet
+        .as_deref()
+        .expect("Happy Dead Squirrel must lower a StickerSheetDef")
+        .ability_rows
+        .clone();
+    assert_eq!(squirrel_rows.len(), 2);
+    assert_eq!(squirrel_rows[0].mana.len(), 1);
+    assert!(squirrel_rows[1].keywords.contains(&KeywordAbility::Infect));
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chameleon,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+    );
+
+    let cham_id = object(&g, 1).id();
+    let own_bf_id = object(&g, 2).id();
+    let own_gy_id = object(&g, 3).id();
+    let opp_bf_id = object(&g, 4).id();
+
+    // Put an ability sticker with Flying on Bob's permanent (must NOT be inherited by Alice's Chameleon).
+    g.put_ability_sticker_row(
+        opp_bf_id,
+        spellwake_engine::program::StickerAbilityRow {
+            ticket_cost: 2,
+            keywords: std::collections::BTreeSet::from([KeywordAbility::Flying]),
+            activated: vec![],
+            mana: vec![],
+            triggered: vec![],
+            continuous: vec![],
+            graveyard_self_cast: None,
+        },
+    );
+    // Put Happy Dead Squirrel's mana ability sticker on Alice's other battlefield permanent.
+    g.put_ability_sticker_row(own_bf_id, squirrel_rows[0].clone());
+    // Put Happy Dead Squirrel's Infect ability sticker on Alice's graveyard card.
+    g.put_ability_sticker_row(own_gy_id, squirrel_rows[1].clone());
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let cham = &eval.objects[&cham_id];
+    assert!(
+        !cham.mana_abilities().is_empty(),
+        "Clandestine Chameleon must inherit ability sticker mana ability from other owned battlefield permanent"
+    );
+    assert!(
+        cham.keywords.contains(&KeywordAbility::Infect),
+        "Clandestine Chameleon must inherit ability sticker keyword from card in controller's graveyard"
+    );
+    assert!(
+        !cham.keywords.contains(&KeywordAbility::Flying),
+        "Clandestine Chameleon must NOT inherit ability stickers from opponent's permanents"
+    );
+}
+
+#[test]
+fn wave_b83_done_for_the_day_control_all_listed_trigger() {
+    let vocab = test_vocab();
+    let done = compile_card(
+        &vocab,
+        "Done for the Day",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "At the beginning of your end step, if you control an Employee, a Performer, or a Robot, you may get {TK} or create a Treasure token. If you control all three, you may put a sticker on a nonland permanent you own.",
+    );
+    let employee = compile_card(
+        &vocab,
+        "Test Employee",
+        "Creature — Employee",
+        Some("{1}"),
+        Some(("1", "1")),
+        "",
+    );
+    let performer = compile_card(
+        &vocab,
+        "Test Performer",
+        "Creature — Performer",
+        Some("{1}"),
+        Some(("1", "1")),
+        "",
+    );
+    let robot = compile_card(
+        &vocab,
+        "Test Robot",
+        "Artifact Creature — Robot",
+        Some("{1}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    // Case 1: Only 1 of 3 (Employee) -> trigger fires (creates Treasure or {TK}), but NOT all three (no sticker).
+    let g1 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: done.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: employee.clone(),
+            },
+        ],
+        &[],
+        8,
+        Step::PostcombatMain,
+    );
+    let mut g1 = pass(&pass(&g1));
+    let mut saw_decision = false;
+    let mut safety = 0;
+    while (!g1.execution().window().entries().is_empty() || g1.pending_decision().is_some())
+        && safety < 20
+    {
+        safety += 1;
+        if let Some(pending) = g1.pending_decision().cloned() {
+            saw_decision = true;
+            let reply_choice = match pending.frame() {
+                spellwake_engine::game::RuleFrame::OptionalEffect(_) => {
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+                }
+                spellwake_engine::game::RuleFrame::PromptChoice(p) => match &p.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, ..
+                    } if !candidates.is_empty() => {
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![candidates[0]]))
+                    }
+                    _ => DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                },
+                _ => break,
+            };
+            g1 = reply(&g1, reply_choice);
+        } else {
+            g1 = pass(&g1);
+        }
+    }
+    assert!(
+        saw_decision,
+        "Done for the Day must fire when controlling at least one of Employee/Performer/Robot"
+    );
+    let emp1_id = object(&g1, 2).id();
+    assert!(
+        !g1.execution().object_tags().has(
+            emp1_id,
+            &spellwake_engine::toolbox::TagKey::Label("STICKERED".to_owned()),
+            None,
+        ),
+        "With only 1 of 3 types, Done for the Day must NOT place a sticker"
+    );
+
+    // Case 2: All 3 (Employee + Performer + Robot) -> YouControlAllListed is true, sticker is placed!
+    let g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: done,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: employee,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: performer,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: robot,
+            },
+        ],
+        &[],
+        8,
+        Step::PostcombatMain,
+    );
+    let mut g2 = pass(&pass(&g2));
+    let mut safety = 0;
+    while (!g2.execution().window().entries().is_empty() || g2.pending_decision().is_some())
+        && safety < 30
+    {
+        safety += 1;
+        if let Some(pending) = g2.pending_decision().cloned() {
+            let reply_choice = match pending.frame() {
+                spellwake_engine::game::RuleFrame::OptionalEffect(_) => {
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+                }
+                spellwake_engine::game::RuleFrame::PromptChoice(p) => match &p.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, ..
+                    } if !candidates.is_empty() => {
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![candidates[0]]))
+                    }
+                    _ => DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                },
+                _ => break,
+            };
+            g2 = reply(&g2, reply_choice);
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    let any_stickered = [1, 2, 3, 4].iter().any(|&n| {
+        let oid = object(&g2, n).id();
+        g2.execution().object_tags().has(
+            oid,
+            &spellwake_engine::toolbox::TagKey::Label("STICKERED".to_owned()),
+            None,
+        )
+    });
+    assert!(
+        any_stickered,
+        "Accepting Done for the Day's all-three bonus must sticker a nonland permanent you own"
+    );
+}
+
+#[test]
+fn wave_b83_steamflogger_boss_contraption_assembly_replacement() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+    let boss = compile_card(
+        &vocab,
+        "Steamflogger Boss",
+        "Creature — Goblin Rigger",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Other Riggers you control get +1/+0 and have haste.\nIf a Rigger you control would assemble a Contraption, it assembles two Contraptions instead.",
+    );
+    let rigger = compile_card(
+        &vocab,
+        "Test Rigger",
+        "Creature — Goblin Rigger",
+        Some("{2}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boss.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rigger.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: rigger.clone(),
+            },
+        ],
+        &[],
+    );
+
+    let boss_id = object(&g, 1).id();
+    let rigger_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+    let bob_rigger_id = object(&g, 4).id();
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    // Static buff: other Riggers you control get +1/+0 and haste.
+    let rigger_pt = eval.objects[&rigger_id]
+        .power_toughness
+        .as_ref()
+        .expect("rigger pt");
+    assert_eq!(rigger_pt.derived.power, 3.into());
+    assert_eq!(rigger_pt.derived.toughness, 2.into());
+    assert!(
+        eval.objects[&rigger_id]
+            .keywords
+            .contains(&KeywordAbility::Haste)
+    );
+    let boss_pt = eval.objects[&boss_id]
+        .power_toughness
+        .as_ref()
+        .expect("boss pt");
+    assert_eq!(boss_pt.derived.power, 3.into());
+    assert_eq!(boss_pt.derived.toughness, 3.into());
+    assert!(
+        !eval.objects[&bear_id]
+            .keywords
+            .contains(&KeywordAbility::Haste)
+    );
+    assert!(
+        !eval.objects[&bob_rigger_id]
+            .keywords
+            .contains(&KeywordAbility::Haste)
+    );
+
+    // Replacement effect: if a Rigger you control would assemble a Contraption, assemble 2 instead.
+    assert_eq!(
+        g.execution()
+            .assemble_contraption_count(rigger_id, 1)
+            .expect("assemble"),
+        2,
+        "Steamflogger Boss must double Contraption assembly for another Rigger you control"
+    );
+    assert_eq!(
+        g.execution()
+            .assemble_contraption_count(boss_id, 1)
+            .expect("assemble"),
+        2,
+        "Steamflogger Boss itself is a Rigger you control and must assemble 2 Contraptions"
+    );
+    assert_eq!(
+        g.execution()
+            .assemble_contraption_count(bear_id, 1)
+            .expect("assemble"),
+        1,
+        "Non-Rigger creatures must not have Contraption assembly doubled"
+    );
+    assert_eq!(
+        g.execution()
+            .assemble_contraption_count(bob_rigger_id, 1)
+            .expect("assemble"),
+        1,
+        "Opponent's Riggers must not have Contraption assembly doubled"
+    );
+
+    // Two Steamflogger Bosses stack multiplicatively: 1 -> 4 Contraptions.
+    let g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boss.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boss,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rigger,
+            },
+        ],
+        &[],
+    );
+    let rigger2_id = object(&g2, 3).id();
+    assert_eq!(
+        g2.execution()
+            .assemble_contraption_count(rigger2_id, 1)
+            .expect("assemble"),
+        4,
+        "Two Steamflogger Bosses must stack multiplicatively to assemble 4 Contraptions"
     );
 }

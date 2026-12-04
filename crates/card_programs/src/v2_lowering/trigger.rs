@@ -660,6 +660,7 @@ fn lower_triggered_ability_with_engine_guards(
         ctx.extremum_player_stat = Some(stat.clone());
     }
     let prev_if_filter = ctx.intervening_if_object_filter;
+    let prev_if_all_listed = ctx.intervening_if_all_listed.clone();
     let prev_if_linked = ctx.intervening_if_linked_exile;
     let prev_life_paid_to_activate = ctx.trigger_life_paid_to_activate;
     ctx.trigger_life_paid_to_activate = matches!(
@@ -680,6 +681,16 @@ fn lower_triggered_ability_with_engine_guards(
             ctx.intervening_if_linked_exile = true;
             ctx.self_antecedent = true;
         }
+        if let v2::ConditionExpr::Controls {
+            player,
+            filter,
+            min_count: 1,
+        } = cond
+            && let [v2::FilterPredicate::AnyOf(branches)] = filter.predicates.as_slice()
+            && branches.len() >= 2
+        {
+            ctx.intervening_if_all_listed = Some((*player, branches.clone()));
+        }
     }
     let exec_body_res =
         lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
@@ -693,6 +704,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.in_trigger = prev_in_trig;
     ctx.extremum_player_stat = prev_extremum_stat;
     ctx.intervening_if_object_filter = prev_if_filter;
+    ctx.intervening_if_all_listed = prev_if_all_listed;
     ctx.intervening_if_linked_exile = prev_if_linked;
     ctx.trigger_life_paid_to_activate = prev_life_paid_to_activate;
     ctx.trigger_has_participant = prev_has_participant;

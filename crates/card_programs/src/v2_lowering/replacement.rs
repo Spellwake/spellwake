@@ -2057,9 +2057,23 @@ fn lower_replacement_with_condition(
                 ))
             }
         }
-        v2::Replacement::AssembleContraptionMultiply { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-assemble-contraption-multiply",
-        )),
+        v2::Replacement::AssembleContraptionMultiply { filter, count } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            let multiply = *count;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::AssembleContraption { filter: ef },
+                    condition: None,
+                    action: StaticReplacementAction::ModifyAmount {
+                        add: Box::new(EngineValueExpr::literal(0)),
+                        multiply,
+                    },
+                },
+                None,
+            )
+        }
         v2::Replacement::RollDiceWithRider { sides, rider } => {
             let is_base_stat_exchange = matches!(
                 rider.as_slice(),
