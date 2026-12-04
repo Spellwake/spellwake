@@ -641,6 +641,13 @@ function ReadyCubeBuilder({
   );
 
   const leave = (): void => {
+    // Never keep an empty cube around when navigating back to the shelf (mirrors DeckBuilderPage).
+    if (entries.length === 0) {
+      void source.archive().finally(() => {
+        void navigate(shelfPath, { replace: true });
+      });
+      return;
+    }
     if (isDirty) setDialog("leave");
     else void navigate(shelfPath);
   };
