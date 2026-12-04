@@ -131351,3 +131351,433 @@ fn wave_c62_triggered_only_ability_inheritance_copies_exiled_triggers_not_activa
         "Vecna's inherited end-step trigger must create the 2/2 black Zombie token (Vecna + Zombie = 2 creatures)"
     );
 }
+
+// ============================================================================
+// Wave B79 Gameplay Tests (CR 701.15/603.7, CR 701/608.2g, CR 107.3b/115.7a)
+// ============================================================================
+
+#[test]
+fn wave_b79_soldevi_sentry_regeneration_delayed_trigger_bound_player() {
+    let vocab = test_vocab();
+    let sentry = compile_card(
+        &vocab,
+        "Soldevi Sentry",
+        "Artifact Creature — Soldier",
+        Some("{1}"),
+        Some(("1", "1")),
+        "{1}: Choose target opponent. Regenerate this creature. When it regenerates this way, that player may draw a card.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let regen_act_id = sentry.activated[0].id;
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sentry,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1), (BOB, ManaType::Red, 1)],
+    );
+
+    // Alice activates Soldevi Sentry targeting Bob and resolves it.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&g, 1).id(),
+            ability: regen_act_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Negative timing check: Bob must NOT have drawn a card yet (Sentry has not regenerated!).
+    assert_eq!(
+        hand_count(&g, BOB),
+        1,
+        "Bob must not draw until Soldevi Sentry actually regenerates"
+    );
+
+    // Alice passes priority; Bob casts Lightning Bolt targeting Soldevi Sentry.
+    g = pass(&g);
+    let sentry_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(sentry_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Bolt -> SBA replaces destruction with regeneration -> delayed trigger fires!
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Soldevi Sentry must survive via regeneration"
+    );
+    // Resolve delayed trigger -> Bob is offered optional draw -> Bob accepts!
+    g = pass(&g);
+    g = pass(&g);
+    let pending = g.pending_decision().expect("Bob optional draw prompt");
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "target opponent (Bob) must be offered the draw"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        hand_count(&g, BOB),
+        1,
+        "Bob cast Bolt (-1) and drew 1 card (+1) from Soldevi Sentry's delayed trigger"
+    );
+}
+
+#[test]
+fn wave_b79_brilliant_ultimatum_pile_split_resolution_play_free_cast() {
+    let vocab = test_vocab();
+    let ultimatum = compile_card(
+        &vocab,
+        "Brilliant Ultimatum",
+        "Sorcery",
+        Some("{W}{W}{U}{U}{U}{B}{B}"),
+        None,
+        "Exile the top five cards of your library. An opponent separates those cards into two piles. You may play lands and cast spells from one of those piles. If you cast a spell this way, you cast it without paying its mana cost.",
+    );
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ultimatum,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Blue, 3),
+            (ALICE, ManaType::Black, 2),
+        ],
+    );
+
+    // Alice casts Brilliant Ultimatum (note: Alice has 0 red mana!).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[
+                (ManaType::White, 2),
+                (ManaType::Blue, 3),
+                (ManaType::Black, 2),
+            ]),
+        },
+    )
+    .into_state();
+    // Pass priority to begin resolving Brilliant Ultimatum.
+    g = pass(&g);
+    g = pass(&g);
+
+    // 1. Bob partitions the 5 exiled cards into 2 piles:
+    //    Pile 0 = [Plains (6), Grizzly Bears (4)], Pile 1 = [Lightning Bolt (5), Island (3), Forest (2)].
+    let pending = g.pending_decision().expect("partition prompt");
+    assert_eq!(pending.chooser(), BOB, "opponent separates into two piles");
+    let plains_exile = object(&g, 6).id();
+    let bolt_exile = object(&g, 5).id();
+    let bear_exile = object(&g, 4).id();
+    let island_exile = object(&g, 3).id();
+    let forest_exile = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Partition(vec![
+            vec![plains_exile, bear_exile],
+            vec![bolt_exile, island_exile, forest_exile],
+        ])),
+    );
+
+    // 2. Alice chooses Pile 1 (index 0: [Plains, Grizzly Bears]).
+    let pending = g.pending_decision().expect("choose pile prompt");
+    assert_eq!(pending.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    // 3. Resolution-time loop: Alice plays Plains (6) first, then casts Grizzly Bears (4) without paying {1}{G}.
+    let pending = g.pending_decision().expect("first play/cast prompt");
+    assert_eq!(pending.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![plains_exile])),
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "Plains from chosen pile must enter the battlefield"
+    );
+
+    let pending = g.pending_decision().expect("second play/cast prompt");
+    assert_eq!(pending.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bear_exile])),
+    );
+
+    // Drain stack -> Grizzly Bears resolves onto the battlefield under Alice's control!
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears cast free from Brilliant Ultimatum's chosen pile must enter the battlefield"
+    );
+    // Unchosen pile remains in exile.
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+}
+
+#[test]
+fn wave_b79_reflecting_mirror_scaled_x_conditional_player_retarget() {
+    let vocab = test_vocab();
+    let mirror = compile_card(
+        &vocab,
+        "Reflecting Mirror",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{X}, {T}: Change the target of target spell with a single target if that target is you. The new target must be a player. X is twice the mana value of that spell.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mirror_act_id = mirror.activated[0].id;
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mirror,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4), (BOB, ManaType::Red, 2)],
+    );
+
+    // Alice passes; Bob casts Lightning Bolt #1 (MV 1) targeting Alice.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    let bolt1_entry = g.execution().window().entries()[0].id();
+
+    // Negative X-scaling check: X = 1 is NOT twice MV(Lightning Bolt) == 2 -> must be rejected!
+    let bad_x = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithRestrictedMana {
+            source: object(&g, 1).id(),
+            ability: mirror_act_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Stack(
+                bolt1_entry,
+            )),
+            chosen_x: Some(1.into()),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+            restricted_mana: Vec::new(),
+        },
+    });
+    assert!(
+        bad_x.is_err(),
+        "Reflecting Mirror must reject X=1 for a mana value 1 spell (requires X = 2 * MV)"
+    );
+
+    // Positive case: Alice activates Reflecting Mirror with X = 2 targeting Bolt #1.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: object(&g, 1).id(),
+            ability: mirror_act_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Stack(
+                bolt1_entry,
+            )),
+            chosen_x: Some(2.into()),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    // Resolve Reflecting Mirror -> Bolt #1 targets Alice -> prompt to change target (must be a player).
+    g = pass(&g);
+    g = pass(&g);
+    let pending = g.pending_decision().expect("retarget prompt").clone();
+    assert_eq!(pending.chooser(), ALICE);
+    // Negative target-type check: trying to redirect to Grizzly Bears (non-player) must be rejected!
+    let bear_id = object(&g, 2).id();
+    let bad_retarget = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::CopyTargets(
+                spellwake_engine::effects::CopyTargetChoice::Change(TargetRef::Object(bear_id)),
+            ),
+        },
+    });
+    assert!(
+        bad_retarget.is_err(),
+        "Reflecting Mirror's new target must be a player"
+    );
+
+    // Redirect Bolt #1 to Bob!
+    g = reply(
+        &g,
+        DecisionReply::CopyTargets(spellwake_engine::effects::CopyTargetChoice::Change(
+            TargetRef::Player(BOB),
+        )),
+    );
+    g = b78_drain_stack(g);
+    assert_eq!(life(&g, ALICE), 20.into(), "Alice avoided redirected Bolt");
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Bob took 3 damage from redirected Bolt"
+    );
+}

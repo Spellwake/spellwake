@@ -3633,6 +3633,16 @@ pub(crate) fn lower_effects_into(
             i = next_i;
             continue;
         }
+        if let Some(next_i) =
+            super::zone_op::try_lower_choose_pile_immediate_play(effects, i, acc, ctx)?
+        {
+            i = next_i;
+            continue;
+        }
+        if super::mutation::try_lower_scaled_x_retarget(&effects[i], acc, ctx)? {
+            i += 1;
+            continue;
+        }
 
         // 3b. Fuse `[CopyObject / Optional(CopyObject) / DelayedTrigger(CopyObject) / ScopedDuration(DelayedTrigger(CopyObject)), (Optional)? MutatePlayer(Retarget(TheCopy|TheCopies|Them))]`
         //     since `StackOpKind::Copy { may_choose_new_targets: true }` already implements retargeting.
@@ -4461,6 +4471,15 @@ pub(crate) fn lower_effects_into(
             saved_ctx.restore(ctx);
         }
 
+        if super::trigger::try_lower_regenerate_reflexive_pair(
+            &effects[i],
+            effects.get(i + 1),
+            acc,
+            ctx,
+        )? {
+            i += 2;
+            continue;
+        }
         // 6b. After `Choose target player/opponent`, resolve `ThatPlayer` controller/owner/zone
         //     references in subsequent non-looping value expressions to `TargetPlayer`/`TargetOpponent`
         //     so `Count(filter(controller: ThatPlayer))` consumes the registered player target.
@@ -4606,7 +4625,7 @@ pub(crate) fn lower_effects_into(
         i += 1;
     }
     ctx.track_player_action_count = prev_track_player_action;
-    normalize_body_target_bounds(acc);
+    super::ctx::normalize_body_target_bounds(acc);
     Ok(())
 }
 
@@ -4869,28 +4888,6 @@ fn try_rewrite_target_player_anaphora_tail(
 ) -> Option<Vec<v2::Effect>> {
     let mut cloned = tail.to_vec();
     rewrite_target_player_anaphora_in_effects(&mut cloned, opponent_only).then_some(cloned)
-}
-
-/// Normalize target bounds so `x_target_count` and `up_to_x_target_count`
-/// satisfy `ExecutableBody::validate_in_with_facts` invariants.
-fn normalize_body_target_bounds(acc: &mut BodyAcc) {
-    if (acc.x_target_count || acc.up_to_x_target_count) && acc.target_bounds.is_none() {
-        let supports_bounds = matches!(
-            acc.target,
-            BodyTarget::Object {
-                zone: TargetZone::Battlefield
-                    | TargetZone::OwnGraveyard
-                    | TargetZone::AnyGraveyard { .. }
-                    | TargetZone::Exile {
-                        owned_flashback_only: false
-                    },
-                ..
-            }
-        );
-        if supports_bounds {
-            acc.target_bounds = Some((0, u16::MAX));
-        }
-    }
 }
 
 /// Register any `TargetOpponent` or `TargetPlayer` reference embedded inside a `v2::ValueExpr`.
@@ -5337,7 +5334,7 @@ fn effect_has_another_target(eff: &v2::Effect) -> bool {
     }
 }
 
-fn lower_step_with_target_dispatch(
+pub(super) fn lower_step_with_target_dispatch(
     eff: &v2::Effect,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,

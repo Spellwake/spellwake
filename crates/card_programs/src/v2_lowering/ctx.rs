@@ -2731,3 +2731,25 @@ pub(crate) fn extend_shifted_instructions(
     }
     acc.instructions.extend(added);
 }
+
+/// Normalize target bounds so `x_target_count` and `up_to_x_target_count`
+/// satisfy `ExecutableBody::validate_in_with_facts` invariants.
+pub(super) fn normalize_body_target_bounds(acc: &mut BodyAcc) {
+    if (acc.x_target_count || acc.up_to_x_target_count) && acc.target_bounds.is_none() {
+        let supports_bounds = matches!(
+            acc.target,
+            BodyTarget::Object {
+                zone: TargetZone::Battlefield
+                    | TargetZone::OwnGraveyard
+                    | TargetZone::AnyGraveyard { .. }
+                    | TargetZone::Exile {
+                        owned_flashback_only: false
+                    },
+                ..
+            }
+        );
+        if supports_bounds {
+            acc.target_bounds = Some((0, u16::MAX));
+        }
+    }
+}
