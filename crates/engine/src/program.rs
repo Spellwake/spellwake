@@ -14166,6 +14166,13 @@ impl Program {
                         && !ability.source_cost.is_from_graveyard()
                         && !self
                             .activation_tables
+                            .restrictions
+                            .get(&ability.id)
+                            .is_some_and(
+                                crate::activated::ActivationRestriction::is_only_from_stack,
+                            )
+                        && !self
+                            .activation_tables
                             .extra_costs
                             .get(&ability.id)
                             .is_some_and(|costs| {
@@ -14971,6 +14978,11 @@ impl Program {
                         [Instruction::SearchLibrary { .. }]
                     ))
                 && !((self.permanent().is_some()
+                    || self
+                        .activation_tables
+                        .restrictions
+                        .get(&ability.id)
+                        .is_some_and(crate::activated::ActivationRestriction::is_only_from_stack)
                     || self
                         .activation_tables
                         .extra_costs

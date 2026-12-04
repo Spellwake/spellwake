@@ -8459,6 +8459,7 @@ fn lower_scaled_player_action(
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::blight(rp, amt),
             )));
+            ctx.last_moved_binding = None;
             Ok(())
         }
         v2::ScaledPlayerAction::Connive => {

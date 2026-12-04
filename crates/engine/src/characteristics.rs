@@ -2353,7 +2353,12 @@ impl CharacteristicState {
         self.quest_counters.retain(|id, _| live.contains(id));
         self.verse_counters.retain(|id, _| live.contains(id));
         self.suspect_counters.retain(|id, _| live.contains(id));
-        self.charge.retain(|id, _| live.contains(id));
+        self.charge.retain(|id, _| {
+            live.contains(id)
+                || cards
+                    .get(*id)
+                    .is_some_and(|obj| obj.zone() == ObjectZone::Stack)
+        });
         self.storage.retain(|id, _| live.contains(id));
         self.defense.retain(|id, _| live.contains(id));
         self.battle_protectors.retain(|id, _| live.contains(id));

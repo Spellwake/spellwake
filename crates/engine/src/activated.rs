@@ -31,6 +31,8 @@ pub enum ActivationRestriction {
     OnlyOpponents,
     /// CR 113.6m: Activate only while this card is in exile owned by the activator (e.g. Torrent Elemental).
     OnlyFromExile,
+    /// CR 113.6m: Activate only while this spell is on the stack (e.g. Lightning Storm).
+    OnlyFromStack,
     /// Activate only as a sorcery.
     Sorcery,
     /// CR 605.3a: Activate only as an instant (requires priority; cannot activate during mana payment).
@@ -175,6 +177,16 @@ impl ActivationRestriction {
         match self {
             Self::OnlyFromExile => true,
             Self::All(items) => items.iter().any(Self::is_only_from_exile),
+            _ => false,
+        }
+    }
+
+    /// Whether this ability can only be activated while its source spell is on the stack (CR 113.6m).
+    #[must_use]
+    pub fn is_only_from_stack(&self) -> bool {
+        match self {
+            Self::OnlyFromStack => true,
+            Self::All(items) => items.iter().any(Self::is_only_from_stack),
             _ => false,
         }
     }

@@ -1898,9 +1898,11 @@ impl EffectWindow {
                                     },
                                 )?;
                             }
+                            cursor.results.last_moved_objects = vec![target_id];
                             cursor.results.last_action_succeeded = true;
                             cursor.results.last_action_count = Some(1.into());
                         } else {
+                            cursor.results.last_moved_objects.clear();
                             cursor.results.last_action_succeeded = false;
                             cursor.results.last_action_count = Some(0.into());
                         }

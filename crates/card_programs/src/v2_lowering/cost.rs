@@ -5906,6 +5906,16 @@ fn lower_condition_restriction(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineActivationRestriction> {
     match cond {
+        v2::ConditionExpr::InZone {
+            subject,
+            zone:
+                v2::ZoneRef {
+                    zone: v2::ZoneKind::Stack,
+                    ..
+                },
+        } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
+            Ok(EngineActivationRestriction::OnlyFromStack)
+        }
         v2::ConditionExpr::SubjectState {
             subject,
             state: v2::ObjectStateKind::Tapped,

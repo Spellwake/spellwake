@@ -2683,6 +2683,14 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             };
             TargetRef::Stack(id)
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Source)
+        {
+            let Some(id) = self.stack_entry_for_source(&entry) else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            TargetRef::Stack(id)
         } else {
             let bound = self.instruction_target(&entry)?;
             bound.choice().target
@@ -2737,6 +2745,13 @@ impl EffectWindow {
                         };
                         id
                     }
+                    crate::toolbox::StackTargetSelector::Source => {
+                        let Some(id) = self.stack_entry_for_source(&entry) else {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        };
+                        id
+                    }
                     _ => {
                         let TargetRef::Stack(original) = target else {
                             return Err(EffectError::InconsistentProgram);
@@ -2750,7 +2765,11 @@ impl EffectWindow {
                     .iter()
                     .find(|spell| spell.id() == original)
                 else {
-                    if matches!(spec.target, crate::toolbox::StackTargetSelector::Bound(_)) {
+                    if matches!(
+                        spec.target,
+                        crate::toolbox::StackTargetSelector::Bound(_)
+                            | crate::toolbox::StackTargetSelector::Source
+                    ) {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);
                     }
@@ -3009,6 +3028,21 @@ impl EffectWindow {
             }
             PreventionSourceSpec::TargetingRecipient => {
                 ResolvedPreventionSource::TargetingRecipient
+            }
+            PreventionSourceSpec::Bound(binding) => {
+                let sources: BTreeSet<DamageSourceId> = self
+                    .resolution_cursor()
+                    .map(|c| c.env.objects(*binding))
+                    .unwrap_or_default()
+                    .iter()
+                    .copied()
+                    .map(DamageSourceId::Object)
+                    .collect();
+                if sources.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                ResolvedPreventionSource::ExactSources(sources)
             }
         };
         let resolved_recipient = match spec.recipient {

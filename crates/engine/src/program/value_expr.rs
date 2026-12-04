@@ -4519,6 +4519,7 @@ const fn is_cast_time_unbound_safe(kind: SourceStateExpr) -> bool {
             | SourceStateExpr::CastFromExile
             | SourceStateExpr::ManaSpentToCast
             | SourceStateExpr::Bargained
+            | SourceStateExpr::EvidenceCollected
             | SourceStateExpr::KickedIndex(_)
     )
 }

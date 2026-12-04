@@ -613,7 +613,10 @@ impl StackOpSpec {
                     interactive_retarget: true,
                     ..
                 } | StackOpKind::Retarget { .. }
-            ) | (StackTargetSelector::Bound(_), StackOpKind::Retarget { .. })
+            ) | (
+                StackTargetSelector::Bound(_) | StackTargetSelector::Source,
+                StackOpKind::Retarget { .. }
+            )
         )
     }
 

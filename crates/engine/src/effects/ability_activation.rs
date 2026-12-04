@@ -1045,6 +1045,21 @@ impl EffectWindow {
                 if card.zone() != ObjectZone::Exile || card.owner() != actor {
                     return Err(EffectError::NotAbilitySource);
                 }
+            } else if restriction.as_ref().is_some_and(|r| r.is_only_from_stack()) {
+                if card.zone() != ObjectZone::Stack {
+                    return Err(EffectError::NotAbilitySource);
+                }
+                if !restriction.as_ref().is_some_and(|r| r.is_any_player()) {
+                    let on_stack_controller = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|e| matches!(e.kind(), StackKind::CardSpell(id) if *id == source))
+                        .map(crate::stack_window::StackEntry::controller);
+                    if on_stack_controller != Some(actor) {
+                        return Err(EffectError::NotAbilitySource);
+                    }
+                }
             } else if selected.source_cost.is_from_graveyard() || extra_from_gy {
                 if card.zone() != ObjectZone::Graveyard(actor) {
                     return Err(EffectError::NotAbilitySource);
@@ -4426,6 +4441,7 @@ impl EffectWindow {
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::OnlyFromExile
+            | ActivationRestriction::OnlyFromStack
             | ActivationRestriction::Instant
             | ActivationRestriction::OnlyPlayer(_)
             | ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers
