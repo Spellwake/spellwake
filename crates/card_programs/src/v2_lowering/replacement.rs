@@ -10535,11 +10535,13 @@ fn try_lower_event_replacement_static(
         && condition.is_none()
         && matches!(
             body_slice.first(),
-            Some(v2::Effect::PromptChoice {
-                chooser: v2::PlayerRef::You,
-                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(f)),
-            }) if f.any_types == spellwake_oracle_compiler::ast::CardTypeMask::LAND
-                && f.forbidden_types == spellwake_oracle_compiler::ast::CardTypeMask::LAND
+            Some(v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::ChooseFromNamedOptions { options, .. },
+                ..
+            }) if options.len() == 2
+                && options[0].eq_ignore_ascii_case("land")
+                && options[1].eq_ignore_ascii_case("nonland")
         )
     {
         return Ok(Some(StaticContinuousAbility::DrawRule {

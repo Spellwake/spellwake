@@ -1290,6 +1290,84 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        if let v2::Effect::Guess {
+            guesser,
+            condition: cond @ v2::ConditionExpr::TopCardMatches { zone: top_zone, .. },
+        } = &effects[i]
+            && matches!(
+                effects.get(i + 1),
+                Some(v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Reveal,
+                    subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard),
+                    to: None,
+                    ..
+                })
+            )
+            && top_zone.zone == v2::ZoneKind::Library
+        {
+            lower_guess_effect(*guesser, cond, acc, ctx)?;
+            let qz = atoms::lower_zone_ref(*top_zone, acc, ctx)?;
+            let rev_moved = ctx.alloc_binding()?;
+            let rev_ok = ctx.alloc_binding()?;
+            let mut rev = ZoneOpSpec::move_all(
+                ObjectQuery::ZoneScan {
+                    zone: qz,
+                    filter: Box::new(EngineObjectFilter::any()),
+                    slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(
+                        EngineValueExpr::literal(1),
+                    )),
+                },
+                EngineZoneDest::RevealOnly,
+            );
+            rev.bind_moved = Some(rev_moved);
+            rev.bind_succeeded = Some(rev_ok);
+            acc.push(Instruction::ZoneOp(Box::new(rev)));
+            ctx.last_moved_binding = Some(rev_moved);
+            ctx.last_succeeded_binding = Some(rev_ok);
+            i += 2;
+            continue;
+        }
+
+        if let v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::EachCouldExchangeBlockers {
+                    subject,
+                    as_attackers: false,
+                },
+            then_body,
+            else_body,
+        } = &effects[i]
+            && else_body.is_empty()
+            && matches!(
+                then_body.as_slice(),
+                [v2::Effect::MutateObject {
+                    mutation: v2::ObjectMutation::StateAction(
+                        v2::ObjectStateAction::RemoveFromCombat,
+                    ),
+                    ..
+                }]
+            )
+            && matches!(
+                effects.get(i + 1),
+                Some(v2::Effect::MutateObject {
+                    mutation: v2::ObjectMutation::BlockCreaturesOtherWasBlocking { .. },
+                    ..
+                })
+            )
+        {
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                query,
+                EngineObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ExchangeBlocking {
+                        as_attackers: false,
+                    },
+                ),
+            ))));
+            i += 2;
+            continue;
+        }
+
         if let v2::Effect::BranchCondition {
             condition,
             then_body,
@@ -15834,7 +15912,16 @@ fn lower_prompt_choice(
                     return Ok(());
                 }
                 other if atoms::is_player_subject(other) => {
+                    let prev_player_choice = ctx.bindings.last_player_choice_binding;
                     let selector = atoms::lower_subject_to_player_selector(other, acc, ctx)?;
+                    if let PlayerSelector::Bound(slot) = selector
+                        && ctx.bindings.last_player_choice_binding == Some(slot)
+                        && prev_player_choice != Some(slot)
+                    {
+                        ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+                        ctx.bindings.that_player_selector = Some(PlayerSelector::Bound(slot));
+                        return Ok(());
+                    }
                     let bind_to = ctx.alloc_binding()?;
                     acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                         chooser: chooser_sel,
@@ -15853,6 +15940,7 @@ fn lower_prompt_choice(
                         option_branches: Vec::new(),
                     })));
                     ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+                    ctx.bindings.last_player_choice_binding = Some(bind_to);
                     if let v2::SubjectRef::PlayerWithCondition { condition, .. } = other
                         && let v2::ConditionExpr::ControlsMoreThan {
                             player: v2::PlayerRef::ThatPlayer,
@@ -20288,6 +20376,90 @@ pub(super) fn lower_branch_condition(
             && let Some(rewritten) = push_shares_into_effect(single, *kind, other)
         {
             return lower_one_effect(&rewritten, acc, ctx);
+        }
+    }
+
+    // `"If you can't choose an opponent this way, <then_body>"` immediately following a
+    // `PromptChoice(Players)` (e.g. Territorial Hellkite): branch on `PlayerCount(Bound(slot)) == 0`.
+    if else_body.is_empty()
+        && let v2::ConditionExpr::CantPerformAction {
+            player: v2::PlayerRef::You,
+            sacrifice: false,
+            subject,
+        } = cond
+        && atoms::is_player_subject(subject)
+        && let Some(slot) = ctx.bindings.last_player_choice_binding
+    {
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::PlayerCount {
+                selector: Box::new(PlayerSelector::Bound(slot)),
+                op: Comparison::Equal,
+                count: 0,
+            }),
+            destination: 0,
+        });
+        ctx.inside_control_flow_depth += 1;
+        let res = lower_effects_into(then_body, acc, ctx);
+        ctx.inside_control_flow_depth -= 1;
+        res?;
+        let after = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = after;
+        }
+        return Ok(());
+    }
+
+    // `"If each of those creatures could block all creatures that the other is blocking, remove
+    // both of them from combat. Each one then blocks all creatures the other was blocking."`
+    // (Sorrow's Path, `as_attackers: false`) and `"If each of those creatures could be blocked by
+    // all creatures that the other is blocked by, each creature that's blocking exactly one of
+    // those attacking creatures stops blocking it and is blocking the other attacking creature."`
+    // (General Jarkeld, `as_attackers: true`).
+    if else_body.is_empty()
+        && let v2::ConditionExpr::EachCouldExchangeBlockers {
+            subject,
+            as_attackers,
+        } = cond
+    {
+        let is_expected_body = if *as_attackers {
+            matches!(
+                then_body,
+                [v2::Effect::MutateObject {
+                    mutation: v2::ObjectMutation::StopBlockingAndBlockOther { .. },
+                    ..
+                }]
+            )
+        } else {
+            matches!(
+                then_body,
+                [
+                    v2::Effect::MutateObject {
+                        mutation: v2::ObjectMutation::StateAction(
+                            v2::ObjectStateAction::RemoveFromCombat,
+                        ),
+                        ..
+                    },
+                    v2::Effect::MutateObject {
+                        mutation: v2::ObjectMutation::BlockCreaturesOtherWasBlocking { .. },
+                        ..
+                    },
+                ]
+            )
+        };
+        if is_expected_body {
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                query,
+                EngineObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ExchangeBlocking {
+                        as_attackers: *as_attackers,
+                    },
+                ),
+            ))));
+            return Ok(());
         }
     }
 
@@ -35680,7 +35852,8 @@ fn rewrite_player_selector_target_refs(
             rewrite_object_query_target_refs(attackers, slot, is_player_slot);
             rewrite_object_query_target_refs(blockers, slot, is_player_slot);
         }
-        PlayerSelector::WithoutBound { base, .. } => {
+        PlayerSelector::WithoutBound { base, .. }
+        | PlayerSelector::NotAttackedBySourceLastCombat { base } => {
             rewrite_player_selector_target_refs(base, slot, is_player_slot);
         }
     }

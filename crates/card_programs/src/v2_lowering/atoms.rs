@@ -4269,20 +4269,30 @@ pub(crate) fn lower_subject_to_player_selector(
                     v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
                 )
             {
-                if cond_flt.flags == v2::FilterFlags::AT_RANDOM
-                    && cond_flt.predicates.is_empty()
-                    && cond_flt.any_types.is_empty()
+                let has_only_simple_player_preds = cond_flt.any_types.is_empty()
                     && cond_flt.all_types.is_empty()
                     && cond_flt.forbidden_types.is_empty()
                     && cond_flt.subtypes.is_empty()
                     && cond_flt.controller.is_none()
-                    && cond_flt.zones.is_empty()
+                    && cond_flt.zones.is_empty();
+                let is_not_attacked_last_combat = cond_flt.predicates.as_slice()
+                    == [v2::FilterPredicate::NotAttackedBySelfLastCombat];
+                if has_only_simple_player_preds
+                    && cond_flt.flags == v2::FilterFlags::AT_RANDOM
+                    && (cond_flt.predicates.is_empty() || is_not_attacked_last_combat)
                 {
+                    let selector = if is_not_attacked_last_combat {
+                        PlayerSelector::NotAttackedBySourceLastCombat {
+                            base: Box::new(base),
+                        }
+                    } else {
+                        base
+                    };
                     let slot = ctx.alloc_binding()?;
                     acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                         chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
                         domain: PromptDomain::Players {
-                            selector: base,
+                            selector,
                             min: 1,
                             max: 1,
                             random: true,
@@ -4296,7 +4306,16 @@ pub(crate) fn lower_subject_to_player_selector(
                         option_branches: Vec::new(),
                     })));
                     ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+                    ctx.bindings.last_player_choice_binding = Some(slot);
                     return Ok(PlayerSelector::Bound(slot));
+                }
+                if has_only_simple_player_preds
+                    && cond_flt.flags.is_empty()
+                    && is_not_attacked_last_combat
+                {
+                    return Ok(PlayerSelector::NotAttackedBySourceLastCombat {
+                        base: Box::new(base),
+                    });
                 }
                 if cond_flt.flags.is_empty()
                     && cond_flt.any_types.is_empty()

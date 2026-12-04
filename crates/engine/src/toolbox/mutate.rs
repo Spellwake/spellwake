@@ -294,6 +294,15 @@ pub enum ObjectCombatOp {
     /// Put selected battlefield creatures into combat blocking the resolved attacking creature
     /// (CR 509.1 / 509.5, e.g. False Orders, Balduvian Warlord).
     PutBlockingTarget(Box<ObjectQuery>),
+    /// Exchange blocking assignments between two combat creatures if each can legally assume
+    /// the other's blocking relationships.
+    /// - `as_attackers: false` (e.g. Sorrow's Path): selected pair are blocking creatures; if
+    ///   each could block all creatures the other is blocking, remove both from combat and put
+    ///   each blocking all creatures the other was blocking.
+    /// - `as_attackers: true` (e.g. General Jarkeld): selected pair are blocked attacking
+    ///   creatures; if each could be blocked by all creatures the other is blocked by, every
+    ///   creature blocking exactly one of them stops blocking it and blocks the other.
+    ExchangeBlocking { as_attackers: bool },
 }
 
 /// Graveyard-activated keyword ability granted until end of turn with cost equal to the card's
@@ -538,7 +547,8 @@ impl ObjectMutation {
                 ObjectCombatOp::RemoveFromCombat
                 | ObjectCombatOp::ReselectAttackDefender
                 | ObjectCombatOp::Enlist
-                | ObjectCombatOp::SoulbondPair { .. },
+                | ObjectCombatOp::SoulbondPair { .. }
+                | ObjectCombatOp::ExchangeBlocking { .. },
             )
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback

@@ -136773,3 +136773,816 @@ fn wave_c64_attraction_roll_to_visit_and_visited_count_cr701_49() {
         "Soul Swindler must lose indestructible after cleanup resets visited Attractions count"
     );
 }
+fn wave_a65_step_pass(game: &GameState) -> GameState {
+    match game.execution().window().phase() {
+        WindowPhase::Priority(PriorityPhase::Ready { holder }) => {
+            advance(game, holder, GameCommand::Pass).into_state()
+        }
+        WindowPhase::Priority(PriorityPhase::RequiresChecks { candidate }) => {
+            advance(game, candidate, GameCommand::Pass).into_state()
+        }
+        other => panic!("unexpected phase {other:?}"),
+    }
+}
+
+fn wave_a65_until_decision(mut game: GameState) -> GameState {
+    for _ in 0..10 {
+        if game.pending_decision().is_some() {
+            return game;
+        }
+        game = wave_a65_step_pass(&game);
+    }
+    panic!("expected pending decision");
+}
+
+#[test]
+fn wave_a65_sorrows_path_swaps_blockers_and_rejects_illegal_evasion() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration};
+    let vocab = test_vocab();
+    let sorrows_path = compile_card(
+        &vocab,
+        "Sorrow's Path",
+        "Land",
+        None,
+        None,
+        "{T}: Choose two target blocking creatures controlled by the same opponent. If each of those creatures could block all creatures that the other is blocking, remove both of them from combat. Each one then blocks all creatures the other was blocking.\nWhenever this land becomes tapped, it deals 2 damage to you and each creature you control.",
+    );
+    let attacker_1 = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "4")),
+        "Haste",
+    );
+    let attacker_2 = compile_card(
+        &vocab,
+        "Armored Bear",
+        "Creature \u{2014} Bear",
+        Some("{2}{G}"),
+        Some(("2", "4")),
+        "Haste",
+    );
+    let blocker_small = compile_card(
+        &vocab,
+        "Squire",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let blocker_big = compile_card(
+        &vocab,
+        "Stone Golem",
+        "Artifact Creature \u{2014} Golem",
+        Some("{5}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let bf = |id: u64, seat: SeatId, prog: &Program| SeedCard {
+        card: CardId(id),
+        owner: seat,
+        destination: ObjectDestination::Battlefield { controller: seat },
+        program: prog.clone(),
+    };
+
+    // Part A: Legal swap + BecomesTapped 2 damage trigger.
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            bf(1, ALICE, &sorrows_path),
+            bf(2, ALICE, &attacker_1),
+            bf(3, ALICE, &attacker_2),
+            bf(4, BOB, &blocker_small),
+            bf(5, BOB, &blocker_big),
+        ],
+        &[],
+        2,
+        Step::DeclareAttackers,
+    );
+    let sp = object(&g, 1).id();
+    let a1 = object(&g, 2).id();
+    let a2 = object(&g, 3).id();
+    let b1 = object(&g, 4).id();
+    let b2 = object(&g, 5).id();
+
+    g = wave_a65_until_decision(g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            AttackDeclaration {
+                attacker: a1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            AttackDeclaration {
+                attacker: a2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    g = wave_a65_until_decision(g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![
+            BlockDeclaration {
+                blocker: b1,
+                attacker: a1,
+            },
+            BlockDeclaration {
+                blocker: b2,
+                attacker: a2,
+            },
+        ]),
+    );
+
+    let ab_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: sp,
+            ability: ab_id,
+            slot_targets: vec![vec![TargetRef::Object(b1), TargetRef::Object(b2)]],
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Sorrow's Path BecomesTapped trigger must deal 2 damage to Alice"
+    );
+    let combat = g.execution().combat().expect("combat still active");
+    assert!(
+        combat
+            .blocker(b1)
+            .expect("b1 blocking")
+            .attackers()
+            .contains(&a2),
+        "b1 must now block a2 after Sorrow's Path swap"
+    );
+    assert!(
+        combat
+            .blocker(b2)
+            .expect("b2 blocking")
+            .attackers()
+            .contains(&a1),
+        "b2 must now block a1 after Sorrow's Path swap"
+    );
+
+    // Part B: Illegal swap (ground blocker cannot block flying attacker) must leave blocks unchanged.
+    let flyer = compile_card(
+        &vocab,
+        "Air Elemental",
+        "Creature \u{2014} Elemental",
+        Some("{3}{U}{U}"),
+        Some(("2", "4")),
+        "Flying, haste",
+    );
+    let reach_blocker = compile_card(
+        &vocab,
+        "Giant Spider",
+        "Creature \u{2014} Spider",
+        Some("{3}{G}"),
+        Some(("2", "4")),
+        "Reach",
+    );
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            bf(1, ALICE, &sorrows_path),
+            bf(2, ALICE, &flyer),
+            bf(3, ALICE, &attacker_2),
+            bf(4, BOB, &reach_blocker),
+            bf(5, BOB, &blocker_big),
+        ],
+        &[],
+        2,
+        Step::DeclareAttackers,
+    );
+    let sp2 = object(&g2, 1).id();
+    let f1 = object(&g2, 2).id();
+    let gnd = object(&g2, 3).id();
+    let rb = object(&g2, 4).id();
+    let gb = object(&g2, 5).id();
+
+    g2 = wave_a65_until_decision(g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![
+            AttackDeclaration {
+                attacker: f1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            AttackDeclaration {
+                attacker: gnd,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    g2 = wave_a65_until_decision(g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareBlockers(vec![
+            BlockDeclaration {
+                blocker: rb,
+                attacker: f1,
+            },
+            BlockDeclaration {
+                blocker: gb,
+                attacker: gnd,
+            },
+        ]),
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: sp2,
+            ability: ab_id,
+            slot_targets: vec![vec![TargetRef::Object(rb), TargetRef::Object(gb)]],
+            payment: None,
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    g2 = resolve_top(&g2);
+
+    let combat2 = g2.execution().combat().expect("combat still active");
+    assert!(
+        combat2
+            .blocker(rb)
+            .expect("rb blocking")
+            .attackers()
+            .contains(&f1),
+        "Illegal evasion swap must leave reach blocker blocking flyer"
+    );
+    assert!(
+        combat2
+            .blocker(gb)
+            .expect("gb blocking")
+            .attackers()
+            .contains(&gnd),
+        "Illegal evasion swap must leave ground blocker blocking ground attacker"
+    );
+}
+
+#[test]
+fn wave_a65_general_jarkeld_swaps_attackers_blockers_and_respects_menace() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration};
+    let vocab = test_vocab();
+    let jarkeld = compile_card(
+        &vocab,
+        "General Jarkeld",
+        "Legendary Creature \u{2014} Human Soldier",
+        Some("{3}{W}"),
+        Some(("1", "2")),
+        "Haste\n{T}: Choose two target blocked attacking creatures. If each of those creatures could be blocked by all creatures that the other is blocked by, each creature that's blocking exactly one of those attacking creatures stops blocking it and is blocking the other attacking creature. Activate only during the declare blockers step.",
+    );
+    let atk_plain = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let atk_big = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature \u{2014} Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "Haste",
+    );
+    let atk_menace = compile_card(
+        &vocab,
+        "Boggart Brute",
+        "Creature \u{2014} Goblin Warrior",
+        Some("{2}{R}"),
+        Some(("3", "2")),
+        "Menace, haste",
+    );
+    let blk = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bf = |id: u64, seat: SeatId, prog: &Program| SeedCard {
+        card: CardId(id),
+        owner: seat,
+        destination: ObjectDestination::Battlefield { controller: seat },
+        program: prog.clone(),
+    };
+
+    // Part A: Legal swap during Declare Blockers (1 blocker on a1, 2 blockers on a2).
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            bf(1, ALICE, &jarkeld),
+            bf(2, ALICE, &atk_plain),
+            bf(3, ALICE, &atk_big),
+            bf(4, BOB, &blk),
+            bf(5, BOB, &blk),
+            bf(6, BOB, &blk),
+        ],
+        &[],
+        2,
+        Step::DeclareAttackers,
+    );
+    let gj = object(&g, 1).id();
+    let a1 = object(&g, 2).id();
+    let a2 = object(&g, 3).id();
+    let b1 = object(&g, 4).id();
+    let b2 = object(&g, 5).id();
+    let b3 = object(&g, 6).id();
+
+    g = wave_a65_until_decision(g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            AttackDeclaration {
+                attacker: a1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            AttackDeclaration {
+                attacker: a2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    g = wave_a65_until_decision(g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![
+            BlockDeclaration {
+                blocker: b1,
+                attacker: a1,
+            },
+            BlockDeclaration {
+                blocker: b2,
+                attacker: a2,
+            },
+            BlockDeclaration {
+                blocker: b3,
+                attacker: a2,
+            },
+        ]),
+    );
+
+    let ab_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivatePermanentTargets {
+            source: gj,
+            ability: ab_id,
+            targets: vec![TargetRef::Object(a1), TargetRef::Object(a2)],
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let combat = g.execution().combat().expect("combat still active");
+    assert!(
+        combat.blocker(b1).expect("b1").attackers().contains(&a2),
+        "b1 must now block a2"
+    );
+    assert!(
+        combat.blocker(b2).expect("b2").attackers().contains(&a1),
+        "b2 must now block a1"
+    );
+    assert!(
+        combat.blocker(b3).expect("b3").attackers().contains(&a1),
+        "b3 must now block a1"
+    );
+
+    // Part B: Illegal swap due to Menace (m1 has Menace blocked by 2, p2 blocked by 1).
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            bf(1, ALICE, &jarkeld),
+            bf(2, ALICE, &atk_menace),
+            bf(3, ALICE, &atk_plain),
+            bf(4, BOB, &blk),
+            bf(5, BOB, &blk),
+            bf(6, BOB, &blk),
+        ],
+        &[],
+        2,
+        Step::DeclareAttackers,
+    );
+    let gj2 = object(&g2, 1).id();
+    let m1 = object(&g2, 2).id();
+    let p2 = object(&g2, 3).id();
+    let x1 = object(&g2, 4).id();
+    let x2 = object(&g2, 5).id();
+    let x3 = object(&g2, 6).id();
+
+    g2 = wave_a65_until_decision(g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![
+            AttackDeclaration {
+                attacker: m1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            AttackDeclaration {
+                attacker: p2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    g2 = wave_a65_until_decision(g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareBlockers(vec![
+            BlockDeclaration {
+                blocker: x1,
+                attacker: m1,
+            },
+            BlockDeclaration {
+                blocker: x2,
+                attacker: m1,
+            },
+            BlockDeclaration {
+                blocker: x3,
+                attacker: p2,
+            },
+        ]),
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivatePermanentTargets {
+            source: gj2,
+            ability: ab_id,
+            targets: vec![TargetRef::Object(m1), TargetRef::Object(p2)],
+            payment: None,
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+
+    let combat2 = g2.execution().combat().expect("combat still active");
+    assert!(
+        combat2.blocker(x1).expect("x1").attackers().contains(&m1)
+            && combat2.blocker(x2).expect("x2").attackers().contains(&m1)
+            && combat2.blocker(x3).expect("x3").attackers().contains(&p2),
+        "Menace attacker cannot be swapped to a single blocker; blocks must remain unchanged"
+    );
+}
+
+#[test]
+fn wave_a65_gollum_scheming_guide_land_nonland_guess_outcomes() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocab = test_vocab();
+    let gollum = compile_card(
+        &vocab,
+        "Gollum, Scheming Guide",
+        "Legendary Creature \u{2014} Halfling Horror",
+        Some("{1}{B}"),
+        Some(("2", "1")),
+        "Haste\nWhenever Gollum attacks, look at the top two cards of your library, put them back in any order, then choose land or nonland. An opponent guesses whether the top card of your library is the chosen kind. Reveal that card. If they guessed right, remove Gollum from combat. Otherwise, you draw a card and Gollum can't be blocked this turn.",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land \u{2014} Swamp", None, None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let seed_cards = || {
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gollum.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ]
+    };
+
+    // Scenario A: Bob guesses RIGHT -> Gollum removed from combat, Alice does not draw.
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        seed_cards(),
+        &[],
+        2,
+        Step::DeclareAttackers,
+    );
+    let g_id = object(&g, 1).id();
+    let swamp_id = object(&g, 2).id();
+    let bear_lib_id = object(&g, 3).id();
+
+    g = wave_a65_until_decision(g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: g_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    g = resolve_top(&g);
+    // Alice puts back top 2 with swamp on top.
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![swamp_id, bear_lib_id])),
+    );
+    // Alice chooses "land" (option 0).
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    // Bob guesses "yes" (option 0) -> RIGHT!
+    assert_eq!(g.pending_decision().expect("Bob guess").chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    assert!(
+        g.execution()
+            .combat()
+            .is_none_or(|c| c.attacker(g_id).is_none()),
+        "Gollum must be removed from combat when opponent guesses right"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Library(ALICE),
+        "Alice must not draw when opponent guesses right"
+    );
+
+    // Scenario B: Bob guesses WRONG -> Alice draws a card and Gollum can't be blocked this turn.
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        seed_cards(),
+        &[],
+        2,
+        Step::DeclareAttackers,
+    );
+    let g2_id = object(&g2, 1).id();
+    let s2_id = object(&g2, 2).id();
+    let b2_lib_id = object(&g2, 3).id();
+    let bob_blk_id = object(&g2, 4).id();
+
+    g2 = wave_a65_until_decision(g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: g2_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    g2 = resolve_top(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![s2_id, b2_lib_id])),
+    );
+    // Alice chooses "land" (option 0).
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    // Bob guesses "no" (option 1) -> WRONG!
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+
+    assert!(
+        g2.execution()
+            .combat()
+            .is_some_and(|c| c.attacker(g2_id).is_some()),
+        "Gollum must remain attacking when opponent guesses wrong"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice must draw the top card when opponent guesses wrong"
+    );
+    // Advance through Declare Blockers (skipped automatically since Bob has no legal blocker for
+    // unblockable Gollum) and Combat Damage, verifying Bob takes 2 combat damage.
+    let _ = bob_blk_id;
+    for _ in 0..10 {
+        if g2.turn().expect("turn").position().step == Step::PostcombatMain {
+            break;
+        }
+        assert!(
+            g2.pending_decision().is_none(),
+            "Bob must not be offered a DeclareBlockers prompt because Gollum can't be blocked"
+        );
+        g2 = wave_a65_step_pass(&g2);
+    }
+    assert_eq!(
+        life(&g2, BOB),
+        18.into(),
+        "Unblockable Gollum must deal 2 combat damage to Bob"
+    );
+}
+
+#[test]
+fn wave_a65_territorial_hellkite_random_opponent_history_and_tap_fallback() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocab = test_vocab();
+    let hellkite = compile_card(
+        &vocab,
+        "Territorial Hellkite",
+        "Creature \u{2014} Dragon",
+        Some("{2}{R}{R}"),
+        Some(("6", "5")),
+        "Flying, haste\nAt the beginning of combat on your turn, choose an opponent at random that this creature didn't attack during your last combat. This creature attacks that player this combat if able. If you can't choose an opponent this way, tap this creature.",
+    );
+
+    let filler = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    let mut seeds = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: hellkite,
+    }];
+    for i in 0..8u64 {
+        seeds.push(SeedCard {
+            card: CardId(10 + i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: filler.clone(),
+        });
+        seeds.push(SeedCard {
+            card: CardId(30 + i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: filler.clone(),
+        });
+    }
+    let mut g = start_game_with_entropy(Arc::clone(&vocab), seeds, &[], vec![0, 0, 0, 0]);
+    let hk = object(&g, 1).id();
+
+    // Advance into Turn 1 BeginningCombat -> Hellkite triggers; Bob was NOT attacked last combat.
+    for _ in 0..10 {
+        if g.turn().expect("turn").position().step == Step::BeginningCombat {
+            break;
+        }
+        g = wave_a65_step_pass(&g);
+    }
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::BeginningCombat
+    );
+    // Resolve Hellkite trigger.
+    g = wave_a65_step_pass(&g);
+    g = wave_a65_step_pass(&g);
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(false),
+        "Hellkite must remain untapped when an eligible opponent was chosen"
+    );
+    // Advance to DeclareAttackers: empty attack must be rejected (must attack Bob if able).
+    g = wave_a65_until_decision(g);
+    let pending_atk = g.pending_decision().expect("declare attackers");
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: pending_atk.id(),
+                choice: DecisionReply::DeclareAttackers(vec![]),
+            },
+        })
+        .is_err(),
+        "Hellkite must attack the chosen opponent (Bob) if able"
+    );
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: hk,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance through Turn 1 combat, Turn 2 (Bob), and into Turn 3 (Alice) BeginningCombat.
+    for _ in 0..120 {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE
+            && pos.number >= 3
+            && pos.step == Step::BeginningCombat
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            let reply_val = if pos.step == Step::DeclareAttackers {
+                DecisionReply::DeclareAttackers(vec![])
+            } else {
+                DecisionReply::DeclareBlockers(vec![])
+            };
+            g = reply(&g, reply_val);
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, BOB),
+        14.into(),
+        "Bob took 6 combat damage from Hellkite on Turn 1"
+    );
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::BeginningCombat
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(false),
+        "Hellkite untapped on Turn 3"
+    );
+
+    // Resolve Turn 3 BeginningCombat trigger: Bob WAS attacked last combat -> no eligible opponent -> tap Hellkite!
+    g = wave_a65_step_pass(&g);
+    g = wave_a65_step_pass(&g);
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Hellkite must tap itself when it attacked every opponent during your last combat"
+    );
+
+    // Advance through Turn 3 combat (no attackers), Turn 4 (Bob), and into Turn 5 (Alice) BeginningCombat.
+    for _ in 0..120 {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE
+            && pos.number >= 5
+            && pos.step == Step::BeginningCombat
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            let reply_val = if pos.step == Step::DeclareAttackers {
+                DecisionReply::DeclareAttackers(vec![])
+            } else {
+                DecisionReply::DeclareBlockers(vec![])
+            };
+            g = reply(&g, reply_val);
+        } else {
+            g = wave_a65_step_pass(&g);
+        }
+    }
+    // Resolve Turn 5 BeginningCombat trigger: Hellkite didn't attack anyone during Turn 3 combat -> Bob is eligible again!
+    g = wave_a65_step_pass(&g);
+    g = wave_a65_step_pass(&g);
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(false),
+        "Hellkite must stay untapped on Turn 5 because it did not attack Bob during Turn 3 combat"
+    );
+}

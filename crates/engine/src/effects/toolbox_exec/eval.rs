@@ -1179,6 +1179,19 @@ impl EffectWindow {
                 }
                 out.extend(seats);
             }
+            PlayerSelector::NotAttackedBySourceLastCombat { base } => {
+                let mut seats = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                let attacked = self.entry_source_object(entry).and_then(|src| {
+                    self.characteristics
+                        .last_combat_attacked_players
+                        .get(&controller)
+                        .and_then(|by_obj| by_obj.get(&src))
+                });
+                if let Some(attacked) = attacked {
+                    seats.retain(|s| !attacked.contains(s));
+                }
+                out.extend(seats);
+            }
         }
         let mut seen = BTreeSet::new();
         out.retain(|seat| seen.insert(*seat));

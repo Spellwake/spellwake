@@ -2114,6 +2114,54 @@ pub(crate) fn lower_condition_expr(
         v2::ConditionExpr::Not(inner) => Ok(EngineConditionExpr::Not(Box::new(
             lower_condition_expr(inner, ctx)?,
         ))),
+        v2::ConditionExpr::TopCardMatches { zone, filter }
+            if filter
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::OfChosenKind))
+                && let Some(is_land_slot) = ctx.bindings.chosen_kind_is_land_binding =>
+        {
+            let mut land_flt = (**filter).clone();
+            land_flt
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenKind));
+            land_flt.any_types = land_flt
+                .any_types
+                .union(spellwake_oracle_compiler::ast::CardTypeMask::LAND);
+            let mut nonland_flt = (**filter).clone();
+            nonland_flt
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenKind));
+            nonland_flt.forbidden_types = nonland_flt
+                .forbidden_types
+                .union(spellwake_oracle_compiler::ast::CardTypeMask::LAND);
+            let top_is_land = lower_condition_expr(
+                &v2::ConditionExpr::TopCardMatches {
+                    zone: *zone,
+                    filter: Box::new(land_flt),
+                },
+                ctx,
+            )?;
+            let top_is_nonland = lower_condition_expr(
+                &v2::ConditionExpr::TopCardMatches {
+                    zone: *zone,
+                    filter: Box::new(nonland_flt),
+                },
+                ctx,
+            )?;
+            Ok(EngineConditionExpr::Or(vec![
+                EngineConditionExpr::And(vec![
+                    EngineConditionExpr::BoundBool(is_land_slot),
+                    top_is_land,
+                ]),
+                EngineConditionExpr::And(vec![
+                    EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(
+                        is_land_slot,
+                    ))),
+                    top_is_nonland,
+                ]),
+            ]))
+        }
         v2::ConditionExpr::PlayerCheck {
             player: v2::PlayerRef::You,
             kind: v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative,

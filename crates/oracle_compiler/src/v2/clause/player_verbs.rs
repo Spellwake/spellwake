@@ -3298,6 +3298,31 @@ pub(super) fn parse_player_verb_frame(
             ts.restore(fcp);
             return choose_char(CharacteristicKind::CardName);
         }
+        {
+            let lcp = ts.checkpoint();
+            if ts.eat_phrase(&["land", "or", "nonland"])
+                && !ts.peek_word().is_some_and(|w| {
+                    matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "card" | "cards" | "permanent" | "permanents" | "spell" | "spells"
+                    )
+                })
+            {
+                return Ok((
+                    vec![mutate_player(
+                        actor,
+                        PlayerMutation::ChooseFromNamedOptions {
+                            options: vec!["land".to_string(), "nonland".to_string()],
+                            secret: false,
+                            unique_not_chosen: false,
+                        },
+                        Duration::Instant,
+                    )],
+                    (),
+                ));
+            }
+            ts.restore(lcp);
+        }
         if ts.eat_phrase(&["a", "nonbasic", "land", "type"]) {
             return choose_char(CharacteristicKind::NonbasicLandType);
         }

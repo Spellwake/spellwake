@@ -1053,6 +1053,14 @@ impl EffectWindow {
                     .characteristics
                     .combat_phases_this_turn
                     .saturating_add(1);
+                let prev = next
+                    .characteristics
+                    .current_combat_attacked_players
+                    .remove(&active)
+                    .unwrap_or_default();
+                next.characteristics
+                    .last_combat_attacked_players
+                    .insert(active, prev);
             }
             if position.step == Step::PrecombatMain {
                 let current = next.evaluated_characteristics()?;

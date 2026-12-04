@@ -1803,10 +1803,11 @@ fn parse_object_filter_opts(
                     break;
                 }
                 ts.next_word();
-                flt.combat = Some(if flt.combat == Some(CombatState::Blocking) {
-                    CombatState::AttackingOrBlocking
-                } else {
-                    CombatState::Attacking
+                flt.combat = Some(match flt.combat {
+                    Some(CombatState::Blocking) => CombatState::AttackingOrBlocking,
+                    Some(CombatState::Blocked) => CombatState::Blocked,
+                    Some(CombatState::Unblocked) => CombatState::Unblocked,
+                    _ => CombatState::Attacking,
                 });
             }
             "blocking" => {

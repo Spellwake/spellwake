@@ -331,6 +331,13 @@ pub(crate) struct CharacteristicState {
         BTreeMap<SeatId, crate::program::CardTypeMask>,
     /// Seats that were directly attacked during the current step (CR 508.1).
     pub(crate) players_attacked_this_step: BTreeSet<SeatId>,
+    /// Per active player, seats directly attacked by each permanent during that player's current
+    /// combat phase (rotated into `last_combat_attacked_players` on that player's next BeginningCombat).
+    pub(crate) current_combat_attacked_players:
+        BTreeMap<SeatId, BTreeMap<ObjectId, BTreeSet<SeatId>>>,
+    /// Per active player, seats directly attacked by each permanent during that player's last
+    /// combat phase (CR 508.1, e.g. Territorial Hellkite).
+    pub(crate) last_combat_attacked_players: BTreeMap<SeatId, BTreeMap<ObjectId, BTreeSet<SeatId>>>,
     /// Objects that attacked during the previous turn (rotated on turn start).
     pub(crate) attacked_objects_last_turn: BTreeSet<ObjectId>,
     /// Objects that attacked during each player's most recent completed turn (updated at cleanup).
@@ -756,6 +763,8 @@ impl Default for CharacteristicState {
             excess_damage_received_this_turn: BTreeMap::new(),
             excess_damage_received_by_controller_this_turn: BTreeMap::new(),
             players_attacked_this_step: BTreeSet::new(),
+            current_combat_attacked_players: BTreeMap::new(),
+            last_combat_attacked_players: BTreeMap::new(),
             attacked_objects_last_turn: BTreeSet::new(),
             attacked_during_controllers_last_turn: BTreeMap::new(),
             goaded_objects: BTreeSet::new(),
