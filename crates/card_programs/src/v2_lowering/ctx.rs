@@ -175,6 +175,9 @@ pub(crate) struct LowerCtx<'a> {
     /// High-level event family of the enclosing trigger, if any.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
     pub trigger_event_kind: Option<TriggerEventKind>,
+    /// Turn-event count expression implied by a trigger's intervening-if condition (e.g.
+    /// `if you sacrificed one or more permanents this turn, ... deals that much damage`).
+    pub intervening_if_count_expr: Option<spellwake_engine::program::ValueExpr>,
     /// Ordered as-enters choice labels (`ChooseNamedOptions`) on this face, for `ChosenModeLabel`.
     #[allow(dead_code)] // Populated in card.rs and consumed in condition.rs/replacement.rs.
     pub entry_choice_labels: Vec<String>,
@@ -355,6 +358,7 @@ impl<'a> LowerCtx<'a> {
             had_counters_target: false,
             last_prevented_damage: false,
             trigger_event_kind: None,
+            intervening_if_count_expr: None,
             entry_choice_labels: Vec::new(),
             entry_chosen_ability_combos: Vec::new(),
             vote_option_labels: Vec::new(),
@@ -420,6 +424,7 @@ impl<'a> LowerCtx<'a> {
         self.had_counters_target = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;
+        self.intervening_if_count_expr = None;
         self.color_loop_binding = None;
         self.counter_kind_binding = None;
         self.last_exiled_pool_binding = None;

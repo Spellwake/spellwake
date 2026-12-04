@@ -20646,6 +20646,20 @@ fn lower_temp_rule_restriction(
             )));
             Ok(())
         }
+        v2::RuleRestrictionKind::CategoryAbilitiesCantBeActivated(
+            v2::ActivationAbilityCategory::PowerUp,
+        ) if subject.is_none() => {
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryPlayerRestriction {
+                        players: AffectedPlayers::EachPlayer,
+                        kind: spellwake_engine::program::TempPlayerRestrictionKind::CantActivatePowerUpAbilities,
+                    },
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::RuleRestrictionKind::CantHaveSpecificCounters(kind) => {
             let ek = lower_counter_kind(kind)?;
             let rule = match subject {

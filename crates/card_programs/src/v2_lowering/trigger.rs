@@ -538,6 +538,7 @@ fn lower_triggered_ability_with_engine_guards(
     let prev_damage_event = ctx.trigger_damage_event;
     let prev_spell_color_mana_symbols = ctx.trigger_spell_color_mana_symbols;
     let prev_trigger_event_kind = ctx.trigger_event_kind;
+    let prev_intervening_if_count = ctx.intervening_if_count_expr.take();
     let prev_self_antecedent = ctx.self_antecedent;
     let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
     let prev_attached_host_antecedent = ctx.attached_host_antecedent;
@@ -574,6 +575,10 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_damage_event = infer_trigger_damage_event(&specs);
     ctx.trigger_spell_color_mana_symbols = infer_trigger_spell_color_mana_symbols(&specs);
     ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
+    ctx.intervening_if_count_expr = effective_spec
+        .intervening_if
+        .as_ref()
+        .and_then(|c| infer_intervening_if_count_expr(c, ctx));
     if !effective_spec.events.is_empty()
         && effective_spec
             .events
@@ -661,6 +666,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_damage_event = prev_damage_event;
     ctx.trigger_spell_color_mana_symbols = prev_spell_color_mana_symbols;
     ctx.trigger_event_kind = prev_trigger_event_kind;
+    ctx.intervening_if_count_expr = prev_intervening_if_count;
     ctx.self_antecedent = prev_self_antecedent;
     ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
     ctx.attached_host_antecedent = prev_attached_host_antecedent;
@@ -4099,9 +4105,38 @@ fn lower_single_trigger_event(
                 .collect();
             Ok((specs, grouping))
         }
-        v2::TriggerEvent::AbilityActivatedMatching { .. } => Err(LoweringError::Unsupported(
-            "v2:trigger-ability-activated-matching",
-        )),
+        v2::TriggerEvent::AbilityActivatedMatching {
+            player,
+            source,
+            required_cost,
+        } => {
+            let has_x = required_cost.as_ref().is_some_and(|mc| {
+                mc.symbols
+                    .iter()
+                    .any(|s| matches!(s, v2::ManaSymbol::VariableX))
+            });
+            if !has_x {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-ability-activated-matching",
+                ));
+            }
+            let rel = lower_trigger_player_relation(*player)?;
+            let (filters, grouping) = match source {
+                Some(subj) => lower_trigger_subject_list(subj, ctx)?,
+                None => (vec![ObjectFilter::any()], TriggerGrouping::EachOccurrence),
+            };
+            let specs = filters
+                .into_iter()
+                .map(|source_filter| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::AbilityActivated {
+                        player: rel,
+                        source_filter,
+                        kind: ActivatedAbilityKindFilter::HasXInCost,
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
         v2::TriggerEvent::TriggeredAbilityCausedBy {
             cause,
             permanent_filter,
@@ -7392,6 +7427,82 @@ fn is_simple_type_only_filter(f: &v2::ObjectFilter) -> bool {
         && f.stat_bounds.is_empty()
         && f.flags.is_empty()
         && f.predicates.is_empty()
+}
+
+pub(crate) fn push_delayed_event_triggers(
+    specs: Vec<EngineTriggerSpec>,
+    body: ExecutableBody,
+    expires: spellwake_engine::characteristics::ResolvedDuration,
+    once: bool,
+    bind_target: bool,
+    acc: &mut super::ctx::BodyAcc,
+) {
+    if once
+        && specs.len() > 1
+        && specs.iter().all(|s| {
+            s.zone == specs[0].zone
+                && s.intervening_if == specs[0].intervening_if
+                && s.recheck_on_resolution == specs[0].recheck_on_resolution
+        })
+    {
+        let mut first = specs[0].clone();
+        first.event = EngineTriggerEvent::AnyOf(specs.into_iter().map(|s| s.event).collect());
+        acc.push(Instruction::ScheduleDelayedEventTrigger {
+            trigger: Box::new(first),
+            body: Box::new(body),
+            expires,
+            once: true,
+            bind_target,
+        });
+        return;
+    }
+    for spec in specs {
+        acc.push(Instruction::ScheduleDelayedEventTrigger {
+            trigger: Box::new(spec),
+            body: Box::new(body.clone()),
+            expires: expires.clone(),
+            once,
+            bind_target,
+        });
+    }
+}
+
+fn infer_intervening_if_count_expr(
+    cond: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<EngineValueExpr> {
+    if let v2::ConditionExpr::SacrificedPermanentThisTurn { player, filter } = cond
+        && !matches!(
+            player,
+            v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::EachOtherPlayer
+                | v2::PlayerRef::EachOtherOpponent
+        )
+        && let Ok(players) = super::atoms::lower_world_affected_players(*player, ctx)
+        && let Ok(obj_filter) = lower_object_filter(filter, ctx)
+    {
+        return Some(EngineValueExpr::PlayerStat(
+            spellwake_engine::program::PlayerStatExpr::SacrificedMatchingThisTurn {
+                players,
+                filter: Box::new(obj_filter),
+            },
+        ));
+    }
+    None
+}
+
+pub(crate) fn delayed_trigger_is_one_shot(
+    delayed: &v2::DelayedTriggerKind,
+    trig_spec: &v2::TriggerSpec,
+) -> bool {
+    matches!(delayed, v2::DelayedTriggerKind::NextEvent(_))
+        || trig_spec.events.iter().any(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { .. }
+            )
+        })
 }
 
 pub(crate) fn trigger_event_is_stack_entry(ev: &v2::TriggerEvent) -> bool {

@@ -629,6 +629,23 @@ impl EffectWindow {
         {
             return Err(EffectError::ActivationConditionNotMet);
         }
+        if restriction
+            .as_ref()
+            .is_some_and(crate::activated::ActivationRestriction::has_power_up)
+            && self.temporary_rules.iter().any(|active| {
+                !active.consumed
+                    && matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantActivatePowerUpAbilities,
+                            ..
+                        }
+                    )
+                    && active.resolved_players.contains(&actor)
+            })
+        {
+            return Err(EffectError::ActivationConditionNotMet);
+        }
         if current.suppressed_activations.is_some()
             || self.temporary_rules.iter().any(|active| {
                 if active.consumed {

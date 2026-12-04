@@ -2069,7 +2069,7 @@ fn parse_zone_verb_frame_inner(
             is_flipped = true;
             super::zone_ext::parse_trailing_under_control(ts, &mut dest);
         }
-        let bf_mods = super::zone_ext::parse_trailing_battlefield_mods(
+        let mut bf_mods = super::zone_ext::parse_trailing_battlefield_mods(
             ts,
             &subject,
             &mut dest,
@@ -2077,8 +2077,23 @@ fn parse_zone_verb_frame_inner(
         );
         let copy_orig_spell = dest.zone == ZoneKind::Stack
             && ts.eat_phrase(&["as", "a", "copy", "of", "the", "original", "spell"]);
-        if ts.eat_word("from") {
-            from.push(parse_zone_ref(ts)?);
+        let post_from = parse_from_zone_list(ts)?;
+        if !post_from.is_empty() {
+            from.extend(post_from);
+            let post_mods = super::zone_ext::parse_trailing_battlefield_mods(
+                ts,
+                &subject,
+                &mut dest,
+                &mut modifiers,
+            );
+            if bf_mods.defending.is_none() {
+                bf_mods.defending = post_mods.defending;
+            }
+            bf_mods.or_planeswalker_or_battle |= post_mods.or_planeswalker_or_battle;
+            if bf_mods.blocked.is_none() {
+                bf_mods.blocked = post_mods.blocked;
+            }
+            bf_mods.extra.extend(post_mods.extra);
         }
         let _ = ts.eat_any_phrase(INSTEAD_OF_GY);
         let first_put = if dest.zone == ZoneKind::Battlefield && is_flipped {

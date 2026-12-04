@@ -11435,4 +11435,61 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b78_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Kang the Conqueror",
+            "Magus Lucea Kane",
+            "Nissa of Shadowed Boughs",
+            "Sawblade Skinripper",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            println!("=== {name} ===\n{prog:#?}");
+            let dbg = format!("{prog:?}");
+            match name {
+                "Kang the Conqueror" => {
+                    assert!(
+                        dbg.contains("CantActivatePowerUpAbilities")
+                            && dbg.contains("PowerUp")
+                            && dbg.contains("ExtraTurn"),
+                        "Kang the Conqueror: expected PowerUp + ExtraTurn + CantActivatePowerUpAbilities"
+                    );
+                }
+                "Magus Lucea Kane" => {
+                    assert!(
+                        dbg.contains("HasXInCost")
+                            && dbg.contains("ScheduleDelayedEventTrigger")
+                            && dbg.contains("once: true")
+                            && dbg.contains("AnyOf("),
+                        "Magus Lucea Kane: expected one-shot AnyOf ScheduleDelayedEventTrigger with HasXInCost"
+                    );
+                }
+                "Nissa of Shadowed Boughs" => {
+                    assert!(
+                        dbg.contains("PlusOne") && dbg.contains("Battlefield"),
+                        "Nissa of Shadowed Boughs: expected Battlefield move with +1/+1 counters"
+                    );
+                }
+                "Sawblade Skinripper" => {
+                    assert!(
+                        dbg.contains("SacrificedMatchingThisTurn") && dbg.contains("DealDamage"),
+                        "Sawblade Skinripper: expected SacrificedMatchingThisTurn damage"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

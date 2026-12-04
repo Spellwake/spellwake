@@ -1162,6 +1162,8 @@ pub enum DelayedTriggerKind {
         owner: StepOwner,
     },
     Event(TriggerSpec),
+    /// One-shot delayed event trigger ("When you next cast ... or activate ...").
+    NextEvent(TriggerSpec),
     // --- Stage 4B Pillar 5 ---
     NextAction {
         player: PlayerRef,

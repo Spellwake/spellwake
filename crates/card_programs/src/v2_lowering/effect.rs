@@ -2541,7 +2541,8 @@ pub(crate) fn lower_effects_into(
         } = &effects[i]
             && let [
                 v2::Effect::DelayedTrigger {
-                    trigger: dt @ v2::DelayedTriggerKind::Event(ev),
+                    trigger:
+                        dt @ (v2::DelayedTriggerKind::Event(ev) | v2::DelayedTriggerKind::NextEvent(ev)),
                     body: dt_body,
                 },
             ] = sd_body.as_slice()
@@ -2615,7 +2616,8 @@ pub(crate) fn lower_effects_into(
         } = &effects[i]
             && let [
                 v2::Effect::DelayedTrigger {
-                    trigger: dt @ v2::DelayedTriggerKind::Event(_),
+                    trigger:
+                        dt @ (v2::DelayedTriggerKind::Event(_) | v2::DelayedTriggerKind::NextEvent(_)),
                     body: dt_body,
                 },
             ] = sd_body.as_slice()
@@ -25868,13 +25870,8 @@ fn lower_delayed_trigger(
             });
             Ok(())
         }
-        v2::DelayedTriggerKind::Event(trig_spec) => {
-            let one_shot = trig_spec.events.iter().any(|ev| {
-                matches!(
-                    ev,
-                    v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { .. }
-                )
-            });
+        v2::DelayedTriggerKind::Event(trig_spec) | v2::DelayedTriggerKind::NextEvent(trig_spec) => {
+            let one_shot = trigger::delayed_trigger_is_one_shot(delayed, trig_spec);
             lower_delayed_event_trigger(trig_spec, one_shot, None, body, explicit_expiry, acc, ctx)
         }
         v2::DelayedTriggerKind::NextAction { player, event } => {
@@ -26575,15 +26572,14 @@ fn lower_delayed_event_trigger(
             ResolvedDuration::UntilEndOfTurn
         })
     });
-    for spec in specs {
-        acc.push(Instruction::ScheduleDelayedEventTrigger {
-            trigger: Box::new(spec),
-            body: Box::new(sub_body.clone()),
-            expires: expires.clone(),
-            once: force_once || is_lose_control,
-            bind_target,
-        });
-    }
+    trigger::push_delayed_event_triggers(
+        specs,
+        sub_body,
+        expires,
+        force_once || is_lose_control,
+        bind_target,
+        acc,
+    );
     Ok(())
 }
 
@@ -28299,7 +28295,8 @@ fn try_fuse_temp_cast_permission_riders(
             )
             && let [
                 v2::Effect::DelayedTrigger {
-                    trigger: v2::DelayedTriggerKind::Event(tspec),
+                    trigger:
+                        v2::DelayedTriggerKind::Event(tspec) | v2::DelayedTriggerKind::NextEvent(tspec),
                     body: trig_body,
                 },
             ] = bind_body.as_slice()
