@@ -70,6 +70,13 @@ pub enum PlayerSelector {
     /// Each voter who cast a vote for the given choice index in the most recent `Vote` during
     /// this resolution, in vote order (repeating a seat if they cast multiple votes for it).
     VotersFor(u8),
+    /// Controller of the most recent source matching `source_filter` that dealt damage
+    /// (combat-only when `combat_only`) to a player in `recipient` this turn (e.g. Suffocation).
+    LastDamageSourceController {
+        source_filter: Box<ObjectFilter>,
+        recipient: Box<PlayerSelector>,
+        combat_only: bool,
+    },
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -92,6 +99,8 @@ pub enum PlayerExtremumStat {
     ControlledObjects(Box<ObjectFilter>),
     /// Most recent die-roll result recorded for the player (e.g. Chaos Dragon).
     LastDieRoll,
+    /// Greatest mana value among pre-move snapshots owned by the player in `ExecEnv` slot (e.g. Timesifter).
+    BoundSnapshotsMaxManaValue(BindingId),
 }
 
 impl PlayerSelector {
@@ -128,6 +137,15 @@ impl PlayerSelector {
             Self::AttackedByController | Self::VotersFor(_) => false,
             Self::Union(sels) => sels.iter().any(Self::uses_target),
             Self::SeatingNeighbor { base, .. } => base.uses_target(),
+            Self::LastDamageSourceController {
+                source_filter,
+                recipient,
+                ..
+            } => {
+                source_filter.has_target_player()
+                    || source_filter.uses_target_permanent()
+                    || recipient.uses_target()
+            }
         }
     }
 
@@ -169,6 +187,16 @@ impl PlayerSelector {
             }
             Self::SeatingNeighbor { base, .. } => base.validate_vocabulary(vocabulary),
             Self::VotersFor(_) => Ok(()),
+            Self::LastDamageSourceController {
+                source_filter,
+                recipient,
+                ..
+            } => {
+                source_filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                recipient.validate_vocabulary(vocabulary)
+            }
         }
     }
 }

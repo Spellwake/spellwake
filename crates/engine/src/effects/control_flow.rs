@@ -94,6 +94,7 @@ impl EffectWindow {
                     && spec.continue_if.is_none()
                     && spec.optional_repeat_by.is_none()
                     && spec.reset_continue_slot.is_none()
+                    && spec.player_rebind.is_none()
                 {
                     let iterations = self
                         .resolve_value_expr(entry.controller(), count)?
@@ -167,6 +168,24 @@ impl EffectWindow {
                     if spec.completed_iterations >= effective_max {
                         splice_at_from(self, Vec::new())?;
                         return Ok(true);
+                    }
+
+                    if let Some(rebind) = &spec.player_rebind {
+                        let selector = if spec.completed_iterations == 0 {
+                            &rebind.init
+                        } else {
+                            &rebind.next
+                        };
+                        let seats = self.eval_player_selector_at(
+                            entry.controller(),
+                            Some(entry),
+                            selector,
+                            self.resolution_cursor(),
+                        )?;
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.env
+                                .bind(rebind.slot, crate::toolbox::ExecValue::Players(seats));
+                        }
                     }
 
                     let should_check = spec.completed_iterations > 0 || spec.check_before_first;

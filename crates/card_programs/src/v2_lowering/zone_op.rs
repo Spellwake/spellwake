@@ -7278,6 +7278,7 @@ pub(crate) fn try_lower_repeat_exiled_pool_round_robin(
             check_before_first: true,
             optional_repeat_by: None,
             reset_continue_slot: None,
+            player_rebind: None,
             max_iterations: 256,
             completed_iterations: 0,
         },

@@ -2376,7 +2376,8 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         if ts.eat_phrase(&["the", "target", "of"])
             && let Ok(src) = try_parse(ts, parse_object_filter)
         {
-            push_exclude_filter(flt, src);
+            flt.predicates
+                .push(FilterPredicate::NotTargetedBy(Box::new(src)));
             return Ok(true);
         }
         if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
@@ -3448,7 +3449,7 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         return Ok(true);
     }
     if ts.eat_phrase(&["couldn't", "attack"]) {
-        flt.combat = Some(CombatState::NotAttacking);
+        flt.predicates.push(FilterPredicate::CouldNotAttack);
         return Ok(true);
     }
     // `that entered [the battlefield] (since <owner> last turn ended | under <owner> control this turn)`

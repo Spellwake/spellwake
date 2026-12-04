@@ -531,8 +531,9 @@ pub use object_filter::{
     ExactNameKey, FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter,
     ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation,
     ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, RelationReference,
-    SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement, StickerKindFilter,
-    SubtypeFilter, SubtypeList, SupertypeMask, ToughnessFilter,
+    SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
+    StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,
+    ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
@@ -3302,6 +3303,14 @@ pub enum ImpulsePlayDuration {
 }
 
 /// Specification for [`Instruction::RepeatLoop`]: supports fixed-count unrolling as well as
+/// Per-iteration player binding update for [`RepeatLoopSpec`] (e.g. narrowing to tied players).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatPlayerRebind {
+    pub slot: crate::toolbox::BindingId,
+    pub init: crate::toolbox::PlayerSelector,
+    pub next: crate::toolbox::PlayerSelector,
+}
+
 /// dynamic do-while / while / optional-repeat trampolines ("repeat this process until/if/you may").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepeatLoopSpec {
@@ -3311,6 +3320,7 @@ pub struct RepeatLoopSpec {
     pub check_before_first: bool,
     pub optional_repeat_by: Option<crate::toolbox::PlayerSelector>,
     pub reset_continue_slot: Option<crate::toolbox::BindingId>,
+    pub player_rebind: Option<RepeatPlayerRebind>,
     pub max_iterations: u16,
     pub completed_iterations: u16,
 }
@@ -3326,6 +3336,7 @@ impl RepeatLoopSpec {
             check_before_first: false,
             optional_repeat_by: None,
             reset_continue_slot: None,
+            player_rebind: None,
             max_iterations: 256,
             completed_iterations: 0,
         }
@@ -4657,6 +4668,9 @@ fn validate_toolbox_player_selector(
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => Ok(None),
+        PlayerSelector::LastDamageSourceController { recipient, .. } => {
+            validate_toolbox_player_selector(recipient, context, target, definitely_exiled_target)
+        }
         PlayerSelector::Union(sels) => {
             let mut merged = None;
             for sel in sels {
@@ -15519,6 +15533,7 @@ mod mega_wave_c2_tests {
                     ResolvingPlayer::Controller,
                 )),
                 reset_continue_slot: Some(crate::toolbox::BindingId(0)),
+                player_rebind: None,
                 max_iterations: 16,
                 completed_iterations: 0,
             }))],

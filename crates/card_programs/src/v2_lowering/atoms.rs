@@ -4546,7 +4546,8 @@ pub(crate) fn lower_subject_to_target(
         | v2::SubjectRef::TopCardOf(_)
         | v2::SubjectRef::BottomCardOf(_)
         | v2::SubjectRef::LastChosenCard
-        | v2::SubjectRef::ExiledCardsUsedToCraft => {
+        | v2::SubjectRef::ExiledCardsUsedToCraft
+        | v2::SubjectRef::LastDamageSourceController { .. } => {
             Ok((BodyTarget::None, v2::TargetCount::Exact(1)))
         }
     }
@@ -5705,6 +5706,9 @@ pub(crate) fn lower_subject_to_query(
         }
         v2::SubjectRef::ExiledCardsUsedToCraft => Err(LoweringError::Unsupported(
             "v2:subject:exiled-cards-used-to-craft",
+        )),
+        v2::SubjectRef::LastDamageSourceController { .. } => Err(LoweringError::Unsupported(
+            "v2:subject:last-damage-source-controller",
         )),
     }
 }

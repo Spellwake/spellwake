@@ -11588,6 +11588,13 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::COULD_ATTACK_THIS_TURN)
+            && !self.characteristics.could_attack_this_turn.contains(&id)
+        {
+            return false;
+        }
         if clause.flags.contains(ObjectFilterFlags::ENTERED_THIS_TURN)
             && id < self.turn_start_incarnation
         {
@@ -14441,6 +14448,11 @@ impl EffectWindow {
                 return false;
             }
         }
+        if let Some(tb) = clause.targeted_by
+            && !self.object_matches_targeted_by_filter(id, tb, ability_source, evaluated)
+        {
+            return false;
+        }
         if clause.flags.contains(ObjectFilterFlags::TARGETS_SOURCE) {
             let targets_source = ability_source.is_some_and(|src| {
                 self.window
@@ -15707,6 +15719,98 @@ impl EffectWindow {
             })
     }
 
+    fn object_matches_targeted_by_filter(
+        &self,
+        id: ObjectId,
+        filter: crate::program::StackTargetedByFilter,
+        ability_source: Option<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let matching_entry_id = self
+            .window
+            .entries()
+            .iter()
+            .chain(self.window.resolving())
+            .find(|entry| self.window.spell_object(entry) == Some(id))
+            .map(crate::stack_window::StackEntry::id);
+        self.stack_entry_matches_targeted_by_filter(
+            matching_entry_id,
+            Some(id),
+            filter,
+            ability_source,
+            evaluated,
+        )
+    }
+
+    fn stack_entry_matches_targeted_by_filter(
+        &self,
+        entry_id: Option<crate::stack_window::StackEntryId>,
+        object_id: Option<ObjectId>,
+        filter: crate::program::StackTargetedByFilter,
+        ability_source: Option<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        use crate::program::SourceRelation;
+        let is_targeted = self.window.entries().iter().any(|other| {
+            let targets_candidate = other.targets().targets().iter().any(|t| {
+                object_id.is_some_and(|id| t.choice().target == TargetRef::Object(id))
+                    || entry_id.is_some_and(|eid| t.choice().target == TargetRef::Stack(eid))
+            });
+            if !targets_candidate {
+                return false;
+            }
+            let (is_ability, src_id) = match other.kind() {
+                crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                    (true, Some(source.id()))
+                }
+                crate::stack_window::StackKind::CardSpell(spell_id) => (false, Some(*spell_id)),
+                _ => (false, None),
+            };
+            if filter.ability_only && !is_ability {
+                return false;
+            }
+            let Some(src_id) = src_id else {
+                return false;
+            };
+            match filter.source_relation {
+                SourceRelation::Any => {}
+                SourceRelation::SelfObject => {
+                    if Some(src_id) != ability_source {
+                        return false;
+                    }
+                }
+                SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
+                    if Some(src_id) == ability_source {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+            if !filter.source_any_types.is_empty() || filter.source_exact_name.is_some() {
+                let Some(view) = evaluated.get(src_id) else {
+                    return false;
+                };
+                if !filter.source_any_types.is_empty()
+                    && !filter.source_any_types.matches_any(&view.current_types)
+                {
+                    return false;
+                }
+                if let Some(exact) = filter.source_exact_name
+                    && !exact.matches_with_rules(&view.current_names, &self.name_rules)
+                {
+                    return false;
+                }
+            }
+            true
+        });
+        if filter.negated {
+            !is_targeted
+        } else {
+            is_targeted
+        }
+    }
+
     #[allow(dead_code)]
     fn stack_entry_matches_clause_flags(
         &self,
@@ -15742,6 +15846,12 @@ impl EffectWindow {
         }
         if let Some(req) = clause.target_requirement
             && !self.stack_entry_matches_target_requirement(entry, req, controller, evaluated)
+        {
+            return false;
+        }
+        if let Some(tb) = clause.targeted_by
+            && let Some(spell_id) = self.window.spell_object(entry)
+            && !self.object_matches_targeted_by_filter(spell_id, tb, source.id, evaluated)
         {
             return false;
         }
@@ -16748,6 +16858,19 @@ impl EffectWindow {
                             | crate::program::ObjectFilter::AnyOf { .. } => true,
                         };
                         if !controller_ok {
+                            return false;
+                        }
+                        if !filter.object.any_clause(|clause| {
+                            clause.targeted_by.is_none_or(|tb| {
+                                self.stack_entry_matches_targeted_by_filter(
+                                    Some(id),
+                                    self.window.spell_object(entry),
+                                    tb,
+                                    source.id,
+                                    evaluated,
+                                )
+                            })
+                        }) {
                             return false;
                         }
                         match entry.kind() {

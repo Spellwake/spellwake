@@ -1021,6 +1021,7 @@ fn try_lower_push_your_luck_coin_flip(
             check_before_first: false,
             optional_repeat_by: Some(chooser),
             reset_continue_slot: None,
+            player_rebind: None,
             max_iterations: 256,
             completed_iterations: 0,
         },
@@ -3293,6 +3294,145 @@ pub(crate) fn lower_effects_into(
                     continue;
                 }
             }
+        }
+
+        // 3a2d3. Fuse repeatable tie-break top-card exile duels:
+        //        `[ZoneOp(EachPlayer, Exile, top N of ThatPlayer's library),
+        //          ForEach(PlayersMatching(PlayerExiledGreatestManaValue), winner_body),
+        //          BranchCondition(TiedForExtremeStat(ManaValue, greatest: true), [RepeatProcess], [])]`
+        //        (e.g. Timesifter).
+        if i + 2 < effects.len()
+            && let v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::EachPlayer,
+                op:
+                    v2::ZoneOpKind::Exile {
+                        face_down,
+                        counters: None,
+                    },
+                subject: v2::SubjectRef::Group(exile_flt),
+                from,
+                to: None,
+                except: None,
+                count:
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::Const(exile_n),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                ..
+            } = &effects[i]
+            && *exile_n >= 1
+            && exile_flt.any_card
+            && matches!(
+                from.as_slice(),
+                [v2::ZoneRef {
+                    zone: v2::ZoneKind::Library,
+                    owner: v2::ZoneOwner::ThatPlayer,
+                }]
+            )
+            && let v2::Effect::ForEach {
+                over: v2::ForEachDomain::PlayersMatching(winner_subj),
+                body: winner_body,
+            } = &effects[i + 1]
+            && let v2::SubjectRef::Group(winner_flt) = winner_subj.as_ref()
+            && matches!(
+                winner_flt.predicates.as_slice(),
+                [v2::FilterPredicate::PlayerExiledGreatestManaValue { revealed: false }]
+            )
+            && let v2::Effect::BranchCondition {
+                condition:
+                    v2::ConditionExpr::EventCheck(v2::EventCheckKind::TiedForExtremeStat {
+                        stat: ast::StatKind::ManaValue,
+                        greatest: true,
+                    }),
+                then_body,
+                else_body,
+            } = &effects[i + 2]
+            && else_body.is_empty()
+            && matches!(then_body.as_slice(), [v2::Effect::RepeatProcess { .. }])
+        {
+            let active_slot = ctx.alloc_binding()?;
+            let exiled_slot = ctx.alloc_binding()?;
+            let prev_loop = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let winner_res = lower_effect_body(winner_body, ctx);
+            ctx.in_loop_player = prev_loop;
+            let lowered_winner_body = winner_res?;
+
+            let mut exile_spec = ZoneOpSpec::move_all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Library(Box::new(PlayerSelector::Bound(
+                        BindingId::LOOP_PLAYER,
+                    ))),
+                    filter: Box::new(EngineObjectFilter::any()),
+                    slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(
+                        spellwake_contracts::RulesInteger::from(i64::from(*exile_n)),
+                    ))),
+                },
+                EngineZoneDest::Exile {
+                    face_down: *face_down,
+                    viewer: None,
+                    link_to_source: false,
+                    delayed_return: None,
+                    link_group: None,
+                },
+            );
+            exile_spec.bind_moved = Some(exiled_slot);
+            exile_spec.bind_snapshots = Some(exiled_slot);
+            exile_spec.append_bindings = true;
+
+            let iter_body = ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::BindEnv {
+                        binding: exiled_slot,
+                        value: Box::new(spellwake_engine::toolbox::ExecValue::Objects(Vec::new())),
+                    },
+                    Instruction::ForEachPlayerQuery {
+                        selector: Box::new(PlayerSelector::Bound(active_slot)),
+                        bind_player: BindingId::LOOP_PLAYER,
+                        body: Box::new(ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::ZoneOp(Box::new(exile_spec))],
+                        )),
+                    },
+                ],
+            );
+
+            acc.push(Instruction::RepeatLoop(Box::new(
+                spellwake_engine::program::RepeatLoopSpec {
+                    body: iter_body,
+                    count: None,
+                    continue_if: Some(EngineConditionExpr::PlayerCount {
+                        selector: Box::new(PlayerSelector::Bound(active_slot)),
+                        op: Comparison::GreaterOrEqual,
+                        count: 2,
+                    }),
+                    check_before_first: false,
+                    optional_repeat_by: None,
+                    reset_continue_slot: None,
+                    player_rebind: Some(spellwake_engine::program::RepeatPlayerRebind {
+                        slot: active_slot,
+                        init: PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                        next: PlayerSelector::StatExtremum {
+                            base: Box::new(PlayerSelector::Bound(active_slot)),
+                            stat: spellwake_engine::toolbox::PlayerExtremumStat::BoundSnapshotsMaxManaValue(
+                                exiled_slot,
+                            ),
+                            highest: true,
+                        },
+                    }),
+                    max_iterations: 256,
+                    completed_iterations: 0,
+                },
+            )));
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Bound(active_slot)),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(lowered_winner_body),
+            });
+            i += 3;
+            continue;
         }
 
         // 3a2e. Fuse `[PromptChoice(ChooseObject(Counted { filter: f1(ctrl=TargetPlayer), any_number: true })),
@@ -12738,6 +12878,7 @@ fn lower_one_effect(
                 check_before_first: true,
                 optional_repeat_by: Some(chooser),
                 reset_continue_slot: None,
+                player_rebind: None,
                 max_iterations: 256,
                 completed_iterations: 0,
             })));
@@ -13786,6 +13927,28 @@ fn lower_deal_damage(
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) if allow_it_as_self => true,
         _ => false,
     };
+    if src_is_self
+        && let v2::SubjectRef::LastDamageSourceController {
+            source: dmg_src,
+            recipient,
+            combat_only,
+        } = target
+    {
+        let sf = filter::lower_object_filter(dmg_src, ctx)?;
+        let recip_sel = lower_player_selector(*recipient, acc, ctx)?;
+        let player_sel = PlayerSelector::LastDamageSourceController {
+            source_filter: Box::new(sf),
+            recipient: Box::new(recip_sel),
+            combat_only: *combat_only,
+        };
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::Players(player_sel),
+            DamageAmountSpec::Expr(amt),
+        ))));
+        ctx.last_damage_was_self = true;
+        return Ok(());
+    }
     if subject_is_attached_host(source) || subject_is_attached_host(target) {
         ctx.attached_host_antecedent = true;
     }
@@ -24738,6 +24901,7 @@ fn try_lower_doubling_stakes_coin_flip_loop(
         check_before_first: false,
         optional_repeat_by: None,
         reset_continue_slot: None,
+        player_rebind: None,
         max_iterations: 64,
         completed_iterations: 0,
     })));
@@ -30113,6 +30277,7 @@ fn try_lower_repeat_exile_until_hand_or_duplicate_name(
         check_before_first: false,
         optional_repeat_by: None,
         reset_continue_slot: None,
+        player_rebind: None,
         max_iterations: 256,
         completed_iterations: 0,
     })));
@@ -30453,6 +30618,7 @@ fn try_lower_repeat_process_segment(
                 check_before_first: false,
                 optional_repeat_by: Some(chooser),
                 reset_continue_slot: None,
+                player_rebind: None,
                 max_iterations: 256,
                 completed_iterations: 0,
             })));
@@ -30514,6 +30680,7 @@ fn try_lower_repeat_process_segment(
                         check_before_first: false,
                         optional_repeat_by: None,
                         reset_continue_slot: None,
+                        player_rebind: None,
                         max_iterations: 256,
                         completed_iterations: 0,
                     })));
@@ -30529,6 +30696,7 @@ fn try_lower_repeat_process_segment(
                     check_before_first: false,
                     optional_repeat_by: None,
                     reset_continue_slot: None,
+                    player_rebind: None,
                     max_iterations: 256,
                     completed_iterations: 0,
                 })));
@@ -30694,6 +30862,7 @@ fn try_lower_repeat_process_segment(
                 check_before_first: false,
                 optional_repeat_by: None,
                 reset_continue_slot: Some(keep_going),
+                player_rebind: None,
                 max_iterations: 256,
                 completed_iterations: 0,
             })));
@@ -30714,6 +30883,7 @@ fn try_lower_repeat_process_segment(
                 check_before_first: false,
                 optional_repeat_by: None,
                 reset_continue_slot: Some(keep_going),
+                player_rebind: None,
                 max_iterations: 256,
                 completed_iterations: 0,
             })));
@@ -34789,6 +34959,9 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::EachOtherOpponent
         | PlayerSelector::AttackedByController
         | PlayerSelector::VotersFor(_) => {}
+        PlayerSelector::LastDamageSourceController { recipient, .. } => {
+            rewrite_player_selector_target_refs(recipient, slot, is_player_slot);
+        }
     }
 }
 

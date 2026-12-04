@@ -589,6 +589,11 @@ impl EffectWindow {
         }
         let mut next = self.clone();
         next.revision = revision;
+        if !frame.defenders().is_empty() {
+            next.characteristics
+                .could_attack_this_turn
+                .extend(frame.eligible_attackers().iter().copied());
+        }
         if frame.eligible_attackers().is_empty() {
             let before = next.rules_snapshot(Some(turn))?;
             next.combat = Some(CombatState::new(vec![])?);

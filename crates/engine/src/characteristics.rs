@@ -324,6 +324,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) enlisted_this_turn: BTreeSet<ObjectId>,
     /// Creatures that were forced to attack (goaded or must-attack) during the current turn.
     pub(crate) forced_attackers_this_turn: BTreeSet<ObjectId>,
+    /// Creatures that were eligible to declare as attackers during a declare attackers step this turn.
+    pub(crate) could_attack_this_turn: BTreeSet<ObjectId>,
     /// Creatures that fought another creature this turn.
     pub(crate) fought_this_turn: BTreeSet<ObjectId>,
     /// Cards milled into a graveyard this turn.
@@ -712,6 +714,7 @@ impl Default for CharacteristicState {
             started_turn_untapped: BTreeSet::new(),
             enlisted_this_turn: BTreeSet::new(),
             forced_attackers_this_turn: BTreeSet::new(),
+            could_attack_this_turn: BTreeSet::new(),
             fought_this_turn: BTreeSet::new(),
             milled_this_turn: BTreeSet::new(),
             surveilled_this_turn: BTreeSet::new(),
@@ -1729,6 +1732,7 @@ impl CharacteristicState {
         self.started_turn_untapped.clear();
         self.enlisted_this_turn.clear();
         self.forced_attackers_this_turn.clear();
+        self.could_attack_this_turn.clear();
         self.max_damage_dealt_by_single_source_this_turn = 0.into();
         self.players_entered_face_down_this_turn.clear();
         self.players_turned_face_up_this_turn.clear();
