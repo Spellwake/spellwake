@@ -127050,3 +127050,220 @@ fn wave_c60_null_chamber_prohibits_playing_named_land() {
         "Null Chamber must still allow playing unnamed lands (Forest)"
     );
 }
+
+#[test]
+fn wave_a59_spend_mana_as_any_color_not_owned_nathan_drake() {
+    let vocab = test_vocab();
+    let nathan = compile_card(
+        &vocab,
+        "Nathan Drake, Treasure Hunter",
+        "Legendary Creature — Human Rogue",
+        Some("{1}{U}{B}{R}"),
+        Some(("2", "3")),
+        "First strike\nYou may spend mana as though it were mana of any color to cast spells you don't own or to activate abilities of permanents you control but don't own.\nWhenever Nathan Drake attacks, exile the top card of each player's library. You may cast a spell from among those cards.",
+    );
+    // Program sanity audit: Nathan Drake must have FirstStrike, SpendManaAsAnyColor for non-owned
+    // spells, SpendManaAsAnyColor for non-owned controlled permanents' abilities, and attack trigger.
+    let all_statics: Vec<_> = nathan
+        .continuous
+        .iter()
+        .chain(&nathan.additional_battlefield_abilities)
+        .collect();
+    assert!(
+        all_statics.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                rule: spellwake_engine::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                    player: spellwake_engine::program::PlayerRelation::Controller,
+                    filter: Some(_),
+                    ability_source: None,
+                    any_type: false,
+                },
+                ..
+            }
+        )),
+        "Nathan Drake must lower SpendManaAsAnyColor with non-owned spell filter: {all_statics:#?}"
+    );
+    assert_eq!(
+        nathan.triggered.len(),
+        1,
+        "Nathan Drake must have 1 attack trigger"
+    );
+
+    let opt_spell = compile_card(&vocab, "Opt", "Instant", Some("{U}"), None, "Draw a card.");
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    // Alice controls Nathan Drake and a Mountain, and has her own Opt in hand plus Bob's
+    // Opt on top of Bob's library (which Nathan Drake's attack trigger exiles and lets Alice cast!).
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: nathan,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: opt_spell,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, ""),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        5,
+    );
+    let alice_opt = object(&g, 2).id();
+
+    // Alice CANNOT cast her own blue spell with {R}.
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: alice_opt,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Nathan Drake must NOT let Alice spend {{R}} as {{U}} on spells Alice owns"
+    );
+
+    // Advance past Turn 1 (summoning sickness) and Bob's turn to Alice's next Declare Attackers step.
+    let nathan_id = object(&g, 1).id();
+    let mut attacked = false;
+    for _ in 0..120 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    if g.execution().window().active_player() == ALICE
+                        && g.turn().expect("turn").position().number > 1
+                        && !attacked
+                    {
+                        attacked = true;
+                        g = reply(
+                            &g,
+                            DecisionReply::DeclareAttackers(vec![
+                                spellwake_engine::combat::AttackDeclaration {
+                                    attacker: nathan_id,
+                                    defender: BOB,
+                                    defending_planeswalker: None,
+                                },
+                            ]),
+                        );
+                        break;
+                    } else {
+                        g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                        continue;
+                    }
+                }
+                other => panic!("unexpected decision before attack: {other:?}"),
+            }
+        }
+        g = qa_wave16_step_pass(&g);
+    }
+    assert!(attacked, "Alice must be able to attack with Nathan Drake");
+
+    // Wait for priority in Declare Attackers with Nathan Drake's trigger on the stack, then tap
+    // Mountain for {R} before resolving the trigger so Alice can pay {U} with {R} for Bob's Opt!
+    while matches!(
+        g.execution().window().phase(),
+        WindowPhase::Priority(PriorityPhase::RequiresChecks { .. })
+    ) {
+        g = qa_wave16_step_pass(&g);
+    }
+    let mtn_id = object(&g, 4).id();
+    let mtn_mana_id = g
+        .execution()
+        .current_characteristics(mtn_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana
+        .first()
+        .expect("Mountain mana ability")
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mtn_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mtn_mana_id),
+        },
+    )
+    .into_state();
+
+    // Resolve Nathan Drake's attack trigger: exiles top card of each library, then prompts Alice
+    // to choose a spell from among the exiled cards (Bob's blue Opt) and casts it with {R}!
+    let mut chose_bob_opt = false;
+    for _ in 0..20 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::PromptChoice(_) => {
+                    let bob_opt_exiled = object(&g, 3).id();
+                    assert_eq!(
+                        object(&g, 3).zone(),
+                        ObjectZone::Exile,
+                        "Nathan Drake's attack trigger must exile Bob's Opt"
+                    );
+                    chose_bob_opt = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                            bob_opt_exiled,
+                        ])),
+                    );
+                }
+                other => {
+                    panic!("unexpected decision while resolving Nathan Drake trigger: {other:?}")
+                }
+            }
+        } else if g.execution().window().entries().is_empty()
+            || (g.execution().window().entries().len() == 1
+                && object(&g, 3).zone() == ObjectZone::Stack)
+        {
+            break;
+        } else {
+            g = qa_wave16_step_pass(&g);
+        }
+    }
+    assert!(
+        chose_bob_opt,
+        "Nathan Drake's attack trigger must prompt Alice to choose a spell to cast"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Stack,
+        "Nathan Drake must let Alice spend {{R}} as {{U}} to cast Bob's exiled Opt"
+    );
+}

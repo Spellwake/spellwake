@@ -6368,6 +6368,105 @@ impl EffectWindow {
         filter.object.any_clause(|&c| clause_ok(c))
     }
 
+    /// Compute whether active `SpendManaAsAnyColor` static/emblem/exile rules allow `actor` to
+    /// spend mana as any color (`Some(false)`) or any type (`Some(true)`) to cast `spell`.
+    pub(super) fn static_spend_mana_as_any_type(
+        &self,
+        current: &EvaluatedCharacteristics,
+        spell: ObjectId,
+        actor: SeatId,
+    ) -> Option<bool> {
+        let source = self.window.cards().get(spell)?;
+        let current_spell = current.get(spell)?;
+        let aura_or_equipment = self
+            .copiable_program(spell)
+            .and_then(Program::permanent)
+            .is_some_and(|p| p.attachment.is_some());
+        let mut flexible_any_type: Option<bool> = self.flexible_exile_mana(spell, actor);
+        for permanent in current
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = permanent.controller else {
+                continue;
+            };
+            for rule in permanent.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter,
+                            ability_source: None,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                let player_ok = match player {
+                    crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                    crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(f) = filter
+                    && !self.spell_filter_matches_cast(
+                        **f,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    continue;
+                }
+                flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
+            }
+        }
+        for (seat, rule) in &current.emblem_rules {
+            let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                        player,
+                        filter,
+                        ability_source: None,
+                        any_type,
+                    },
+                ..
+            } = rule
+            else {
+                continue;
+            };
+            let player_ok = match player {
+                crate::program::PlayerRelation::Controller => *seat == actor,
+                crate::program::PlayerRelation::Opponent => *seat != actor,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            if !player_ok {
+                continue;
+            }
+            if let Some(f) = filter
+                && !self.spell_filter_matches_cast(
+                    **f,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                continue;
+            }
+            flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
+        }
+        flexible_any_type
+    }
+
     fn spell_filter_matches_cast(
         &self,
         filter: crate::program::SpellFilter,
@@ -6425,6 +6524,21 @@ impl EffectWindow {
             return false;
         }
         let extra_clause_ok = |c: crate::program::ObjectClause| -> bool {
+            let owner_ok = match c.owner {
+                crate::program::ControllerFilter::Any => true,
+                crate::program::ControllerFilter::You
+                | crate::program::ControllerFilter::OwnerYou => physical.owner() == actor,
+                crate::program::ControllerFilter::NotYou => physical.owner() != actor,
+                crate::program::ControllerFilter::Opponent
+                | crate::program::ControllerFilter::OwnerOpponent => self
+                    .combat_rules
+                    .opponents(self.window.participants(), actor)
+                    .is_ok_and(|opps| opps.contains(&physical.owner())),
+                _ => true,
+            };
+            if !owner_ok {
+                return false;
+            }
             if !c.required_supertypes.matches_all(&spell.current_supertypes)
                 || !c
                     .forbidden_supertypes

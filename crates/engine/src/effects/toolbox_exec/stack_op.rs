@@ -1203,6 +1203,19 @@ impl EffectWindow {
                 }
             }
         }
+        if let Some(any_type) = self.static_spend_mana_as_any_type(evaluated, card_id, caster) {
+            let flexible_keys: Vec<_> = price
+                .required
+                .keys()
+                .copied()
+                .filter(|kind| any_type || *kind != crate::mana::ManaType::Colourless)
+                .collect();
+            for key in flexible_keys {
+                if let Some(amount) = price.required.remove(&key) {
+                    price.generic = price.generic.plus(&amount);
+                }
+            }
+        }
         if self.allocate_mana_from_pool(caster, &price).is_none() {
             return Ok(false);
         }
@@ -1429,6 +1442,21 @@ impl EffectWindow {
                     if !slot.is_positive() {
                         price.required.remove(&color);
                     }
+                }
+            }
+        }
+        if let Ok(eval_now) = self.evaluated_characteristics()
+            && let Some(any_type) = self.static_spend_mana_as_any_type(&eval_now, card_id, caster)
+        {
+            let flexible_keys: Vec<_> = price
+                .required
+                .keys()
+                .copied()
+                .filter(|kind| any_type || *kind != crate::mana::ManaType::Colourless)
+                .collect();
+            for key in flexible_keys {
+                if let Some(amount) = price.required.remove(&key) {
+                    price.generic = price.generic.plus(&amount);
                 }
             }
         }
