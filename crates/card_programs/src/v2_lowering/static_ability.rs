@@ -2232,11 +2232,15 @@ pub(crate) fn lower_static_into_program(
             )
         }
         v2::StaticAbility::ControlEnchanted { controller } => {
-            if *controller != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-control-enchanted-controller",
-                ));
-            }
+            let monarch = match controller {
+                v2::PlayerRef::You => false,
+                v2::PlayerRef::Monarch => true,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-control-enchanted-controller",
+                    ));
+                }
+            };
             let selector = PermanentSelector {
                 attached_to_source: true,
                 ..PermanentSelector::default()
@@ -2246,7 +2250,7 @@ pub(crate) fn lower_static_into_program(
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector,
-                    parts: StaticParts(vec![StaticPart::ControlSourceController]),
+                    parts: StaticParts(vec![StaticPart::ControlSourceController { monarch }]),
                 },
                 None,
             )
@@ -2398,7 +2402,8 @@ pub(crate) fn lower_static_into_program(
                         player: rel,
                         filter: Box::new(sf),
                         player_condition,
-                    },
+                    cant_spend_mana_self: false,
+                },
                 },
                 cond,
             )
@@ -5383,6 +5388,7 @@ pub(crate) fn lower_temporary_static(
                         };
                         SpellCostModifier::Discount {
                             any_player,
+                            opponents_only: false,
                             matching,
                             amount,
                         }
@@ -5563,6 +5569,7 @@ pub(crate) fn lower_temporary_static(
             let modifier = if *less {
                 SpellCostModifier::DiscountMana {
                     any_player,
+                    opponents_only: false,
                     matching,
                     mana,
                     colored_only: false,
@@ -7732,6 +7739,7 @@ fn lower_spell_affinity_discount(
         id: ctx.alloc_static_id(),
         modifier: SpellCostModifier::Discount {
             any_player: false,
+            opponents_only: false,
             matching,
             amount: SpellDiscount::Dynamic(Box::new(count_expr)),
         },
@@ -9342,7 +9350,7 @@ fn is_literal_static_color_op(op: &ColorOperation<StaticColorOperand>) -> bool {
 
 fn non_abilities_static_bucket_key(part: &StaticPart) -> Option<u8> {
     match part {
-        StaticPart::ControlSourceController => Some(0),
+        StaticPart::ControlSourceController { .. } => Some(0),
         StaticPart::Text(_) | StaticPart::Names(_) => Some(1),
         StaticPart::Type(_) | StaticPart::TypeWithSubtypes { .. } => Some(2),
         StaticPart::Color(_) => Some(3),
@@ -11082,11 +11090,6 @@ fn lower_cost_modifier_into_program(
     let cond = lower_opt_static_cond(effective_cond, ctx)?;
 
     let modifier = if less {
-        if opponents_only {
-            return Err(LoweringError::Unsupported(
-                "v2:static-cost-discount-opponents-only",
-            ));
-        }
         if let Ok(generic_u8) = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
         {
             let amount = match scale {
@@ -11113,6 +11116,7 @@ fn lower_cost_modifier_into_program(
             };
             SpellCostModifier::Discount {
                 any_player,
+                opponents_only,
                 matching,
                 amount,
             }
@@ -11136,6 +11140,7 @@ fn lower_cost_modifier_into_program(
             };
             SpellCostModifier::DiscountMana {
                 any_player,
+                opponents_only,
                 matching,
                 mana,
                 colored_only: false,
@@ -11955,6 +11960,7 @@ fn lower_rule_restriction_into_program(
                             player: rel,
                             filter: Box::new(sf),
                             player_condition: None,
+                            cant_spend_mana_self: false,
                         },
                     },
                     cond,
@@ -12537,6 +12543,7 @@ fn lower_rule_restriction_into_program(
                         player: player_rel,
                         filter: Box::new(filter),
                         player_condition: None,
+                        cant_spend_mana_self: false,
                     },
                 },
                 cond,
@@ -12985,6 +12992,7 @@ fn lower_player_restriction_into_program(
                 player: rel,
                 filter: Box::new(SpellFilter::any()),
                 player_condition,
+                cant_spend_mana_self: false,
             },
             v2::PlayerRestrictionKind::CantPlayLands => StaticRestriction::CantPlayLands {
                 player: rel,
@@ -13012,6 +13020,7 @@ fn lower_player_restriction_into_program(
                     player: rel,
                     filter: Box::new(SpellFilter::any()),
                     player_condition: None,
+                    cant_spend_mana_self: false,
                 },
             }
         }
@@ -13105,7 +13114,10 @@ fn lower_player_restriction_into_program(
             let rel = lower_static_player_relation(player)?;
             StaticContinuousAbility::Restriction {
                 id: ctx.alloc_static_id(),
-                rule: StaticRestriction::PlayersCantSearchLibraries(rel),
+                rule: StaticRestriction::PlayersCantSearchLibraries {
+                    player: rel,
+                    venture_once_per_turn: false,
+                },
             }
         }
         v2::PlayerRestrictionKind::CantDrawMoreThanOne => match player {
@@ -13220,6 +13232,7 @@ fn lower_player_restriction_into_program(
                         player: rel,
                         filter: Box::new(hand_filter),
                         player_condition,
+                        cant_spend_mana_self: false,
                     },
                 },
                 cond,
@@ -13379,14 +13392,25 @@ fn lower_player_restriction_into_program(
             }
         }
         v2::PlayerRestrictionKind::CantSpendManaToCastSelf => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-cant-spend-mana-to-cast-self",
-            ));
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::ProhibitCasting {
+                    player: PlayerRelation::AnyParticipant,
+                    filter: Box::new(SpellFilter::any()),
+                    player_condition: None,
+                    cant_spend_mana_self: true,
+                },
+            }
         }
         v2::PlayerRestrictionKind::CantVentureMoreThanOncePerTurn => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-cant-venture-more-than-once",
-            ));
+            let rel = lower_static_player_relation(player)?;
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PlayersCantSearchLibraries {
+                    player: rel,
+                    venture_once_per_turn: true,
+                },
+            }
         }
         v2::PlayerRestrictionKind::CantLoseLife => {
             return Err(LoweringError::Unsupported("v2:static-cant-lose-life"));
@@ -20130,7 +20154,10 @@ fn lower_temp_player_restriction(
             let rel = lower_static_player_relation(player)?;
             TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
                 id: ctx.alloc_static_id(),
-                rule: StaticRestriction::PlayersCantSearchLibraries(rel),
+                rule: StaticRestriction::PlayersCantSearchLibraries {
+                    player: rel,
+                    venture_once_per_turn: false,
+                },
             })
         }
         v2::PlayerRestrictionKind::CantDrawMoreThanOne
@@ -22836,6 +22863,7 @@ fn lower_permanent_next_spell_modifier(
                     };
                     SpellCostModifier::Discount {
                         any_player,
+                        opponents_only: false,
                         matching,
                         amount,
                     }
@@ -22860,6 +22888,7 @@ fn lower_permanent_next_spell_modifier(
                     };
                     SpellCostModifier::DiscountMana {
                         any_player,
+                        opponents_only: false,
                         matching,
                         mana,
                         colored_only: false,

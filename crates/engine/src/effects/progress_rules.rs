@@ -5359,7 +5359,11 @@ impl EffectWindow {
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, &evaluated)
                 && let crate::characteristics::StaticContinuousAbility::Restriction {
-                    rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel),
+                    rule:
+                        crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                            player: rel,
+                            venture_once_per_turn: false,
+                        },
                     ..
                 } = ability
                 && relation_matches(*rel, active.controller)?
@@ -5378,8 +5382,10 @@ impl EffectWindow {
             if Self::permanent_has_restriction(source, |rule| {
                 matches!(
                     rule,
-                    crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel)
-                        if relation_matches(*rel, controller).unwrap_or(false)
+                    crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                        player: rel,
+                        venture_once_per_turn: false,
+                    } if relation_matches(*rel, controller).unwrap_or(false)
                 )
             }) {
                 return Ok(true);
@@ -5411,7 +5417,10 @@ impl EffectWindow {
                         matches!(
                             sub,
                             crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel),
+                                rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                                    player: rel,
+                                    venture_once_per_turn: false,
+                                },
                                 ..
                             } if relation_matches(*rel, controller).unwrap_or(false)
                         )
@@ -5419,6 +5428,68 @@ impl EffectWindow {
                 {
                     return Ok(true);
                 }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Returns true if `player` has already ventured into a dungeon this turn and an active
+    /// static restriction prevents them from venturing more than once each turn (CR 701.46 / 101.2).
+    pub(super) fn player_cannot_venture_again_this_turn(
+        &self,
+        player: SeatId,
+    ) -> Result<bool, EffectError> {
+        if self
+            .characteristics
+            .ventures_this_turn
+            .get(&player)
+            .copied()
+            .unwrap_or(0)
+            == 0
+        {
+            return Ok(false);
+        }
+        let relation_matches = |rel: crate::program::PlayerRelation, controller: SeatId| -> bool {
+            match rel {
+                crate::program::PlayerRelation::Controller => player == controller,
+                crate::program::PlayerRelation::Opponent => player != controller,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            }
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        for active in &self.temporary_rules {
+            if let Some(ability) = self.active_temporary_static(active, &evaluated)
+                && let crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule:
+                        crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                            player: rel,
+                            venture_once_per_turn: true,
+                        },
+                    ..
+                } = ability
+                && relation_matches(*rel, active.controller)
+            {
+                return Ok(true);
+            }
+        }
+        for source in evaluated
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+        {
+            let Some(controller) = source.controller else {
+                continue;
+            };
+            if Self::permanent_has_restriction(source, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                        player: rel,
+                        venture_once_per_turn: true,
+                    } if relation_matches(*rel, controller)
+                )
+            }) {
+                return Ok(true);
             }
         }
         Ok(false)

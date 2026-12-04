@@ -5488,6 +5488,7 @@ impl EffectWindow {
             .clear();
         next.characteristics.spells_cast_from_hand_this_turn.clear();
         next.characteristics.lands_played_this_turn.clear();
+        next.characteristics.ventures_this_turn.clear();
         next.characteristics.cards_left_graveyard_this_turn.clear();
         next.characteristics
             .cards_left_graveyard_records_this_turn
@@ -17063,7 +17064,7 @@ impl EffectWindow {
                                 crate::program::SpellTargetShape::SingleTarget => {
                                     entry.targets().targets().len() == 1
                                 }
-                                crate::program::SpellTargetShape::TargetingPlayer => entry
+                                crate::program::SpellTargetShape::TargetingPlayer { .. } => entry
                                     .targets()
                                     .targets()
                                     .iter()
@@ -17249,7 +17250,7 @@ impl EffectWindow {
                             crate::program::SpellTargetShape::SingleTarget => {
                                 entry.targets().targets().len() == 1
                             }
-                            crate::program::SpellTargetShape::TargetingPlayer => {
+                            crate::program::SpellTargetShape::TargetingPlayer { .. } => {
                                 entry.targets().targets().iter().any(|target| {
                                     matches!(target.choice().target, TargetRef::Player(_))
                                 })

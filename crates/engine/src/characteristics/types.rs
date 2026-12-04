@@ -1973,8 +1973,10 @@ pub struct CombatDeclarationTax {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticPart {
-    /// Set the affected permanents' controller to the source's current controller.
-    ControlSourceController,
+    /// Set the affected permanents' controller to the source's current controller (or the current monarch when `monarch` is true, CR 613.1b / 724).
+    ControlSourceController {
+        monarch: bool,
+    },
     Text(CreatureTypeTextChange),
     Names(NameOperation<StaticNameOperand>),
     Type(StaticTypeChange),
@@ -2066,7 +2068,7 @@ pub enum StaticPart {
 impl StaticPart {
     pub fn bucket(&self) -> CharacteristicBucket {
         match self {
-            Self::ControlSourceController => CharacteristicBucket::Control,
+            Self::ControlSourceController { .. } => CharacteristicBucket::Control,
             Self::Text(_) | Self::Names(_) => CharacteristicBucket::Text,
             Self::Type(_) | Self::TypeWithSubtypes { .. } => CharacteristicBucket::Type,
             Self::Color(_) => CharacteristicBucket::Color,

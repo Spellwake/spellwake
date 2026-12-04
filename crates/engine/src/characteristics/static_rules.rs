@@ -173,9 +173,10 @@ pub enum CastKeywordCostKind {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpellCostModifier {
-    /// Reduce generic cost of qualifying spells (either controller's spells or all players' spells).
+    /// Reduce generic cost of qualifying spells (controller's, opponents', or all players' spells).
     Discount {
         any_player: bool,
+        opponents_only: bool,
         matching: SpellFilter,
         amount: SpellDiscount,
     },
@@ -198,6 +199,7 @@ pub enum SpellCostModifier {
     /// When `colored_only` is true, colored symbols reduce only matching colored pips (CR 118.7b exception: Ragemonger, Edgewalker, Bard Class).
     DiscountMana {
         any_player: bool,
+        opponents_only: bool,
         matching: SpellFilter,
         mana: crate::mana::ManaCost,
         colored_only: bool,
@@ -1244,11 +1246,13 @@ pub enum StaticRestriction {
         source: Option<Box<PermanentSelector>>,
         ward_only: bool,
     },
-    /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition).
+    /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition),
+    /// or when `cant_spend_mana_self` is true, mana cannot be spent to cast the source spell itself (CR 101.2 / 601.2h, e.g. Hogaak).
     ProhibitCasting {
         player: crate::program::PlayerRelation,
         filter: Box<SpellFilter>,
         player_condition: Option<Box<crate::program::ResolutionCondition>>,
+        cant_spend_mana_self: bool,
     },
     /// Matching permanents enter the battlefield untapped.
     EnterUntapped(Box<PermanentSelector>),
@@ -1314,8 +1318,12 @@ pub enum StaticRestriction {
     ControllerLifeTotalCantChange {
         damage_only: bool,
     },
-    /// Players matching this relation can't search libraries (Stranglehold, Ashiok, Shadow of Doubt).
-    PlayersCantSearchLibraries(crate::program::PlayerRelation),
+    /// Players matching `player` can't search libraries (Stranglehold, Ashiok, Shadow of Doubt),
+    /// or when `venture_once_per_turn` is true, can't venture into the dungeon more than once each turn (Keen-Eared Sentry).
+    PlayersCantSearchLibraries {
+        player: crate::program::PlayerRelation,
+        venture_once_per_turn: bool,
+    },
     /// Players matching `player` skip their `step` each turn (e.g. Stasis, Sands of Time, Maralen).
     SkipStep {
         player: crate::program::PlayerRelation,
@@ -2191,7 +2199,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::OpponentsCantCastDuringCombat
                         | StaticRestriction::OpponentsSorceryOnly
                         | StaticRestriction::ControllerLifeTotalCantChange { .. }
-                        | StaticRestriction::PlayersCantSearchLibraries(_)
+                        | StaticRestriction::PlayersCantSearchLibraries { .. }
                         | StaticRestriction::SkipStep { .. }
                         | StaticRestriction::RestrictOpponentsDuringOwnTurn
                         | StaticRestriction::RestrictGraveyardAndLibrary
@@ -3666,7 +3674,7 @@ impl StaticContinuousAbility {
                 | StaticPart::InheritCounteredCreatureAbilities
                 | StaticPart::InheritZoneAbilities { .. }
                 | StaticPart::InheritExiledCreatureAbilities
-                | StaticPart::ControlSourceController
+                | StaticPart::ControlSourceController { .. }
                 | StaticPart::Color(_)
                 | StaticPart::Abilities(_)
                 | StaticPart::GrantFixedColorMana(_)

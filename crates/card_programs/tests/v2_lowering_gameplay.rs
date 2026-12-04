@@ -122124,3 +122124,744 @@ fn wave_a56_goblin_assassin_per_player_coin_flip() {
         "Exactly one player must have flipped tails and sacrificed 1 creature (alice_bf={alice_bf_creatures}, bob_bf={bob_bf_creatures})"
     );
 }
+
+#[test]
+fn wave_b70_accursed_witch_opponent_targeting_cost_discount() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b70-accursed-witch".to_string(),
+            [0u8; 32],
+            ["Bear", "Human", "Shaman"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let witch = compile_card(
+        &vocab,
+        "Accursed Witch",
+        "Creature \u{2014} Human Shaman",
+        Some("{3}{B}"),
+        Some(("4", "2")),
+        "Spells your opponents cast that target this creature cost {1} less to cast.\nWhen this creature dies, return it to the battlefield transformed under your control attached to target opponent.",
+    );
+    let _curse = compile_card(
+        &vocab,
+        "Infectious Curse",
+        "Enchantment \u{2014} Aura Curse",
+        None,
+        None,
+        "Enchant player\nSpells you cast that target enchanted player cost {1} less to cast.\nAt the beginning of enchanted player's upkeep, that player loses 1 life and you gain 1 life.",
+    );
+    let castable_curse = compile_card(
+        &vocab,
+        "Infectious Curse",
+        "Enchantment \u{2014} Aura Curse",
+        Some("{B}"),
+        None,
+        "Enchant player\nSpells you cast that target enchanted player cost {1} less to cast.\nAt the beginning of enchanted player's upkeep, that player loses 1 life and you gain 1 life.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let burn = compile_card(
+        &vocab,
+        "Volcanic Hammer",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Volcanic Hammer deals 3 damage to any target.",
+    );
+
+    // Scenario A: Accursed Witch front face discounts opponents' spells targeting it, not other targets or controller's spells.
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: witch,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: burn.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: burn.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (BOB, ManaType::Red, 2)],
+    );
+    let witch_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let bob_burn = object(&game, 3).id();
+    let alice_burn = object(&game, 4).id();
+
+    // Alice (controller) only has {R}{R} and cannot cast {2}{R} targeting her own Accursed Witch.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: alice_burn,
+                target: Some(TargetRef::Object(witch_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 2)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Controller must not receive opponents-only discount on Accursed Witch"
+    );
+
+    // Pass priority to Bob.
+    game = pass(&game);
+
+    // Bob only has {R}{R} and cannot cast {2}{R} targeting Alice's Bear (not Accursed Witch).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastWithResources {
+                spell: bob_burn,
+                target: Some(TargetRef::Object(bear_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 2)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Opponent spell not targeting Accursed Witch must not be discounted"
+    );
+
+    // Bob CAN cast {2}{R} targeting Accursed Witch for {1}{R} (2 red mana).
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_burn,
+            target: Some(TargetRef::Object(witch_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Accursed Witch must die after taking 3 lethal damage from discounted opponent spell"
+    );
+
+    // Scenario B: Infectious Curse attached to Bob discounts Alice's spells targeting Bob, not Alice.
+    let mut game_b = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: castable_curse,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: burn,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1), (ALICE, ManaType::Red, 2)],
+    );
+    let curse_id = object(&game_b, 1).id();
+    let burn_id = object(&game_b, 2).id();
+    game_b = advance(
+        &game_b,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: curse_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_b = resolve_top(&game_b);
+
+    // Targeting Alice (not enchanted player) with only 2 mana must fail.
+    assert!(
+        game_b
+            .advance(GameInput {
+                basis: game_b.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: burn_id,
+                    target: Some(TargetRef::Player(ALICE)),
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Red, 2)]),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Infectious Curse must not discount spells targeting non-enchanted player"
+    );
+
+    // Targeting Bob (enchanted player) with 2 mana succeeds.
+    game_b = advance(
+        &game_b,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: burn_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_b = resolve_top(&game_b);
+    assert_eq!(
+        life(&game_b, BOB),
+        17.into(),
+        "Bob must take 3 damage from Alice's discounted spell targeting enchanted player"
+    );
+}
+
+#[test]
+fn wave_b70_fealty_to_the_realm_monarch_controls_enchanted_creature() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b70-fealty".to_string(),
+            [0u8; 32],
+            ["Bear"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let fealty = compile_card(
+        &vocab,
+        "Fealty to the Realm",
+        "Enchantment \u{2014} Aura",
+        Some("{1}{U}{U}"),
+        None,
+        "Enchant creature\nWhen this Aura enters, you become the monarch.\nThe monarch controls enchanted creature.\nEnchanted creature attacks each combat if able and can't attack you.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let take_crown = compile_card(
+        &vocab,
+        "Take the Crown",
+        "Instant",
+        Some("{1}"),
+        None,
+        "You become the monarch.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fealty,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: take_crown,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3), (BOB, ManaType::Colourless, 1)],
+    );
+    let fealty_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let crown_id = object(&game, 3).id();
+
+    // Alice casts Fealty to the Realm targeting Bob's Bear.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fealty_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Fealty -> enters attached to Bear, ETB triggers -> resolve ETB -> Alice becomes monarch.
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+
+    let snap = game.execution().evaluated_characteristics().expect("eval");
+    assert_eq!(
+        snap.get(bear_id).and_then(|v| v.controller),
+        Some(ALICE),
+        "Alice (as monarch) must control enchanted Bear via Fealty to the Realm"
+    );
+
+    // Bob casts Take the Crown -> Bob becomes the monarch -> control transfers back to Bob dynamically.
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: crown_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let snap2 = game.execution().evaluated_characteristics().expect("eval");
+    assert_eq!(
+        snap2.get(bear_id).and_then(|v| v.controller),
+        Some(BOB),
+        "Bob (as new monarch) must dynamically regain control of enchanted Bear"
+    );
+}
+
+#[test]
+fn wave_b70_keen_eared_sentry_limits_opponents_to_one_venture_per_turn() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b70-keen-eared-sentry".to_string(),
+            [0u8; 32],
+            ["Goblin", "Human", "Skeleton", "Soldier"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let sentry = compile_card(
+        &vocab,
+        "Keen-Eared Sentry",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("2", "1")),
+        "You have hexproof.\nEach opponent can't venture into the dungeon more than once each turn.",
+    );
+    let venture_spell = compile_card(
+        &vocab,
+        "Delve Deeper",
+        "Instant",
+        Some("{1}"),
+        None,
+        "Venture into the dungeon.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sentry,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: venture_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: venture_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: venture_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: venture_spell,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 2),
+            (BOB, ManaType::Colourless, 2),
+        ],
+    );
+    let bob_v1 = object(&game, 2).id();
+    let bob_v2 = object(&game, 3).id();
+    let alice_v1 = object(&game, 4).id();
+    let alice_v2 = object(&game, 5).id();
+
+    let resolve_venture = |mut st: GameState, pick_dungeon: &str| -> GameState {
+        st = pass(&st);
+        st = pass(&st);
+        while !st.execution().window().entries().is_empty() || st.pending_decision().is_some() {
+            if let Some(pending) = st.pending_decision() {
+                match pending.frame() {
+                    RuleFrame::OptionIndex(frame) => {
+                        let idx = frame
+                            .labels()
+                            .iter()
+                            .position(|o| o.contains(pick_dungeon))
+                            .unwrap_or(0);
+                        st = reply(&st, DecisionReply::OptionIndex(idx as u8));
+                    }
+                    other => panic!("unexpected decision during venture: {other:?}"),
+                }
+            } else {
+                st = pass(&st);
+            }
+        }
+        st
+    };
+
+    // Pass priority to Bob on Alice's turn: Bob's FIRST venture into Tomb of Annihilation succeeds
+    // (room 0 Trapped Entry -> each player loses 1 life: 20 -> 19).
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_v1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_venture(game, "Tomb of Annihilation");
+    assert_eq!(
+        life(&game, ALICE),
+        19.into(),
+        "Bob's first venture into Tomb of Annihilation must trigger room 0 (each player loses 1 life)"
+    );
+    assert_eq!(life(&game, BOB), 19.into());
+
+    // Bob casts a SECOND venture spell on the SAME turn: Keen-Eared Sentry blocks it completely!
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_v2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "Bob must NOT be prompted to choose a next room on his blocked second venture"
+    );
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Blocked second venture must not trigger any dungeon room ability"
+    );
+
+    // Alice (controller of Keen-Eared Sentry) CAN venture twice on the same turn!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_v1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_venture(game, "Tomb of Annihilation");
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Alice's first venture triggers Tomb room 0"
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_v2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    assert!(
+        matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::OptionIndex(_))
+        ),
+        "Alice (controller) must still be prompted to choose a room on her second venture this turn"
+    );
+}
+
+#[test]
+fn wave_b70_hogaak_cant_spend_mana_to_cast_self_convoke_delve() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b70-hogaak".to_string(),
+            [0u8; 32],
+            ["Avatar", "Zombie"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let hogaak = compile_card(
+        &vocab,
+        "Hogaak, Arisen Necropolis",
+        "Legendary Creature \u{2014} Avatar",
+        Some("{5}{B/G}{B/G}"),
+        Some(("8", "8")),
+        "You can't spend mana to cast this spell.\nConvoke, delve\nYou may cast this card from your graveyard.\nTrample",
+    );
+    let zombie = compile_card(
+        &vocab,
+        "Walking Corpse",
+        "Creature \u{2014} Zombie",
+        Some("{1}{B}"),
+        Some(("2", "2")),
+        "",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land \u{2014} Swamp", None, None, "");
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: hogaak,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: zombie.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: zombie,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: swamp,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 7)],
+    );
+    let hogaak_id = object(&game, 1).id();
+    let z1 = object(&game, 2).id();
+    let z2 = object(&game, 3).id();
+    let gy: Vec<_> = (4..=8).map(|i| object(&game, i).id()).collect();
+
+    // Negative 1: trying to cast Hogaak using floating mana alone MUST fail.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: hogaak_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 7)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Hogaak must reject casting when paying with floating mana"
+    );
+
+    // Negative 2: paying {B}{B} via Convoke and only {4} via Delve (leaving 1 generic unpaid for floating mana) MUST fail.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: hogaak_id,
+                target: None,
+                payment: CastingPayment {
+                    objects: vec![
+                        CastResource::Convoke {
+                            creature: z1,
+                            color: Some(spellwake_engine::characteristics::Color::Black),
+                        },
+                        CastResource::Convoke {
+                            creature: z2,
+                            color: Some(spellwake_engine::characteristics::Color::Black),
+                        },
+                        CastResource::Delve(gy[0]),
+                        CastResource::Delve(gy[1]),
+                        CastResource::Delve(gy[2]),
+                        CastResource::Delve(gy[3]),
+                    ],
+                    mana: pay_mana(&[(ManaType::Black, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Hogaak must reject casting when even 1 generic mana would be paid from the mana pool"
+    );
+
+    // Positive: paying {B}{B} via Convoke (2 Black Zombies) and {5} via Delve (5 GY cards) spends 0 mana -> SUCCEEDS!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: hogaak_id,
+            target: None,
+            payment: CastingPayment {
+                objects: vec![
+                    CastResource::Convoke {
+                        creature: z1,
+                        color: Some(spellwake_engine::characteristics::Color::Black),
+                    },
+                    CastResource::Convoke {
+                        creature: z2,
+                        color: Some(spellwake_engine::characteristics::Color::Black),
+                    },
+                    CastResource::Delve(gy[0]),
+                    CastResource::Delve(gy[1]),
+                    CastResource::Delve(gy[2]),
+                    CastResource::Delve(gy[3]),
+                    CastResource::Delve(gy[4]),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Hogaak must resolve onto the battlefield when paid entirely with Convoke and Delve"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Black),
+        7.into(),
+        "All 7 floating black mana must remain unspent"
+    );
+    for id in 4..=8 {
+        assert_eq!(
+            object(&game, id).zone(),
+            ObjectZone::Exile,
+            "Delved graveyard card {id} must be exiled"
+        );
+    }
+}

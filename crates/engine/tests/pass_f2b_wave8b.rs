@@ -566,6 +566,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
                 ObjectFilter::any().with_flags(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR),
             )),
             player_condition: None,
+            cant_spend_mana_self: false,
         },
     });
     let iona = validated(iona, &vocab);

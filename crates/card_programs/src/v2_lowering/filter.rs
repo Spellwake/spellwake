@@ -11560,6 +11560,11 @@ pub(crate) fn lower_spell_filter(
                             SpellTargetShape::TargetingObject(compact)
                         }
                     }
+                    v2::SubjectRef::Player(v2::PlayerRef::EnchantedPlayer) => {
+                        SpellTargetShape::TargetingPlayer {
+                            enchanted_only: true,
+                        }
+                    }
                     v2::SubjectRef::Player(
                         v2::PlayerRef::AnyPlayer
                         | v2::PlayerRef::You
@@ -11572,7 +11577,9 @@ pub(crate) fn lower_spell_filter(
                         if single_only {
                             SpellTargetShape::TargetingOnlyPlayer
                         } else {
-                            SpellTargetShape::TargetingPlayer
+                            SpellTargetShape::TargetingPlayer {
+                                enchanted_only: false,
+                            }
                         }
                     }
                     v2::SubjectRef::Group(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) => {
