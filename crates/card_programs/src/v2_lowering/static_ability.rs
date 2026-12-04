@@ -4661,9 +4661,34 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::AssignAttackerDamage { .. } => Err(LoweringError::Unsupported(
             "v2:static-assign-attacker-damage",
         )),
-        v2::StaticAbility::UnlockCostReduction(_) => Err(LoweringError::Unsupported(
-            "v2:static-unlock-cost-reduction",
-        )),
+        v2::StaticAbility::UnlockCostReduction(delta) => {
+            let generic_u8 =
+                lower_pure_generic_mana_u8(delta, "v2:static-unlock-cost-reduction")?;
+            if generic_u8 == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-unlock-cost-reduction",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ActivatedAbilityCost {
+                        scope: ActivatedCostScope::Unlock,
+                        controller: PlayerRelation::Controller,
+                        delta: generic_u8,
+                        less: true,
+                        scale: None,
+                        minimum_total_mana: 0,
+                        except_mana: false,
+                        first_each_turn: false,
+                        zero_cost: false,
+                        loyalty_delta: 0,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::ActivateFromHandAnyTime { .. } => Err(LoweringError::Unsupported(
             "v2:static-activate-from-hand-any-time",
         )),
@@ -11600,6 +11625,25 @@ fn lower_cost_modifier_into_program(
                 Some(scale_expr) => {
                     let mut ve = if is_damping_sphere_scale {
                         EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpellsCastThisTurn)
+                    } else if let v2::ValueExpr::Count(flt) = scale_expr
+                        && matches!(
+                            flt.controller,
+                            Some(
+                                ControllerRelation::ItsController | ControllerRelation::ThatPlayer
+                            )
+                        )
+                        && (flt.zones.is_empty()
+                            || (flt.zones.len() == 1
+                                && flt.zones[0].zone == v2::ZoneKind::Battlefield))
+                    {
+                        // `casting.rs` evaluates `SpellCostModifier::Increase` dynamic scales
+                        // with `WorldEvalCtx.controller = actor` (the spell's controller).
+                        let mut normalized = flt.as_ref().clone();
+                        normalized.controller = Some(ControllerRelation::You);
+                        lower_cost_scale_value_expr(
+                            &v2::ValueExpr::Count(Box::new(normalized)),
+                            ctx,
+                        )?
                     } else {
                         lower_cost_scale_value_expr(scale_expr, ctx)?
                     };
@@ -18026,6 +18070,7 @@ fn lower_trigger_modifier_into_program(
         | v2::TriggerModifierKind::AdditionalOnDies
         | v2::TriggerModifierKind::AdditionalOnEntersOrLeaves
         | v2::TriggerModifierKind::AdditionalOnAttacks
+        | v2::TriggerModifierKind::AdditionalOnTurnFaceUp
         | v2::TriggerModifierKind::AdditionalOnSpellCastOrCopy
         | v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer => {
             if extra_count == 0 {
@@ -18180,6 +18225,10 @@ fn lower_trigger_modifier_into_program(
                     let ef = lower_object_filter(filter, ctx)?;
                     (TriggerMultiplierEvent::Attacks(ef), false)
                 }
+                v2::TriggerModifierKind::AdditionalOnTurnFaceUp => {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    (TriggerMultiplierEvent::TurnedFaceUp(ef), false)
+                }
                 v2::TriggerModifierKind::AdditionalOnSpellCastOrCopy => {
                     let sf = lower_spell_filter(filter, ctx)?;
                     (TriggerMultiplierEvent::SpellCastOrCopy(sf), false)
@@ -18282,9 +18331,6 @@ fn lower_trigger_modifier_into_program(
                 None,
             )
         }
-        v2::TriggerModifierKind::AdditionalOnTurnFaceUp => Err(LoweringError::Unsupported(
-            "v2:static-trigger-modifier-turn-face-up",
-        )),
         v2::TriggerModifierKind::AdditionalOnDungeonRoom => {
             if permanent_filter.is_some()
                 || extra_count == 0

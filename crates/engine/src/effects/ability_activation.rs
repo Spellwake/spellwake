@@ -2311,6 +2311,24 @@ impl EffectWindow {
                                 )
                             })
                     }
+                    ActivatedCostScope::Unlock => {
+                        matches!(
+                            selected.body.instructions.as_slice(),
+                            [Instruction::MutateObject(spec)]
+                                if self.copiable_program(source).is_some_and(|p| p.split.is_some())
+                                    && matches!(spec.source, crate::toolbox::ObjectQuery::Source)
+                                    && matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+                                    && matches!(
+                                        spec.op,
+                                        crate::toolbox::ObjectMutation::StateMarker(
+                                            crate::toolbox::ObjectStateMarkerOp::UnlockDoor {
+                                                door: Some(_),
+                                                allow_lock: false,
+                                            },
+                                        )
+                                    )
+                        )
+                    }
                     ActivatedCostScope::CategoryOnPermanent {
                         category,
                         source: src_filter,
@@ -2372,6 +2390,32 @@ impl EffectWindow {
                                 restriction,
                                 Some(crate::activated::ActivationRestriction::PowerUp)
                             ),
+                            ActivatedCostScope::Unlock => {
+                                matches!(
+                                    selected.body.instructions.as_slice(),
+                                    [Instruction::MutateObject(spec)]
+                                        if self
+                                            .copiable_program(source)
+                                            .is_some_and(|p| p.split.is_some())
+                                            && matches!(
+                                                spec.source,
+                                                crate::toolbox::ObjectQuery::Source
+                                            )
+                                            && matches!(
+                                                spec.selection,
+                                                crate::toolbox::ZoneSelection::All
+                                            )
+                                            && matches!(
+                                                spec.op,
+                                                crate::toolbox::ObjectMutation::StateMarker(
+                                                    crate::toolbox::ObjectStateMarkerOp::UnlockDoor {
+                                                        door: Some(_),
+                                                        allow_lock: false,
+                                                    },
+                                                )
+                                            )
+                                )
+                            }
                             _ => false,
                         };
                         cat_ok

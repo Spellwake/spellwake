@@ -1628,6 +1628,8 @@ pub enum ActivatedCostScope {
     GraveyardCardFilter(Box<crate::program::ObjectFilter>),
     /// Equip abilities of the source permanent itself (e.g. granted by Firion, Wild Rose Warrior).
     SelfEquip,
+    /// Room door unlock special actions (CR 709.5e; e.g. Inquisitive Glimmer).
+    Unlock,
     /// Category-scoped activated abilities of permanents matching `source` (e.g. Bladehold War-Whip, Boom Scholar, Hulk).
     CategoryOnPermanent {
         category: Box<ActivatedCostScope>,
@@ -1648,6 +1650,8 @@ pub enum TriggerMultiplierEvent {
     LeavesBattlefield(crate::program::ObjectFilter),
     /// A creature matching `ObjectFilter` attacks (Isshin, Wulfgar).
     Attacks(crate::program::ObjectFilter),
+    /// A permanent matching `ObjectFilter` is turned face up (CR 708.8; Panoptic Projektor).
+    TurnedFaceUp(crate::program::ObjectFilter),
     /// Casting or copying a spell matching `SpellFilter` (Veyran).
     SpellCastOrCopy(crate::program::SpellFilter),
     /// Dealing combat or any damage (Felix Five-Boots).
@@ -1668,9 +1672,11 @@ impl TriggerMultiplierEvent {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         match self {
             Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom | Self::PlayerDraw => {}
-            Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => {
-                f.rewrite_creature_type(from, to)
-            }
+            Self::Enters(f)
+            | Self::Dies(f)
+            | Self::LeavesBattlefield(f)
+            | Self::Attacks(f)
+            | Self::TurnedFaceUp(f) => f.rewrite_creature_type(from, to),
             Self::SpellCastOrCopy(f) => f.rewrite_creature_type(from, to),
             Self::AnyOf(items) => {
                 for item in items {
@@ -1686,7 +1692,11 @@ impl TriggerMultiplierEvent {
     ) -> Result<(), CharacteristicDefinitionError> {
         match self {
             Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom | Self::PlayerDraw => Ok(()),
-            Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => f
+            Self::Enters(f)
+            | Self::Dies(f)
+            | Self::LeavesBattlefield(f)
+            | Self::Attacks(f)
+            | Self::TurnedFaceUp(f) => f
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
             Self::SpellCastOrCopy(f) => f

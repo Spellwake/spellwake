@@ -128854,3 +128854,526 @@ fn wave_a60_share_the_spoils_and_ian_malcolm_exile_permissions() {
         "Ian Malcolm must NOT let Alice cast a card she owns from exile"
     );
 }
+
+#[test]
+fn wave_c61_panoptic_projektor_doubles_turned_face_up_trigger() {
+    let vocab = test_vocab();
+
+    let panoptic_projektor = compile_card(
+        &vocab,
+        "Panoptic Projektor",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{T}: The next face-down creature spell you cast this turn costs {3} less to cast.\nIf turning a face-down permanent face up causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let morph_healer = compile_card(
+        &vocab,
+        "Silent Healer",
+        "Creature \u{2014} Human Cleric",
+        Some("{2}{W}"),
+        Some(("2", "2")),
+        "Morph {1}{W}\nWhen this creature is turned face up, you gain 3 life.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: panoptic_projektor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: morph_healer,
+            },
+        ],
+        &[(ALICE, ManaType::White, 5)],
+    );
+
+    // Alice casts Silent Healer face down for {3} using Morph.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: object(&game, 2).id(),
+            kind: spellwake_engine::face_down::FaceDownKind::Morph,
+            payment: pay_mana(&[(ManaType::White, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+
+    // Alice turns Silent Healer face up for {1}{W}: Panoptic Projektor must double the trigger (3 + 3 = 6 life).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: object(&game, 2).id(),
+            ability: 0,
+            payment: pay_mana(&[(ManaType::White, 2)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+    // Two simultaneous triggers pause for APNAP ordering before entering the stack.
+    let order_pending = game
+        .pending_decision()
+        .expect("Panoptic Projektor must produce 2 simultaneous triggers requiring OrderTriggers");
+    let RuleFrame::Triggers(ref order_req) = *order_pending.frame() else {
+        panic!(
+            "expected RuleFrame::Triggers for doubled turn-face-up trigger, got {:?}",
+            order_pending.frame()
+        );
+    };
+    assert_eq!(
+        order_req.instances().len(),
+        2,
+        "Panoptic Projektor must cause Silent Healer's turn-face-up trigger to trigger an additional time"
+    );
+    let ordered_ids = order_req.instances().to_vec();
+    game = reply(&game, DecisionReply::OrderTriggers(ordered_ids));
+    assert_eq!(game.execution().window().entries().len(), 2);
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        26.into(),
+        "Both turn-face-up triggers must resolve (+6 life total)"
+    );
+}
+
+#[test]
+fn wave_c61_inquisitive_glimmer_reduces_room_unlock_cost() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c61-glimmer".to_string(),
+            [0u8; 32],
+            vec![
+                "Bear".to_string(),
+                "Fox".to_string(),
+                "Glimmer".to_string(),
+                "Human".to_string(),
+            ],
+        )
+        .expect("vocab"),
+    );
+
+    let inquisitive_glimmer = compile_card(
+        &vocab,
+        "Inquisitive Glimmer",
+        "Enchantment Creature \u{2014} Fox Glimmer",
+        Some("{W}{U}"),
+        Some(("2", "3")),
+        "Enchantment spells you cast cost {1} less to cast.\nUnlock costs you pay cost {1} less.",
+    );
+    let left = compile_card(
+        &vocab,
+        "Glassworks",
+        "Enchantment \u{2014} Room",
+        Some("{2}{R}"),
+        None,
+        "When you unlock this door, you gain 2 life.",
+    );
+    let right = compile_card(
+        &vocab,
+        "Shattered Yard",
+        "Enchantment \u{2014} Room",
+        Some("{4}{R}"),
+        None,
+        "At the beginning of your end step, this Room deals 1 damage to each opponent.",
+    );
+    let room = spellwake_engine::program::SplitCard {
+        left,
+        right,
+        aftermath: false,
+        fuse: false,
+    }
+    .into_program()
+    .expect("Room split card must combine");
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: inquisitive_glimmer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: room,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6)],
+    );
+
+    // Cast Shattered Yard (Right door, {4}{R}) for {3}{R} (reduced by {1} from Inquisitive Glimmer).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                split_half: Some(spellwake_engine::program::SplitHalf::Right),
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Paying only {R} to unlock Glassworks ({2}{R} - {1} = {1}{R}) must fail.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: object(&game, 2).id(),
+                ability: spellwake_engine::activated::ActivatedAbilityId(1),
+                payment: pay_mana(&[(ManaType::Red, 1)]),
+            },
+        })
+        .is_err(),
+        "Unlocking Glassworks with only {{R}} must fail when reduced cost is {{1}}{{R}}"
+    );
+
+    // Paying {1}{R} (2 red mana) must unlock Glassworks immediately as a special action and trigger +2 life.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&game, 2).id(),
+            ability: spellwake_engine::activated::ActivatedAbilityId(1),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        22.into(),
+        "Unlocking Glassworks at reduced cost must resolve its unlock trigger"
+    );
+}
+
+#[test]
+fn wave_c61_hum_of_the_radix_scales_artifact_spell_tax_by_caster_artifacts() {
+    let vocab = test_vocab();
+
+    let hum = compile_card(
+        &vocab,
+        "Hum of the Radix",
+        "Enchantment",
+        Some("{2}{G}{G}"),
+        None,
+        "Each artifact spell costs {1} more to cast for each artifact its controller controls.",
+    );
+    let bauble = compile_card(
+        &vocab,
+        "Darksteel Relic",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "Indestructible",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hum,
+            },
+            // Alice controls 2 artifacts on the battlefield.
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bauble.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bauble.clone(),
+            },
+            // Alice has a {1} artifact in hand; with 2 artifacts she must pay {3}.
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bauble.clone(),
+            },
+            // Bob controls 0 artifacts + 1 Forest, and has a {1} artifact in hand.
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bauble,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 3)],
+    );
+
+    // Alice paying {2} must fail (cost is {1} + {2} = {3}).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 4).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 2)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Hum of the Radix must tax Alice's artifact spell by {{2}} (total {{3}})"
+    );
+
+    // Alice paying {3} succeeds.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 4).zone(), ObjectZone::Battlefield);
+
+    // Advance to Bob's Main 1: Alice now controls 3 artifacts, Bob controls 0.
+    // Bob taps Forest for {G} and casts his {1} artifact spell for {1} (not {4}).
+    for _ in 0..40 {
+        if game.execution().window().active_player() == BOB
+            && game.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = game.pending_decision()
+            && matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            )
+        {
+            game = reply(&game, DecisionReply::DeclareAttackers(Vec::new()));
+            continue;
+        }
+        game = pass(&game);
+    }
+    assert_eq!(game.execution().window().active_player(), BOB);
+    assert_eq!(
+        game.turn().expect("turn").position().step,
+        Step::PrecombatMain
+    );
+    let forest_id = object(&game, 6).id();
+    let forest_mana = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(forest_id)
+        .expect("forest")
+        .printed_text
+        .mana[0]
+        .id;
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::ActivateMana {
+            source: forest_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+        },
+    )
+    .into_state();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Battlefield,
+        "Bob controls 0 artifacts so Hum of the Radix must add {{0}} to Bob's artifact spell"
+    );
+}
+
+#[test]
+fn wave_c61_woolly_razorback_prevents_own_combat_damage_while_ice_counters_present() {
+    let vocab = test_vocab();
+
+    let razorback = compile_card(
+        &vocab,
+        "Woolly Razorback",
+        "Creature \u{2014} Boar Beast",
+        Some("{2}{W}"),
+        Some(("7", "7")),
+        "This creature enters with three ice counters on it.\nAs long as this creature has an ice counter on it, prevent all combat damage it would deal and it has defender.\nWhenever this creature blocks, remove an ice counter from it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: razorback,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3)],
+    );
+
+    // Alice casts Woolly Razorback; it enters with 3 ice counters and has Defender.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let razorback_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let ice = spellwake_engine::effects::CounterKind::from_oracle_label("ice").expect("ice");
+    assert_eq!(
+        game.execution().counters_of_kind(razorback_id, ice),
+        3.into(),
+        "Woolly Razorback must enter with 3 ice counters"
+    );
+
+    // Advance to Bob's Declare Attackers decision; Bob attacks with Grizzly Bears (2/2).
+    for _ in 0..40 {
+        if game.execution().window().active_player() == BOB
+            && let Some(pending) = game.pending_decision()
+            && matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            )
+        {
+            break;
+        }
+        if let Some(pending) = game.pending_decision()
+            && matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            )
+        {
+            game = reply(&game, DecisionReply::DeclareAttackers(Vec::new()));
+            continue;
+        }
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance to Declare Blockers; Alice blocks Grizzly Bears with Woolly Razorback.
+    for _ in 0..10 {
+        if game.pending_decision().is_some() {
+            break;
+        }
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: razorback_id,
+            attacker: bear_id,
+        }]),
+    );
+
+    // Resolve the block trigger ("Whenever this creature blocks, remove an ice counter from it"): 3 -> 2 ice counters.
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().counters_of_kind(razorback_id, ice),
+        2.into(),
+        "Blocking with Woolly Razorback must remove 1 ice counter (3 -> 2)"
+    );
+
+    // Advance through Combat Damage to Postcombat Main: because Woolly Razorback still has 2 ice counters,
+    // all 7 combat damage it would deal to Grizzly Bears must be prevented, so Grizzly Bears survives!
+    for _ in 0..20 {
+        if game.turn().expect("turn").position().step == Step::PostcombatMain {
+            break;
+        }
+        game = pass(&game);
+    }
+    assert_eq!(
+        game.turn().expect("turn").position().step,
+        Step::PostcombatMain
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears must survive combat because Woolly Razorback's combat damage is prevented while it has ice counters"
+    );
+}
