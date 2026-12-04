@@ -2315,20 +2315,59 @@ pub(super) fn try_parse_exile_ext(
     None
 }
 
-/// Consume optional trailing `in [a|another] face-down/face-up pile [and the rest in a face-up pile]` on `exile`.
-pub(super) fn eat_exile_pile_suffix(ts: &mut TokenStream<'_>) -> bool {
-    if ts.eat_any_phrase(&[
+/// Trailing exile-pile specification parsed by [`eat_exile_pile_suffix`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExilePileSuffix {
+    None,
+    Single {
+        face_down: bool,
+    },
+    Split {
+        first_face_down: bool,
+        rest_face_down: bool,
+    },
+}
+
+impl ExilePileSuffix {
+    pub(super) fn is_face_down(self) -> bool {
+        matches!(
+            self,
+            Self::Single { face_down: true }
+                | Self::Split {
+                    first_face_down: true,
+                    ..
+                }
+        )
+    }
+}
+
+/// Consume optional trailing `in [a|another] face-down/face-up pile [and the rest in a face-up/face-down pile]` on `exile`.
+pub(super) fn eat_exile_pile_suffix(ts: &mut TokenStream<'_>) -> ExilePileSuffix {
+    let first_face_down = if ts.eat_any_phrase(&[
         &["in", "a", "face-down", "pile"],
         &["in", "another", "face-down", "pile"],
-        &["in", "a", "face-up", "pile"],
     ]) {
-        let _ = ts.eat_any_phrase(&[
-            &["and", "the", "rest", "in", "a", "face-up", "pile"],
-            &["and", "the", "rest", "in", "a", "face-down", "pile"],
-        ]);
-        return true;
+        true
+    } else if ts.eat_phrase(&["in", "a", "face-up", "pile"]) {
+        false
+    } else {
+        return ExilePileSuffix::None;
+    };
+    if ts.eat_phrase(&["and", "the", "rest", "in", "a", "face-up", "pile"]) {
+        return ExilePileSuffix::Split {
+            first_face_down,
+            rest_face_down: false,
+        };
     }
-    false
+    if ts.eat_phrase(&["and", "the", "rest", "in", "a", "face-down", "pile"]) {
+        return ExilePileSuffix::Split {
+            first_face_down,
+            rest_face_down: true,
+        };
+    }
+    ExilePileSuffix::Single {
+        face_down: first_face_down,
+    }
 }
 
 /// Consume optional trailing `and the top [<val>] card(s) of <zone>` on `exile` or `reveal`.

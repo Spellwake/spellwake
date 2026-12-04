@@ -1912,6 +1912,10 @@ pub(crate) fn lower_effects_into(
             i = next_i;
             continue;
         }
+        if let Some(next_i) = mutation::try_lower_join_opponent_attack(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
 
         // 2b. Fuse `[ZoneOp(CounterSpell, to: None), IfPrevious(true, [ReplacePrevious([ZoneOp(Exile|Move, ThatSpell, to: Some(dest))]), rest..])]`
         //     into `ZoneOp(CounterSpell, to: Some(dest))` plus any remaining `IfPrevious(true, rest)` (Deny the Divine, Dissipate, Transcendent Dragon, etc.).

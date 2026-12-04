@@ -433,6 +433,9 @@ pub enum TrackedPlayerStat {
     AttackedThisStep,
     /// Number of differently named dungeons the player has completed this game (CR 309.7).
     DistinctCompletedDungeons,
+    /// Number of distinct spells and abilities that caused one or more players to guess
+    /// or to group cards or permanents into a pile this turn (e.g. The Celestial Toymaker).
+    SpellsAndAbilitiesCausingGuessOrPileThisTurn,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].

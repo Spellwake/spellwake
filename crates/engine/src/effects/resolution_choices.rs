@@ -1870,6 +1870,7 @@ impl EffectWindow {
                     ) | crate::toolbox::ObjectMutation::Combat(
                         crate::toolbox::ObjectCombatOp::Enlist
                             | crate::toolbox::ObjectCombatOp::ReselectAttackDefender
+                            | crate::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. }
                     ) | crate::toolbox::ObjectMutation::Explore
                         | crate::toolbox::ObjectMutation::Connive { .. }
                         | crate::toolbox::ObjectMutation::TokenAttach(_)

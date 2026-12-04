@@ -316,6 +316,14 @@ impl EffectWindow {
         meta: ChoiceEventMeta,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        if matches!(
+            meta.category,
+            ChoiceCategory::PileSplit | ChoiceCategory::Guess
+        ) {
+            self.characteristics
+                .guess_or_pile_entries_this_turn
+                .insert(entry.id());
+        }
         let source = self.entry_source_object(Some(entry));
         self.choice_history.push(ChoiceRecord {
             turn: self.current_turn_number,

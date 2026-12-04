@@ -12174,6 +12174,20 @@ impl EffectWindow {
         {
             return false;
         }
+        if let Some(kind) = clause.counter_put_not_removed_by_source {
+            let ok = ability_source.is_some_and(|src| {
+                self.characteristics
+                    .counters_put_by_source
+                    .contains(&(src, id, kind))
+                    && !self
+                        .characteristics
+                        .counters_removed_by_source
+                        .contains(&(src, id, kind))
+            });
+            if !ok {
+                return false;
+            }
+        }
         if clause.flags.contains(ObjectFilterFlags::WARPED)
             && !(p.zone == ObjectZone::Exile && self.warped.contains_key(&p.object))
         {

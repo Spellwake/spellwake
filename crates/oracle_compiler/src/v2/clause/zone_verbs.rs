@@ -615,8 +615,13 @@ fn parse_zone_verb_frame_inner(
                 && let Ok(subject) = try_parse(ts, parse_subject_ref)
             {
                 let from = parse_from_zone_list(ts)?;
-                let face_down =
-                    ts.eat_phrase(&["face", "down"]) || super::zone_ext::eat_exile_pile_suffix(ts);
+                let explicit_face_down = ts.eat_phrase(&["face", "down"]);
+                let pile_suffix = if explicit_face_down {
+                    super::zone_ext::ExilePileSuffix::None
+                } else {
+                    super::zone_ext::eat_exile_pile_suffix(ts)
+                };
+                let face_down = explicit_face_down || pile_suffix.is_face_down();
                 let counters = parse_exile_with_counters(ts);
                 let ex_dur = parse_trailing_duration(ts);
                 let count_spec = if up_to_twice_x {
@@ -637,14 +642,25 @@ fn parse_zone_verb_frame_inner(
                 };
                 let eff =
                     exile_zone_op(actor, subject, from, face_down, counters, Some(count_spec));
-                let eff = match ex_dur {
+                let mut out = vec![match ex_dur {
                     Some(duration) => Effect::ScopedDuration {
                         duration,
                         body: vec![eff],
                     },
                     None => eff,
-                };
-                return Ok((vec![eff], ()));
+                }];
+                if let super::zone_ext::ExilePileSuffix::Split { rest_face_down, .. } = pile_suffix
+                {
+                    out.push(exile_zone_op(
+                        actor,
+                        SubjectRef::Anaphora(AnaphoraRef::TheRest),
+                        Vec::new(),
+                        rest_face_down,
+                        None,
+                        None,
+                    ));
+                }
+                return Ok((out, ()));
             }
             ts.restore(acp);
         }
@@ -789,8 +805,8 @@ fn parse_zone_verb_frame_inner(
                 && ts.eat_phrase(&["from", "the", "top", "of"])
                 && let Ok(zref) = try_parse(ts, parse_zone_ref)
             {
-                let face_down =
-                    ts.eat_phrase(&["face", "down"]) || super::zone_ext::eat_exile_pile_suffix(ts);
+                let face_down = ts.eat_phrase(&["face", "down"])
+                    || super::zone_ext::eat_exile_pile_suffix(ts).is_face_down();
                 let counters = parse_exile_with_counters(ts);
                 return Ok((
                     vec![exile_zone_op(
@@ -841,8 +857,8 @@ fn parse_zone_verb_frame_inner(
                 return Err(ts.err("expected `of` after `the top card(s)`"));
             }
             let zref = parse_zone_ref(ts)?;
-            let face_down =
-                ts.eat_phrase(&["face", "down"]) || super::zone_ext::eat_exile_pile_suffix(ts);
+            let face_down = ts.eat_phrase(&["face", "down"])
+                || super::zone_ext::eat_exile_pile_suffix(ts).is_face_down();
             let counters = parse_exile_with_counters(ts);
             let mut out = vec![exile_zone_op(
                 actor,
@@ -977,8 +993,8 @@ fn parse_zone_verb_frame_inner(
         };
         let from = parse_from_zone_list(ts)?;
         let extra_top_exile = super::zone_ext::try_eat_and_top_cards(ts);
-        let face_down =
-            ts.eat_phrase(&["face", "down"]) || super::zone_ext::eat_exile_pile_suffix(ts);
+        let face_down = ts.eat_phrase(&["face", "down"])
+            || super::zone_ext::eat_exile_pile_suffix(ts).is_face_down();
         let counters = parse_exile_with_counters(ts);
         let ex_dur = parse_trailing_duration(ts).or_else(|| {
             let ucp = ts.checkpoint();

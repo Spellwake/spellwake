@@ -3966,6 +3966,15 @@ fn lower_count_expr(
     {
         return lower_distinct_mana_values_count(filter, ctx);
     }
+    if filter
+        .predicates
+        .contains(&v2::FilterPredicate::CausedGuessOrPileThisTurn)
+    {
+        return Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+            ResolvingPlayer::Controller,
+            spellwake_engine::program::TrackedPlayerStat::SpellsAndAbilitiesCausingGuessOrPileThisTurn,
+        )));
+    }
     if let Some(drawn_expr) = try_lower_drawn_this_turn_count(filter, ctx)? {
         return Ok(drawn_expr);
     }

@@ -4828,6 +4828,10 @@ fn apply_predicates_to_clause(
                 };
                 clause.original_expansion = Some(expansion);
             }
+            v2::FilterPredicate::CounterPutNotRemovedWithSelf(ck) => {
+                let kind = lower_counter_kind(ck)?;
+                clause.counter_put_not_removed_by_source = Some(kind);
+            }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
@@ -4838,7 +4842,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::InPileWithChosenLabel
             | v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(_)
             | v2::FilterPredicate::CycledOrDiscardedThisTurn(_)
-            | v2::FilterPredicate::CounterPutNotRemovedWithSelf(_)
             | v2::FilterPredicate::CausedGuessOrPileThisTurn
             | v2::FilterPredicate::NotPhasedOutWithSelf
             | v2::FilterPredicate::NotAttackedBySelfLastCombat

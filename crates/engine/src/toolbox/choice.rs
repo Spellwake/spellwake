@@ -37,6 +37,7 @@ pub enum ChoiceCategory {
     Dilemma,
     Vote,
     PileSplit,
+    Guess,
     Search,
     Tribute,
     Clash,

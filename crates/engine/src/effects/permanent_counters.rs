@@ -431,6 +431,7 @@ impl EffectWindow {
         if selected.is_empty() {
             return Ok(());
         }
+        let source_obj = self.entry_source_object(self.window.resolving());
         let before = self.rules_snapshot(None)?;
         if matches!(kind, CounterKind::PlusOne | CounterKind::MinusOne) {
             let selected = selected
@@ -457,6 +458,22 @@ impl EffectWindow {
                 .collect();
             for (object, added) in &selected {
                 self.characteristics.place_counters(*object, added)?;
+                if let Some(src) = source_obj {
+                    if added.plus_one.is_positive() {
+                        self.characteristics.counters_put_by_source.insert((
+                            src,
+                            *object,
+                            CounterKind::PlusOne,
+                        ));
+                    }
+                    if added.minus_one.is_positive() {
+                        self.characteristics.counters_put_by_source.insert((
+                            src,
+                            *object,
+                            CounterKind::MinusOne,
+                        ));
+                    }
+                }
             }
             return self.emit_from(cause, &before, None, append, |old, new, _| {
                 selected
@@ -510,6 +527,11 @@ impl EffectWindow {
                 .named_permanent_counters_mut(kind)
                 .ok_or(EffectError::InconsistentProgram)?
                 .insert(object, after.clone());
+            if let Some(src) = source_obj {
+                self.characteristics
+                    .counters_put_by_source
+                    .insert((src, object, kind));
+            }
             if kind.keyword_counter_ability().is_some()
                 && let EventCause::Instruction { entry: eid, .. } = cause
             {
