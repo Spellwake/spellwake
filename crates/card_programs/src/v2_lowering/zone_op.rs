@@ -4070,6 +4070,7 @@ fn emit_zone_op_with_prior(
                 if zk == v2::ZoneKind::Hand {
                     ctx.last_put_into_hand_binding = Some(moved_id);
                 }
+                ctx.record_zone_move(zk, moved_id);
                 ctx.last_zone_put = Some((
                     zk,
                     crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -4110,6 +4111,7 @@ fn emit_zone_op_with_prior(
                 if zk == v2::ZoneKind::Hand {
                     ctx.last_put_into_hand_binding = Some(moved_id);
                 }
+                ctx.record_zone_move(zk, moved_id);
                 ctx.last_zone_put = Some((
                     zk,
                     crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -4154,6 +4156,7 @@ fn emit_zone_op_with_prior(
                 if zk == v2::ZoneKind::Hand {
                     ctx.last_put_into_hand_binding = Some(moved_id);
                 }
+                ctx.record_zone_move(zk, moved_id);
                 ctx.last_zone_put = Some((
                     zk,
                     crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -4653,6 +4656,7 @@ fn emit_zone_op(
         if zk == v2::ZoneKind::Hand {
             ctx.last_put_into_hand_binding = Some(moved_id);
         }
+        ctx.record_zone_move(zk, moved_id);
         ctx.last_zone_put = Some((
             zk,
             crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),

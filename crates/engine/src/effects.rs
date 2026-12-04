@@ -10784,6 +10784,67 @@ impl EffectWindow {
         {
             return false;
         }
+        if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
+            && let crate::toolbox::PlayerMutation::BindResolutionX(x_expr) = &spec.op
+            && x_expr.is_world_evaluable()
+        {
+            let needs_x = match &body.target {
+                BodyTarget::Object { filter, .. } => {
+                    filter.has_mana_value_at_most_x() || filter.has_power_at_most_x()
+                }
+                BodyTarget::SpellOrPermanent { permanent, .. } => {
+                    permanent.has_mana_value_at_most_x() || permanent.has_power_at_most_x()
+                }
+                _ => false,
+            };
+            if needs_x && let Some(source_id) = source.id {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source: source_id,
+                    controller,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: source.related_player,
+                    defending_player: None,
+                    mana: Some(&self.mana),
+                };
+                let x_val = crate::characteristics::eval_world_value_expr(&ctx, x_expr);
+                let x_u32 = u32::try_from(x_val.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
+                let x_u16 = u16::try_from(x_u32).unwrap_or(u16::MAX);
+                let bound_target = match &body.target {
+                    BodyTarget::Object { zone, filter } => BodyTarget::Object {
+                        zone: *zone,
+                        filter: filter
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16),
+                    },
+                    BodyTarget::SpellOrPermanent { spell, permanent } => {
+                        BodyTarget::SpellOrPermanent {
+                            spell: *spell,
+                            permanent: permanent
+                                .bind_mana_value_at_most_x(x_u32)
+                                .bind_power_at_most_x(x_u16),
+                        }
+                    }
+                    other => other.clone(),
+                };
+                return self.legal_target_kind_with_source(
+                    &bound_target,
+                    target,
+                    controller,
+                    source,
+                    evaluated,
+                );
+            }
+        }
         self.legal_target_kind_with_source(&body.target, target, controller, source, evaluated)
     }
 

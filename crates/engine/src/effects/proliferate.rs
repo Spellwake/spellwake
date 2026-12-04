@@ -891,6 +891,22 @@ impl EffectWindow {
         }
     }
 
+    /// Total count of all counters of any kind on a player (CR 122.1).
+    pub fn player_total_counters(&self, player: SeatId) -> RulesInteger {
+        let mut total = self
+            .poison_counters(player)
+            .plus(&self.experience_counters(player));
+        for (kind, row) in &self.characteristics.player_counters {
+            if matches!(kind, CounterKind::Poison | CounterKind::Experience) {
+                continue;
+            }
+            if let Some(count) = row.get(&player) {
+                total = total.plus(count);
+            }
+        }
+        total
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn give_player_counters(
         &mut self,

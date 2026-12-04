@@ -6212,12 +6212,53 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .count();
                 RulesInteger::from_usize(count)
             }
-            PlayerStatExpr::PlayersBeingAttacked => {
+            PlayerStatExpr::PlayersBeingAttacked(players) => {
+                let allowed: BTreeSet<SeatId> = match players {
+                    crate::program::AffectedPlayers::BoundSlot(_) => BTreeSet::new(),
+                    crate::program::AffectedPlayers::EachPlayer => {
+                        ctx.participants.iter().copied().collect()
+                    }
+                    crate::program::AffectedPlayers::EachOpponent => opponents().collect(),
+                    crate::program::AffectedPlayers::EachOtherPlayer => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .filter(|&p| p != ctx.controller)
+                        .collect(),
+                    crate::program::AffectedPlayers::One(role) => {
+                        resolve_world_player(ctx, *role).into_iter().collect()
+                    }
+                    crate::program::AffectedPlayers::OpponentsOf(role) => {
+                        resolve_world_player(ctx, *role)
+                            .map(|base| {
+                                ctx.participants
+                                    .iter()
+                                    .copied()
+                                    .filter(|&p| p != base)
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    }
+                    crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                        resolve_world_player(ctx, *role)
+                            .map(|base| {
+                                ctx.participants
+                                    .iter()
+                                    .copied()
+                                    .filter(|&p| p != base)
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    }
+                };
                 let defenders: BTreeSet<SeatId> = ctx
                     .combat
                     .map(|c| {
                         c.attackers()
-                            .filter(|a| a.defending_planeswalker().is_none())
+                            .filter(|a| {
+                                a.defending_planeswalker().is_none()
+                                    && allowed.contains(&a.defender())
+                            })
                             .map(crate::combat::AttackingCreature::defender)
                             .collect()
                     })
@@ -6400,7 +6441,8 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .map(|c| {
                         c.attackers()
                             .filter(|a| {
-                                opp_set.contains(&a.defender())
+                                a.defending_planeswalker().is_none()
+                                    && opp_set.contains(&a.defender())
                                     && ctx
                                         .objects
                                         .get(&a.combatant().object())
@@ -6486,19 +6528,36 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             }
             PlayerStatExpr::PlayerCounterTotal { players, kind } => {
                 let seat_count = |seat: SeatId| match kind {
-                    CounterKind::Experience => ctx
+                    Some(CounterKind::Experience) => ctx
                         .state
                         .experience
                         .get(&seat)
                         .cloned()
                         .unwrap_or_else(|| 0.into()),
-                    _ => ctx
+                    Some(k) => ctx
                         .state
                         .player_counters
-                        .get(kind)
+                        .get(k)
                         .and_then(|m| m.get(&seat))
                         .cloned()
                         .unwrap_or_else(|| 0.into()),
+                    None => {
+                        let mut sum = ctx
+                            .state
+                            .experience
+                            .get(&seat)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        for (ck, m) in &ctx.state.player_counters {
+                            if *ck == CounterKind::Experience {
+                                continue;
+                            }
+                            if let Some(v) = m.get(&seat) {
+                                sum = sum.plus(v);
+                            }
+                        }
+                        sum
+                    }
                 };
                 let mut total = RulesInteger::from(0);
                 match players {
@@ -6792,7 +6851,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             PlayerStatExpr::PlayerLife(_)
             | PlayerStatExpr::PlayerHasMostLife { .. }
             | PlayerStatExpr::OpponentsBelowHalfStartingLife
-            | PlayerStatExpr::PlayersBeingAttacked
+            | PlayerStatExpr::PlayersBeingAttacked(_)
             | PlayerStatExpr::OpponentsAttackedThisCombat
             | PlayerStatExpr::PlayerIsActivePlayer(_)
             | PlayerStatExpr::IsInStep { .. }
@@ -8734,6 +8793,13 @@ pub(crate) fn eval_tracked_player_stat(
         TrackedPlayerStat::AttackedThisStep => {
             i64::from(state.players_attacked_this_step.contains(&seat)).into()
         }
+        TrackedPlayerStat::DistinctCompletedDungeons => i64::from(
+            state
+                .dungeons
+                .get(&seat)
+                .map_or(0, |d| d.completed_mask.count_ones()),
+        )
+        .into(),
     }
 }
 

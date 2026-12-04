@@ -122,6 +122,10 @@ pub(crate) struct LowerCtx<'a> {
     /// Binding holding the boolean result (`true` if a card was put into `zone`, `false` otherwise)
     /// for downstream `"If you didn't put a card into <zone> this way"` checks.
     pub last_zone_put: Option<(spellwake_oracle_compiler::v2::ir::ZoneKind, ZonePutTracker)>,
+    /// Per-destination-zone binding of the most recent objects moved into that zone during this
+    /// body, preserved across subsequent `"put the rest on the bottom of your library"` moves so
+    /// `"If you put fewer than N <filter> onto <zone> this way"` reads the right batch.
+    pub last_moved_to_zone: Vec<(spellwake_oracle_compiler::v2::ir::ZoneKind, BindingId)>,
     /// Nesting depth inside structured control flow (`BranchCondition`, etc.) where
     /// `lower_step_with_target_dispatch` must NOT promote `acc` into `FixedTargetClause`.
     pub inside_control_flow_depth: usize,
@@ -321,6 +325,7 @@ impl<'a> LowerCtx<'a> {
             has_prior_damage: false,
             has_only_single_ability: false,
             last_zone_put: None,
+            last_moved_to_zone: Vec::new(),
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
             has_entry_chosen_permanent: false,
@@ -390,6 +395,7 @@ impl<'a> LowerCtx<'a> {
         self.use_unchosen_die_roll = false;
         self.has_prior_damage = false;
         self.last_zone_put = None;
+        self.last_moved_to_zone.clear();
         self.inside_control_flow_depth = 0;
         self.last_amassed_army = false;
         self.last_counter_removed_cost = false;
@@ -408,6 +414,28 @@ impl<'a> LowerCtx<'a> {
         self.last_scanned_binding = None;
         self.last_color_source_filter = None;
         self.chosen_target_slots.clear();
+    }
+
+    pub fn record_zone_move(
+        &mut self,
+        zone: spellwake_oracle_compiler::v2::ir::ZoneKind,
+        binding: BindingId,
+    ) {
+        if let Some((_, slot)) = self.last_moved_to_zone.iter_mut().find(|(z, _)| *z == zone) {
+            *slot = binding;
+        } else {
+            self.last_moved_to_zone.push((zone, binding));
+        }
+    }
+
+    #[must_use]
+    pub fn last_moved_to_zone(
+        &self,
+        zone: spellwake_oracle_compiler::v2::ir::ZoneKind,
+    ) -> Option<BindingId> {
+        self.last_moved_to_zone
+            .iter()
+            .find_map(|(z, slot)| (*z == zone).then_some(*slot))
     }
 
     /// Resolve the active `OneOfThem` pool binding: when the prior instruction was itself a

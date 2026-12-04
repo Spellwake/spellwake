@@ -4379,7 +4379,11 @@ impl EffectWindow {
                     };
                     let mut total = RulesInteger::from(0);
                     for seat in seats {
-                        total = total.plus(&self.player_counters_of_kind(seat, *kind));
+                        let count = match kind {
+                            Some(k) => self.player_counters_of_kind(seat, *k),
+                            None => self.player_total_counters(seat),
+                        };
+                        total = total.plus(&count);
                     }
                     Ok(total)
                 }
