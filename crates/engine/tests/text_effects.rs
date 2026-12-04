@@ -598,7 +598,7 @@ fn text_changes_update_later_operands_without_reselecting_an_earlier_started_eff
         id: StaticAbilityId(1),
         selector: counted.clone(),
         parts: StaticParts(vec![
-            StaticPart::ControlSourceController,
+            StaticPart::ControlSourceController { monarch: false },
             StaticPart::ModifyPT(NumericPair {
                 power: NumericExpression::count(counted.clone()),
                 toughness: NumericExpression::count(counted),

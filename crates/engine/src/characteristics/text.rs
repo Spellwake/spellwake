@@ -224,7 +224,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
                 }
             }
             StaticPart::Names(_)
-            | StaticPart::ControlSourceController
+            | StaticPart::ControlSourceController { .. }
             | StaticPart::Color(_)
             | StaticPart::InheritCounteredCreatureAbilities
             | StaticPart::InheritZoneAbilities { .. }

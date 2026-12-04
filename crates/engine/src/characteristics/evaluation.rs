@@ -3669,7 +3669,23 @@ fn generate(
                                 generated,
                             });
                         }
-                        StaticPart::ControlSourceController => ResolvedPart::Control(controller),
+                        StaticPart::ControlSourceController { monarch } => {
+                            let target_controller = if *monarch {
+                                let Some(monarch_seat) = world.state.monarch else {
+                                    return Ok(GeneratedComponent {
+                                        key: instance.key,
+                                        bucket,
+                                        present: true,
+                                        affected: BTreeSet::new(),
+                                        generated: BTreeMap::new(),
+                                    });
+                                };
+                                monarch_seat
+                            } else {
+                                controller
+                            };
+                            ResolvedPart::Control(target_controller)
+                        }
                         StaticPart::Color(change) => {
                             ResolvedPart::Color(change.map(|operand| match operand {
                                 StaticColorOperand::Literal(colors) => colors.clone(),
@@ -4326,7 +4342,23 @@ fn generate(
                                 generated,
                             });
                         }
-                        StaticPart::ControlSourceController => ResolvedPart::Control(controller),
+                        StaticPart::ControlSourceController { monarch } => {
+                            let target_controller = if *monarch {
+                                let Some(monarch_seat) = world.state.monarch else {
+                                    return Ok(GeneratedComponent {
+                                        key: instance.key,
+                                        bucket,
+                                        present: true,
+                                        affected: BTreeSet::new(),
+                                        generated: BTreeMap::new(),
+                                    });
+                                };
+                                monarch_seat
+                            } else {
+                                controller
+                            };
+                            ResolvedPart::Control(target_controller)
+                        }
                         StaticPart::Color(change) => ResolvedPart::Color(change.map(|operand| {
                             match operand {
                                 StaticColorOperand::Literal(colors) => colors.clone(),

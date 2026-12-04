@@ -7410,15 +7410,24 @@ fn matches_cast_spell_filter(
                     })
                 })
         }
-        SpellTargetShape::TargetingPlayer => after
+        SpellTargetShape::TargetingPlayer { enchanted_only } => after
             .window
             .entries()
             .iter()
             .find(|entry| entry.id() == cast.entry())
             .is_some_and(|entry| {
-                entry.targets().targets().iter().any(|target| {
-                    matches!(target.choice().target, crate::targets::TargetRef::Player(_))
-                })
+                entry
+                    .targets()
+                    .targets()
+                    .iter()
+                    .any(|target| match target.choice().target {
+                        crate::targets::TargetRef::Player(seat) => {
+                            !enchanted_only
+                                || source.attached_to
+                                    == Some(crate::targets::TargetRef::Player(seat))
+                        }
+                        _ => false,
+                    })
             }),
         SpellTargetShape::TargetingOnlyPlayer => after
             .window

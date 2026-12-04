@@ -245,6 +245,7 @@ pub(super) fn immortal_sun(card: &InventoryCard, profile: Profile) -> Option<Pro
             id: StaticAbilityId(0),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                 any_player: false,
+                opponents_only: false,
                 matching: spellwake_engine::program::SpellFilter::any(),
                 amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(1)?),
             },
@@ -311,6 +312,7 @@ pub(super) fn starfield_mystic(
             id: StaticAbilityId(0),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                 any_player: false,
+                opponents_only: false,
                 matching: spellwake_engine::program::SpellFilter::of_type(CardType::Enchantment),
                 amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(1)?),
             },
@@ -572,6 +574,7 @@ pub(super) fn battlefield(
             id: StaticAbilityId(1),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                 any_player: false,
+                opponents_only: false,
                 matching,
                 amount,
             },

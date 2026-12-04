@@ -339,7 +339,11 @@ fn control_parts_bind_resolution_context_and_reject_foreign_operand_families() {
             assert!(codec::decode(encoded, &v).is_err());
         }
     }
-    let live = static_program(&[], &[], vec![StaticPart::ControlSourceController]);
+    let live = static_program(
+        &[],
+        &[],
+        vec![StaticPart::ControlSourceController { monarch: false }],
+    );
     assert_eq!(codec::decode(codec::view(&live), &v).unwrap(), live);
     let mut wrong_live = codec::view(&live);
     wrong_live["continuous"]["parts"][0] =

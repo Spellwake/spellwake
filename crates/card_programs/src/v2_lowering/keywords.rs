@@ -4976,6 +4976,7 @@ pub(crate) fn apply_face_keyword(
                         player: PlayerRelation::Controller,
                         filter: Box::new(spellwake_engine::program::SpellFilter::any()),
                         player_condition: None,
+                        cant_spend_mana_self: false,
                     },
                 }],
                 static_conditions: std::collections::BTreeMap::new(),

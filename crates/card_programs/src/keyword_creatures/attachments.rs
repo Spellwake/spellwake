@@ -547,7 +547,9 @@ fn compound_aura(
             else {
                 return None;
             };
-            parts.0.insert(0, StaticPart::ControlSourceController);
+            parts
+                .0
+                .insert(0, StaticPart::ControlSourceController { monarch: false });
             let mut program = Program::aura(cost, EnchantRestriction::Creature);
             super::army_grants::add_battlefield_ability(&mut program, selector, parts)?;
             Some(program)

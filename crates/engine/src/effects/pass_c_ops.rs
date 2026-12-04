@@ -2562,6 +2562,10 @@ impl EffectWindow {
                             .clone();
                         let actor =
                             self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        if self.player_cannot_venture_again_this_turn(actor)? {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
                         let active = self
                             .characteristics
                             .dungeons
@@ -2662,6 +2666,11 @@ impl EffectWindow {
                         } else {
                             progress.active = Some((dungeon, next_room));
                         }
+                        *self
+                            .characteristics
+                            .ventures_this_turn
+                            .entry(actor)
+                            .or_insert(0) += 1;
                         self.emit_keyword_action_event(
                             entry.id(),
                             index,

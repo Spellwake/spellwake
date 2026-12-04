@@ -595,6 +595,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) initiative: Option<SeatId>,
     /// Per-player dungeon venture progress (CR 309).
     pub(crate) dungeons: BTreeMap<SeatId, DungeonProgress>,
+    /// Number of times each player has ventured into a dungeon this turn (CR 701.46).
+    pub(crate) ventures_this_turn: BTreeMap<SeatId, u32>,
     /// Unlocked doors for Room enchantments on the battlefield (CR 709.5).
     pub(crate) unlocked_doors: BTreeMap<ObjectId, RoomDoors>,
     /// Battlefield permanents exerted this turn (CR 701.39).
@@ -890,6 +892,7 @@ impl Default for CharacteristicState {
             ring_bearer: BTreeMap::new(),
             initiative: None,
             dungeons: BTreeMap::new(),
+            ventures_this_turn: BTreeMap::new(),
             unlocked_doors: BTreeMap::new(),
             exerted_objects_this_turn: BTreeSet::new(),
             monstrous: BTreeSet::new(),

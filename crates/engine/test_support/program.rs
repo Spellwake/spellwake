@@ -2714,7 +2714,9 @@ impl PartWire<StaticOperand, Expression> {
                 from: from.literal(vocabulary)?,
                 to: to.literal(vocabulary)?,
             }),
-            Self::ControlSourceController {} => StaticPart::ControlSourceController,
+            Self::ControlSourceController {} => {
+                StaticPart::ControlSourceController { monarch: false }
+            }
             Self::Control { .. } => {
                 return Err("resolution control operand in a live static".into());
             }
@@ -4003,6 +4005,7 @@ impl StaticAbility {
                     id: StaticAbilityId(id),
                     modifier: SpellCostModifier::Discount {
                         any_player: false,
+                        opponents_only: false,
                         matching: matching.native(vocabulary)?,
                         amount: SpellDiscount::Fixed(std::num::NonZeroU8::MIN),
                     },
@@ -4016,6 +4019,7 @@ impl StaticAbility {
                 id: StaticAbilityId(id),
                 modifier: SpellCostModifier::Discount {
                     any_player: true,
+                    opponents_only: false,
                     matching: matching.native(vocabulary)?,
                     amount: SpellDiscount::Fixed(amount),
                 },
@@ -4028,6 +4032,7 @@ impl StaticAbility {
                 id: StaticAbilityId(id),
                 modifier: SpellCostModifier::Discount {
                     any_player: false,
+                    opponents_only: false,
                     matching: matching.native(vocabulary)?,
                     amount: match amount {
                         DiscountAmountWire::SourcePlusOneCounters {} => {
@@ -9650,6 +9655,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player: true,
                     matching,
                     amount: SpellDiscount::Fixed(amount),
+                    ..
                 } => {
                     json!({"tag":"AllSpellsCostLess","id":id.0,"matching":discounted_spell_wire(matching),"amount":amount})
                 }
@@ -9657,6 +9663,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player: false,
                     matching,
                     amount,
+                    ..
                 } => {
                     let matching = discounted_spell_wire(matching);
                     let amount = match amount {
@@ -9683,6 +9690,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player: true,
                     matching,
                     amount,
+                    ..
                 } => {
                     json!({"tag":"AllSpellsCostLess","id":id.0,"matching":discounted_spell_wire(matching),"amount":format!("{amount:?}")})
                 }
@@ -9777,6 +9785,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     mana,
                     colored_only,
                     scale,
+                    ..
                 } => {
                     json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only,"scale":scale.as_ref().map(|e| format!("{e:?}"))})
                 }
@@ -10038,7 +10047,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ControllerLifeTotalCantChange { damage_only } => {
                     json!({"tag":"ControllerLifeTotalCantChange","id":id.0,"damage_only":damage_only})
                 }
-                StaticRestriction::PlayersCantSearchLibraries(rel) => {
+                StaticRestriction::PlayersCantSearchLibraries { player: rel, .. } => {
                     json!({"tag":"PlayersCantSearchLibraries","id":id.0,"players":format!("{rel:?}")})
                 }
                 StaticRestriction::RestrictOpponentsDuringOwnTurn => {
@@ -10542,7 +10551,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
     };
     let parts = parts.0.iter().map(|part| match part {
-        StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),
+        StaticPart::ControlSourceController { .. } => json!({"tag":"ControlSourceController"}),
         StaticPart::Names(change) => name_part(change, name_static),
         StaticPart::Color(change) => color_part(change, color_static),
         StaticPart::Text(change) => text_change(*change),
