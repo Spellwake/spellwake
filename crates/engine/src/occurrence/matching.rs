@@ -878,6 +878,11 @@ pub(super) fn matches_evaluated_permanent(
         {
             return false;
         }
+        if let Some(expansion) = c.original_expansion
+            && !expansion.matches_object_names(&candidate.current_names)
+        {
+            return false;
+        }
         if let Some(kind) = c.required_counter_kind
             && !after
                 .characteristics

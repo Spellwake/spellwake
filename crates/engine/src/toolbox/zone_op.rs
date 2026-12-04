@@ -225,6 +225,20 @@ pub enum DelayedZoneAction {
         maximum: u16,
         tapped: bool,
     },
+    /// Exile a target stack spell with `count` counters of `counter_kind` and schedule a
+    /// recurring upkeep trigger for its controller to remove a counter each upkeep and put
+    /// the card onto the stack as a copy of the original spell when the last counter is removed
+    /// (CR 603.7 / CR 707.10, e.g. Ertai's Meddling).
+    ExileSpellWithDelayCounters {
+        count: Box<ValueExpr>,
+        counter_kind: CounterKind,
+    },
+    /// Internal delayed upkeep tick for [`Self::ExileSpellWithDelayCounters`].
+    TickDelayedSpellExile {
+        exiled_id: ObjectId,
+        controller: crate::priority::SeatId,
+        counter_kind: CounterKind,
+    },
 }
 
 impl ZoneDest {

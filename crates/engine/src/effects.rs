@@ -1381,6 +1381,9 @@ pub struct EffectWindow {
     departed_reflexive_sources: BTreeMap<ObjectId, crate::occurrence::SupportedAppearance>,
     /// Last copiable values of departed permanents whose pending abilities create token copies.
     departed_copy_sources: BTreeMap<ObjectId, Program>,
+    /// Original stack-spell snapshots for exiled cards awaiting delayed return as copies (e.g. Ertai's Meddling).
+    delayed_spell_copies:
+        BTreeMap<ObjectId, (crate::stack_window::StackEntry, Option<StackPayload>)>,
     departed_saga_sources: Option<BTreeMap<ObjectId, occurrence_flow::SagaSource>>,
     aura_graveyard_returns: BTreeMap<ObjectId, ObjectId>,
     mana: BTreeMap<(SeatId, ManaType), RulesInteger>,
@@ -3100,6 +3103,7 @@ impl EffectWindow {
             departed_damage_sources: BTreeMap::new(),
             departed_reflexive_sources: BTreeMap::new(),
             departed_copy_sources: BTreeMap::new(),
+            delayed_spell_copies: BTreeMap::new(),
             mana: pools,
             floating_mana: mana_provenance::ManaProvenance::default(),
             retained_mana: None,

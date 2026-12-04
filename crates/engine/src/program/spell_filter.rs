@@ -108,6 +108,7 @@ impl SpellTargetObjectFilter {
             && c.required_counter_kind.is_none()
             && c.forbidden_counter_kind.is_none()
             && c.exact_name.is_none()
+            && c.original_expansion.is_none()
             && c.bound_color_filter.is_none()
             && c.bound_relation.is_none()
             && c.controller_controls_land_type.is_none()
@@ -612,6 +613,11 @@ impl SpellFilter {
             }
             if let Some(exact) = c.exact_name
                 && !exact.matches_exact_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&spell.current_names)
             {
                 return false;
             }

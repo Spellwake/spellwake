@@ -199,6 +199,18 @@ fn lower_triggered_ability_with_engine_guards(
     if exec_effects.is_empty() {
         return Err(LoweringError::Unsupported("v2:trigger-empty-body"));
     }
+    if let [v2::TriggerEvent::PermanentsOnBattlefield { filter, .. }] = spec.events.as_slice() {
+        for eff in &mut exec_effects {
+            if let v2::Effect::ZoneOp { actor, subject, .. } = eff
+                && matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them))
+            {
+                *subject = v2::SubjectRef::All(filter.clone());
+                if *actor == v2::PlayerRef::ItsController {
+                    *actor = v2::PlayerRef::EachPlayer;
+                }
+            }
+        }
+    }
 
     let merged_spec_storage;
     let effective_spec = if extra_conds.is_empty() {

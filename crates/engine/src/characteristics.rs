@@ -6,6 +6,8 @@
 //! values borrowed from the caller's actual physical/definition/state cut.
 mod colors;
 mod evaluation;
+mod expansion;
+pub use expansion::OriginalExpansion;
 mod inheritance;
 pub use inheritance::{ActivationOriginPath, ActivationTerms, InheritedAbilities};
 #[cfg(test)]

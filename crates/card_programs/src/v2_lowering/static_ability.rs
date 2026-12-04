@@ -489,13 +489,13 @@ fn is_idempotent_rule_restriction(rule: &v2::RuleRestrictionKind) -> bool {
         | v2::RuleRestrictionKind::MustBeBlockedByExactly(_)
         | v2::RuleRestrictionKind::CantBeAttackedExceptBy(_)
         | v2::RuleRestrictionKind::RevealedAndCantBePlayed
-        | v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell => true,
+        | v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell
+        | v2::RuleRestrictionKind::CantPlayOrCastExpansion(_) => true,
         v2::RuleRestrictionKind::AreGoaded
         | v2::RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile
         | v2::RuleRestrictionKind::BlockedOnlyBySameSector
         | v2::RuleRestrictionKind::DamageToFilterCantBePreventedOrRedirected { .. }
         | v2::RuleRestrictionKind::CantBeRegenerated { .. }
-        | v2::RuleRestrictionKind::CantPlayOrCastExpansion(_)
         | v2::RuleRestrictionKind::CantDraftRestOfRound
         | v2::RuleRestrictionKind::CantLookAtPacksMustDraftRandom => false,
     }
@@ -13015,6 +13015,55 @@ fn lower_rule_restriction_into_program(
                     "v2:static-can-be-targeted-ignoring-hexproof",
                 ))
             }
+        }
+        v2::RuleRestrictionKind::CantPlayOrCastExpansion(expansion_name) => {
+            let Some(expansion) =
+                spellwake_engine::characteristics::OriginalExpansion::from_expansion_name(
+                    expansion_name,
+                )
+            else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:rule-cant-play-or-cast-expansion",
+                ));
+            };
+            let player_rel = match subject {
+                None | Some(v2::SubjectRef::Player(v2::PlayerRef::EachPlayer)) => {
+                    PlayerRelation::AnyParticipant
+                }
+                Some(v2::SubjectRef::Player(p)) => lower_static_player_relation(*p)?,
+                Some(_) => {
+                    return Err(LoweringError::Unsupported("v2:static-subject-selector"));
+                }
+            };
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            let exp_clause = ObjectClause::any().with_original_expansion(expansion);
+            let exp_obj_filter = ObjectFilter::Clause(exp_clause);
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::ProhibitCasting {
+                        player: player_rel,
+                        filter: Box::new(SpellFilter::from_object(exp_obj_filter)),
+                        player_condition: None,
+                        cant_spend_mana_self: false,
+                    },
+                },
+                cond.clone(),
+            )?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::CantPlayLands {
+                        player: player_rel,
+                        player_condition: None,
+                        from_hand_only: false,
+                        filter: Some(Box::new(exp_obj_filter)),
+                    },
+                },
+                cond,
+            )
         }
         v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell => {
             let player_rel = match subject {

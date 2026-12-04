@@ -7063,6 +7063,7 @@ impl EffectWindow {
         }
         let match_clause = |c: crate::program::ObjectClause| -> bool {
             if c.exact_name.is_some()
+                || c.original_expansion.is_some()
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
             {

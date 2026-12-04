@@ -2896,6 +2896,58 @@ impl StackWindow {
         next.revision = revision;
         Ok(next)
     }
+    /// Put an exiled card onto the stack as a copy of its original spell (NOT cast; CR 707.10, e.g. Ertai's Meddling).
+    pub(crate) fn put_exiled_card_onto_stack_as_copy(
+        &self,
+        expected: u64,
+        exiled_id: ObjectId,
+        controller: SeatId,
+        template: &StackEntry,
+    ) -> Result<(Self, StackEntryId, ObjectId), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        self.validate_player(controller)?;
+        let Some(obj) = self.cards.get(exiled_id) else {
+            return Err(StackWindowError::InconsistentStack);
+        };
+        if obj.zone() != ObjectZone::Exile || obj.is_token() {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let moved = self
+            .cards
+            .apply_zone_move(
+                self.cards.revision(),
+                exiled_id,
+                ObjectDestination::Stack { controller },
+            )?
+            .require_moved()?;
+        let new_obj_id = moved.after.id();
+        let mut next = self.clone();
+        next.cards = moved.next;
+        let mut entry = next.allocate(controller, StackKind::CardSpell(new_obj_id))?;
+        entry.chosen_x = template.chosen_x.clone();
+        entry.targets = template.targets.clone();
+        entry.kicked = template.kicked.clone();
+        entry.replicated = template.replicated.clone();
+        entry.bargained = template.bargained;
+        entry.buyback = template.buyback;
+        entry.conditional_cost = template.conditional_cost;
+        entry.sunburst_colors = template.sunburst_colors;
+        entry.cast_summary = template.cast_summary.clone();
+        entry.optional_entry_counters = template.optional_entry_counters.clone();
+        entry.protected_by_spent_mana = template.protected_by_spent_mana;
+        entry.entry_chosen_permanent = template.entry_chosen_permanent;
+        entry.cannot_be_copied = template.cannot_be_copied;
+        // Per Ertai's Meddling rulings, the card is put onto the stack, not cast.
+        entry.caster = None;
+        let entry_id = entry.id;
+        next.stack.push(entry);
+        next.revision = revision;
+        Ok((next, entry_id, new_obj_id))
+    }
+
     /// Push a spell copy created directly from a card in a non-stack zone (CR 707.12, e.g. God-Eternal Kefnet).
     pub(crate) fn push_card_spell_copy(
         &self,

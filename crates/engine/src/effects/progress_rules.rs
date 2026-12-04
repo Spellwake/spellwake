@@ -2395,6 +2395,218 @@ impl EffectWindow {
     ) -> Result<StepOutcome, EffectError> {
         if let Instruction::ZoneOp(ref spec) = instruction
             && let crate::toolbox::ZoneDest::Delayed(
+                crate::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                    ref count,
+                    counter_kind,
+                },
+            ) = spec.destination
+        {
+            let bound = self.instruction_target(entry)?;
+            let crate::targets::TargetRef::Stack(target_entry_id) = bound.choice().target else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            let Some(target_entry) = self
+                .window
+                .entries()
+                .iter()
+                .find(|e| e.id() == target_entry_id)
+                .cloned()
+            else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            let spell_controller = target_entry.controller();
+            let saved_payload = self.payloads.get(&target_entry_id).cloned();
+            let delay_count = self.resolve_value_expr(entry.controller(), count)?;
+            let before = self.rules_snapshot(None)?;
+            let (window, exit) = self.window.record_targeted_resolution_move_with_exit(
+                self.window.revision(),
+                bound.choice().id,
+                ObjectDestination::Exile,
+            )?;
+            self.window = window;
+            let exiled_id_opt = match &exit {
+                crate::stack_window::StackExit::Object(movement)
+                    if movement.after.zone() == ObjectZone::Exile =>
+                {
+                    Some(movement.after.id())
+                }
+                _ => None,
+            };
+            self.emit_from(
+                crate::occurrence::EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before,
+                None,
+                ctx.append,
+                |old, current, controllers| {
+                    Ok(vec![exit_occurrence_at(
+                        old,
+                        current,
+                        exit,
+                        crate::occurrence::ZoneReason::ExiledByEffect,
+                        controllers,
+                    )?])
+                },
+            )?;
+            if let Some(exiled_id) = exiled_id_opt {
+                if delay_count.is_positive()
+                    && let Some(map) = self
+                        .characteristics
+                        .named_permanent_counters_mut(counter_kind)
+                {
+                    let prev = map.get(&exiled_id).cloned().unwrap_or_else(|| 0.into());
+                    map.insert(exiled_id, prev.plus(&delay_count));
+                }
+                self.delayed_spell_copies
+                    .insert(exiled_id, (target_entry, saved_payload));
+                let source_id = match entry.kind() {
+                    StackKind::CardSpell(id) => *id,
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => source.id(),
+                    _ => return Err(EffectError::InconsistentProgram),
+                };
+                let appearance = before
+                    .view()
+                    .appearance(source_id)
+                    .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned())
+                    .or_else(|| {
+                        self.execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.source.clone())
+                    })
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let tick_body = crate::program::ExecutableBody::new(
+                    crate::program::BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Source,
+                            crate::toolbox::ZoneDest::Delayed(
+                                crate::toolbox::DelayedZoneAction::TickDelayedSpellExile {
+                                    exiled_id,
+                                    controller: spell_controller,
+                                    counter_kind,
+                                },
+                            ),
+                        ),
+                    ))],
+                );
+                self.triggers.delay_step_body_with_owner(
+                    appearance,
+                    entry.controller(),
+                    crate::turn::StepTarget::Exact(crate::turn::Step::Upkeep),
+                    false,
+                    Some(spell_controller),
+                    None,
+                    Box::new(tick_body),
+                );
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        if let Instruction::ZoneOp(ref spec) = instruction
+            && let crate::toolbox::ZoneDest::Delayed(
+                crate::toolbox::DelayedZoneAction::TickDelayedSpellExile {
+                    exiled_id,
+                    controller,
+                    counter_kind,
+                },
+            ) = spec.destination
+        {
+            if !self
+                .window
+                .cards()
+                .get(exiled_id)
+                .is_some_and(|card| card.zone() == ObjectZone::Exile)
+            {
+                self.delayed_spell_copies.remove(&exiled_id);
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            let remaining = if let Some(map) = self
+                .characteristics
+                .named_permanent_counters_mut(counter_kind)
+            {
+                let cur = map.get(&exiled_id).cloned().unwrap_or_else(|| 0.into());
+                let next = if cur.is_positive() {
+                    cur.minus(&1.into())
+                } else {
+                    0.into()
+                };
+                if next.is_positive() {
+                    map.insert(exiled_id, next.clone());
+                } else {
+                    map.remove(&exiled_id);
+                }
+                next
+            } else {
+                0.into()
+            };
+            if remaining.is_positive() {
+                let source_id = match entry.kind() {
+                    StackKind::CardSpell(id) => *id,
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => source.id(),
+                    _ => return Err(EffectError::InconsistentProgram),
+                };
+                let snapshot = self.rules_snapshot(None)?;
+                let appearance = snapshot
+                    .view()
+                    .appearance(source_id)
+                    .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned())
+                    .or_else(|| {
+                        self.execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.source.clone())
+                    })
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let tick_body = crate::program::ExecutableBody::new(
+                    crate::program::BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Source,
+                            crate::toolbox::ZoneDest::Delayed(
+                                crate::toolbox::DelayedZoneAction::TickDelayedSpellExile {
+                                    exiled_id,
+                                    controller,
+                                    counter_kind,
+                                },
+                            ),
+                        ),
+                    ))],
+                );
+                self.triggers.delay_step_body_with_owner(
+                    appearance,
+                    entry.controller(),
+                    crate::turn::StepTarget::Exact(crate::turn::Step::Upkeep),
+                    false,
+                    Some(controller),
+                    Some(self.current_turn_number.saturating_add(1)),
+                    Box::new(tick_body),
+                );
+            } else if let Some((template_entry, saved_payload)) =
+                self.delayed_spell_copies.remove(&exiled_id)
+            {
+                let (next_window, new_entry_id, _new_obj_id) =
+                    self.window.put_exiled_card_onto_stack_as_copy(
+                        self.window.revision(),
+                        exiled_id,
+                        controller,
+                        &template_entry,
+                    )?;
+                self.window = next_window;
+                if let Some(payload) = saved_payload {
+                    self.payloads.insert(new_entry_id, payload);
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        if let Instruction::ZoneOp(ref spec) = instruction
+            && let crate::toolbox::ZoneDest::Delayed(
                 crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(object),
             ) = spec.destination
         {

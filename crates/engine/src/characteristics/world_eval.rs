@@ -473,6 +473,7 @@ pub(crate) fn matches_compact_clause(
 ) -> bool {
     use crate::program::{SingleSubtype, SubtypeFilter, Supertype};
     if clause.exact_name.is_some()
+        || clause.original_expansion.is_some()
         || clause.required_counter_kind.is_some()
         || clause.forbidden_counter_kind.is_some()
         || clause.attached_host.is_some()
@@ -9474,6 +9475,11 @@ pub(crate) fn matches_turn_damage_record(
         }
         if let Some(exact) = clause.exact_name
             && !source_names.is_some_and(|names| exact.matches_exact_names(names))
+        {
+            return false;
+        }
+        if let Some(expansion) = clause.original_expansion
+            && !source_names.is_some_and(|names| expansion.matches_object_names(names))
         {
             return false;
         }

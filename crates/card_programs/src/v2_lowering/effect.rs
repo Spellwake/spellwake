@@ -4224,10 +4224,6 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
-        // 4z. Doubling-stakes iterative coin-flip loop (CR 705.1, e.g. Game of Chaos):
-        //     `FlipCoin`, `if WonCoinFlip { gain N, target opp loses N, you decide flip again }`,
-        //     `if LostCoinFlip { lose N, that player gains N, that player decides flip again }`,
-        //     `DoubleLifeStakesWithEachFlip`.
         if let Some(next_i) = try_lower_doubling_stakes_coin_flip_loop(effects, i, acc, ctx)? {
             i = next_i;
             continue;
@@ -25141,51 +25137,6 @@ fn outer_antecedent_query_for_delayed(
     None
 }
 
-fn delayed_body_moves_under_its_owner(body: &[v2::Effect]) -> bool {
-    body.iter().any(|eff| match eff {
-        v2::Effect::ZoneOp {
-            to:
-                Some(
-                    v2::ZoneDest {
-                        under_control: Some(v2::ZoneOwner::ItsOwner),
-                        ..
-                    }
-                    | v2::ZoneDest {
-                        owner: v2::ZoneOwner::ItsOwner,
-                        ..
-                    },
-                ),
-            ..
-        }
-        | v2::Effect::EntersTappedAndAttacking {
-            to:
-                v2::ZoneDest {
-                    under_control: Some(v2::ZoneOwner::ItsOwner),
-                    ..
-                }
-                | v2::ZoneDest {
-                    owner: v2::ZoneOwner::ItsOwner,
-                    ..
-                },
-            ..
-        } => true,
-        v2::Effect::Optional { body: inner, .. }
-        | v2::Effect::ScopedDuration { body: inner, .. }
-        | v2::Effect::Unless { body: inner, .. }
-        | v2::Effect::IfPrevious { body: inner, .. }
-        | v2::Effect::BindVariable { body: inner, .. } => delayed_body_moves_under_its_owner(inner),
-        v2::Effect::BranchCondition {
-            then_body,
-            else_body,
-            ..
-        } => {
-            delayed_body_moves_under_its_owner(then_body)
-                || delayed_body_moves_under_its_owner(else_body)
-        }
-        _ => false,
-    })
-}
-
 fn lower_delayed_step_owner(
     owner: v2::StepOwner,
     delayed_body: &[v2::Effect],
@@ -25216,7 +25167,7 @@ fn lower_delayed_step_owner(
                 ResolvingPlayer::TargetPlayer
             } else if ctx.in_trigger && ctx.trigger_has_participant {
                 ResolvingPlayer::UniqueRelatedPlayer
-            } else if delayed_body_moves_under_its_owner(delayed_body) {
+            } else if zone_op::delayed_body_moves_under_its_owner(delayed_body) {
                 if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     ResolvingPlayer::TargetOwner
                 } else if ctx.in_trigger && !ctx.self_antecedent {
