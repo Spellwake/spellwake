@@ -114,7 +114,8 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
         }
         NumericExpression::PerRecipient(
             crate::characteristics::RecipientMetric::BushidoTotal
-            | crate::characteristics::RecipientMetric::CounterCount(_),
+            | crate::characteristics::RecipientMetric::CounterCount(_)
+            | crate::characteristics::RecipientMetric::CreatureTypeCount,
         ) => {}
     }
 }
@@ -235,7 +236,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             | StaticPart::GrantMana(_)
             | StaticPart::GrantProtectionChosenColor
             | StaticPart::GrantProtectionChosenPlayer
-            | StaticPart::RetainSourceAttachmentOnProtection
+            | StaticPart::RetainSourceAttachmentOnProtection(_)
             | StaticPart::GrantProtectionControlledColors
             | StaticPart::SetPTToOwnManaValue
             | StaticPart::ModifyPTPerOwnColor { .. }

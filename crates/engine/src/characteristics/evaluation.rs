@@ -448,6 +448,7 @@ pub(crate) fn evaluate(
             cannot_be_enchanted: false,
             cannot_be_equipped: false,
             protection_exempt_attachments: BTreeSet::new(),
+            attachment_retention_rules: BTreeSet::new(),
             hexproof_ignored_by: BTreeSet::new(),
             shroud_ignored_by: BTreeSet::new(),
             power_toughness,
@@ -3159,6 +3160,10 @@ fn eval_recipient_metric(
             Some(k) => world.state.permanent_counter_count(recipient, *k),
             None => world.state.total_permanent_counters(recipient),
         },
+        RecipientMetric::CreatureTypeCount => objects.get(&recipient).map_or_else(
+            || 0.into(),
+            |obj| RulesInteger::from(obj.current_creature_subtypes.len() as i64),
+        ),
     }
 }
 
@@ -4005,8 +4010,12 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
-                        StaticPart::RetainSourceAttachmentOnProtection => {
-                            ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
+                        StaticPart::RetainSourceAttachmentOnProtection(scope) => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection {
+                                source: sentinel,
+                                controller,
+                                scope: *scope,
+                            }
                         }
                         StaticPart::GrantProtectionControlledColors => {
                             let ctrl = Some(controller);
@@ -4880,8 +4889,16 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
-                        StaticPart::RetainSourceAttachmentOnProtection => {
-                            ResolvedPart::RetainSourceAttachmentOnProtection(source)
+                        StaticPart::RetainSourceAttachmentOnProtection(scope) => {
+                            let ctrl = objects
+                                .get(&source)
+                                .and_then(|o| o.controller)
+                                .unwrap_or(world.active_player);
+                            ResolvedPart::RetainSourceAttachmentOnProtection {
+                                source,
+                                controller: ctrl,
+                                scope: *scope,
+                            }
                         }
                         StaticPart::GrantProtectionControlledColors => {
                             let ctrl = objects.get(&source).and_then(|o| o.controller);
@@ -5192,8 +5209,17 @@ fn apply_part(
                 extra.as_deref(),
             );
         }
-        ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
-            object.protection_exempt_attachments.insert(*source_id);
+        ResolvedPart::RetainSourceAttachmentOnProtection {
+            source,
+            controller,
+            scope,
+        } => {
+            if matches!(scope, AttachmentRetentionScope::SourceOnly) {
+                object.protection_exempt_attachments.insert(*source);
+            }
+            object
+                .attachment_retention_rules
+                .insert((*source, *controller, *scope));
         }
         ResolvedPart::Abilities(change) => {
             if change.removal == Some(AbilityRemoval::Flying) {

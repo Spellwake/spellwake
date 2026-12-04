@@ -3766,7 +3766,7 @@ impl StaticContinuousAbility {
                 | StaticPart::SetPTToOwnManaValue
                 | StaticPart::GrantProtectionChosenColor
                 | StaticPart::GrantProtectionChosenPlayer
-                | StaticPart::RetainSourceAttachmentOnProtection
+                | StaticPart::RetainSourceAttachmentOnProtection(_)
                 | StaticPart::GrantProtectionControlledColors
                 | StaticPart::ModifyPTPerOwnColor { .. }
                 | StaticPart::SwitchPT => {}

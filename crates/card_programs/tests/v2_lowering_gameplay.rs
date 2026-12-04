@@ -162,6 +162,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Utrom".to_string(),
         "Ally".to_string(),
         "Specter".to_string(),
+        "Citizen".to_string(),
+        "Treefolk".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -9480,8 +9482,8 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
         "",
     );
 
-    // 2. White Ward compiles cleanly via RetainAttachmentScope::SelfOnly;
-    //    Spectra Ward ("This effect doesn't remove Auras.") must still fail closed.
+    // 2. White Ward (RetainAttachmentScope::SelfOnly) and Spectra Ward
+    //    (RetainAttachmentScope::Auras, unlocked in Wave A58) both compile cleanly.
     let _white_ward = compile_card(
         &vocab,
         "White Ward",
@@ -9490,17 +9492,13 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
         None,
         "Enchant creature\nEnchanted creature has protection from white. This effect doesn't remove this Aura.",
     );
-    assert!(
-        try_compile_card(
-            &vocab,
-            "Spectra Ward",
-            "Enchantment \u{2014} Aura",
-            Some("{3}{W}{W}"),
-            None,
-            "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
-        )
-        .is_err(),
-        "Spectra Ward ('This effect doesn't remove Auras.') must remain fail-closed"
+    let _spectra_ward = compile_card(
+        &vocab,
+        "Spectra Ward",
+        "Enchantment \u{2014} Aura",
+        Some("{3}{W}{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
     );
 
     // 3. Colored-only spell cost reduction (Ragemonger-style: DiscountMana { colored_only: true })
@@ -124790,5 +124788,716 @@ fn wave_b72_swirl_the_mists_changes_all_color_words_to_chosen() {
             .keywords
             .contains(&spellwake_engine::characteristics::KeywordAbility::ProtectionFromBlack),
         "White Knight must no longer have protection from black while Swirl the Mists (Red) is active"
+    );
+}
+
+#[test]
+fn wave_a58_spectra_ward_retains_auras_while_blocking_colored_targeting() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+
+    let spectra_ward = compile_card(
+        &vocab,
+        "Spectra Ward",
+        "Enchantment — Aura",
+        Some("{3}{W}{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
+    );
+    assert!(
+        spectra_ward
+            .permanent()
+            .and_then(|p| p.attachment)
+            .is_some(),
+        "Spectra Ward must lower as an Aura"
+    );
+    assert!(spectra_ward.activated.is_empty());
+    assert!(spectra_ward.triggered.is_empty());
+    assert!(spectra_ward.mana.is_empty());
+
+    let red_aura = compile_card(
+        &vocab,
+        "Firebreathing",
+        "Enchantment — Aura",
+        Some("{R}"),
+        None,
+        "Enchant creature\n{R}: Enchanted creature gets +1/+0 until end of turn.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_aura,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spectra_ward,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::White, 5)],
+        0,
+    );
+
+    let bear_id = object(&g, 1).id();
+
+    // 1. Cast and resolve red Aura onto Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Red Aura must be on battlefield attached to Bear"
+    );
+
+    // 2. Cast and resolve Spectra Ward onto Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Bear gets +2/+2 -> 4/4, has protection from all 5 colors, AND both Auras remain attached!
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let bear_view = eval.get(bear_id).expect("bear view");
+    assert_eq!(
+        bear_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| (&pt.derived.power, &pt.derived.toughness)),
+        Some((&4.into(), &4.into()))
+    );
+    assert!(bear_view.has_keyword(KeywordAbility::ProtectionFromWhite));
+    assert!(bear_view.has_keyword(KeywordAbility::ProtectionFromBlue));
+    assert!(bear_view.has_keyword(KeywordAbility::ProtectionFromBlack));
+    assert!(bear_view.has_keyword(KeywordAbility::ProtectionFromRed));
+    assert!(bear_view.has_keyword(KeywordAbility::ProtectionFromGreen));
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Spectra Ward must NOT remove existing red Aura despite protection from red"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Spectra Ward itself must NOT be removed despite protection from white"
+    );
+
+    // 3. Attempting to target Bear with a red spell (Lightning Bolt) must still be illegal.
+    let bolt_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bolt_res.is_err(),
+        "Protection from each color must still block targeting by Lightning Bolt"
+    );
+}
+
+#[test]
+fn wave_a58_guardian_beast_retains_existing_auras_while_blocking_new_auras() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+
+    let guardian_beast = compile_card(
+        &vocab,
+        "Guardian Beast",
+        "Creature — Beast",
+        Some("{3}{B}"),
+        Some(("2", "4")),
+        "As long as this creature is untapped, noncreature artifacts you control can't be enchanted, they have indestructible, and other players can't gain control of them. This effect doesn't remove Auras already attached to those artifacts.",
+    );
+    assert!(guardian_beast.activated.is_empty());
+    assert!(guardian_beast.triggered.is_empty());
+    assert!(guardian_beast.mana.is_empty());
+
+    let artifact = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let existing_aura = compile_card(
+        &vocab,
+        "Relic Bind",
+        "Enchantment — Aura",
+        Some("{2}{U}"),
+        None,
+        "Enchant artifact",
+    );
+    let new_aura = compile_card(
+        &vocab,
+        "Second Artifact Aura",
+        "Enchantment — Aura",
+        Some("{U}"),
+        None,
+        "Enchant artifact",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: existing_aura,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: guardian_beast,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: new_aura,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4), (ALICE, ManaType::Black, 4)],
+        0,
+    );
+
+    let artifact_id = object(&g, 1).id();
+
+    // 1. Enchant Sol Ring BEFORE Guardian Beast enters.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(artifact_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+
+    // 2. Cast and resolve Guardian Beast (untapped).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Already-attached Aura stays on battlefield; Sol Ring has indestructible and cannot_be_enchanted.
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Guardian Beast must NOT remove Auras already attached to noncreature artifacts"
+    );
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let art_view = eval.get(artifact_id).expect("artifact view");
+    assert!(art_view.has_keyword(KeywordAbility::Indestructible));
+    assert!(art_view.cannot_be_enchanted);
+
+    // 3. Casting a NEW Aura targeting Sol Ring must be rejected.
+    let new_aura_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(artifact_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        new_aura_res.is_err(),
+        "Guardian Beast must still block enchanting Sol Ring with a new Aura"
+    );
+}
+
+#[test]
+fn wave_a58_benevolent_blessing_retains_only_controllers_existing_attachments() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+
+    let blessing = compile_card(
+        &vocab,
+        "Benevolent Blessing",
+        "Enchantment — Aura",
+        Some("{1}{W}"),
+        None,
+        "Flash\nEnchant creature\nAs this Aura enters, choose a color.\nEnchanted creature has protection from the chosen color. This effect doesn't remove Auras and Equipment you control that are already attached to it.",
+    );
+    assert!(blessing.permanent().and_then(|p| p.attachment).is_some());
+    assert!(blessing.activated.is_empty());
+    assert!(blessing.triggered.is_empty());
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let alice_white_aura = compile_card(
+        &vocab,
+        "Holy Strength",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+2.",
+    );
+    let bob_white_aura = compile_card(
+        &vocab,
+        "Pacifism",
+        "Enchantment — Aura",
+        Some("{1}{W}"),
+        None,
+        "Flash\nEnchant creature\nEnchanted creature can't attack or block.",
+    );
+    let new_white_aura = compile_card(
+        &vocab,
+        "Second White Aura",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+1.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: alice_white_aura,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bob_white_aura,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blessing,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: new_white_aura,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (BOB, ManaType::White, 2)],
+        0,
+    );
+
+    let bear_id = object(&g, 1).id();
+
+    // 1. Alice casts Holy Strength on Bear.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+
+    // 2. Alice passes priority to Bob; Bob casts Pacifism (with Flash) on Bear.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+
+    // 3. Alice has priority in her main phase; Alice casts Benevolent Blessing (choosing White).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut safety = 0;
+    while safety < 16 {
+        safety += 1;
+        if g.pending_decision().is_some() {
+            g = reply(
+                &g,
+                DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Color(
+                    ManaType::White,
+                )),
+            );
+        } else if g.execution().window().entries().is_empty() {
+            break;
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let bear_view = eval.get(bear_id).expect("bear view");
+    assert!(
+        bear_view.has_keyword(KeywordAbility::ProtectionFromWhite),
+        "Bear must have protection from white"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Alice's already-attached Holy Strength must stay attached"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Benevolent Blessing itself must stay attached"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's Pacifism (not controlled by Alice) must be removed by protection from white"
+    );
+
+    // 4. Casting a NEW white Aura (even by Alice) targeting Bear must be blocked.
+    let new_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        new_res.is_err(),
+        "New white Aura targeting Bear must still be blocked by protection from white"
+    );
+}
+
+#[test]
+fn wave_a58_magnigoth_treefolk_domain_basic_landwalk() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+
+    let magnigoth = compile_card(
+        &vocab,
+        "Magnigoth Treefolk",
+        "Creature — Treefolk",
+        Some("{4}{G}"),
+        Some(("2", "6")),
+        "Domain — For each basic land type among lands you control, this creature has landwalk of that type. (It can't be blocked as long as defending player controls a land of that type.)",
+    );
+    assert!(magnigoth.activated.is_empty());
+    assert!(magnigoth.triggered.is_empty());
+
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+
+    let g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: magnigoth,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+        0,
+    );
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let view = eval.get(object(&g, 1).id()).expect("magnigoth view");
+    assert!(view.has_keyword(KeywordAbility::Forestwalk));
+    assert!(view.has_keyword(KeywordAbility::Islandwalk));
+    assert!(!view.has_keyword(KeywordAbility::Plainswalk));
+    assert!(!view.has_keyword(KeywordAbility::Swampwalk));
+    assert!(!view.has_keyword(KeywordAbility::Mountainwalk));
+}
+
+#[test]
+fn wave_a58_diligent_zookeeper_pt_per_creature_type_capped_at_ten() {
+    let vocab = test_vocab();
+
+    let zookeeper = compile_card(
+        &vocab,
+        "Diligent Zookeeper",
+        "Creature — Human Citizen Ally",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "Each non-Human creature you control gets +1/+1 for each of its creature types, to a maximum of 10.",
+    );
+    assert!(zookeeper.activated.is_empty());
+    assert!(zookeeper.triggered.is_empty());
+
+    let elf_warrior = compile_card(
+        &vocab,
+        "Elvish Warrior",
+        "Creature — Elf Warrior",
+        Some("{G}{G}"),
+        Some(("2", "3")),
+        "",
+    );
+    let human_soldier = compile_card(
+        &vocab,
+        "Benalish Hero",
+        "Creature — Human Soldier",
+        Some("{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let changeling = compile_card(
+        &vocab,
+        "Universal Automaton",
+        "Artifact Creature — Shapeshifter",
+        Some("{1}"),
+        Some(("1", "1")),
+        "Changeling (This card is every creature type.)",
+    );
+
+    let g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: zookeeper,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf_warrior,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: human_soldier,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: changeling,
+            },
+        ],
+        &[],
+        0,
+    );
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let pt = |v: &spellwake_engine::characteristics::ObjectCharacteristics| {
+        v.power_toughness
+            .as_ref()
+            .map(|p| (p.derived.power.clone(), p.derived.toughness.clone()))
+    };
+    // Elvish Warrior (2/3, 2 types: Elf, Warrior, non-Human) -> +2/+2 -> 4/5.
+    let ew = eval.get(object(&g, 2).id()).expect("elf warrior view");
+    assert_eq!(pt(ew), Some((4.into(), 5.into())));
+
+    // Benalish Hero (1/1, Human Soldier) -> Human, so +0/+0 -> 1/1.
+    let hs = eval.get(object(&g, 3).id()).expect("human soldier view");
+    assert_eq!(pt(hs), Some((1.into(), 1.into())));
+
+    // Changeling has Human too! So Changeling IS a Human and gets +0/+0 from Diligent Zookeeper.
+    let ch = eval.get(object(&g, 4).id()).expect("changeling view");
+    assert_eq!(
+        pt(ch),
+        Some((1.into(), 1.into())),
+        "Changeling has Human subtype so Diligent Zookeeper does not buff it"
+    );
+
+    // Verify cap at 10 on a non-Human creature with >10 creature types (12 distinct non-Human types):
+    let mega_beast = compile_card(
+        &vocab,
+        "Multi-Type Test Beast",
+        "Creature — Bear Beast Bird Cat Elf Goblin Knight Merfolk Soldier Vampire Warrior Zombie",
+        Some("{3}{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Diligent Zookeeper",
+                    "Creature — Human Citizen Ally",
+                    Some("{2}{G}"),
+                    Some(("3", "3")),
+                    "Each non-Human creature you control gets +1/+1 for each of its creature types, to a maximum of 10.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mega_beast,
+            },
+        ],
+        &[],
+        0,
+    );
+    let eval2 = g2
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated 2");
+    let mb = eval2.get(object(&g2, 2).id()).expect("mega beast view");
+    assert_eq!(
+        pt(mb),
+        Some((11.into(), 11.into())),
+        "12 non-Human creature types must be capped at +10/+10 (1 + 10 = 11)"
     );
 }
