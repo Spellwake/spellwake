@@ -237,7 +237,14 @@ fn run_support_report(args: &[String]) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "support-report") {
-        return run_support_report(&args[1..]);
+        let rest = args[1..].to_vec();
+        return std::thread::Builder::new()
+            .name("support-report".into())
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || run_support_report(&rest))
+            .expect("spawn support-report thread")
+            .join()
+            .expect("support-report thread panicked");
     }
     let registry = match run(&args) {
         Ok(registry) => registry,

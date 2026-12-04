@@ -1220,7 +1220,7 @@ mod tests {
                 archenemy: SeatId(0),
             }
         );
-        assert_eq!(ae.ongoing_schemes(), &[s2.clone()]);
+        assert_eq!(ae.ongoing_schemes(), std::slice::from_ref(&s2));
         assert_eq!(ae.scheme_deck().len(), 1);
 
         // Abandoning an ongoing scheme puts it on the bottom of the scheme deck.

@@ -76,6 +76,7 @@ pub(crate) struct LifeState {
     shared_teams: Option<BTreeMap<SeatId, crate::variants::TeamId>>,
 }
 impl LifeState {
+    #[cfg(test)]
     pub(crate) fn new(players: &[SeatId], supplied: Vec<StartingLife>) -> Option<Self> {
         Self::new_with_shared_teams(players, supplied, None)
     }
