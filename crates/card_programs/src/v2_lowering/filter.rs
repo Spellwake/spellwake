@@ -4822,6 +4822,69 @@ fn apply_predicates_to_clause(
                     "v2:filter:pred:activated-ability-only",
                 ));
             }
+            v2::FilterPredicate::CouldNotAttack => {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:pred:could-not-attack",
+                ));
+            }
+            v2::FilterPredicate::NotTargetedBy(src) => {
+                if clause.targeted_by.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:not-targeted-by"));
+                }
+                let ability_only = src.is_ability;
+                let source_spec = match src.predicates.as_slice() {
+                    [v2::FilterPredicate::FromSource(inner)] => inner.as_ref(),
+                    [] => src.as_ref(),
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:not-targeted-by"));
+                    }
+                };
+                if !source_spec.all_types.is_empty()
+                    || !source_spec.forbidden_types.is_empty()
+                    || !source_spec.required_supertypes.is_empty()
+                    || !source_spec.forbidden_supertypes.is_empty()
+                    || !source_spec.subtypes.is_empty()
+                    || !source_spec.forbidden_subtypes.is_empty()
+                    || !source_spec.any_colors.is_empty()
+                    || !source_spec.forbidden_colors.is_empty()
+                    || source_spec.color_arity.is_some()
+                    || source_spec.controller.is_some()
+                    || source_spec.owner.is_some()
+                    || !source_spec.zones.is_empty()
+                    || source_spec.combat.is_some()
+                    || source_spec.tapped.is_some()
+                    || source_spec.token.is_some()
+                    || !source_spec.required_keywords.is_empty()
+                    || !source_spec.forbidden_keywords.is_empty()
+                    || !source_spec.stat_bounds.is_empty()
+                {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:not-targeted-by"));
+                }
+                let source_relation = if source_spec.flags == v2::FilterFlags::EXCLUDE_SELF {
+                    SourceRelation::OtherThanAbilitySource
+                } else if source_spec.flags.is_empty() {
+                    SourceRelation::Any
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:not-targeted-by"));
+                };
+                let source_exact_name = match source_spec.predicates.as_slice() {
+                    [] => None,
+                    [v2::FilterPredicate::Named(name)] => Some(
+                        ExactNameKey::from_name(name)
+                            .ok_or(LoweringError::Unsupported("v2:filter:pred:exact-name"))?,
+                    ),
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:not-targeted-by"));
+                    }
+                };
+                clause.targeted_by = Some(spellwake_engine::program::StackTargetedByFilter {
+                    negated: true,
+                    ability_only,
+                    source_any_types: lower_engine_type_mask(source_spec.any_types),
+                    source_relation,
+                    source_exact_name,
+                });
+            }
         }
     }
 
@@ -7587,6 +7650,12 @@ fn apply_excluded_group_filter(
                 }
                 return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
             }
+            [v2::FilterPredicate::CouldNotAttack] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::COULD_ATTACK_THIS_TURN);
+                return Ok(());
+            }
             [v2::FilterPredicate::HasManaAbility] => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::WITHOUT_MANA_ABILITY);
                 return Ok(());
@@ -9674,6 +9743,12 @@ fn apply_excluded_group_to_selector(
             }
             [v2::FilterPredicate::Named(name)] if name.is_empty() => {
                 sel.extra_flags = sel.extra_flags.union(ObjectFilterFlags::HAS_NO_NAME);
+                return Ok(());
+            }
+            [v2::FilterPredicate::CouldNotAttack] => {
+                sel.extra_flags = sel
+                    .extra_flags
+                    .union(ObjectFilterFlags::COULD_ATTACK_THIS_TURN);
                 return Ok(());
             }
             [v2::FilterPredicate::HasManaAbility] => {

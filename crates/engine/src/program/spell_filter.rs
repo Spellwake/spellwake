@@ -117,6 +117,7 @@ impl SpellTargetObjectFilter {
             && c.dynamic_stat_bound.is_none()
             && c.relation_predicate.is_none()
             && c.target_requirement.is_none()
+            && c.targeted_by.is_none()
             && c.attached_host.is_none()
     }
 

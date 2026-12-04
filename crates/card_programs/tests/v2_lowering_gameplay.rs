@@ -108832,3 +108832,552 @@ fn wave_b60_masako_tapped_blockers_and_kembas_legion_dynamic_additional_blocks()
         "Kemba's Legion with 1 Equipment attached must legally block 2 attackers simultaneously"
     );
 }
+
+#[test]
+fn wave_a51_season_of_the_witch_destroys_only_untapped_could_attack_creatures() {
+    let vocab = test_vocab();
+    let season = compile_card(
+        &vocab,
+        "Season of the Witch",
+        "Enchantment",
+        Some("{B}{B}{B}"),
+        None,
+        "At the beginning of your upkeep, sacrifice this enchantment unless you pay 2 life.\nAt the beginning of the end step, destroy all untapped creatures that didn't attack this turn, except for creatures that couldn't attack.",
+    );
+    assert_eq!(
+        season.triggered.len(),
+        2,
+        "Season of the Witch must lower both upkeep and end-step triggers: {season:#?}"
+    );
+    let haste_bear = compile_card(
+        &vocab,
+        "Raging Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "Haste",
+    );
+    let sick_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wall = compile_card(
+        &vocab,
+        "Wall of Wood",
+        "Creature \u{2014} Wall",
+        Some("{G}"),
+        Some(("0", "3")),
+        "Defender",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: season,
+            },
+            // Card 2: Alice's untapped Haste Goblin that COULD attack, does NOT attack -> destroyed.
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: haste_bear.clone(),
+            },
+            // Card 3: Alice's Wall with Defender (could NOT attack) -> survives.
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wall,
+            },
+            // Card 4: Alice's Haste Goblin that DOES attack -> survives.
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: haste_bear.clone(),
+            },
+            // Card 5: Bob's untapped Haste Goblin (non-active player, could NOT attack on Alice's turn) -> survives.
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: haste_bear,
+            },
+            // Card 6: Alice's summoning-sick Bear without Haste (could NOT attack) -> survives.
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sick_bear,
+            },
+        ],
+        &[],
+    );
+
+    // Advance to Alice's DeclareAttackers step (where the Attackers decision opens).
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    // Declare only Card 4 as an attacker.
+    let attacker_id = object(&g, 4).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: attacker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance through combat to End Step and resolve Season of the Witch's end-step trigger.
+    while g.turn().expect("turn").position().step != Step::End {
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Untapped creature that could attack and didn't must be destroyed"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Creature with defender (couldn't attack) must survive"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Creature that attacked this turn must survive"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Non-active player's creature (couldn't attack this turn) must survive"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "Summoning-sick creature without haste (couldn't attack this turn) must survive"
+    );
+}
+
+#[test]
+fn wave_a51_goblin_artisans_excludes_spell_targeted_by_another_goblin_artisans() {
+    let vocab = test_vocab();
+    let artisans = compile_card(
+        &vocab,
+        "Goblin Artisans",
+        "Creature \u{2014} Goblin Artificer",
+        Some("{R}"),
+        Some(("1", "1")),
+        "{T}: Flip a coin. If you win the flip, draw a card. If you lose the flip, counter target artifact spell you control that isn't the target of an ability from another creature named Goblin Artisans.",
+    );
+    assert_eq!(
+        artisans.activated.len(),
+        1,
+        "Goblin Artisans must lower its activated ability: {artisans:#?}"
+    );
+    let mox = compile_card(
+        &vocab,
+        "Mox Pearl",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add {W}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Entropy [0] => coin flip loss (tails -> counter target artifact spell).
+    let mut g = start_game_with_entropy(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: artisans.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: artisans,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mox,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[],
+        vec![0],
+    );
+
+    // Advance to Alice's next turn (Turn 3 PrecombatMain) so both Goblin Artisans lose summoning sickness.
+    while g.turn().expect("turn").position().number < 3
+        || g.turn().expect("turn").position().step != Step::PrecombatMain
+    {
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    // Cast Mox Pearl ({0}) onto the stack.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Stack);
+
+    let mox_entry = g
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("Mox Pearl on stack")
+        .id();
+    // Activate Goblin Artisans #1 targeting Mox Pearl: succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&g, 1).id(),
+            ability: first_activated_id(&g, 1),
+            target: TargetRef::Stack(mox_entry),
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // Activate Goblin Artisans #2 targeting the SAME Mox Pearl while #1's ability is on the stack:
+    // MUST be rejected because Mox Pearl is targeted by an ability from another creature named Goblin Artisans.
+    let second_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: object(&g, 2).id(),
+            ability: first_activated_id(&g, 2),
+            target: TargetRef::Stack(mox_entry),
+            payment: None,
+        },
+    });
+    assert!(
+        second_res.is_err(),
+        "Second Goblin Artisans must not legally target a spell already targeted by another Goblin Artisans"
+    );
+
+    // Resolve #1's ability (entropy 0 -> lose flip -> Sol Ring is countered to graveyard).
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Losing the coin flip must counter Sol Ring"
+    );
+}
+
+#[test]
+fn wave_a51_suffocation_deals_damage_to_last_red_instant_or_sorcery_controller() {
+    let vocab = test_vocab();
+    let suffocation = compile_card(
+        &vocab,
+        "Suffocation",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Cast this spell only if you were dealt damage this turn by a red instant or sorcery spell.\nSuffocation deals 4 damage to the controller of the last red instant or sorcery spell that dealt damage to you this turn.\nDraw a card at the beginning of the next turn's upkeep.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: suffocation,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (BOB, ManaType::Red, 1),
+        ],
+    );
+
+    // Before being dealt damage by a red instant/sorcery, Alice cannot cast Suffocation.
+    let early_cast = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        early_cast.is_err(),
+        "Suffocation must not be castable before a red instant or sorcery deals damage to you"
+    );
+
+    // Alice passes priority so Bob casts Lightning Bolt targeting Alice.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 17.into());
+
+    // Now Alice casts Suffocation and resolves it: deals 4 damage to Bob (controller of Bolt).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Suffocation must deal 4 damage to the controller of the last red instant/sorcery that dealt damage to Alice"
+    );
+}
+
+#[test]
+fn wave_a51_timesifter_tie_break_loop_and_extra_turn() {
+    let vocab = test_vocab();
+    let timesifter = compile_card(
+        &vocab,
+        "Timesifter",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "At the beginning of each upkeep, each player exiles the top card of their library. The player who exiled the card with the greatest mana value takes an extra turn after this one. If two or more players' cards are tied for greatest, the tied players repeat this process until the tie is broken.",
+    );
+    assert_eq!(
+        timesifter.triggered.len(),
+        1,
+        "Timesifter must lower its upkeep trigger: {timesifter:#?}"
+    );
+    let mv2 = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mv6 = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature \u{2014} Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let mv1 = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature \u{2014} Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+
+    // LibraryTop pushes onto the top of the library in seed order, so seed bottom-most first.
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: timesifter,
+            },
+            // Alice library (pushed onto top in order: Card 2 (MV 6), then Card 3 (MV 2) on top).
+            // Round 1 exiles Card 3 (MV 2), Round 2 exiles Card 2 (MV 6).
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mv6,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mv2.clone(),
+            },
+            // Bob library (pushed onto top in order: Card 4 (MV 1), then Card 5 (MV 2) on top).
+            // Round 1 exiles Card 5 (MV 2 -> ties Alice!), Round 2 exiles Card 4 (MV 1 -> Alice wins!).
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mv1,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mv2,
+            },
+        ],
+        &[],
+    );
+
+    // Advance to next upkeep (Bob's turn) so Timesifter triggers cleanly!
+    while g.turn().expect("turn").position().step != Step::Upkeep {
+        g = pass(&g);
+    }
+    assert!(
+        !g.execution().window().entries().is_empty(),
+        "Timesifter must trigger at the beginning of upkeep"
+    );
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    // Verify tie broke on round 2: all 4 top cards (2 per player) were exiled.
+    let exiled_count = [2u64, 3, 4, 5]
+        .iter()
+        .filter(|&&c| object(&g, c).zone() == ObjectZone::Exile)
+        .count();
+    assert_eq!(
+        exiled_count, 4,
+        "Tie on round 1 must cause both tied players to exile a second card (4 total exiled)"
+    );
+    assert_eq!(
+        g.execution().window().active_player(),
+        BOB,
+        "Currently in Bob's upkeep"
+    );
+    // Advance to the next turn after Bob's turn: Alice must take the extra turn!
+    while g.execution().window().active_player() == BOB {
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution().window().active_player(),
+        ALICE,
+        "Alice won the Timesifter tie-break (MV 6 vs MV 1) and must take the extra turn"
+    );
+    // Verify Alice's extra turn was actually scheduled ahead of the normal turn order:
+    // check `g.turn().expect("turn").queued_extra_turns()` or advance through turn 3!
+    let turn3 = g.turn().expect("turn").position().number;
+    assert_eq!(turn3, 3);
+    // Resolve Timesifter's upkeep trigger on turn 3 (both exile MV 0 padding artifacts -> tie -> all padding exiled -> no extra turn)
+    // and verify turn 4 is STILL Alice (her normal turn after her extra turn)!
+    while g.turn().expect("turn").position().number == turn3 {
+        if matches!(
+            g.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::RequiresChecks { .. })
+        ) {
+            break;
+        }
+        g = pass(&g);
+    }
+    // If game didn't end from empty library draw, turn 4 is Alice's normal turn.
+    if g.turn().is_some() && g.turn().expect("turn").position().number == 4 {
+        assert_eq!(
+            g.execution().window().active_player(),
+            ALICE,
+            "After Alice's extra turn, Alice must take her normal turn"
+        );
+    }
+}

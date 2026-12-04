@@ -799,6 +799,7 @@ fn lower_cumulative_upkeep_repeated_trigger(
         check_before_first: false,
         optional_repeat_by: None,
         reset_continue_slot: Some(paid_all),
+        player_rebind: None,
         max_iterations: 256,
         completed_iterations: 0,
     })));

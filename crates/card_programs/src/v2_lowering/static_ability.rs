@@ -24501,6 +24501,7 @@ fn lower_cumulative_upkeep_action(
             check_before_first: false,
             optional_repeat_by: None,
             reset_continue_slot: None,
+            player_rebind: None,
             max_iterations: 256,
             completed_iterations: 0,
         })),

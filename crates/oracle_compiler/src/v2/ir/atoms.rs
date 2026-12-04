@@ -973,6 +973,8 @@ pub enum FilterPredicate {
         controlled: Box<SubjectRef>,
         blocker: Box<SubjectRef>,
     },
+    CouldNotAttack,
+    NotTargetedBy(Box<ObjectFilter>),
 }
 
 /// Strictly-typed orthogonal object filter with explicit AND (`all_types`) vs OR (`any_types`).
@@ -1152,6 +1154,11 @@ pub enum SubjectRef {
     BottomCardOf(ZoneRef),
     LastChosenCard,
     ExiledCardsUsedToCraft,
+    LastDamageSourceController {
+        source: Box<ObjectFilter>,
+        recipient: PlayerRef,
+        combat_only: bool,
+    },
 }
 
 /// Dynamic variable identifier (`X`, `Y`).

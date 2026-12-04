@@ -5340,7 +5340,12 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
                     return false;
                 }
             }
-            Fp::ActivatedAbilityOnly => {}
+            Fp::ActivatedAbilityOnly | Fp::CouldNotAttack => {}
+            Fp::NotTargetedBy(inner) => {
+                if !substitute_you_in_filter(inner, target_player) {
+                    return false;
+                }
+            }
         }
     }
     true
@@ -5397,6 +5402,12 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
         SubjectRef::PlayerOtherThanController { player, of } => {
             sub_player(player);
             substitute_you_in_subject(of, target_player)
+        }
+        SubjectRef::LastDamageSourceController {
+            source, recipient, ..
+        } => {
+            sub_player(recipient);
+            substitute_you_in_filter(source, target_player)
         }
     }
 }

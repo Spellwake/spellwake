@@ -3775,6 +3775,7 @@ fn lower_player_mutation_inner(
                     check_before_first: false,
                     optional_repeat_by: None,
                     reset_continue_slot: None,
+                    player_rebind: None,
                     max_iterations: 256,
                     completed_iterations: 0,
                 })));
@@ -9776,6 +9777,7 @@ fn lower_inline_pay_cost_repeated(
         check_before_first: false,
         optional_repeat_by: Some(ps),
         reset_continue_slot: iter_ok,
+        player_rebind: None,
         max_iterations,
         completed_iterations: 0,
     })));
@@ -14395,6 +14397,7 @@ pub(crate) fn try_lower_repeat_starting_with_pay_life_loop(
         check_before_first: false,
         optional_repeat_by: None,
         reset_continue_slot: None,
+        player_rebind: None,
         max_iterations: 256,
         completed_iterations: 0,
     })));

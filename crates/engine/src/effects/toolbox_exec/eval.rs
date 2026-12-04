@@ -850,6 +850,15 @@ impl EffectWindow {
                                 .count();
                             Some(RulesInteger::from_usize(n))
                         }
+                        PlayerExtremumStat::BoundSnapshotsMaxManaValue(slot) => {
+                            cursor.map(|c| c.env.snapshots(*slot)).and_then(|snaps| {
+                                snaps
+                                    .iter()
+                                    .filter(|snap| snap.owner == seat)
+                                    .map(|snap| snap.mana_value.clone())
+                                    .max()
+                            })
+                        }
                     };
                     if let Some(val) = val {
                         best = Some(match best {
@@ -1103,6 +1112,33 @@ impl EffectWindow {
                     return Ok(voters);
                 }
                 return Ok(Vec::new());
+            }
+            PlayerSelector::LastDamageSourceController {
+                source_filter,
+                recipient,
+                combat_only,
+            } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let allowed_players: BTreeSet<SeatId> = self
+                    .eval_player_selector_at(controller, entry, recipient, cursor)?
+                    .into_iter()
+                    .collect();
+                let source_obj = self
+                    .entry_source_object(entry)
+                    .unwrap_or(ObjectId::SENTINEL);
+                if let Some(seat) =
+                    crate::characteristics::world_eval::last_matching_turn_damage_source_controller(
+                        &self.characteristics,
+                        &evaluated.objects,
+                        controller,
+                        source_obj,
+                        source_filter,
+                        &allowed_players,
+                        *combat_only,
+                    )
+                {
+                    out.push(seat);
+                }
             }
         }
         let mut seen = BTreeSet::new();

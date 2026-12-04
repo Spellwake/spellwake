@@ -980,8 +980,14 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         }
         PlayerSelector::StatExtremum { base, stat, .. } => {
             collect_player_selector_bindings(base, out);
-            if let crate::toolbox::PlayerExtremumStat::ControlledObjects(filter) = stat {
-                collect_object_filter_bindings(filter, out);
+            match stat {
+                crate::toolbox::PlayerExtremumStat::ControlledObjects(filter) => {
+                    collect_object_filter_bindings(filter, out);
+                }
+                crate::toolbox::PlayerExtremumStat::BoundSnapshotsMaxManaValue(slot) => {
+                    out.insert(*slot);
+                }
+                _ => {}
             }
         }
         PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
@@ -990,6 +996,14 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             collect_player_selector_bindings(base, out);
         }
         PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => {}
+        PlayerSelector::LastDamageSourceController {
+            source_filter,
+            recipient,
+            ..
+        } => {
+            collect_object_filter_bindings(source_filter, out);
+            collect_player_selector_bindings(recipient, out);
+        }
         PlayerSelector::Union(sels) => {
             for sel in sels {
                 collect_player_selector_bindings(sel, out);

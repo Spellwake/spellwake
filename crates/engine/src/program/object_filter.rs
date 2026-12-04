@@ -1388,6 +1388,8 @@ impl ObjectFilterFlags {
     pub const HAS_PHYREXIAN_IN_COST: Self = Self::hi_bit(122);
     /// Card in exile that was exiled via warp (CR 702.185).
     pub const WARPED: Self = Self::hi_bit(123);
+    /// Creature that was eligible to attack during a declare attackers step this turn (e.g. Season of the Witch).
+    pub const COULD_ATTACK_THIS_TURN: Self = Self::hi_bit(124);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1747,6 +1749,22 @@ pub struct SpellTargetRequirement {
     pub min_power: Option<i16>,
 }
 
+/// Compositional predicate forbidding (when `negated == true`) or requiring the candidate object
+/// to currently be targeted by a stack spell or ability matching this specification (e.g. Goblin Artisans).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StackTargetedByFilter {
+    /// When `true`, the candidate must NOT be targeted by any matching stack entry.
+    pub negated: bool,
+    /// When `true`, only stack abilities match; when `false`, spells or abilities match.
+    pub ability_only: bool,
+    /// Required card types on the stack entry's source object (empty = any).
+    pub source_any_types: CardTypeMask,
+    /// Required relation of the stack entry's source object to the evaluating ability source.
+    pub source_relation: SourceRelation,
+    /// Optional exact English card name required on the stack entry's source object.
+    pub source_exact_name: Option<ExactNameKey>,
+}
+
 /// Compositional predicate on the battlefield permanent an Aura, Equipment, or Fortification
 /// is attached to (CR 303.4 / 701.3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -1948,6 +1966,8 @@ pub struct ObjectClause {
     pub relation_predicate: Option<ObjectRelationPredicate>,
     /// Optional compositional requirement on what a stack spell or ability targets.
     pub target_requirement: Option<SpellTargetRequirement>,
+    /// Optional compositional predicate on stack spells/abilities targeting the candidate object.
+    pub targeted_by: Option<StackTargetedByFilter>,
     /// Optional compositional predicate on the battlefield permanent this object is attached to.
     pub attached_host: Option<AttachedHostFilter>,
 }
@@ -1998,6 +2018,7 @@ impl ObjectClause {
             dynamic_stat_bound: None,
             relation_predicate: None,
             target_requirement: None,
+            targeted_by: None,
             attached_host: None,
         }
     }
@@ -2405,6 +2426,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn with_target_requirement(mut self, req: SpellTargetRequirement) -> Self {
         self.target_requirement = Some(req);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_targeted_by(mut self, filter: StackTargetedByFilter) -> Self {
+        self.targeted_by = Some(filter);
         self
     }
 
@@ -3451,6 +3478,11 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn with_targeted_by(self, filter: StackTargetedByFilter) -> Self {
+        map_const_clauses!(self, with_targeted_by, filter)
+    }
+
+    #[must_use]
     pub const fn with_subtype(self, kind: CreatureTypeId) -> Self {
         map_const_clauses!(self, with_subtype, kind)
     }
@@ -4315,6 +4347,7 @@ impl ObjectFilter {
                 || c.dynamic_stat_bound.is_some()
                 || c.relation_predicate.is_some()
                 || c.target_requirement.is_some()
+                || c.targeted_by.is_some()
                 || c.attached_host.is_some()
             {
                 return false;

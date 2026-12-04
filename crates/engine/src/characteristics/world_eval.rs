@@ -1577,6 +1577,13 @@ fn matches_world_clause_with_loop(
     {
         return false;
     }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::COULD_ATTACK_THIS_TURN)
+        && !ctx.state.could_attack_this_turn.contains(&id)
+    {
+        return false;
+    }
     if clause.flags.contains(ObjectFilterFlags::ENTERED_THIS_TURN)
         && !ctx.state.entered_objects_this_turn.contains(&id)
     {
@@ -3056,6 +3063,7 @@ fn matches_world_clause_with_loop(
         || clause.flags.contains(ObjectFilterFlags::TARGETS_SOURCE)
         || clause.flags.contains(ObjectFilterFlags::EXCLUDE_TARGET)
         || clause.target_requirement.is_some()
+        || clause.targeted_by.is_some()
     {
         return false;
     }
@@ -8007,7 +8015,8 @@ fn eval_world_player_selector(
             let metric = |seat: SeatId| -> Option<RulesInteger> {
                 match stat {
                     PlayerExtremumStat::LifeTotal => ctx.life.and_then(|l| l.get(seat)).cloned(),
-                    PlayerExtremumStat::LastDieRoll => None,
+                    PlayerExtremumStat::LastDieRoll
+                    | PlayerExtremumStat::BoundSnapshotsMaxManaValue(_) => None,
                     PlayerExtremumStat::CardsInHand => Some(RulesInteger::from_usize(
                         ctx.cards
                             .iter()
@@ -8848,6 +8857,36 @@ pub(crate) fn count_matching_turn_damage_sources(
         .values()
         .filter(|&&total| total >= threshold)
         .count()
+}
+
+/// Return the controller of the most recent source in `state.turn_damage_records` matching
+/// `source_filter` that dealt damage (combat-only when `combat_only`) to a player in
+/// `allowed_players` this turn (e.g. Suffocation).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn last_matching_turn_damage_source_controller(
+    state: &CharacteristicState,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    controller: SeatId,
+    source_obj: ObjectId,
+    source_filter: &ObjectFilter,
+    allowed_players: &BTreeSet<SeatId>,
+    combat_only: bool,
+) -> Option<SeatId> {
+    for rec in state.turn_damage_records.iter().rev() {
+        if combat_only && !rec.combat {
+            continue;
+        }
+        let Some(tp) = rec.target_player else {
+            continue;
+        };
+        if !allowed_players.contains(&tp) {
+            continue;
+        }
+        if turn_damage_record_matches_filter(rec, objects, controller, source_obj, source_filter) {
+            return rec.source_controller;
+        }
+    }
+    None
 }
 
 fn turn_damage_record_matches_filter(
