@@ -437,6 +437,9 @@ fn rewrite_condition_expr(
         | crate::toolbox::ConditionExpr::PlayerCount { .. }
         | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => {}
+        crate::toolbox::ConditionExpr::SpellWouldDestroy { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
         crate::toolbox::ConditionExpr::SelectorCount { selector, .. }
         | crate::toolbox::ConditionExpr::AttachedHostMatches(selector) => {
             rewrite_selector_creature_type(change, selector);

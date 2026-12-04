@@ -8659,7 +8659,7 @@ fn is_supported_inline_condition_with(
         | Ce::ControlsSameNameCount { .. }
         | Ce::AnyOpponentLostLifeAtLeast(_) => true,
         Ce::TargetIsPlayer => true,
-        Ce::HasTag { .. } | Ce::PlayerCount { .. } => false,
+        Ce::HasTag { .. } | Ce::PlayerCount { .. } | Ce::SpellWouldDestroy { .. } => false,
     }
 }
 

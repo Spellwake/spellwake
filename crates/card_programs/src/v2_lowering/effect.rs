@@ -32470,34 +32470,10 @@ fn is_supported_inline_prevent_object_query(query: &ObjectQuery) -> bool {
 }
 
 fn is_supported_inline_prevent_condition(cond: &EngineConditionExpr) -> bool {
-    match cond {
-        EngineConditionExpr::Always(_)
-        | EngineConditionExpr::BoundBool(_)
-        | EngineConditionExpr::Resolution(_)
-        | EngineConditionExpr::Compare { .. } => true,
-        EngineConditionExpr::NonEmpty(q)
-        | EngineConditionExpr::AllMatch { query: q, .. }
-        | EngineConditionExpr::AnyMatch { query: q, .. } => {
-            is_supported_inline_prevent_object_query(q)
-        }
-        EngineConditionExpr::Not(inner) => is_supported_inline_prevent_condition(inner),
-        EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => {
-            cs.iter().all(is_supported_inline_prevent_condition)
-        }
-        EngineConditionExpr::RoomDoorUnlocked(_)
-        | EngineConditionExpr::ClassLevel { .. }
-        | EngineConditionExpr::SelectorCount { .. }
-        | EngineConditionExpr::AttachedHostMatches(_)
-        | EngineConditionExpr::PreviousTurnCasts(_)
-        | EngineConditionExpr::TriggeringAbilityNotMana
-        | EngineConditionExpr::ControlsMeldPair
-        | EngineConditionExpr::ControlsSameNameCount { .. }
-        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | EngineConditionExpr::TurnDamageSources { .. } => true,
-        EngineConditionExpr::HasTag { .. }
-        | EngineConditionExpr::TargetIsPlayer
-        | EngineConditionExpr::PlayerCount { .. } => false,
-    }
+    condition::is_supported_inline_prevent_condition(
+        cond,
+        &is_supported_inline_prevent_object_query,
+    )
 }
 
 fn is_inline_prevent_followup_body_supported(body: &ExecutableBody) -> bool {
@@ -35827,7 +35803,8 @@ fn rewrite_condition_target_refs(
         | EngineConditionExpr::ControlsMeldPair
         | EngineConditionExpr::ControlsSameNameCount { .. }
         | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | EngineConditionExpr::TurnDamageSources { .. } => {}
+        | EngineConditionExpr::TurnDamageSources { .. }
+        | EngineConditionExpr::SpellWouldDestroy { .. } => {}
         EngineConditionExpr::PlayerCount { selector, .. } => {
             rewrite_player_selector_target_refs(selector, slot, is_player_slot);
         }

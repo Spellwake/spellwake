@@ -492,6 +492,8 @@ pub enum CastPermissionZone {
     Graveyard,
     Exile,
     LibraryTop,
+    /// Cast directly from controller's library while searching that library (CR 701.19, Panglacial Wurm).
+    LibraryWhileSearching,
     Command,
 }
 

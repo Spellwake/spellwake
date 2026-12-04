@@ -132600,3 +132600,453 @@ fn wave_a62_zenos_yae_galvus_chosen_creature_ltb_transform_and_shinryu_choice() 
         "Shinryu must be an 8/8"
     );
 }
+
+#[test]
+fn wave_b81_panglacial_wurm_cast_while_searching_library() {
+    let vocab = test_vocab();
+    let wurm = compile_card(
+        &vocab,
+        "Panglacial Wurm",
+        "Creature — Wurm",
+        Some("{5}{G}{G}"),
+        Some(("9", "5")),
+        "Trample\nWhile you're searching your library, you may cast this card from your library.",
+    );
+    let rampant = compile_card(
+        &vocab,
+        "Rampant Growth",
+        "Sorcery",
+        Some("{1}{G}"),
+        None,
+        "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rampant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: wurm,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 4),
+            (ALICE, ManaType::Colourless, 7),
+        ],
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![
+        1, 2, 3, 4, 5, 6, 7, 8,
+    ]));
+
+    let rampant_id = object(&g, 1).id();
+    let wurm_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+    let forest_id = object(&g, 4).id();
+
+    // Negative check 1: cannot cast Panglacial Wurm from library when NOT searching.
+    let err_not_searching = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastUntargeted {
+            spell: wurm_id,
+            payment: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 5)]),
+        },
+    });
+    assert!(
+        err_not_searching.is_err(),
+        "Panglacial Wurm must not be castable from library outside a library search"
+    );
+
+    // Cast Rampant Growth ({1}{G}), leaving {5}{G}{G}+ in pool.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: rampant_id,
+            payment: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Rampant Growth should open a LibraryTop search decision"
+    );
+
+    // Negative check 2: cannot cast a normal card (Grizzly Bears) from library while searching.
+    let err_normal_card = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastUntargeted {
+            spell: bear_id,
+            payment: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+        },
+    });
+    assert!(
+        err_normal_card.is_err(),
+        "Grizzly Bears must not be castable from library during a library search"
+    );
+
+    // Cast Panglacial Wurm from library while searching!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: wurm_id,
+            payment: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+    assert!(
+        g.pending_decision().is_some(),
+        "Library search decision must remain pending after casting Panglacial Wurm"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Stack,
+        "Panglacial Wurm must be on the stack while the library search finishes"
+    );
+
+    // Finish the library search by choosing Forest.
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(forest_id),
+        }),
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Forest found by Rampant Growth must enter the battlefield"
+    );
+
+    // Drain stack so Panglacial Wurm resolves onto the battlefield.
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Panglacial Wurm must resolve onto the battlefield after the search finishes"
+    );
+    assert_eq!(object(&g, 2).controller(), Some(ALICE));
+}
+
+#[test]
+fn wave_b81_equinox_counters_spell_that_would_destroy_controlled_land() {
+    let vocab = test_vocab();
+    let equinox = compile_card(
+        &vocab,
+        "Equinox",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant land\nEnchanted land has \"{T}: Counter target spell if it would destroy a land you control.\"",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let stone_rain = compile_card(
+        &vocab,
+        "Stone Rain",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Destroy target land.",
+    );
+    let armageddon = compile_card(
+        &vocab,
+        "Armageddon",
+        "Sorcery",
+        Some("{3}{W}"),
+        None,
+        "Destroy all lands.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: equinox,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: stone_rain,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: armageddon,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+    );
+
+    let equinox_id = object(&g, 1).id();
+    let plains_id = object(&g, 2).id();
+    let mountain_id = object(&g, 3).id();
+
+    // Alice enchants her Plains with Equinox.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: equinox_id,
+            target: TargetRef::Object(plains_id),
+            payment: pay_mana(&[(ManaType::White, 1)]).expect("equinox payment"),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    // Advance to Bob's Main1 so Bob can cast sorceries.
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+
+    let tap_bob_land = |state: GameState, card_num: u64| {
+        let land_id = object(&state, card_num).id();
+        advance(
+            &state,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state()
+    };
+
+    // Case A (Positive - targeted land destruction): Bob casts Stone Rain targeting Alice's Mountain.
+    g = tap_bob_land(g, 7);
+    g = tap_bob_land(g, 8);
+    g = tap_bob_land(g, 9);
+    let stone_rain_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastPaid {
+            spell: stone_rain_id,
+            target: TargetRef::Object(mountain_id),
+            payment: pay_mana(&[(ManaType::Red, 2), (ManaType::White, 1)])
+                .expect("stone rain payment"),
+        },
+    )
+    .into_state();
+    let stone_rain_stack_id = g.execution().window().entries().last().unwrap().id();
+    // Bob passes priority to Alice; Alice activates Equinox's granted {T} ability on Plains.
+    g = pass(&g);
+    let granted_id = *g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(plains_id)
+        .unwrap()
+        .granted_activated
+        .keys()
+        .next()
+        .expect("Plains should have Equinox's granted ability");
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: plains_id,
+            effect: granted_id,
+            target: Some(TargetRef::Stack(stone_rain_stack_id)),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Equinox must counter Stone Rain targeting Alice's Mountain"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Countered Stone Rain must be in Bob's graveyard"
+    );
+
+    // Advance to Bob's next Main1 so Alice's Plains untaps.
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    let life_before_bolt = life(&g, ALICE);
+    let bolt_id = object(&g, 6).id();
+    // Case B (Negative - non-destroying spell): Bob casts Lightning Bolt targeting Alice.
+    g = tap_bob_land(g, 7);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastPaid {
+            spell: bolt_id,
+            target: TargetRef::Player(ALICE),
+            payment: pay_mana(&[(ManaType::Red, 1)]).expect("bolt payment"),
+        },
+    )
+    .into_state();
+    let bolt_stack_id = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: plains_id,
+            effect: granted_id,
+            target: Some(TargetRef::Stack(bolt_stack_id)),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        life(&g, ALICE),
+        life_before_bolt.minus(&3.into()),
+        "Equinox must NOT counter Lightning Bolt (does not destroy a land Alice controls)"
+    );
+
+    // Advance to Bob's next Main1 so Alice's Plains untaps.
+    g = b78_advance_to_step(g, Step::PrecombatMain, BOB);
+    // Case C (Positive - mass land destruction): Bob casts Armageddon ("Destroy all lands.").
+    g = tap_bob_land(g, 7);
+    g = tap_bob_land(g, 8);
+    g = tap_bob_land(g, 9);
+    g = tap_bob_land(g, 10);
+    let armageddon_id = object(&g, 5).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastUntargeted {
+            spell: armageddon_id,
+            payment: pay_mana(&[(ManaType::Red, 2), (ManaType::White, 2)]),
+        },
+    )
+    .into_state();
+    let armageddon_stack_id = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: plains_id,
+            effect: granted_id,
+            target: Some(TargetRef::Stack(armageddon_stack_id)),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Equinox must counter Armageddon because it would destroy lands Alice controls"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Alice's Mountain must survive after Equinox counters Armageddon"
+    );
+}

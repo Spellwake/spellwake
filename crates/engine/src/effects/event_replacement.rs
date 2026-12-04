@@ -113,7 +113,8 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
         | crate::toolbox::ConditionExpr::ControlsSameNameCount { .. }
         | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => true,
-        crate::toolbox::ConditionExpr::HasTag { .. } => false,
+        crate::toolbox::ConditionExpr::HasTag { .. }
+        | crate::toolbox::ConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }
 
@@ -4495,7 +4496,8 @@ impl EffectWindow {
                     Some(rep.affected_player),
                 ))
             }
-            crate::toolbox::ConditionExpr::HasTag { .. } => Ok(false),
+            crate::toolbox::ConditionExpr::HasTag { .. }
+            | crate::toolbox::ConditionExpr::SpellWouldDestroy { .. } => Ok(false),
         }
     }
 

@@ -7053,6 +7053,76 @@ impl EffectWindow {
     ) -> Result<CastTransition, EffectError> {
         self.cast_in_context(expected, actor, spell, target, payment, turn, None)
     }
+    pub(crate) fn card_can_cast_while_searching_library(&self, source: &GameObject) -> bool {
+        let Some(card_id) = source.card_id() else {
+            return false;
+        };
+        let Some(program) = self.programs.get(&card_id) else {
+            return false;
+        };
+        program
+            .continuous
+            .iter()
+            .chain(&program.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                        ..
+                    } if spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryWhileSearching)
+                )
+            })
+    }
+    /// Cast a card with `CastPermissionZone::LibraryWhileSearching` directly from `actor`'s
+    /// library while `actor` is resolving a library-search decision (CR 701.19).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn cast_while_searching_library(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        spell: ObjectId,
+        target: Option<TargetRef>,
+        payment: crate::mana::CastingPayment,
+        turn: Option<&TurnScheduler>,
+        frame: &LibraryTopFrame,
+    ) -> Result<(CastTransition, LibraryTopFrame), EffectError> {
+        if !frame.is_library_search()
+            || frame.chooser() != actor
+            || frame.searched_library_owner() != actor
+        {
+            return Err(EffectError::WrongChooser);
+        }
+        let source = self
+            .window
+            .cards()
+            .get(spell)
+            .ok_or(EffectError::UnknownObject)?;
+        if source.zone() != ObjectZone::Library(actor)
+            || !self.card_can_cast_while_searching_library(source)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let cast = self.cast_in_context(
+            expected,
+            actor,
+            spell,
+            target,
+            payment,
+            turn,
+            Some(ResolvingCast {
+                parent: frame.entry(),
+                kind: ExileCastAbility::Impulse,
+                mana_abilities: &[],
+                immediate_override: None,
+            }),
+        )?;
+        let mut updated_frame = frame.clone();
+        updated_frame.remove_cast_card(spell, cast.state().revision());
+        Ok((cast, updated_frame))
+    }
     fn check_chosen_name_cast_restriction(
         &self,
         spell: &crate::characteristics::ObjectCharacteristics,

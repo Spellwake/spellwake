@@ -1193,7 +1193,8 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
         | ConditionExpr::ControlsMeldPair
         | ConditionExpr::ControlsSameNameCount { .. }
         | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | ConditionExpr::TurnDamageSources { .. } => {}
+        | ConditionExpr::TurnDamageSources { .. }
+        | ConditionExpr::SpellWouldDestroy { .. } => {}
         ConditionExpr::PlayerCount { selector, .. } => {
             collect_player_selector_bindings(selector, out);
         }

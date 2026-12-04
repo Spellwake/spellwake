@@ -4653,7 +4653,8 @@ fn validate_toolbox_condition_expr(
         | ConditionExpr::ControlsMeldPair
         | ConditionExpr::ControlsSameNameCount { .. }
         | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | ConditionExpr::TurnDamageSources { .. } => Ok(None),
+        | ConditionExpr::TurnDamageSources { .. }
+        | ConditionExpr::SpellWouldDestroy { .. } => Ok(None),
         ConditionExpr::TargetIsPlayer => Ok(None),
         ConditionExpr::Compare { .. } | ConditionExpr::Resolution(_) => Ok(None),
         ConditionExpr::NonEmpty(q)
