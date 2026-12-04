@@ -8509,6 +8509,12 @@ impl EffectWindow {
         self.ensure_resolution_or_idle()?;
         let (ext_land_allowed, consumed_land_ext) =
             self.zone_cast_ext_land_play_grant(land, actor)?;
+        let zone_cast_ext_land_triggers = if ext_land_allowed {
+            let evaluated = self.evaluated_characteristics()?;
+            self.zone_cast_ext_on_cast_triggers(land, actor, true, &evaluated)
+        } else {
+            Vec::new()
+        };
         let permitted_outside_hand = self.may_play_from_exile(land, actor)
             || self.library_play_permitted(land, actor)?
             || ext_land_allowed
@@ -8784,13 +8790,25 @@ impl EffectWindow {
                 Some(turn),
                 &mut append,
                 |previous, current, controllers| {
-                    Ok(vec![zone_occurrence_at(
+                    let mut events = vec![zone_occurrence_at(
                         previous,
                         current,
                         &movement,
                         crate::occurrence::ZoneReason::LandPlay,
                         controllers,
-                    )?])
+                    )?];
+                    for (src_obj, body) in &zone_cast_ext_land_triggers {
+                        if let Some(appearance) = previous.appearance(*src_obj) {
+                            events.push(crate::occurrence::RulesOccurrence::ReflexiveTrigger {
+                                source: Box::new(appearance),
+                                controller: actor,
+                                body: Box::new(body.clone()),
+                                chosen_x: None,
+                                subject: None,
+                            });
+                        }
+                    }
+                    Ok(events)
                 },
             )?;
         }

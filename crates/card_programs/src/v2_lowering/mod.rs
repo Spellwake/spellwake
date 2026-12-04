@@ -11393,4 +11393,46 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_a60_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in ["Share the Spoils", "Ian Malcolm, Chaotician"] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Share the Spoils" => {
+                    assert!(
+                        dbg.contains("ZoneCastExt")
+                            && dbg.contains("lands_allowed: true")
+                            && dbg.contains("any_player: true")
+                            && dbg.contains("spend_mana_as_any_color: true")
+                            && dbg.contains("on_cast_trigger: Some("),
+                        "Share the Spoils: expected ZoneCastExt with lands_allowed + any_player + spend_mana_as_any_color + on_cast_trigger"
+                    );
+                }
+                "Ian Malcolm, Chaotician" => {
+                    assert!(
+                        dbg.contains("ZoneCastExt")
+                            && dbg.contains("any_player: true")
+                            && dbg.contains("own_turn_only: true")
+                            && dbg.contains("any_type: true")
+                            && dbg.contains("owner: OwnerOpponent"),
+                        "Ian Malcolm, Chaotician: expected ZoneCastExt with any_player + own_turn_only + any_type + owner: OwnerOpponent"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

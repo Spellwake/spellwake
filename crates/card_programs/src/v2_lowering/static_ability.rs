@@ -3009,7 +3009,7 @@ pub(crate) fn lower_static_into_program(
             }
             if let [
                 v2::StaticAbility::ZoneCastPermission {
-                    player: v2::PlayerRef::You,
+                    player,
                     filter,
                     subject,
                     zone,
@@ -3019,21 +3019,35 @@ pub(crate) fn lower_static_into_program(
                 v2::StaticAbility::FilterRule {
                     filter: spend_flt,
                     kind:
-                        v2::FilterStaticKind::SpendManaAsAnyColor
-                        | v2::FilterStaticKind::SpendManaAsAnyType,
+                        spend_kind @ (v2::FilterStaticKind::SpendManaAsAnyColor
+                        | v2::FilterStaticKind::SpendManaAsAnyType),
                 },
             ] = parts.as_slice()
+                && matches!(
+                    player,
+                    v2::PlayerRef::You
+                        | v2::PlayerRef::EachPlayer
+                        | v2::PlayerRef::AnyPlayer
+                        | v2::PlayerRef::ThatPlayer
+                        | v2::PlayerRef::ActivePlayer
+                )
                 && (zone
                     .as_ref()
                     .is_some_and(|zr| zr.zone == v2::ZoneKind::Exile)
                     || (zone.is_none()
-                        && matches!(
+                        && (matches!(
                             subject,
                             Some(v2::SubjectRef::Anaphora(
                                 v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject
                             ))
-                        )))
-                && matches!(spend_flt.controller, None | Some(ControllerRelation::You))
+                        ) || filter.as_ref().is_some_and(|f| {
+                            f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                                || f.zones.iter().any(|zr| zr.zone == v2::ZoneKind::Exile)
+                        }))))
+                && matches!(
+                    spend_flt.controller,
+                    None | Some(ControllerRelation::You | ControllerRelation::ThatPlayer)
+                )
                 && {
                     let mut cleaned = spend_flt.clone();
                     cleaned.controller = None;
@@ -3048,14 +3062,15 @@ pub(crate) fn lower_static_into_program(
                     zone: v2::ZoneKind::Exile,
                     owner: v2::ZoneOwner::Default,
                 });
+                let any_type = *spend_kind == v2::FilterStaticKind::SpendManaAsAnyType;
                 match mode {
                     v2::CastPermissionMode::PlayFromZone {
                         top_only,
                         lands,
                         spells,
                     } => {
-                        return lower_play_from_zone_permission(
-                            v2::PlayerRef::You,
+                        lower_play_from_zone_permission(
+                            *player,
                             filter.as_ref(),
                             subject.as_ref(),
                             Some(&effective_zone),
@@ -3067,11 +3082,21 @@ pub(crate) fn lower_static_into_program(
                             condition.as_ref(),
                             program,
                             ctx,
-                        );
+                        )?;
+                        if any_type {
+                            for ab in program
+                                .continuous
+                                .iter_mut()
+                                .chain(program.additional_battlefield_abilities.iter_mut())
+                            {
+                                enable_any_color_on_exile_cast_permission(ab, true);
+                            }
+                        }
+                        return Ok(());
                     }
                     v2::CastPermissionMode::CastFromZone => {
-                        return lower_play_from_zone_permission(
-                            v2::PlayerRef::You,
+                        lower_play_from_zone_permission(
+                            *player,
                             filter.as_ref(),
                             subject.as_ref(),
                             Some(&effective_zone),
@@ -3083,7 +3108,17 @@ pub(crate) fn lower_static_into_program(
                             condition.as_ref(),
                             program,
                             ctx,
-                        );
+                        )?;
+                        if any_type {
+                            for ab in program
+                                .continuous
+                                .iter_mut()
+                                .chain(program.additional_battlefield_abilities.iter_mut())
+                            {
+                                enable_any_color_on_exile_cast_permission(ab, true);
+                            }
+                        }
+                        return Ok(());
                     }
                     _ => {}
                 }
@@ -17522,11 +17557,19 @@ fn lower_play_from_zone_permission(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let inferred_exile_zone = zone.is_some_and(|zr| zr.zone == v2::ZoneKind::Exile)
+        || (zone.is_none()
+            && filter.is_some_and(|f| {
+                f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                    || f.zones.iter().any(|zr| zr.zone == v2::ZoneKind::Exile)
+            }));
     if matches!(
         player,
-        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer | v2::PlayerRef::ThatPlayer
-    ) && let Some(zr) = zone
-        && zr.zone == v2::ZoneKind::Exile
+        v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::AnyPlayer
+            | v2::PlayerRef::ThatPlayer
+            | v2::PlayerRef::ActivePlayer
+    ) && inferred_exile_zone
         && !top_only
     {
         let mut cleaned_exile = filter.cloned();
@@ -17539,12 +17582,20 @@ fn lower_play_from_zone_permission(
                 f.flags.0 &= !v2::FilterFlags::ENTERED_THIS_TURN.0;
                 exiled_this_turn = true;
             }
+            f.zones.retain(|zr| zr.zone != v2::ZoneKind::Exile);
         }
         let ef = match cleaned_exile.as_ref() {
             Some(f) => lower_object_filter(f, ctx)?,
             None => ObjectFilter::any(),
         };
-        let static_cond = lower_opt_static_cond(raw_cond, ctx)?;
+        let (own_turn_only, rem_cond) = match raw_cond {
+            Some(v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)) => (true, None),
+            other => (
+                player == v2::PlayerRef::ActivePlayer || other.is_some(),
+                other,
+            ),
+        };
+        let static_cond = lower_opt_static_cond(rem_cond, ctx)?;
         return push_static_ability(
             program,
             StaticContinuousAbility::CastPermission {
@@ -17555,12 +17606,12 @@ fn lower_play_from_zone_permission(
                         filter: Box::new(ef),
                         lands_allowed: lands,
                         once_each_turn,
-                        own_turn_only: raw_cond.is_some(),
+                        own_turn_only,
                         spend_mana_as_any_color: any_color,
                         linked_to_source: true,
                         exiled_this_turn,
                         any_player: true,
-                        any_type: any_color,
+                        any_type: false,
                         ..Default::default()
                     },
                 )),
@@ -19519,6 +19570,40 @@ fn lower_filter_rule_into_program(
         }
         v2::FilterStaticKind::SpendManaAsAnyColor | v2::FilterStaticKind::SpendManaAsAnyType => {
             let any_type = kind == v2::FilterStaticKind::SpendManaAsAnyType;
+            let mut cleaned = filter.clone();
+            cleaned.controller = None;
+            cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            if cleaned
+                == (v2::ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                })
+                && matches!(
+                    filter.controller,
+                    None | Some(
+                        ControllerRelation::You
+                            | ControllerRelation::ThatPlayer
+                            | ControllerRelation::ActivePlayer
+                    )
+                )
+            {
+                let mut upgraded = false;
+                for ab in program
+                    .continuous
+                    .iter_mut()
+                    .chain(program.additional_battlefield_abilities.iter_mut())
+                {
+                    if enable_any_color_on_exile_cast_permission(ab, any_type) {
+                        upgraded = true;
+                    }
+                }
+                if upgraded {
+                    return Ok(());
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:static-spend-mana-as-any-color-anaphoric-spell",
+                ));
+            }
             let player = match filter.controller {
                 Some(ControllerRelation::You) => PlayerRelation::Controller,
                 Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
@@ -19531,32 +19616,8 @@ fn lower_filter_rule_into_program(
                     ));
                 }
             };
-            let mut cleaned = filter.clone();
-            cleaned.controller = None;
             let spell_filter = if cleaned == v2::ObjectFilter::default() {
                 None
-            } else if cleaned
-                == (v2::ObjectFilter {
-                    any_spell: true,
-                    ..Default::default()
-                })
-            {
-                let mut upgraded = false;
-                for ab in program
-                    .continuous
-                    .iter_mut()
-                    .chain(program.additional_battlefield_abilities.iter_mut())
-                {
-                    if enable_any_color_on_exile_cast_permission(ab) {
-                        upgraded = true;
-                    }
-                }
-                if upgraded {
-                    return Ok(());
-                }
-                return Err(LoweringError::Unsupported(
-                    "v2:static-spend-mana-as-any-color-anaphoric-spell",
-                ));
             } else {
                 let sf = lower_spell_filter(&cleaned, ctx)?;
                 if sf.cast_zone == SpellCastZoneFilter::LinkedExile {
@@ -22274,7 +22335,10 @@ fn is_its_owner_and_their_planeswalkers(parts: &[v2::SubjectRef]) -> bool {
     )
 }
 
-fn enable_any_color_on_exile_cast_permission(ab: &mut StaticContinuousAbility) -> bool {
+fn enable_any_color_on_exile_cast_permission(
+    ab: &mut StaticContinuousAbility,
+    any_type: bool,
+) -> bool {
     match ab {
         StaticContinuousAbility::CastPermission {
             permission:
@@ -22283,6 +22347,16 @@ fn enable_any_color_on_exile_cast_permission(ab: &mut StaticContinuousAbility) -
             ..
         } => {
             *any_color = true;
+            true
+        }
+        StaticContinuousAbility::CastPermission {
+            permission: CastPermissionRule::ZoneCastExt(spec),
+            ..
+        } if spec.zones.contains(&CastPermissionZone::Exile) => {
+            spec.spend_mana_as_any_color = true;
+            if any_type {
+                spec.any_type = true;
+            }
             true
         }
         _ => false,
