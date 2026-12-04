@@ -723,6 +723,7 @@ impl EffectWindow {
                     card.zone() == ObjectZone::Exile
                 }
                 crate::characteristics::CastPermissionZone::LibraryTop => is_library_top,
+                crate::characteristics::CastPermissionZone::LibraryWhileSearching => false,
                 crate::characteristics::CastPermissionZone::Command => {
                     card.zone() == ObjectZone::Command
                 }
@@ -1379,6 +1380,7 @@ impl EffectWindow {
                         card.zone() == ObjectZone::Exile
                     }
                     crate::characteristics::CastPermissionZone::LibraryTop => is_library_top,
+                    crate::characteristics::CastPermissionZone::LibraryWhileSearching => false,
                     crate::characteristics::CastPermissionZone::Command => {
                         card.zone() == ObjectZone::Command
                     }

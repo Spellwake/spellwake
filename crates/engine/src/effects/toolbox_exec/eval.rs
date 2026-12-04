@@ -2268,6 +2268,231 @@ impl EffectWindow {
     }
 
     /// Evaluate a universal [`ConditionExpr`] against live game state and `ExecEnv`.
+    fn body_would_destroy_matching(
+        &self,
+        instructions: &[crate::program::Instruction],
+        target_entry: &crate::stack_window::StackEntry,
+        spell_targets: &BTreeSet<ObjectId>,
+        matching_destructible: &BTreeSet<ObjectId>,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        let spell_ctrl = target_entry.controller();
+        for instr in instructions {
+            match instr {
+                crate::program::Instruction::ZoneOp(spec)
+                    if matches!(
+                        spec.destination,
+                        crate::toolbox::ZoneDest::Graveyard {
+                            semantics: crate::toolbox::GraveyardSemantics::Destroy { .. },
+                            ..
+                        }
+                    ) =>
+                {
+                    if self.query_hits_destructible(
+                        &spec.source,
+                        spell_ctrl,
+                        spell_targets,
+                        matching_destructible,
+                        evaluated,
+                    ) {
+                        return true;
+                    }
+                }
+                crate::program::Instruction::ForEachPlayerQuery { body, .. }
+                | crate::program::Instruction::ForEach { body, .. }
+                    if self.body_would_destroy_matching(
+                        &body.instructions,
+                        target_entry,
+                        spell_targets,
+                        matching_destructible,
+                        evaluated,
+                    ) =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn query_hits_destructible(
+        &self,
+        query: &ObjectQuery,
+        spell_ctrl: SeatId,
+        spell_targets: &BTreeSet<ObjectId>,
+        matching_destructible: &BTreeSet<ObjectId>,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        match query {
+            ObjectQuery::Targets | ObjectQuery::Bound(_) => spell_targets
+                .iter()
+                .any(|id| matching_destructible.contains(id)),
+            ObjectQuery::ZoneScan {
+                zone: crate::toolbox::QueryZone::Battlefield,
+                filter,
+                ..
+            } => {
+                let no_excluded = BTreeSet::new();
+                matching_destructible.iter().any(|&id| {
+                    evaluated.get(id).is_some_and(|perm| {
+                        self.matches_object_filter(
+                            **filter,
+                            perm,
+                            spell_ctrl,
+                            None,
+                            &no_excluded,
+                            evaluated,
+                        )
+                    })
+                })
+            }
+            ObjectQuery::ZoneScan {
+                zone: crate::toolbox::QueryZone::BattlefieldControlledBy(psel),
+                filter,
+                ..
+            } => {
+                let no_excluded = BTreeSet::new();
+                let allowed_seats = self
+                    .eval_player_selector_at(spell_ctrl, None, psel, None)
+                    .unwrap_or_default();
+                matching_destructible.iter().any(|&id| {
+                    evaluated.get(id).is_some_and(|perm| {
+                        perm.controller.is_some_and(|c| allowed_seats.contains(&c))
+                            && self.matches_object_filter(
+                                **filter,
+                                perm,
+                                spell_ctrl,
+                                None,
+                                &no_excluded,
+                                evaluated,
+                            )
+                    })
+                })
+            }
+            ObjectQuery::Filtered { source, filter } => {
+                let no_excluded = BTreeSet::new();
+                let narrowed: BTreeSet<ObjectId> = matching_destructible
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        evaluated.get(id).is_some_and(|perm| {
+                            self.matches_object_filter(
+                                **filter,
+                                perm,
+                                spell_ctrl,
+                                None,
+                                &no_excluded,
+                                evaluated,
+                            )
+                        })
+                    })
+                    .collect();
+                !narrowed.is_empty()
+                    && self.query_hits_destructible(
+                        source,
+                        spell_ctrl,
+                        spell_targets,
+                        &narrowed,
+                        evaluated,
+                    )
+            }
+            ObjectQuery::Union(qs) => qs.iter().any(|q| {
+                self.query_hits_destructible(
+                    q,
+                    spell_ctrl,
+                    spell_targets,
+                    matching_destructible,
+                    evaluated,
+                )
+            }),
+            _ => false,
+        }
+    }
+
+    fn spell_would_destroy_matching(
+        &self,
+        spell_obj: ObjectId,
+        filter: ObjectFilter,
+        filter_controller: SeatId,
+        source_id: Option<ObjectId>,
+    ) -> Result<bool, EffectError> {
+        let Some(target_entry) = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| self.window.spell_object(e) == Some(spell_obj))
+        else {
+            return Ok(false);
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let no_excluded = BTreeSet::new();
+        let matching_destructible: BTreeSet<ObjectId> = evaluated
+            .objects
+            .values()
+            .filter(|p| {
+                p.zone == ObjectZone::Battlefield
+                    && !p.has_keyword(crate::characteristics::KeywordAbility::Indestructible)
+                    && self.matches_object_filter(
+                        filter,
+                        p,
+                        filter_controller,
+                        source_id,
+                        &no_excluded,
+                        &evaluated,
+                    )
+            })
+            .map(|p| p.object)
+            .collect();
+        if matching_destructible.is_empty() {
+            return Ok(false);
+        }
+        let spell_targets: BTreeSet<ObjectId> = target_entry
+            .targets()
+            .targets()
+            .iter()
+            .filter_map(|bt| match bt.choice().target {
+                TargetRef::Object(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let Some(card) = self.window.cards().get(spell_obj) else {
+            return Ok(false);
+        };
+        let Some(card_id) = card.card_id() else {
+            return Ok(false);
+        };
+        let Some(program) = self.programs.get(&card_id) else {
+            return Ok(false);
+        };
+        let crate::program::ProgramKind::Spell(spell_def) = &program.kind else {
+            return Ok(false);
+        };
+        if self.body_would_destroy_matching(
+            &spell_def.body.instructions,
+            target_entry,
+            &spell_targets,
+            &matching_destructible,
+            &evaluated,
+        ) {
+            return Ok(true);
+        }
+        if let Some(modes) = &spell_def.modes {
+            for extra in &modes.additional {
+                if self.body_would_destroy_matching(
+                    &extra.instructions,
+                    target_entry,
+                    &spell_targets,
+                    &matching_destructible,
+                    &evaluated,
+                ) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(in crate::effects) fn eval_condition_expr_at(
         &self,
         controller: SeatId,
@@ -2474,6 +2699,17 @@ impl EffectWindow {
                     *min_damage,
                 );
                 Ok(count >= usize::from(*min_count))
+            }
+            ConditionExpr::SpellWouldDestroy { spell, filter } => {
+                let spell_objs = self.eval_object_query_at(controller, entry, spell, cursor)?;
+                for spell_obj in spell_objs {
+                    if self
+                        .spell_would_destroy_matching(spell_obj, **filter, controller, source_id)?
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             }
             ConditionExpr::RoomDoorUnlocked(_)
             | ConditionExpr::ClassLevel { .. }

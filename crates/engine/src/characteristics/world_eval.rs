@@ -343,7 +343,8 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
         | ConditionExpr::NonEmpty(_)
         | ConditionExpr::AllMatch { .. }
         | ConditionExpr::AnyMatch { .. }
-        | ConditionExpr::HasTag { .. } => false,
+        | ConditionExpr::HasTag { .. }
+        | ConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }
 

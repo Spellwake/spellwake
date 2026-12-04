@@ -111,6 +111,12 @@ pub enum ConditionExpr {
         min_count: u16,
         min_damage: u16,
     },
+    /// True when any stack spell resolved by `spell` would destroy at least one destructible
+    /// battlefield permanent matching `filter` if it resolved now (CR 701.7, e.g. Equinox).
+    SpellWouldDestroy {
+        spell: Box<ObjectQuery>,
+        filter: Box<ObjectFilter>,
+    },
 }
 
 impl ConditionExpr {
@@ -702,6 +708,9 @@ impl ConditionExpr {
                         .as_deref()
                         .is_some_and(ObjectQuery::uses_target)
             }
+            Self::SpellWouldDestroy { spell, filter } => {
+                spell.uses_target() || filter.uses_target_permanent()
+            }
         }
     }
 
@@ -739,6 +748,7 @@ impl ConditionExpr {
                 recipient_object,
                 ..
             } => source_filter.references_source() || recipient_object.is_some(),
+            Self::SpellWouldDestroy { filter, .. } => filter.references_source(),
         }
     }
 
@@ -766,7 +776,8 @@ impl ConditionExpr {
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
-            | Self::HasTag { .. } => false,
+            | Self::HasTag { .. }
+            | Self::SpellWouldDestroy { .. } => false,
             Self::And(cs) | Self::Or(cs) => cs.iter().all(Self::is_world_evaluable),
             Self::Not(c) => c.is_world_evaluable(),
             Self::TurnDamageSources {
@@ -1020,6 +1031,9 @@ impl ConditionExpr {
             Self::TurnDamageSources { source_filter, .. } => {
                 source_filter.rewrite_creature_type(from, to);
             }
+            Self::SpellWouldDestroy { filter, .. } => {
+                filter.rewrite_creature_type(from, to);
+            }
         }
     }
 
@@ -1087,6 +1101,10 @@ impl ConditionExpr {
                 }
                 Ok(())
             }
+            Self::SpellWouldDestroy { spell, filter } => {
+                spell.validate_vocabulary(vocabulary)?;
+                filter.validate_vocabulary(vocabulary)
+            }
         }
     }
 
@@ -1148,7 +1166,10 @@ impl ConditionExpr {
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
-            | Self::HasTag { .. } => Err(CharacteristicDefinitionError::ContradictorySelector),
+            | Self::HasTag { .. }
+            | Self::SpellWouldDestroy { .. } => {
+                Err(CharacteristicDefinitionError::ContradictorySelector)
+            }
             Self::TurnDamageSources { .. } => {
                 if self.is_world_evaluable() {
                     Ok(())
@@ -1215,6 +1236,7 @@ impl ConditionExpr {
                     Err(DefinitionError::InvalidInstruction)
                 }
             }
+            Self::SpellWouldDestroy { .. } => Err(DefinitionError::InvalidInstruction),
         }
     }
 

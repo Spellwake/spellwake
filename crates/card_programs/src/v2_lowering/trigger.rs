@@ -780,7 +780,8 @@ fn is_trigger_time_evaluable_condition(cond: &EngineConditionExpr) -> bool {
         | EngineConditionExpr::NonEmpty(_)
         | EngineConditionExpr::AllMatch { .. }
         | EngineConditionExpr::AnyMatch { .. }
-        | EngineConditionExpr::HasTag { .. } => false,
+        | EngineConditionExpr::HasTag { .. }
+        | EngineConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }
 

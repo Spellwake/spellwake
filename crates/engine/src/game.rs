@@ -1871,6 +1871,72 @@ impl GameState {
                 )?);
                 None
             }
+            (Some(pending), GameCommand::CastUntargeted { spell, payment }) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_library_search()) =>
+            {
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    unreachable!()
+                };
+                let (cast, updated_frame) = self.execution.cast_while_searching_library(
+                    self.execution.revision(),
+                    input.actor,
+                    spell,
+                    None,
+                    crate::mana::CastingPayment {
+                        mana: payment,
+                        ..Default::default()
+                    },
+                    self.turn.as_ref(),
+                    frame,
+                )?;
+                let payment = next.accept_execution(cast, &mut facts);
+                if !next.execution.has_deferred_payment() {
+                    facts.mana_payment = Some(payment);
+                }
+                let mut updated_basis = next.basis.clone();
+                updated_basis.revision = revision;
+                next.pending = Some(Box::new(DecisionState {
+                    id: pending.id,
+                    basis: updated_basis,
+                    chooser: pending.chooser,
+                    frame: RuleFrame::LibraryTop(updated_frame),
+                }));
+                None
+            }
+            (
+                Some(pending),
+                GameCommand::CastWithResources {
+                    spell,
+                    target,
+                    payment,
+                },
+            ) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_library_search()) =>
+            {
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    unreachable!()
+                };
+                let (cast, updated_frame) = self.execution.cast_while_searching_library(
+                    self.execution.revision(),
+                    input.actor,
+                    spell,
+                    target,
+                    payment,
+                    self.turn.as_ref(),
+                    frame,
+                )?;
+                let payment = next.accept_execution(cast, &mut facts);
+                if !next.execution.has_deferred_payment() {
+                    facts.mana_payment = Some(payment);
+                }
+                let mut updated_basis = next.basis.clone();
+                updated_basis.revision = revision;
+                next.pending = Some(Box::new(DecisionState {
+                    id: pending.id,
+                    basis: updated_basis,
+                    chooser: pending.chooser,
+                    frame: RuleFrame::LibraryTop(updated_frame),
+                }));
+                None
+            }
             (Some(_), _) => return Err(GameError::DecisionRequired),
             (None, GameCommand::Reply { .. }) => return Err(GameError::NoDecision),
             (None, GameCommand::Pass) => {

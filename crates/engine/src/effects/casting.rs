@@ -505,6 +505,10 @@ impl EffectWindow {
                 && resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::MatchingHand));
         let cast_immediate =
             resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::ImmediateCast);
+        let cast_while_searching = resolving_cast
+            .is_some_and(|cast| cast.kind == ExileCastAbility::Impulse)
+            && source.zone() == ObjectZone::Library(actor)
+            && self.card_can_cast_while_searching_library(source);
         if cast_immediate && matches!(source.zone(), ObjectZone::Battlefield | ObjectZone::Stack) {
             return Err(EffectError::InvalidCastResource);
         }
@@ -513,6 +517,7 @@ impl EffectWindow {
             && (!cast_from_command
                 && !cast_graveyard_target
                 && !cast_revealed
+                && !cast_while_searching
                 && !cast_from_hand
                 && source.zone() != ObjectZone::Exile
                 || (source.owner() != actor

@@ -2293,6 +2293,16 @@ pub(crate) fn lower_condition_expr(
             })
         }
         v2::ConditionExpr::SubjectCheck {
+            kind: v2::SubjectConditionKind::WouldDestroy(flt),
+            ..
+        } => {
+            let engine_flt = lower_object_filter(flt.as_ref(), ctx)?;
+            Ok(EngineConditionExpr::SpellWouldDestroy {
+                spell: Box::new(spellwake_engine::toolbox::ObjectQuery::Targets),
+                filter: Box::new(engine_flt),
+            })
+        }
+        v2::ConditionExpr::SubjectCheck {
             subject,
             kind: v2::SubjectConditionKind::DamageDealtThisTurn { min_damage },
         } if matches!(subject.as_ref(), v2::SubjectRef::Group(_)) => {
@@ -8786,8 +8796,8 @@ fn lower_subject_check_condition(
             }
         }
         v2::SubjectConditionKind::WasCastSpellCountered { .. }
-        | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::WouldDestroy(_)
+        | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::HasCounterOfThatKind
         | v2::SubjectConditionKind::HasAbilityText(_) => Err(LoweringError::Unsupported(
             "v2:cond:subject:unsupported-pillar5",
@@ -9821,5 +9831,38 @@ pub(super) fn paired_partner_relation_for_cond(
             }
         }
         _ => None,
+    }
+}
+
+pub(super) fn is_supported_inline_prevent_condition(
+    cond: &EngineConditionExpr,
+    query_ok: &dyn Fn(&spellwake_engine::toolbox::ObjectQuery) -> bool,
+) -> bool {
+    match cond {
+        EngineConditionExpr::Always(_)
+        | EngineConditionExpr::BoundBool(_)
+        | EngineConditionExpr::Resolution(_)
+        | EngineConditionExpr::Compare { .. } => true,
+        EngineConditionExpr::NonEmpty(q)
+        | EngineConditionExpr::AllMatch { query: q, .. }
+        | EngineConditionExpr::AnyMatch { query: q, .. } => query_ok(q),
+        EngineConditionExpr::Not(inner) => is_supported_inline_prevent_condition(inner, query_ok),
+        EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => cs
+            .iter()
+            .all(|c| is_supported_inline_prevent_condition(c, query_ok)),
+        EngineConditionExpr::RoomDoorUnlocked(_)
+        | EngineConditionExpr::ClassLevel { .. }
+        | EngineConditionExpr::SelectorCount { .. }
+        | EngineConditionExpr::AttachedHostMatches(_)
+        | EngineConditionExpr::PreviousTurnCasts(_)
+        | EngineConditionExpr::TriggeringAbilityNotMana
+        | EngineConditionExpr::ControlsMeldPair
+        | EngineConditionExpr::ControlsSameNameCount { .. }
+        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | EngineConditionExpr::TurnDamageSources { .. } => true,
+        EngineConditionExpr::HasTag { .. }
+        | EngineConditionExpr::TargetIsPlayer
+        | EngineConditionExpr::PlayerCount { .. }
+        | EngineConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }

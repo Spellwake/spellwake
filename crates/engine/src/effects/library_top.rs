@@ -206,6 +206,17 @@ impl LibraryTopFrame {
     pub fn search_exile_owner(&self) -> Option<SeatId> {
         self.search_exile_owner
     }
+    pub(crate) fn is_library_search(&self) -> bool {
+        self.kind == LibraryChoiceKind::Search
+    }
+    pub(crate) fn searched_library_owner(&self) -> SeatId {
+        self.search_exile_owner.unwrap_or(self.chooser)
+    }
+    pub(crate) fn remove_cast_card(&mut self, card: ObjectId, new_revision: u64) {
+        self.domain_top_first.retain(|&id| id != card);
+        self.eligible.retain(|&id| id != card);
+        self.revision = new_revision;
+    }
     pub fn requires_search_result(&self) -> bool {
         self.search_required
     }
