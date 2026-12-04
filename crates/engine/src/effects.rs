@@ -10362,6 +10362,25 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         Ok(())
     }
+    /// Return the stack entry corresponding to `entry`'s source spell, if it is still on the stack.
+    pub(in crate::effects) fn stack_entry_for_source(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+    ) -> Option<StackEntryId> {
+        let source_obj = match entry.kind() {
+            StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                Some(source.id())
+            }
+            StackKind::CardSpell(id) => Some(*id),
+            _ => None,
+        }?;
+        self.window
+            .entries()
+            .iter()
+            .find(|s| matches!(s.kind(), StackKind::CardSpell(cid) if *cid == source_obj))
+            .map(crate::stack_window::StackEntry::id)
+    }
+
     pub(in crate::effects) fn copy_resolution_frame(&self) -> Result<CopyResolution, EffectError> {
         let entry = self.window.resolving().ok_or(EffectError::WrongPhase)?;
         let original = if matches!(
@@ -10394,6 +10413,10 @@ impl EffectWindow {
                     .resolution_cursor()
                     .and_then(|c| c.env.target_stack_entries(binding).into_iter().next())
                     .ok_or(EffectError::InconsistentProgram)?,
+                crate::toolbox::StackTargetSelector::Source => {
+                    self.stack_entry_for_source(entry)
+                        .ok_or(EffectError::InconsistentProgram)?
+                }
                 _ => {
                     let bound = self.instruction_target(entry)?;
                     let TargetRef::Stack(original) = bound.choice().target else {

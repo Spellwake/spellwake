@@ -6176,9 +6176,7 @@ pub(crate) fn lower_anaphora_to_query(
             .last_chosen_pile
             .map(|(chosen, _)| ObjectQuery::Bound(chosen))
             .ok_or(LoweringError::Unsupported("v2:subject:one-pile")),
-        v2::AnaphoraRef::BlightedCreature => {
-            Err(LoweringError::Unsupported("v2:subject:blighted-creature"))
-        }
+        v2::AnaphoraRef::BlightedCreature => Ok(ObjectQuery::LastMoved),
         v2::AnaphoraRef::ThatDamage => Err(LoweringError::Unsupported("v2:subject:that-damage")),
         v2::AnaphoraRef::ChosenObject => {
             if let Some(binding) = ctx.last_moved_binding

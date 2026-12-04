@@ -14483,6 +14483,23 @@ fn try_lower_turn_prevention_spec(
     // Case 1a: `"Prevent all [combat] damage those creatures would deal [to <recipient>] this turn"`.
     if let Some(src) = source
         && is_obj_anaph(src)
+        && let Some(loop_slot) = ctx.in_loop_object
+        && let Some(recipient) = lower_turn_prevention_recipient(target, acc, ctx)?
+        && !matches!(recipient, PreventionRecipientSpec::Target)
+    {
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                combat_only,
+                source: PreventionSourceSpec::Bound(loop_slot),
+                recipient,
+                both_directions: false,
+            }),
+        )));
+        return Ok(true);
+    }
+
+    if let Some(src) = source
+        && is_obj_anaph(src)
         && acc_is_multi_perm_target
         && let Some(recipient) = lower_turn_prevention_recipient(target, acc, ctx)?
         && !matches!(recipient, PreventionRecipientSpec::Target)
@@ -21155,7 +21172,16 @@ fn lower_unless(
                     lower_one_effect(&body[1], &mut sac_acc, ctx)?;
                     body_acc = sac_acc;
                 }
-                let bound_ctrl_selector = if matches!(acc.target, BodyTarget::MultiTarget(_))
+                let bound_ctrl_selector = if let Some(loop_slot) = ctx.in_loop_object
+                    && matches!(
+                        payer,
+                        Some(v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController)
+                            | None
+                    ) {
+                    Some(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
+                        loop_slot,
+                    ))))
+                } else if matches!(acc.target, BodyTarget::MultiTarget(_))
                     && matches!(payer, Some(v2::PlayerRef::ItsController) | None)
                     && let Some(slot) = ctx.last_moved_binding
                 {

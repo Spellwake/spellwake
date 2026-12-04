@@ -115727,3 +115727,759 @@ fn wave_b65_vedalken_squirrel_whacker_die_roll_base_stat_exchange() {
         "d20 roll 15 must resolve unmodified"
     );
 }
+
+// ============================================================================
+// Wave C56:
+//  1. Cast-time CollectEvidence conditional cost reduction (Bite Down on Crime)
+//  2. ForEach iterated-object Unless payer + bound-object damage prevention (Heroism)
+//  3. Blight action subject capture & AnaphoraRef::BlightedCreature (Grub, Notorious Auntie)
+//  4. Stack-zone activated abilities (OnlyFromStack) & self-spell retargeting (Lightning Storm)
+// ============================================================================
+
+#[test]
+fn wave_c56_bite_down_on_crime_collect_evidence_discount() {
+    let vocab = test_vocab();
+    let bite = compile_card(
+        &vocab,
+        "Bite Down on Crime",
+        "Sorcery",
+        Some("{3}{G}"),
+        None,
+        "As an additional cost to cast this spell, you may collect evidence 6. This spell costs {2} less to cast if evidence was collected. (To collect evidence 6, exile cards with total mana value 6 or greater from your graveyard.)\nTarget creature you control gets +2/+0 until end of turn. It deals damage equal to its power to target creature you don't control.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let forest_mana = forest.mana[0].id;
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bite,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: wurm,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+        8,
+    );
+
+    // Tap only 2 Forests for {G}{G} (enough for {1}{G} with evidence collected, NOT {3}{G} without).
+    for cid in [5, 6] {
+        let fid = object(&gc, cid).id();
+        gc = advance(
+            &gc,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: fid,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+            },
+        )
+        .into_state();
+    }
+    let bite_id = object(&gc, 1).id();
+    let bear_id = object(&gc, 2).id();
+    let giant_id = object(&gc, 3).id();
+    let wurm_id = object(&gc, 4).id();
+
+    // Casting without collecting evidence for only {G}{G} must fail (requires {3}{G}).
+    let rejected = gc.advance(GameInput {
+        basis: gc.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: bite_id,
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![
+                    vec![TargetRef::Object(bear_id)],
+                    vec![TargetRef::Object(giant_id)],
+                ],
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        rejected.is_err(),
+        "Bite Down on Crime without collecting evidence must require full {{3}}{{G}}"
+    );
+
+    // Cast WITH optional CollectEvidence(6) additional cost (index 0) for discounted {1}{G}.
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bite_id,
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![
+                    vec![TargetRef::Object(bear_id)],
+                    vec![TargetRef::Object(giant_id)],
+                ],
+                additional: BTreeMap::from([(0usize, 1.into())]),
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                objects: vec![CastResource::ExtraCost(wurm_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::ResolutionSelect(_) => {
+                    gc = reply(&gc, DecisionReply::SelectResolution(vec![wurm_id]));
+                }
+                other => panic!("unexpected frame resolving Bite Down on Crime: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        object(&gc, 4).zone(),
+        ObjectZone::Exile,
+        "Craw Wurm must be exiled from Alice's graveyard to collect evidence 6"
+    );
+    assert_eq!(
+        object(&gc, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Hill Giant (3/3) must die from 4 damage dealt by boosted Grizzly Bears (4/2)"
+    );
+}
+
+#[test]
+fn wave_c56_heroism_foreach_unless_combat_damage_prevention() {
+    let vocab = test_vocab();
+    let heroism = compile_card(
+        &vocab,
+        "Heroism",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "Sacrifice a white creature: For each attacking red creature, prevent all combat damage that would be dealt by that creature this turn unless its controller pays {2}{R}.",
+    );
+    let heroism_ab = heroism.activated[0].id;
+    let lions = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature — Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let ogre = compile_card(
+        &vocab,
+        "Gray Ogre",
+        "Creature — Goblin",
+        Some("{2}{R}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mountain_mana = mountain.mana[0].id;
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: heroism,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lions,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: ogre.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: ogre,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+        ],
+        &[],
+        8,
+    );
+
+    // Advance to Bob's Turn 2 Declare Attackers.
+    while !(gc.execution().window().active_player() == BOB
+        && matches!(
+            gc.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected frame advancing to Bob attackers: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    let ogre1_id = object(&gc, 3).id();
+    let ogre2_id = object(&gc, 4).id();
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: ogre1_id,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: ogre2_id,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    // Give Bob {R}{R}{R} (enough to pay {2}{R} for ONE ogre, not both).
+    for cid in [5, 6, 7] {
+        let mid = object(&gc, cid).id();
+        gc = advance(
+            &gc,
+            BOB,
+            GameCommand::ActivateMana {
+                source: mid,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mountain_mana),
+            },
+        )
+        .into_state();
+    }
+    // Bob passes priority to Alice in Declare Attackers.
+    gc = pass(&gc);
+
+    // Alice activates Heroism sacrificing Savannah Lions.
+    let heroism_id = object(&gc, 1).id();
+    let lions_id = object(&gc, 2).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: heroism_id,
+            ability: heroism_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![lions_id],
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // Resolve Heroism: Bob is prompted for each attacking red creature.
+    // Bob pays {2}{R} for the first ogre and declines for the second.
+    let mut paid_first = false;
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            assert_eq!(
+                pending.frame().chooser(),
+                BOB,
+                "Heroism must prompt the attacking creature's controller (Bob), not Alice"
+            );
+            match pending.frame() {
+                RuleFrame::PromptChoice(_) => {
+                    if !paid_first {
+                        paid_first = true;
+                        gc = reply(
+                            &gc,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                        );
+                    } else {
+                        gc = reply(
+                            &gc,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+                        );
+                    }
+                }
+                RuleFrame::ResolutionPayment(_) => {
+                    if !paid_first {
+                        paid_first = true;
+                        gc = reply(
+                            &gc,
+                            DecisionReply::ResolutionPayment(
+                                spellwake_engine::effects::ResolutionPaymentReply::Pay(
+                                    pay_mana(&[(ManaType::Red, 3)]).unwrap(),
+                                ),
+                            ),
+                        );
+                    } else {
+                        gc = reply(
+                            &gc,
+                            DecisionReply::ResolutionPayment(
+                                spellwake_engine::effects::ResolutionPaymentReply::Decline,
+                            ),
+                        );
+                    }
+                }
+                other => panic!("unexpected frame resolving Heroism: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert!(paid_first, "Bob must have been prompted to pay {{2}}{{R}}");
+
+    // Proceed through Declare Blockers (Alice declares no blockers) and Combat Damage.
+    while gc.turn().is_some_and(|t| {
+        matches!(
+            t.position().step,
+            Step::DeclareAttackers | Step::DeclareBlockers | Step::CombatDamage
+        )
+    }) {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareBlockers(vec![]));
+                }
+                other => panic!("unexpected combat frame: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        gc.execution().life_total(ALICE),
+        Some(&18.into()),
+        "Alice must take exactly 2 combat damage (1 paid ogre deals 2, 1 unpaid ogre prevented)"
+    );
+}
+
+#[test]
+fn wave_c56_grub_notorious_auntie_blighted_creature_copy() {
+    let vocab = test_vocab();
+    let grub = compile_card(
+        &vocab,
+        "Grub, Notorious Auntie",
+        "Legendary Creature — Goblin Warlock",
+        Some("{2}{B}"),
+        Some(("3", "3")),
+        "Menace\nWhenever Grub attacks, you may blight 1. If you do, create a tapped and attacking token that's a copy of the blighted creature, except it has \"At the beginning of the end step, sacrifice this token.\"\nAt the beginning of your first main phase, you may pay {B}. If you do, transform Grub.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: grub,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+        8,
+    );
+
+    // Advance to Alice's Declare Attackers and attack Bob with Grub
+    // (declining Grub's first-main-phase optional {B} transform trigger).
+    while !matches!(
+        gc.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::ResolutionPayment(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::ResolutionPayment(
+                            spellwake_engine::effects::ResolutionPaymentReply::Decline,
+                        ),
+                    );
+                }
+                other => panic!("unexpected frame advancing to Alice attackers: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    let grub_id = object(&gc, 1).id();
+    let bear_id = object(&gc, 2).id();
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: grub_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Resolve Grub's attack trigger: accept optional blight 1, choose Grizzly Bears.
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                RuleFrame::ResolutionSelect(_) => {
+                    gc = reply(&gc, DecisionReply::SelectResolution(vec![bear_id]));
+                }
+                RuleFrame::TokenDefender(_) => {
+                    gc = reply(&gc, DecisionReply::TokenDefender(TargetRef::Player(BOB)));
+                }
+                other => panic!("unexpected frame resolving Grub attack trigger: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    // Grizzly Bears must have 1 -1/-1 counter (now 1/1).
+    let bear_pt = gc
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .expect("Grizzly Bears characteristics")
+        .power_toughness
+        .expect("Grizzly Bears P/T");
+    assert_eq!(
+        (bear_pt.derived.power, bear_pt.derived.toughness),
+        (1.into(), 1.into()),
+        "Grizzly Bears must be 1/1 after receiving 1 -1/-1 counter from blight 1"
+    );
+
+    // A tapped and attacking token copy of Grizzly Bears must exist on the battlefield.
+    let token_copies: Vec<_> = gc
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|obj| obj.zone() == ObjectZone::Battlefield && obj.card_id().is_none())
+        .collect();
+    assert_eq!(
+        token_copies.len(),
+        1,
+        "Grub must create exactly one token copy of the blighted creature"
+    );
+    let token_id = token_copies[0].id();
+    let token_view = gc
+        .execution()
+        .current_characteristics(token_id)
+        .unwrap()
+        .expect("token view");
+    let token_pt = token_view.power_toughness.expect("token P/T");
+    assert_eq!(
+        (token_pt.derived.power, token_pt.derived.toughness),
+        (2.into(), 2.into()),
+        "Token copy must copy Grizzly Bears (2/2), not Grub (3/3)"
+    );
+    assert_eq!(
+        token_copies[0].tapped(),
+        Some(true),
+        "Token copy must enter tapped"
+    );
+    assert!(
+        gc.execution()
+            .combat()
+            .is_some_and(|c| c.attackers().any(|a| a.combatant().object() == token_id)),
+        "Token copy must enter attacking"
+    );
+}
+
+#[test]
+fn wave_c56_lightning_storm_stack_activation_and_retarget() {
+    let vocab = test_vocab();
+    let storm = compile_card(
+        &vocab,
+        "Lightning Storm",
+        "Instant",
+        Some("{1}{R}{R}"),
+        None,
+        "Lightning Storm deals X damage to any target, where X is 3 plus the number of charge counters on Lightning Storm.\nDiscard a land card: Put two charge counters on Lightning Storm. You may choose a new target for it. Any player may activate this ability but only if Lightning Storm is on the stack.",
+    );
+    let storm_ab = storm.activated[0].id;
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mountain_mana = mountain.mana[0].id;
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: storm,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain,
+            },
+        ],
+        &[],
+        8,
+    );
+    let storm_id = object(&gc, 1).id();
+
+    // Cannot activate Lightning Storm's ability while it is in hand (OnlyFromStack).
+    let in_hand_err = gc.advance(GameInput {
+        basis: gc.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: storm_id,
+            ability: storm_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        in_hand_err.is_err(),
+        "Lightning Storm's ability must not be activatable from hand"
+    );
+
+    // Alice taps 3 Mountains and casts Lightning Storm targeting Bob.
+    for cid in [2, 3, 4] {
+        let mid = object(&gc, cid).id();
+        gc = advance(
+            &gc,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: mid,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mountain_mana),
+            },
+        )
+        .into_state();
+    }
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: storm_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Alice passes priority; Bob gets priority while Lightning Storm is on the stack.
+    gc = pass(&gc);
+
+    // Bob (an opponent!) activates Lightning Storm's stack ability by discarding Mountain from hand.
+    let storm_on_stack_id = object(&gc, 1).id();
+    let bob_mountain_id = object(&gc, 5).id();
+    gc = advance(
+        &gc,
+        BOB,
+        GameCommand::ActivateWithCostObjects {
+            source: storm_on_stack_id,
+            ability: storm_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![bob_mountain_id],
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // Resolve Bob's activation (puts 2 charge counters on Lightning Storm and lets Bob retarget to Alice),
+    // then resolve Lightning Storm itself.
+    let mut retargeted = false;
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Take,
+                        ),
+                    );
+                }
+                RuleFrame::CopyTargets(_) => {
+                    retargeted = true;
+                    gc = reply(
+                        &gc,
+                        DecisionReply::CopyTargets(
+                            spellwake_engine::effects::CopyTargetChoice::Change(TargetRef::Player(
+                                ALICE,
+                            )),
+                        ),
+                    );
+                }
+                other => panic!("unexpected frame resolving Lightning Storm: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert!(
+        retargeted,
+        "Bob must be prompted to retarget Lightning Storm"
+    );
+    assert_eq!(
+        object(&gc, 5).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's Mountain must be discarded to activate Lightning Storm"
+    );
+    assert_eq!(
+        gc.execution().life_total(ALICE),
+        Some(&15.into()),
+        "Lightning Storm must deal 3 + 2 = 5 damage to Alice after retargeting"
+    );
+    assert_eq!(
+        gc.execution().life_total(BOB),
+        Some(&20.into()),
+        "Bob must take 0 damage after retargeting Lightning Storm to Alice"
+    );
+}

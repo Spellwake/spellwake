@@ -313,6 +313,8 @@ pub enum PreventionSourceSpec {
     CreaturesOtherThanAbilitySource,
     /// Damage caused by a spell or ability that targets the damage recipient (Silhouette).
     TargetingRecipient,
+    /// Damage caused by the object(s) bound to an execution environment slot (e.g. inside `ForEach`).
+    Bound(crate::toolbox::BindingId),
 }
 
 /// Which damage recipients a generalized turn-long prevention effect protects.

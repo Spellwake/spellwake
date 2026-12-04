@@ -23,6 +23,13 @@ impl EffectWindow {
                 .and_then(|c| c.env.target_stack_entries(binding).into_iter().next())
                 .ok_or(EffectError::InconsistentProgram)?;
             (None, TargetRef::Stack(id))
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Source)
+        {
+            let id = self
+                .stack_entry_for_source(&entry)
+                .ok_or(EffectError::InconsistentProgram)?;
+            (None, TargetRef::Stack(id))
         } else {
             let bound = self.instruction_target(&entry)?;
             let choice = bound.choice();
@@ -315,6 +322,9 @@ impl EffectWindow {
                                 .and_then(|c| {
                                     c.env.target_stack_entries(binding).into_iter().next()
                                 })
+                                .ok_or(EffectError::InconsistentProgram)?,
+                            crate::toolbox::StackTargetSelector::Source => self
+                                .stack_entry_for_source(&entry)
                                 .ok_or(EffectError::InconsistentProgram)?,
                             _ => {
                                 let TargetRef::Stack(original) = target else {

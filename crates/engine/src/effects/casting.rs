@@ -4035,18 +4035,25 @@ impl EffectWindow {
                     condition,
                     discount,
                 } => {
-                    let lhs = self.resolve_value_expr_with_source(
-                        actor,
-                        &condition.left,
-                        None,
-                        Some(spell),
-                    )?;
-                    let rhs = self.resolve_value_expr_with_source(
-                        actor,
-                        &condition.right,
-                        None,
-                        Some(spell),
-                    )?;
+                    let eval_cast_side =
+                        |expr: &crate::program::ValueExpr| -> Result<RulesInteger, EffectError> {
+                            match expr {
+                                crate::program::ValueExpr::SourceState(
+                                    crate::program::SourceStateExpr::EvidenceCollected,
+                                ) => Ok(i64::from(collected_evidence).into()),
+                                crate::program::ValueExpr::SourceState(
+                                    crate::program::SourceStateExpr::KickedIndex(idx),
+                                ) => Ok(i64::from(kicked.contains_key(idx)).into()),
+                                _ => self.resolve_value_expr_with_source(
+                                    actor,
+                                    expr,
+                                    None,
+                                    Some(spell),
+                                ),
+                            }
+                        };
+                    let lhs = eval_cast_side(&condition.left)?;
+                    let rhs = eval_cast_side(&condition.right)?;
                     if condition.comparison.evaluate(&lhs, &rhs) {
                         i64::from(*discount).into()
                     } else {
@@ -4118,18 +4125,24 @@ impl EffectWindow {
                     let cond_ok = match condition {
                         None => true,
                         Some(cond) => {
-                            let lhs = self.resolve_value_expr_with_source(
-                                actor,
-                                &cond.left,
-                                None,
-                                Some(spell),
-                            )?;
-                            let rhs = self.resolve_value_expr_with_source(
-                                actor,
-                                &cond.right,
-                                None,
-                                Some(spell),
-                            )?;
+                            let eval_cast_side = |expr: &crate::program::ValueExpr| -> Result<RulesInteger, EffectError> {
+                                match expr {
+                                    crate::program::ValueExpr::SourceState(
+                                        crate::program::SourceStateExpr::EvidenceCollected,
+                                    ) => Ok(i64::from(collected_evidence).into()),
+                                    crate::program::ValueExpr::SourceState(
+                                        crate::program::SourceStateExpr::KickedIndex(idx),
+                                    ) => Ok(i64::from(kicked.contains_key(idx)).into()),
+                                    _ => self.resolve_value_expr_with_source(
+                                        actor,
+                                        expr,
+                                        None,
+                                        Some(spell),
+                                    ),
+                                }
+                            };
+                            let lhs = eval_cast_side(&cond.left)?;
+                            let rhs = eval_cast_side(&cond.right)?;
                             cond.comparison.evaluate(&lhs, &rhs)
                         }
                     };
