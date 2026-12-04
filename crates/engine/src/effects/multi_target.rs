@@ -784,12 +784,27 @@ impl EffectWindow {
                     .id
                     .and_then(|src| self.window.cards().get(src))
                     .is_some_and(|card| card.owner() != seat),
-                PlayerTargetFilter::DealtCombatDamageBySourceThisTurn => {
-                    source_ctx.id.is_some_and(|src| {
-                        self.combat_damaged_players_by_source
-                            .get(&src)
-                            .is_some_and(|damaged| damaged.contains(&seat))
-                    })
+                PlayerTargetFilter::DealtDamageBySourceThisTurn {
+                    combat_only,
+                    opponents_only,
+                } => {
+                    let opp_ok = !opponents_only
+                        || self
+                            .combat_rules
+                            .opponents(self.window.participants(), actor)
+                            .is_ok_and(|ops| ops.contains(&seat));
+                    opp_ok
+                        && source_ctx.id.is_some_and(|src| {
+                            self.combat_damaged_players_by_source
+                                .get(&src)
+                                .is_some_and(|damaged| damaged.contains(&seat))
+                                || (!combat_only
+                                    && self.characteristics.turn_damage_records.iter().any(|rec| {
+                                        rec.source == src
+                                            && rec.target_player == Some(seat)
+                                            && rec.amount > 0
+                                    }))
+                        })
                 }
                 PlayerTargetFilter::ExcludeRelated => {
                     source_ctx

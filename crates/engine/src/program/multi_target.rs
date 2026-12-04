@@ -188,7 +188,10 @@ pub enum TargetChooser {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerTargetFilter {
     ExcludeTriggerController,
-    DealtCombatDamageBySourceThisTurn,
+    DealtDamageBySourceThisTurn {
+        combat_only: bool,
+        opponents_only: bool,
+    },
     OpponentsOnly,
     ExcludeRelated,
     MoreLifeThanRelated,

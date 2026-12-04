@@ -657,11 +657,15 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     };
                     let combat_only = ts.eat_word("combat");
                     if ts.eat_phrase(&["damage", "to"])
-                        && try_parse(ts, parse_subject_ref).is_ok()
+                        && let Ok(recipient) = try_parse(ts, parse_subject_ref)
                         && ts.eat_phrase(&["this", "turn"])
                         && ts.eat_comma()
                         && let Ok(body) = try_parse(ts, parse_sentence_top)
                     {
+                        let to_opponent_only = matches!(
+                            recipient,
+                            SubjectRef::Player(PlayerRef::AnyOpponent | PlayerRef::EachOpponent)
+                        );
                         let kind = match min_dmg {
                             Some(min_damage) => {
                                 crate::v2::ir::SubjectConditionKind::DamageDealtThisTurn {
@@ -670,6 +674,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             }
                             None => crate::v2::ir::SubjectConditionKind::DealtDamageThisTurn {
                                 combat_only,
+                                to_opponent_only,
                             },
                         };
                         return Ok(vec![Effect::BranchCondition {

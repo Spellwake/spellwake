@@ -2625,12 +2625,106 @@ fn build_modal_choice_branch(
     }]
 }
 
+fn try_distribute_extra_into_target_modes(modes: &mut [ModalMode], extra: &[Effect]) -> bool {
+    if modes.is_empty() || extra.len() != 1 {
+        return false;
+    }
+    let all_target_only = modes.iter().all(|m| {
+        matches!(
+            m.body.as_slice(),
+            [Effect::PromptChoice {
+                chooser: PlayerRef::You,
+                kind: ChoiceKind::ChooseObject(SubjectRef::TargetObject { .. }),
+            }]
+        )
+    });
+    if !all_target_only {
+        return false;
+    }
+    let is_modal_anaphora = |s: &SubjectRef| match s {
+        SubjectRef::Anaphora(
+            AnaphoraRef::ThoseCards
+            | AnaphoraRef::ThosePermanents
+            | AnaphoraRef::ThoseCreatures
+            | AnaphoraRef::Them
+            | AnaphoraRef::It,
+        ) => true,
+        SubjectRef::Group(flt) => {
+            flt.any_types.is_empty()
+                && flt.all_types.is_empty()
+                && flt.forbidden_types.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.predicates.is_empty()
+                && (flt.any_card || flt.any_permanent)
+        }
+        _ => false,
+    };
+    let can_substitute = match &extra[0] {
+        Effect::ZoneOp { subject, .. } => is_modal_anaphora(subject),
+        Effect::MutateObject { subject, .. } => is_modal_anaphora(subject),
+        Effect::DealDamage { target, .. } => is_modal_anaphora(target),
+        _ => false,
+    };
+    if !can_substitute {
+        return false;
+    }
+    for m in modes.iter_mut() {
+        let Effect::PromptChoice {
+            kind: ChoiceKind::ChooseObject(subj),
+            ..
+        } = &m.body[0]
+        else {
+            unreachable!();
+        };
+        let mut target_subj = subj.clone();
+        let mut eff = extra[0].clone();
+        match &mut eff {
+            Effect::ZoneOp { subject, from, .. } => {
+                if let SubjectRef::TargetObject { filter, .. } = &mut target_subj
+                    && filter.zones.is_empty()
+                {
+                    if let SubjectRef::Group(extra_flt) = subject
+                        && !extra_flt.zones.is_empty()
+                    {
+                        filter.zones.clone_from(&extra_flt.zones);
+                    } else if !from.is_empty() {
+                        filter.zones.clone_from(from);
+                    }
+                }
+                *subject = target_subj;
+            }
+            Effect::MutateObject { subject, .. } => {
+                *subject = target_subj;
+            }
+            Effect::DealDamage { target, .. } => {
+                *target = target_subj;
+            }
+            _ => unreachable!(),
+        }
+        m.body = vec![eff];
+    }
+    true
+}
+
 fn build_modal_effects(
-    hdr: ModalHeaderInfo,
-    modes: Vec<ModalMode>,
+    mut hdr: ModalHeaderInfo,
+    mut modes: Vec<ModalMode>,
     vocab: &Vocabulary,
     errors: &mut Vec<ParseError>,
 ) -> Vec<Effect> {
+    let resolved_extra: Option<Vec<Effect>> = match hdr.extra_effects.take() {
+        Some(ExtraModalEffects::Parsed(effs)) => Some(effs),
+        Some(ExtraModalEffects::Raw(raw)) => match parse_effect_body_str(&raw, vocab) {
+            Ok(effs) => Some(effs),
+            Err(errs) => {
+                errors.extend(errs);
+                None
+            }
+        },
+        None => None,
+    };
+    let trailing_extra =
+        resolved_extra.filter(|extra| !try_distribute_extra_into_target_modes(&mut modes, extra));
     let mut body =
         if let Some((base, upgraded, alt_chooser, alt_optional, cond)) = hdr.conditional_upgrade {
             let kind = ChoiceKind::ModalConditionalUpgrade {
@@ -2674,14 +2768,8 @@ fn build_modal_effects(
         } else {
             build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, hdr.secret, modes)
         };
-    if let Some(extra) = hdr.extra_effects {
-        match extra {
-            ExtraModalEffects::Parsed(effs) => body.extend(effs),
-            ExtraModalEffects::Raw(raw) => match parse_effect_body_str(&raw, vocab) {
-                Ok(effs) => body.extend(effs),
-                Err(errs) => errors.extend(errs),
-            },
-        }
+    if let Some(extra) = trailing_extra {
+        body.extend(extra);
     }
     if let Some(expr) = hdr.bind_x {
         vec![Effect::BindVariable {

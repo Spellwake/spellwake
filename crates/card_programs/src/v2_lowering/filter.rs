@@ -7272,6 +7272,7 @@ fn apply_excluded_group_filter(
         any_card: _,
         any_spell,
         is_ability,
+        is_source: _,
     } = ex;
     let no_extra = forbidden_subtypes.is_empty()
         && owner.is_none()
@@ -9389,6 +9390,7 @@ fn apply_excluded_group_to_selector(
         any_card: _,
         any_spell,
         is_ability,
+        is_source: _,
     } = ex;
     let no_extra = forbidden_types.is_empty()
         && forbidden_supertypes.is_empty()

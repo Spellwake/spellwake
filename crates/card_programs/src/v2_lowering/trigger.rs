@@ -2845,7 +2845,7 @@ fn extract_trigger_header_conds(
                 c,
                 v2::ConditionExpr::SubjectCheck {
                     subject,
-                    kind: v2::SubjectConditionKind::DealtDamageThisTurn { combat_only: false },
+                    kind: v2::SubjectConditionKind::DealtDamageThisTurn { combat_only: false, .. },
                 } if matches!(
                     subject.as_ref(),
                     v2::SubjectRef::Anaphora(
@@ -6396,6 +6396,7 @@ fn is_plain_spell_filter(filter: &v2::ObjectFilter) -> bool {
         any_card,
         any_spell,
         is_ability,
+        is_source: _,
     } = filter;
     *any_spell
         && all_types.is_empty()

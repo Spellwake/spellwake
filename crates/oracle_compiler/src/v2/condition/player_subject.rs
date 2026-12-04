@@ -1149,7 +1149,10 @@ pub(super) fn parse_player_or_subject_condition(
                 if ts.eat_phrase(&["damage", "this", "turn"]) {
                     return Ok(not_cond(ConditionExpr::SubjectCheck {
                         subject: Box::new(subj),
-                        kind: SubjectConditionKind::DealtDamageThisTurn { combat_only },
+                        kind: SubjectConditionKind::DealtDamageThisTurn {
+                            combat_only,
+                            to_opponent_only: false,
+                        },
                     }));
                 }
             }
@@ -1168,7 +1171,10 @@ pub(super) fn parse_player_or_subject_condition(
                 if ts.eat_phrase(&["damage", "this", "turn"]) {
                     return Ok(ConditionExpr::SubjectCheck {
                         subject: Box::new(subj),
-                        kind: SubjectConditionKind::DealtDamageThisTurn { combat_only },
+                        kind: SubjectConditionKind::DealtDamageThisTurn {
+                            combat_only,
+                            to_opponent_only: false,
+                        },
                     });
                 }
             }

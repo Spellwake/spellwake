@@ -400,8 +400,19 @@ impl EffectWindow {
             && let BodyTarget::MultiTarget(multi_spec) = &selected.body.target
         {
             let empty_slots: Vec<Vec<TargetRef>> = Vec::new();
+            let single_slot: [Vec<TargetRef>; 1];
             let slot_targets: &[Vec<TargetRef>] = match &origin {
                 ActivationOrigin::SlotTargets { slot_targets, .. } => slot_targets,
+                ActivationOrigin::Targeted(t) if multi_spec.slots.len() == 1 => {
+                    single_slot = [vec![*t]];
+                    &single_slot
+                }
+                ActivationOrigin::SelectedCost {
+                    target: Some(t), ..
+                } if multi_spec.slots.len() == 1 => {
+                    single_slot = [vec![*t]];
+                    &single_slot
+                }
                 ActivationOrigin::Untargeted => &empty_slots,
                 _ => return Err(EffectError::TargetRequired),
             };
@@ -1632,7 +1643,9 @@ impl EffectWindow {
         {
             return Err(EffectError::IllegalTarget);
         }
-        if let Some(target) = target {
+        if multi_target_activation.is_none()
+            && let Some(target) = target
+        {
             let bound_target = selected.body.target.clone().with_ability_source(source);
             let legal_target = if bound_target == selected.body.target {
                 self.legal_body_target_in(&selected.body, target, actor, &evaluated)

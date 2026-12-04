@@ -847,7 +847,10 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
                     } else {
                         SubjectRef::Anaphora(AnaphoraRef::It)
                     }),
-                    kind: SubjectConditionKind::DealtDamageThisTurn { combat_only },
+                    kind: SubjectConditionKind::DealtDamageThisTurn {
+                        combat_only,
+                        to_opponent_only: false,
+                    },
                 });
             }
         }

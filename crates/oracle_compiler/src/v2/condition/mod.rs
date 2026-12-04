@@ -676,7 +676,10 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         ]) {
             return Ok(not_cond(ConditionExpr::SubjectCheck {
                 subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatCreature)),
-                kind: SubjectConditionKind::DealtDamageThisTurn { combat_only: false },
+                kind: SubjectConditionKind::DealtDamageThisTurn {
+                    combat_only: false,
+                    to_opponent_only: false,
+                },
             }));
         }
         ts.restore(pcp);

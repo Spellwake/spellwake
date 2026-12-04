@@ -1753,8 +1753,12 @@ fn parse_object_filter_opts(
                         .union(CardTypeMask::INSTANT)
                         .union(CardTypeMask::SORCERY);
                 } else {
+                    let is_source_word = matches!(word, "source" | "sources");
                     ts.next_word();
                     flt.any_permanent = true;
+                    if is_source_word {
+                        flt.is_source = true;
+                    }
                 }
             }
             "card" | "cards" => {

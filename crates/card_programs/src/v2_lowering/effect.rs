@@ -8222,6 +8222,7 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
                 any_card,
                 any_spell,
                 is_ability,
+                is_source: _,
             } = f.as_ref();
             let is_creature_or_any = all_types.is_empty()
                 && (any_types.is_empty() || *any_types == ast::CardTypeMask::CREATURE);
@@ -16138,7 +16139,25 @@ fn lower_prompt_choice(
                     (q, min_e, max_e, constraint, max_total_power)
                 }
                 other => {
-                    let q = atoms::lower_subject_to_query(other, acc, ctx)?;
+                    let q = if let v2::SubjectRef::Group(flt) = other
+                        && flt.is_source
+                        && flt.zones.is_empty()
+                    {
+                        let bf_q = atoms::lower_subject_to_query(other, acc, ctx)?;
+                        let mut stack_flt = (**flt).clone();
+                        stack_flt.any_permanent = false;
+                        let stack_eng_flt = filter::lower_object_filter(&stack_flt, ctx)?;
+                        ObjectQuery::Union(vec![
+                            bf_q,
+                            ObjectQuery::ZoneScan {
+                                zone: QueryZone::Stack,
+                                filter: Box::new(stack_eng_flt),
+                                slice: QuerySlice::All,
+                            },
+                        ])
+                    } else {
+                        atoms::lower_subject_to_query(other, acc, ctx)?
+                    };
                     (
                         q,
                         EngineValueExpr::literal(1),
@@ -19882,6 +19901,43 @@ pub(super) fn lower_branch_condition(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // CR 201.5 / 601.2c / 602.2b: "Target player/opponent dealt [combat] damage by this creature
+    // this turn <effect>" must enforce the damage-history predicate at target-selection time using
+    // this exact source object's ObjectId rather than accepting any player and checking by name.
+    if else_body.is_empty()
+        && let v2::ConditionExpr::DealtDamageByAnyOf {
+            target,
+            source,
+            combat_only,
+        } = cond
+        && let v2::SubjectRef::Player(
+            target_p @ (v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent),
+        ) = target.as_ref()
+        && source.predicates.as_slice() == [v2::FilterPredicate::NamedSelf]
+        && source.any_types.is_empty()
+        && source.all_types.is_empty()
+        && source.forbidden_types.is_empty()
+        && source.subtypes.is_empty()
+        && source.controller.is_none()
+        && source.flags.0 == 0
+    {
+        let slot = ctx.alloc_binding()?;
+        acc.register_multi_slot(TargetSlotSpec::single(
+            SingleTargetKind::PlayerFiltered(PlayerTargetFilter::DealtDamageBySourceThisTurn {
+                combat_only: *combat_only,
+                opponents_only: matches!(target_p, v2::PlayerRef::TargetOpponent),
+            }),
+            slot,
+        ))?;
+        ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+        return lower_for_each_over_player_selector(
+            *target_p,
+            PlayerSelector::Group(AffectedPlayers::BoundSlot(slot)),
+            then_body,
+            acc,
+            ctx,
+        );
+    }
     if then_body.is_empty() && else_body.is_empty() {
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
@@ -23583,7 +23639,7 @@ fn lower_for_each_players_matching(
             lower_for_each_players_with_condition(*player, &cond, body, acc, ctx)
         }
         v2::SubjectRef::PlayersDealtCombatDamageBy {
-            player: v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent,
+            player: player @ (v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent),
             source,
             ..
         } if source.predicates.contains(&v2::FilterPredicate::NamedSelf)
@@ -23591,9 +23647,10 @@ fn lower_for_each_players_matching(
         {
             let slot = ctx.alloc_binding()?;
             acc.register_multi_slot(TargetSlotSpec::single(
-                SingleTargetKind::PlayerFiltered(
-                    PlayerTargetFilter::DealtCombatDamageBySourceThisTurn,
-                ),
+                SingleTargetKind::PlayerFiltered(PlayerTargetFilter::DealtDamageBySourceThisTurn {
+                    combat_only: true,
+                    opponents_only: matches!(player, v2::PlayerRef::TargetOpponent),
+                }),
                 slot,
             ))?;
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
