@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
 import { Play } from "@spellwake/ui/icons";
 import {
@@ -40,7 +40,6 @@ import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
 
 const ALL_SETS = "All sets";
-const STAGGERED_TILES = 8;
 const LOADING_TILES = 4;
 const GAP_COPY = {
   "signed-out": {
@@ -283,20 +282,10 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             tabIndex={-1}
           >
             <ul className={stageStyles.grid}>
-              {visible.map((pack, index) => {
+              {visible.map((pack) => {
                 const isSelected = selected?.id === pack.id;
                 return (
-                  <motion.li
-                    key={pack.id}
-                    className={s.tile}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.28,
-                      ease: [0.22, 1, 0.36, 1],
-                      delay: Math.min(index, STAGGERED_TILES) * 0.04,
-                    }}
-                  >
+                  <li key={pack.id} className={s.tile}>
                     <BrowseTile
                       selected={isSelected}
                       onClick={(event) => {
@@ -339,7 +328,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                         {packsLabel(pack.available)}
                       </span>
                     </BrowseTile>
-                  </motion.li>
+                  </li>
                 );
               })}
             </ul>

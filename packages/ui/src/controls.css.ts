@@ -8,7 +8,6 @@ import {
 import {
   standardMotion,
   feedbackTransition,
-  settleTransition,
 } from "./control-motion";
 
 /**
@@ -452,22 +451,8 @@ export const caret = style({
   display: "inline-flex",
 });
 
-const revealMenu = keyframes({
-  from: { opacity: 0, transform: "scale(.98) translateY(-2px)" },
-  to: { opacity: 1, transform: "scale(1) translateY(0)" },
-});
-
 export const popup = style({
   transformOrigin: "var(--radix-select-content-transform-origin)",
-  "@media": {
-    [standardMotion]: {
-      selectors: {
-        '&[data-state="open"]': {
-          animation: `${revealMenu} ${settleTransition}`,
-        },
-      },
-    },
-  },
   zIndex: 1100,
   boxSizing: "border-box",
   width: "var(--radix-select-trigger-width)",

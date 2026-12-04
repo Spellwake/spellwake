@@ -56,7 +56,6 @@ import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
 import { COIN } from "./ListingDialogs";
 import { BannerCursorTrail } from "./BannerCursorTrail";
 import { VoteDialog } from "./VoteDialog";
-import { useArrival } from "../../lib/arrival";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as m from "./market.css";
 import * as s from "./supply.css";
@@ -514,8 +513,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     [shown, visibleLimit],
   );
 
-  const arrival = useArrival(shown.length > 0);
-
   const selectedProduct: ProductTile | null = useMemo(() => {
     const purchaseTileId = ready?.purchase?.tileId ?? null;
     const targetId = purchaseTileId ?? params.product;
@@ -740,7 +737,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               <ul
                 className={s.gallery}
                 aria-label="Supply products"
-                {...arrival.group}
               >
                 {pagedShown.map((tile) => (
                   <Tile

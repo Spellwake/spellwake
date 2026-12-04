@@ -7,7 +7,6 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { motion } from "motion/react";
 import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -17,7 +16,6 @@ import {
 } from "@spellwake/ui";
 import type { SignInProvider } from "../../auth/oauth";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
-import { motionLanguage as m } from "../../lib/motion";
 import {
   PolicyCommitmentDialog,
   type PolicySection,
@@ -103,13 +101,7 @@ function EntryCard({
       : s.title;
   return (
     <section className={s.scene} aria-label="Account entry">
-      <motion.div
-        key={title}
-        className={s.stack}
-        initial={{ opacity: 0, y: m.travel / 2 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: m.duration.scene, ease: m.ease.arrive }}
-      >
+      <div key={title} className={s.stack}>
         <div className={s.card} ref={cardRef} data-entry-card>
           {loadingMark ? (
             <span className={s.markLoader} aria-hidden="true">
@@ -129,7 +121,7 @@ function EntryCard({
           {children}
         </div>
         {below}
-      </motion.div>
+      </div>
     </section>
   );
 }

@@ -15,7 +15,7 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
@@ -57,7 +57,6 @@ import {
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
-import { useArrival } from "../../lib/arrival";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useShellLayout } from "../../lib/display-scale";
 import { toArtCropUrl } from "../../data/scryfall-images";
@@ -821,7 +820,6 @@ export function ListingsPage({
   ) : null;
 
   const isEmptyMarket = ready !== null && ready.listings.length === 0;
-  const arrival = useArrival(shown.length > 0);
   const showDesktopInspector = !isCompact && selected !== null;
 
   return (
@@ -930,7 +928,7 @@ export function ListingsPage({
               role="region"
               aria-label="Marketplace listings"
             >
-              {shown.map((listing, index) => {
+              {shown.map((listing) => {
                 const isSelected = !isCompact && listing.id === selected?.id;
                 const name = listingName(listing.item);
                 const isFoil =
@@ -942,11 +940,7 @@ export function ListingsPage({
                   ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
                   : null;
                 return (
-                  <motion.div
-                    key={listing.id}
-                    data-listing={listing.id}
-                    {...arrival.item(index)}
-                  >
+                  <div key={listing.id} data-listing={listing.id}>
                     <button
                       type="button"
                       className={s.productCard}
@@ -1015,7 +1009,7 @@ export function ListingsPage({
                         </span>
                       </span>
                     </button>
-                  </motion.div>
+                  </div>
                 );
               })}
               {ready?.isAppending && (

@@ -1,12 +1,6 @@
-import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "../controls.css";
 import { feedbackTransition, standardMotion } from "../control-motion";
-
-const enter = keyframes({
-  from: { opacity: 0, transform: "translateY(var(--sw-menu-entry,-3px))" },
-  to: { opacity: 1, transform: "translateY(0)" },
-});
-const exit = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
 
 const surface = style({
   isolation: "isolate",
@@ -46,17 +40,9 @@ export const menu = style([
     border: `1px solid ${t.color.headerEdge}`,
     boxShadow:
       "inset 0 1px 0 rgba(250, 238, 214, 0.18), 0 22px 54px rgba(0, 0, 0, 0.62)",
-    selectors: { "&[data-side=top]": { vars: { "--sw-menu-entry": "3px" } } },
-    "@media": {
-      [standardMotion]: {
-        selectors: {
-          "&[data-state=open]": { animation: `${enter} ${feedbackTransition}` },
-          "&[data-state=closed]": {
-            animation: `${exit} ${feedbackTransition}`,
-            pointerEvents: "none",
-          },
-        },
-      },
+    selectors: {
+      "&[data-side=top]": { vars: { "--sw-menu-entry": "3px" } },
+      "&[data-state=closed]": { pointerEvents: "none" },
     },
   },
 ]);
