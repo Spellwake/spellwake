@@ -2005,6 +2005,41 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zh3. Fuse `[AdjustLife { player: EachPlayerWithFewest, amount, op },
+        //              BranchCondition { condition: EventCheck(TiedForExtremeStat { greatest: false, .. }),
+        //                                then_body: [AdjustLife { player: ThosePlayers, amount: tie_amt, op: tie_op }],
+        //                                else_body: [] }]`
+        // (Goblin Game): `EachPlayerWithFewest` already includes all tied-for-fewest players,
+        // so the tie-clarification clause is fulfilled by the single `AdjustLife` without double-applying.
+        if let Some(v2::Effect::AdjustLife {
+            player: v2::PlayerRef::EachPlayerWithFewest,
+            amount,
+            op,
+        }) = effects.get(i)
+            && let Some(v2::Effect::BranchCondition {
+                condition:
+                    v2::ConditionExpr::EventCheck(v2::EventCheckKind::TiedForExtremeStat {
+                        greatest: false,
+                        ..
+                    }),
+                then_body,
+                else_body,
+            }) = effects.get(i + 1)
+            && else_body.is_empty()
+            && matches!(
+                then_body.as_slice(),
+                [v2::Effect::AdjustLife {
+                    player: v2::PlayerRef::ThosePlayers,
+                    op: tie_op,
+                    ..
+                }] if tie_op == op
+            )
+        {
+            lower_adjust_life(v2::PlayerRef::EachPlayerWithFewest, amount, *op, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
         // 2zi. Fuse `[ForEach(ThatMany, [Optional([PromptChoice(ChooseObject(any_number, filter)), PayCost(Mana)])]),
         //              IfPrevious(true, [ForEach(Object(_), [CopyObject(ThatSpell, 1)])]),
         //              MutateObject(TheCopy, RetargetTo(ThatCreature))]`
@@ -30328,6 +30363,35 @@ fn slice_has_repeat_process(effects: &[v2::Effect]) -> bool {
     effects.iter().any(effect_has_repeat_process)
 }
 
+fn extract_two_distinct_coin_flippers(
+    process: &[v2::Effect],
+) -> Option<(v2::PlayerRef, v2::PlayerRef)> {
+    let mut flippers = Vec::new();
+    for eff in process {
+        if let v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::FlipCoin),
+            ..
+        } = eff
+        {
+            if matches!(
+                player,
+                v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachOtherPlayer
+            ) {
+                return None;
+            }
+            flippers.push(*player);
+        }
+    }
+    if flippers.len() == 2 && flippers[0] != flippers[1] {
+        Some((flippers[0], flippers[1]))
+    } else {
+        None
+    }
+}
+
 fn subject_has_target(subj: &v2::SubjectRef, include_player_targets: bool) -> bool {
     match subj {
         v2::SubjectRef::TargetObject { .. }
@@ -31269,8 +31333,58 @@ fn try_lower_repeat_process_segment(
                     return Ok(Some(k + 1));
                 }
 
-                register_condition_player_targets(until_cond, acc, ctx)?;
-                let lowered_until = condition::lower_condition_expr(until_cond, ctx)?;
+                let lowered_until = if let v2::ConditionExpr::Flag(
+                    flag @ (v2::ConditionFlag::BothCoinsHeads | v2::ConditionFlag::BothCoinsTails),
+                ) = until_cond
+                    && let Some((p1, p2)) = extract_two_distinct_coin_flippers(process)
+                {
+                    // Clear any stale per-player coin flip tracks before the loop so players
+                    // who did not flip during this process cannot match a coin-outcome filter.
+                    let mut clear_acc = BodyAcc::new();
+                    clear_acc.push(Instruction::UpdateStateTrack {
+                        key: Box::new(StateTrackKeySpec {
+                            scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                                ResolvingPlayer::LoopPlayer,
+                            ))),
+                            name: "last_coin_flip_heads".to_owned(),
+                        }),
+                        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+                    });
+                    clear_acc.push(Instruction::UpdateStateTrack {
+                        key: Box::new(StateTrackKeySpec {
+                            scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                                ResolvingPlayer::LoopPlayer,
+                            ))),
+                            name: "last_coin_flip_tails".to_owned(),
+                        }),
+                        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+                    });
+                    acc.push(Instruction::ForEachPlayerQuery {
+                        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                        bind_player: BindingId::LOOP_PLAYER,
+                        body: Box::new(clear_acc.into_body()?),
+                    });
+                    let track_name = match flag {
+                        v2::ConditionFlag::BothCoinsHeads => "last_coin_flip_heads",
+                        _ => "last_coin_flip_tails",
+                    };
+                    let sel1 = atoms::lower_player_ref(p1, acc, ctx)?;
+                    let sel2 = atoms::lower_player_ref(p2, acc, ctx)?;
+                    let check_player = |sel: PlayerSelector| {
+                        EngineConditionExpr::from_resolution(ResolutionCondition {
+                            left: EngineValueExpr::StateTrackInt(Box::new(StateTrackKeySpec {
+                                scope: StateTrackScope::Player(Box::new(sel)),
+                                name: track_name.to_owned(),
+                            })),
+                            comparison: Comparison::GreaterOrEqual,
+                            right: EngineValueExpr::literal(1),
+                        })
+                    };
+                    EngineConditionExpr::And(vec![check_player(sel1), check_player(sel2)])
+                } else {
+                    register_condition_player_targets(until_cond, acc, ctx)?;
+                    condition::lower_condition_expr(until_cond, ctx)?
+                };
                 acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
                     body: sub_body,
                     count: None,

@@ -4779,6 +4779,45 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::CYCLED_OR_DISCARDED_THIS_TURN);
             }
+            v2::FilterPredicate::CouldProduceAnyManaOf(reference) => {
+                use spellwake_engine::program::{
+                    ObjectRelationPredicate, RelationReference, SharedObjectProperty,
+                };
+                if clause.relation_predicate.is_some() {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+                let rel_ref = match reference.as_ref() {
+                    v2::SubjectRef::SelfObject => RelationReference::Source,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::It,
+                    ) => {
+                        if ctx.in_trigger {
+                            RelationReference::TriggerSubject
+                        } else if ctx.has_object_target {
+                            RelationReference::Target
+                        } else if ctx.last_moved_binding.is_some() {
+                            RelationReference::LastMoved
+                        } else {
+                            return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                        }
+                    }
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                        | v2::AnaphoraRef::EquippedCreature,
+                    ) => RelationReference::AttachedHost,
+                    _ => return Err(LoweringError::Unsupported("v2:stage4c:filter:pred")),
+                };
+                clause.relation_predicate = Some(ObjectRelationPredicate {
+                    property: SharedObjectProperty::ProducibleMana,
+                    reference: rel_ref,
+                    negated: false,
+                    match_all: false,
+                });
+            }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::OriginallyPrintedInExpansion(_)
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
@@ -4788,7 +4827,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::InSectorOfChoice
             | v2::FilterPredicate::InSameSector
             | v2::FilterPredicate::InPileWithChosenLabel
-            | v2::FilterPredicate::CouldProduceAnyManaOf(_)
             | v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(_)
             | v2::FilterPredicate::CycledOrDiscardedThisTurn(_)
             | v2::FilterPredicate::CounterPutNotRemovedWithSelf(_)

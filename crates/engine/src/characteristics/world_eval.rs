@@ -9169,7 +9169,30 @@ pub(crate) fn objects_share_property(
         }),
         SharedObjectProperty::ExactColorSet => cand.current_colors == reference.current_colors,
         SharedObjectProperty::PairedWith => cand.paired_with == Some(reference.object),
+        SharedObjectProperty::ProducibleMana => objects_share_producible_mana(cand, reference),
     }
+}
+
+/// True when `cand` and `reference` could both produce at least one common type of mana
+/// (white, blue, black, red, green, or colorless; CR 106.1b).
+pub(crate) fn objects_share_producible_mana(
+    cand: &ObjectCharacteristics,
+    reference: &ObjectCharacteristics,
+) -> bool {
+    const COLOR_MASKS: [crate::program::ColorMask; 5] = [
+        crate::program::ColorMask::WHITE,
+        crate::program::ColorMask::BLUE,
+        crate::program::ColorMask::BLACK,
+        crate::program::ColorMask::RED,
+        crate::program::ColorMask::GREEN,
+    ];
+    if object_can_produce_colorless_mana(cand) && object_can_produce_colorless_mana(reference) {
+        return true;
+    }
+    COLOR_MASKS.iter().any(|&mask| {
+        object_can_produce_mana_in_mask(cand, mask)
+            && object_can_produce_mana_in_mask(reference, mask)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

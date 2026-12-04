@@ -1684,6 +1684,9 @@ pub enum SharedObjectProperty {
     ExactColorSet,
     /// Candidate permanent is soulbond-paired with the reference permanent (CR 702.95).
     PairedWith,
+    /// Candidate permanent could produce at least one type of mana (W, U, B, R, G, or C;
+    /// CR 106.1b) that the reference permanent could produce.
+    ProducibleMana,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
