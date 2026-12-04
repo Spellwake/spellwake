@@ -104,6 +104,42 @@ impl EffectWindow {
         );
     }
 
+    pub(crate) fn record_draft_removed_card(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        keywords: &[crate::characteristics::KeywordAbility],
+    ) {
+        let count_key = format!("draft_removed_count:{card_name}");
+        let one = RulesInteger::from(1);
+        self.state_tracks.add_int(
+            crate::toolbox::StateTrackKey::Player(seat, count_key.clone()),
+            &one,
+        );
+        self.characteristics
+            .add_player_state_track_int(seat, count_key, &one);
+        for &kw in keywords {
+            let kw_key = format!("draft_removed_kw:{card_name}:{kw:?}");
+            self.state_tracks.set(
+                crate::toolbox::StateTrackKey::Player(seat, kw_key.clone()),
+                crate::toolbox::StateTrackValue::Int(one.clone()),
+            );
+            self.characteristics
+                .add_player_state_track_int(seat, kw_key, &one);
+        }
+    }
+
+    pub(crate) fn record_draft_guess_correct(&mut self, seat: SeatId, card_name: String) {
+        let key = format!("draft_guessed:{card_name}");
+        let one = RulesInteger::from(1);
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Player(seat, key.clone()),
+            crate::toolbox::StateTrackValue::Int(one.clone()),
+        );
+        self.characteristics
+            .add_player_state_track_int(seat, key, &one);
+    }
+
     pub(crate) fn note_draft_creature_type(
         &mut self,
         seat: SeatId,

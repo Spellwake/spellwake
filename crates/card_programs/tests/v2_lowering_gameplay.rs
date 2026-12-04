@@ -138142,3 +138142,221 @@ fn wave_b85_space_beleren_sectors_and_raging_river_piles() {
         "beta_bear in unchosen sector beta must stay 2/2"
     );
 }
+
+#[test]
+fn c65_stored_die_results_and_max_frequency_pt() {
+    // Centaur of Attention: ETB rolls 5 six-sided dice and stores them on it; static +X/+X
+    // equals the greatest number of stored results of the same value; beginning of combat
+    // allows rerolling stored results.
+    let vocab = test_vocab();
+    let centaur = compile_card(
+        &vocab,
+        "Centaur of Attention",
+        "Creature — Centaur Performer",
+        Some("{2}{G}"),
+        Some(("4", "4")),
+        "When this creature enters, roll five six-sided dice and store those results on it.\nAt the beginning of combat on your turn, you may reroll any number of this creature's stored results.\nThis creature gets +X/+X, where X is the greatest number of stored results on it of the same value.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: centaur,
+        }],
+        &[(ALICE, ManaType::Green, 3)],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Green, 3)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+
+    let centaur_id = object(&g, 1).id();
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let pt = eval
+        .get(centaur_id)
+        .unwrap()
+        .power_toughness
+        .clone()
+        .expect("Centaur of Attention must have P/T");
+    let power = pt.derived.power.to_usize().unwrap();
+    let toughness = pt.derived.toughness.to_usize().unwrap();
+    assert_eq!(power, toughness, "Centaur of Attention gets +X/+X");
+    assert!(
+        (5..=9).contains(&power),
+        "With 5 stored d6 results on a 4/4, power must be in 5..=9, got {power}"
+    );
+
+    // Advance to Alice's beginning of combat and accept the optional reroll trigger.
+    g = b78_advance_to_step(g, Step::BeginningCombat, ALICE);
+    for _ in 0..16 {
+        if let Some(pending) = g.pending_decision().cloned() {
+            let choice = match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+                }
+                _ => panic!("unexpected pending decision in c65 centaur test: {pending:?}"),
+            };
+            g = reply(&g, choice);
+        } else if g.execution().window().entries().is_empty() {
+            break;
+        } else {
+            g = pass(&g);
+        }
+    }
+    let eval_after = g.execution().evaluated_characteristics().unwrap();
+    let pt_after = eval_after
+        .get(centaur_id)
+        .unwrap()
+        .power_toughness
+        .clone()
+        .expect("Centaur of Attention must still have P/T after reroll");
+    let power_after = pt_after.derived.power.to_usize().unwrap();
+    assert!(
+        power_after >= power && power_after <= 9,
+        "Rerolling non-mode dice must keep mode frequency at least as high (before {power}, after {power_after})"
+    );
+}
+
+#[test]
+fn c65_draft_removed_cards_and_draft_guess_metadata() {
+    // Conspiracy draft-matters metadata:
+    // - Cogwork Grinder enters with X +1/+1 counters for cards removed from the draft.
+    // - Spire Phantasm draws a card on ETB only if controller guessed correctly during draft.
+    // - Animus of Predation gains each keyword present on creature cards removed from the draft.
+    use spellwake_engine::characteristics::KeywordAbility;
+
+    let vocab = test_vocab();
+    let grinder = compile_card(
+        &vocab,
+        "Cogwork Grinder",
+        "Artifact Creature — Construct",
+        Some("{6}"),
+        Some(("0", "0")),
+        "Draft this card face up.\nAs you draft a card, you may remove it from the draft face down. (Those cards aren't in your card pool.)\nThis creature enters with X +1/+1 counters on it, where X is the number of cards you removed from the draft with cards named Cogwork Grinder.",
+    );
+    let phantasm = compile_card(
+        &vocab,
+        "Spire Phantasm",
+        "Creature — Illusion",
+        Some("{2}{U}{U}"),
+        Some(("3", "2")),
+        "Reveal this card as you draft it. The next time a player drafts a card from this booster pack, guess that card's name. Then that player reveals the drafted card.\nFlying\nWhen this creature enters, if you guessed correctly for a card named Spire Phantasm, draw a card.",
+    );
+    let animus = compile_card(
+        &vocab,
+        "Animus of Predation",
+        "Creature — Avatar",
+        Some("{4}{G}"),
+        Some(("4", "4")),
+        "Draft this card face up.\nAs you draft a card, you may remove it from the draft face up. (It isn't in your card pool.)\nIf you removed a creature card with flying from the draft with cards named Animus of Predation, this creature has flying. The same is true for first strike, double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, reach, and vigilance.",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grinder,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: phantasm,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: animus,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6), (ALICE, ManaType::Blue, 4)],
+    );
+
+    // Record 3 cards removed from draft with Cogwork Grinder, a correct guess for Spire Phantasm,
+    // and creature cards with Flying + Deathtouch + Vigilance removed with Animus of Predation.
+    for _ in 0..3 {
+        g.record_draft_removed_card(ALICE, "Cogwork Grinder", &[]);
+    }
+    g.record_draft_guess_correct(ALICE, "Spire Phantasm");
+    g.record_draft_removed_card(
+        ALICE,
+        "Animus of Predation",
+        &[KeywordAbility::Flying, KeywordAbility::Deathtouch],
+    );
+    g.record_draft_removed_card(ALICE, "Animus of Predation", &[KeywordAbility::Vigilance]);
+
+    // 1. Animus of Predation has Flying, Deathtouch, Vigilance, and NOT Haste or Hexproof.
+    let animus_id = object(&g, 3).id();
+    let eval_animus = g.execution().evaluated_characteristics().unwrap();
+    let animus_kws = &eval_animus.get(animus_id).unwrap().keywords;
+    assert!(animus_kws.contains(&KeywordAbility::Flying));
+    assert!(animus_kws.contains(&KeywordAbility::Deathtouch));
+    assert!(animus_kws.contains(&KeywordAbility::Vigilance));
+    assert!(!animus_kws.contains(&KeywordAbility::Haste));
+    assert!(!animus_kws.contains(&KeywordAbility::Hexproof));
+
+    // 2. Cast Cogwork Grinder -> enters with 3 +1/+1 counters (survives SBA as a 3/3).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 6)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    let grinder_id = object(&g, 1).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(grinder_id, spellwake_engine::effects::CounterKind::PlusOne),
+        3.into(),
+        "Cogwork Grinder must enter with 3 +1/+1 counters for 3 draft-removed cards"
+    );
+
+    // 3. Cast Spire Phantasm -> ETB intervening-if succeeds and draws card #4 into Alice's hand.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Blue, 4)]),
+        },
+    )
+    .into_state();
+    g = b78_drain_stack(g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Spire Phantasm must draw a card when controller guessed correctly during draft"
+    );
+}

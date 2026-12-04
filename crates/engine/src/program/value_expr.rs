@@ -72,6 +72,8 @@ pub enum QueryAggregateOp {
     Chroma(ColorMask),
     /// Isolated Unfinity name-sticker metadata query over queried objects.
     StickerMetadata(StickerMetadataQuery),
+    /// Greatest count of stored die results sharing the same value on queried objects (e.g. Centaur of Attention).
+    StoredDieMaxFrequency,
 }
 
 /// Isolated Unfinity sticker metadata query evaluated over name stickers on queried objects.

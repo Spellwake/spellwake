@@ -572,6 +572,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) ability_stickers: BTreeMap<ObjectId, Vec<crate::program::StickerAbilityRow>>,
     pub(crate) pt_stickers: BTreeMap<ObjectId, Vec<(i64, i64)>>,
     pub(crate) art_stickers: BTreeMap<ObjectId, u16>,
+    /// Die roll results stored on a permanent (e.g. Centaur of Attention).
+    pub(crate) stored_die_results: BTreeMap<ObjectId, Vec<u16>>,
     pub(crate) noted_draft_numbers: BTreeMap<(SeatId, String), u32>,
     pub(crate) noted_draft_creature_types:
         BTreeMap<(SeatId, String), BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>>,
@@ -893,6 +895,7 @@ impl Default for CharacteristicState {
             ability_stickers: BTreeMap::new(),
             pt_stickers: BTreeMap::new(),
             art_stickers: BTreeMap::new(),
+            stored_die_results: BTreeMap::new(),
             noted_draft_numbers: BTreeMap::new(),
             noted_draft_creature_types: BTreeMap::new(),
             noted_draft_players: BTreeMap::new(),
@@ -2862,6 +2865,23 @@ impl CharacteristicState {
             crate::program::StickerKindFilter::Ability => has_ability,
             crate::program::StickerKindFilter::PowerToughness => has_pt,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn stored_die_max_frequency(&self, object: ObjectId) -> usize {
+        let Some(rolls) = self.stored_die_results.get(&object) else {
+            return 0;
+        };
+        let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
+        let mut best: usize = 0;
+        for &roll in rolls {
+            let entry = counts.entry(roll).or_insert(0);
+            *entry += 1;
+            if *entry > best {
+                best = *entry;
+            }
+        }
+        best
     }
 
     pub(crate) fn sticker_pt_total(&self, object: ObjectId, toughness: bool) -> i64 {

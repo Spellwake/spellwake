@@ -2282,9 +2282,31 @@ pub(crate) fn lower_value_expr(
                 },
             })
         }
-        v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
-        | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
-        | v2::ValueExpr::LifeTotalBeforeDamage(_)
+        v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(card_name) => {
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                    )),
+                    name: format!("draft_removed_count:{card_name}"),
+                },
+            )))
+        }
+        v2::ValueExpr::GreatestStoredResultsOfSameValue(subject) => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StoredDieMaxFrequency,
+            })
+        }
+        v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::StickerCountOn { .. } => {

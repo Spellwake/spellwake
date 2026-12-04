@@ -3274,6 +3274,18 @@ impl EffectWindow {
                 }
                 RulesInteger::from_usize(total)
             }
+            QueryAggregateOp::StoredDieMaxFrequency => {
+                let mut best: usize = 0;
+                for &(oid, _, _) in items {
+                    if let Some(oid) = oid {
+                        let freq = self.characteristics.stored_die_max_frequency(oid);
+                        if freq > best {
+                            best = freq;
+                        }
+                    }
+                }
+                RulesInteger::from_usize(best)
+            }
             QueryAggregateOp::DistinctColors => {
                 let mut colors: BTreeSet<Color> = BTreeSet::new();
                 for &(id, lki, snap) in items {

@@ -8323,6 +8323,16 @@ fn eval_world_query_aggregate_op(
             }
             RulesInteger::from_usize(total)
         }
+        QueryAggregateOp::StoredDieMaxFrequency => {
+            let mut best: usize = 0;
+            for &id in ids {
+                let freq = ctx.state.stored_die_max_frequency(id);
+                if freq > best {
+                    best = freq;
+                }
+            }
+            RulesInteger::from_usize(best)
+        }
         QueryAggregateOp::DistinctCardTypes => {
             let mut types: BTreeSet<CardType> = BTreeSet::new();
             for &id in ids {

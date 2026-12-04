@@ -738,6 +738,14 @@ pub enum RandomEventOp {
         subject: Box<super::ObjectQuery>,
         kinds: Vec<crate::effects::CounterKind>,
     },
+    /// Roll `count` dice with `sides` faces and store the results on each permanent matched by `target`.
+    RollDieAndStore {
+        sides: std::num::NonZeroU16,
+        count: ValueExpr,
+        target: Box<super::ObjectQuery>,
+    },
+    /// Reroll any number of stored die results on each permanent matched by `target`.
+    RerollStoredResults { target: Box<super::ObjectQuery> },
 }
 
 /// Domain for [`PlayerKeywordAction::SecretChoice`].
@@ -983,6 +991,12 @@ impl PlayerMutation {
             }
             Self::RandomEvent(RandomEventOp::PutRandomMissingCounter { subject, .. }) => {
                 subject.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::RollDieAndStore { count, target, .. }) => {
+                count.uses_target() || target.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::RerollStoredResults { target }) => {
+                target.uses_target()
             }
             Self::RandomEvent(RandomEventOp::FlipCoins {
                 mode,
