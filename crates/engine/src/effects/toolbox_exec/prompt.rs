@@ -894,6 +894,19 @@ impl EffectWindow {
                         }
                     }
                 }
+                if chosen.len() == 1
+                    && let Some(&first) = chosen.first()
+                    && let crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                    && self
+                        .window
+                        .cards()
+                        .get(first)
+                        .is_some_and(|o| o.zone() == crate::effects::ObjectZone::Battlefield)
+                {
+                    self.characteristics
+                        .record_entry_chosen_permanent(source.id(), first);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());

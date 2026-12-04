@@ -1395,6 +1395,8 @@ impl ObjectFilterFlags {
     pub const WARPED: Self = Self::hi_bit(123);
     /// Creature that was eligible to attack during a declare attackers step this turn (e.g. Season of the Witch).
     pub const COULD_ATTACK_THIS_TURN: Self = Self::hi_bit(124);
+    /// Object is the permanent recorded as the source permanent's chosen permanent (`entry_chosen_permanents`).
+    pub const IS_SOURCE_CHOSEN_PERMANENT: Self = Self::hi_bit(125);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {

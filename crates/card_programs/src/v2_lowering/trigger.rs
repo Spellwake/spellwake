@@ -7288,6 +7288,13 @@ fn lower_trigger_subject_list(
                     Err(LoweringError::Unsupported("v2:trigger-subject-anaphora"))
                 }
             }
+            v2::AnaphoraRef::SameTarget if !ctx.in_trigger => {
+                let mut f = ObjectFilter::any();
+                if let ObjectFilter::Clause(ref mut c) = f {
+                    c.flags = c.flags.union(ObjectFilterFlags::IS_SOURCE_CHOSEN_PERMANENT);
+                }
+                Ok((vec![f], TriggerGrouping::EachOccurrence))
+            }
             _ => Err(LoweringError::Unsupported("v2:trigger-subject-anaphora")),
         },
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {

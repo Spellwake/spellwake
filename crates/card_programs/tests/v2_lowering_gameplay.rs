@@ -72,6 +72,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Devil".to_string(),
         "Dinosaur".to_string(),
         "Dragon".to_string(),
+        "Elder".to_string(),
         "Drone".to_string(),
         "Druid".to_string(),
         "Dwarf".to_string(),
@@ -132380,5 +132381,222 @@ fn wave_b80_chosen_opponent_graveyard_count_x_spoils_of_war() {
         c1.plus(&c2),
         3.into(),
         "Spoils of War must distribute exactly 3 +1/+1 counters (1 artifact + 2 creatures in Bob's graveyard; land and instant excluded), got {c1:?} + {c2:?}"
+    );
+}
+
+#[test]
+fn wave_a62_zenos_yae_galvus_chosen_creature_ltb_transform_and_shinryu_choice() {
+    let vocab = test_vocab();
+    let mut zenos = compile_card(
+        &vocab,
+        "Zenos yae Galvus",
+        "Legendary Creature \u{2014} Human Noble Warrior",
+        Some("{3}{B}{B}"),
+        Some(("4", "4")),
+        "My First Friend \u{2014} When Zenos yae Galvus enters, choose a creature an opponent controls. Until end of turn, creatures other than Zenos yae Galvus and the chosen creature get -2/-2.\nWhen the chosen creature leaves the battlefield, transform Zenos yae Galvus.",
+    );
+    let mut shinryu = compile_card(
+        &vocab,
+        "Shinryu, Transcendent Rival",
+        "Legendary Creature \u{2014} Elder Dragon",
+        Some("{0}"),
+        Some(("8", "8")),
+        "Flying\nAs this creature transforms into Shinryu, choose an opponent.\nBurning Chains \u{2014} When the chosen player loses the game, you win the game.",
+    );
+    if let spellwake_engine::program::ProgramKind::Permanent(ref mut perm) = shinryu.kind {
+        perm.casting_cost = None;
+    }
+
+    // Program sanity audit:
+    // Front face has 2 triggered abilities (ETB choose + -2/-2; LTB of chosen permanent -> transform).
+    assert_eq!(zenos.triggered.len(), 2);
+    // Back face has Flying, ChooseOpponent entry tap, and 1 triggered ability (ScopedPlayerLosesGame(ChosenPlayer) -> WinGame).
+    assert_eq!(shinryu.triggered.len(), 1);
+    assert_eq!(
+        shinryu.permanent().expect("Shinryu permanent").entry_tap,
+        Some(spellwake_engine::land::EntryTap::ChooseOpponent)
+    );
+    zenos.transform_back = Some(Box::new(shinryu));
+
+    let bear_small = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_chosen = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature \u{2014} Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let alice_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: zenos,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_small,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_chosen,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: alice_creature,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 8)],
+    );
+
+    let chosen_target_id = object(&g, 3).id();
+
+    // Alice casts Zenos yae Galvus
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 5)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Zenos -> ETB trigger goes on stack
+    g = resolve_top(&g);
+    // Resolve ETB trigger -> prompt Alice to choose a creature an opponent controls
+    g = resolve_top(&g);
+    let pending = g
+        .pending_decision()
+        .expect("Alice must choose an opponent's creature");
+    assert_eq!(pending.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![chosen_target_id])),
+    );
+
+    // Grizzly Bears (2/2, unchosen) gets -2/-2 and dies to SBA!
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Unchosen 2/2 creature must die to -2/-2"
+    );
+    // Hill Giant (3/3, Alice's other creature) gets -2/-2 -> 1/1!
+    let giant_chars = g
+        .execution()
+        .current_characteristics(object(&g, 4).id())
+        .expect("chars")
+        .expect("Hill Giant evaluated");
+    assert_eq!(
+        giant_chars
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((1.into(), 1.into())),
+        "Other creatures must get -2/-2 until end of turn"
+    );
+    // Centaur Courser (chosen 3/3) and Zenos (4/4) are unaffected!
+    let chosen_chars = g
+        .execution()
+        .current_characteristics(object(&g, 3).id())
+        .expect("chars")
+        .expect("Chosen creature evaluated");
+    assert_eq!(
+        chosen_chars
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((3.into(), 3.into())),
+        "Chosen creature must NOT get -2/-2"
+    );
+    assert!(
+        !object(&g, 1).transformed(),
+        "Unchosen creature dying must NOT transform Zenos"
+    );
+
+    // Now Alice destroys the chosen creature with Murder -> Zenos's LTB trigger transforms it into Shinryu!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(object(&g, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Murder -> Centaur Courser dies -> Zenos's LTB trigger goes on stack
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(BOB));
+    // Resolve Zenos's transform trigger
+    g = resolve_top(&g);
+    assert!(
+        object(&g, 1).transformed(),
+        "Zenos must transform into Shinryu when the chosen creature leaves the battlefield"
+    );
+    let shinryu_view = g
+        .execution()
+        .current_characteristics(object(&g, 1).id())
+        .expect("chars")
+        .expect("Shinryu evaluated");
+    assert!(
+        shinryu_view
+            .current_names
+            .iter()
+            .any(|n| n.as_str() == "Shinryu, Transcendent Rival"),
+        "Transformed Zenos must be Shinryu, Transcendent Rival"
+    );
+    assert_eq!(
+        shinryu_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((8.into(), 8.into())),
+        "Shinryu must be an 8/8"
     );
 }

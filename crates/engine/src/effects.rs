@@ -14176,7 +14176,9 @@ impl EffectWindow {
                 id,
                 &crate::toolbox::TagKey::Label("chosen".to_owned()),
                 None,
-            );
+            ) || ability_source
+                .and_then(|src| self.characteristics.entry_chosen_permanent(src))
+                == Some(id);
             if is_chosen {
                 return false;
             }
@@ -14899,6 +14901,14 @@ impl EffectWindow {
             if !chosen_player.is_some_and(|seat| p.controller == Some(seat)) {
                 return false;
             }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::IS_SOURCE_CHOSEN_PERMANENT)
+            && ability_source.and_then(|src| self.characteristics.entry_chosen_permanent(src))
+                != Some(id)
+        {
+            return false;
         }
         if clause
             .flags
