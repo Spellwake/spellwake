@@ -1761,7 +1761,8 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
-                    | super::AffectedPlayers::EachOtherPlayer => true,
+                    | super::AffectedPlayers::EachOtherPlayer
+                    | super::AffectedPlayers::ControllersTeam { .. } => true,
                     super::AffectedPlayers::One(p)
                     | super::AffectedPlayers::OpponentsOf(p)
                     | super::AffectedPlayers::EachPlayerExcept(p) => world_player(*p),
@@ -2116,7 +2117,8 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
-                    | super::AffectedPlayers::EachOtherPlayer => true,
+                    | super::AffectedPlayers::EachOtherPlayer
+                    | super::AffectedPlayers::ControllersTeam { .. } => true,
                     super::AffectedPlayers::One(p)
                     | super::AffectedPlayers::OpponentsOf(p)
                     | super::AffectedPlayers::EachPlayerExcept(p) => trig_player(*p),

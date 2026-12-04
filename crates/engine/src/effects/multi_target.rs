@@ -125,6 +125,10 @@ impl EffectWindow {
         let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
         Ok(match affected {
             AffectedPlayers::BoundSlot(_) => Vec::new(),
+            AffectedPlayers::ControllersTeam { include_controller } => apnap
+                .into_iter()
+                .filter(|&s| self.seat_in_controllers_team(actor, s, include_controller))
+                .collect(),
             AffectedPlayers::EachPlayer => apnap,
             AffectedPlayers::EachOtherPlayer => apnap.into_iter().filter(|&s| s != actor).collect(),
             AffectedPlayers::EachOpponent => {

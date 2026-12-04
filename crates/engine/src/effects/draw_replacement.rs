@@ -979,6 +979,9 @@ impl EffectWindow {
             | crate::program::AffectedPlayers::One(_)
             | crate::program::AffectedPlayers::OpponentsOf(_)
             | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+            crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                *include_controller && player == controller
+            }
             crate::program::AffectedPlayers::BoundSlot(_) => false,
         }
     }

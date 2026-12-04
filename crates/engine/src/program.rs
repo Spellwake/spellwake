@@ -1009,6 +1009,9 @@ pub enum AffectedPlayers {
     OpponentsOf(ResolvingPlayer),
     /// All current participants except the resolved player, in APNAP order.
     EachPlayerExcept(ResolvingPlayer),
+    /// All participants on the resolving controller's team, in APNAP order.
+    /// When `include_controller` is false, excludes the controller (teammates only).
+    ControllersTeam { include_controller: bool },
 }
 /// Alias for player-agnostic zone kind used across casting/cost/replacement specs.
 pub type ZoneKind = SourceZoneKind;
@@ -1023,9 +1026,11 @@ impl AffectedPlayers {
             Self::One(player) | Self::OpponentsOf(player) | Self::EachPlayerExcept(player) => {
                 player.validate(context, target, definitely_exiled_target)
             }
-            Self::EachPlayer | Self::EachOtherPlayer | Self::EachOpponent | Self::BoundSlot(_) => {
-                Ok(None)
-            }
+            Self::EachPlayer
+            | Self::EachOtherPlayer
+            | Self::EachOpponent
+            | Self::BoundSlot(_)
+            | Self::ControllersTeam { .. } => Ok(None),
         }
     }
 }

@@ -19595,16 +19595,7 @@ fn try_fuse_for_each_player_who_does(
         return Ok(None);
     }
 
-    let actor_matches = |actor: v2::PlayerRef| -> bool {
-        actor == *does_player
-            || (actor == v2::PlayerRef::EachPlayer
-                && matches!(
-                    does_player,
-                    v2::PlayerRef::EachOpponent
-                        | v2::PlayerRef::EachOtherPlayer
-                        | v2::PlayerRef::EachOtherOpponent
-                ))
-    };
+    let actor_matches = |actor: v2::PlayerRef| atoms::who_does_actor_matches(actor, *does_player);
 
     let (first_actor, first_effs_raw): (v2::PlayerRef, Vec<v2::Effect>) = match &effects[i] {
         v2::Effect::ZoneOp { actor, op, .. }

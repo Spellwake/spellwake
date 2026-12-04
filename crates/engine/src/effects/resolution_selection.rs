@@ -559,6 +559,9 @@ impl EffectWindow {
                     .filter(|seat| *seat != base)
                     .collect())
             }
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.controllers_team_seats(controller, include_controller)
+            }
         }
     }
 

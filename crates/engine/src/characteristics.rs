@@ -531,6 +531,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) named_counters:
         BTreeMap<crate::effects::CounterKind, BTreeMap<ObjectId, RulesInteger>>,
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// Last exiled creature card chosen when an Equipment with `AsBecomesAttachedChoice` became attached.
+    pub(crate) chosen_attached_copy_card: BTreeMap<ObjectId, ObjectId>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
     /// CR 610.3: exiled cards linked via `UntilSourceLeaves` that came from a hand return to hand.
@@ -836,6 +838,7 @@ impl Default for CharacteristicState {
             hatchling_counters: BTreeMap::new(),
             named_counters: BTreeMap::new(),
             imprinted_cards: BTreeMap::new(),
+            chosen_attached_copy_card: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
             linked_exile_return_to_hand: BTreeSet::new(),
@@ -2334,6 +2337,8 @@ impl CharacteristicState {
             !counters.is_empty()
         });
         self.imprinted_cards
+            .retain(|source, _| live.contains(source));
+        self.chosen_attached_copy_card
             .retain(|source, _| live.contains(source));
         self.ability_donors_in_exile
             .retain(|source, _| live.contains(source));

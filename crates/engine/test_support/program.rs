@@ -10419,8 +10419,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         } => {
             return json!({"tag":"IgnorableStatic","id":id.0,"payer":format!("{payer:?}"),"cost":format!("{cost:?}"),"inner_len":inner.len()});
         }
-        StaticContinuousAbility::AsBecomesAttachedChoice { id, choices } => {
-            return json!({"tag":"AsBecomesAttachedChoice","id":id.0,"choices":format!("{choices:?}")});
+        StaticContinuousAbility::AsBecomesAttachedChoice {
+            id,
+            choices,
+            choose_crafted_exile_creature,
+        } => {
+            return json!({"tag":"AsBecomesAttachedChoice","id":id.0,"choices":format!("{choices:?}"),"choose_crafted_exile_creature":choose_crafted_exile_creature});
         }
         StaticContinuousAbility::AdditionalVotes { id, count } => {
             return json!({"tag":"AdditionalVotes","id":id.0,"count":count});
@@ -10434,6 +10438,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
             target_filter,
             divided_among_defending_and_creatures,
             single_defending_creature,
+            defending_player_assigns,
         } => {
             return json!({
                 "tag": "FlexibleCombatDamage",
@@ -10442,6 +10447,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 "target_filter": format!("{target_filter:?}"),
                 "divided_among_defending_and_creatures": divided_among_defending_and_creatures,
                 "single_defending_creature": single_defending_creature,
+                "defending_player_assigns": defending_player_assigns,
             });
         }
         StaticContinuousAbility::MustTargetFilter {
@@ -10949,6 +10955,9 @@ fn affected_players(value: AffectedPlayers) -> Value {
         }
         AffectedPlayers::EachPlayerExcept(player) => {
             json!({"tag":"EachPlayerExcept","player":format!("{player:?}")})
+        }
+        AffectedPlayers::ControllersTeam { include_controller } => {
+            json!({"tag":"ControllersTeam","include_controller":include_controller})
         }
     }
 }
@@ -15215,7 +15224,8 @@ mod tests {
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)
-                    | AffectedPlayers::EachPlayerExcept(_) => {
+                    | AffectedPlayers::EachPlayerExcept(_)
+                    | AffectedPlayers::ControllersTeam { .. } => {
                         unreachable!("role is not in this fixed fixture")
                     }
                 };

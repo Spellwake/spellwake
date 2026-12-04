@@ -1186,7 +1186,18 @@ fn emit_with_token_recipients(
             acc.push(build_instruction(TokenRecipients::EachOpponent));
             Ok(())
         }
-        v2::PlayerRef::EachOtherPlayer => {
+        v2::PlayerRef::EachOtherPlayer
+        | v2::PlayerRef::EachTeammate
+        | v2::PlayerRef::EachPlayerOnYourTeam => {
+            let group = match controller {
+                v2::PlayerRef::EachOtherPlayer => AffectedPlayers::EachOtherPlayer,
+                v2::PlayerRef::EachTeammate => AffectedPlayers::ControllersTeam {
+                    include_controller: false,
+                },
+                _ => AffectedPlayers::ControllersTeam {
+                    include_controller: true,
+                },
+            };
             let inner = ExecutableBody::new(
                 BodyTarget::None,
                 vec![build_instruction(TokenRecipients::Player(
@@ -1194,7 +1205,7 @@ fn emit_with_token_recipients(
                 ))],
             );
             acc.push(Instruction::ForEachPlayerQuery {
-                selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer)),
+                selector: Box::new(PlayerSelector::Group(group)),
                 bind_player: BindingId::LOOP_PLAYER,
                 body: Box::new(inner),
             });

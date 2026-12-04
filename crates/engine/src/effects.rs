@@ -2558,6 +2558,42 @@ impl EffectWindow {
         &self.seat_teams
     }
 
+    /// Whether `candidate` is on `controller`'s team (optionally excluding `controller` itself).
+    /// In non-team games (empty `seat_teams`), a player is on a team of one with only themselves.
+    pub(super) fn seat_in_controllers_team(
+        &self,
+        controller: SeatId,
+        candidate: SeatId,
+        include_controller: bool,
+    ) -> bool {
+        if !include_controller && candidate == controller {
+            return false;
+        }
+        if candidate == controller {
+            return true;
+        }
+        match (
+            self.seat_teams.get(&controller),
+            self.seat_teams.get(&candidate),
+        ) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    /// Resolve all active participants on `controller`'s team in APNAP order.
+    pub(super) fn controllers_team_seats(
+        &self,
+        controller: SeatId,
+        include_controller: bool,
+    ) -> Result<Vec<SeatId>, EffectError> {
+        Ok(self
+            .window
+            .apnap_players()?
+            .filter(|&seat| self.seat_in_controllers_team(controller, seat, include_controller))
+            .collect())
+    }
+
     /// Active Range of Influence limit, if any (CR 801).
     #[must_use]
     pub const fn range_of_influence(&self) -> Option<u8> {

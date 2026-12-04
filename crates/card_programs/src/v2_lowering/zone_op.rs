@@ -4836,6 +4836,8 @@ pub(crate) fn is_multi_player_ref(player: v2::PlayerRef) -> bool {
             | v2::PlayerRef::EachOpponent
             | v2::PlayerRef::EachOtherPlayer
             | v2::PlayerRef::EachOtherOpponent
+            | v2::PlayerRef::EachPlayerOnYourTeam
+            | v2::PlayerRef::EachTeammate
             | v2::PlayerRef::Targeted { .. }
             | v2::PlayerRef::ThosePlayers
             | v2::PlayerRef::ThoseOpponents

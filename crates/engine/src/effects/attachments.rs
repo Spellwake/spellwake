@@ -192,6 +192,60 @@ impl EffectWindow {
             self.characteristics.detach(source);
         }
         self.characteristics.attach(source, target, false)?;
+        if let Some(view) = current.get(source)
+            && view.active_battlefield_rules().any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice {
+                        choose_crafted_exile_creature: true,
+                        ..
+                    }
+                )
+            })
+        {
+            let mut candidates: Vec<ObjectId> = Vec::new();
+            if let Some(ids) = self
+                .independent_exile_links
+                .get(&(source, crate::program::LinkedExileGroup::SourceLinked))
+            {
+                candidates.extend(ids.iter().copied());
+            }
+            if let Some(ids) = self.characteristics.linked_exiles.get(&source) {
+                for &id in ids {
+                    if !candidates.contains(&id) {
+                        candidates.push(id);
+                    }
+                }
+            }
+            let chosen = candidates
+                .into_iter()
+                .filter_map(|cid| {
+                    let card = self.window.cards().get(cid)?;
+                    if card.zone() != ObjectZone::Exile {
+                        return None;
+                    }
+                    let prog = card.base_program(&self.programs)?;
+                    if !prog
+                        .card_types
+                        .contains(&crate::program::CardType::Creature)
+                    {
+                        return None;
+                    }
+                    let (p, t) = current
+                        .get(cid)
+                        .and_then(|v| v.power_toughness.as_ref())
+                        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()))
+                        .unwrap_or_else(|| (0.into(), 0.into()));
+                    Some((p, t, cid))
+                })
+                .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)))
+                .map(|(_, _, cid)| cid);
+            if let Some(cid) = chosen {
+                self.characteristics
+                    .chosen_attached_copy_card
+                    .insert(source, cid);
+            }
+        }
         if reconfigure {
             self.characteristics
                 .stop_being_creature_while_attached(entry, source)?;

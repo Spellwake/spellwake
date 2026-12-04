@@ -641,6 +641,13 @@ fn resolve_world_affected_players(
             .filter(|&p| p != ctx.controller)
             .collect(),
         AffectedPlayers::BoundSlot(_) => Vec::new(),
+        AffectedPlayers::ControllersTeam { include_controller } => {
+            if include_controller {
+                vec![ctx.controller]
+            } else {
+                Vec::new()
+            }
+        }
         AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role) => {
             if let Some(base) = resolve_world_player(ctx, role) {
                 ctx.participants
@@ -6232,6 +6239,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             PlayerStatExpr::PlayersBeingAttacked(players) => {
                 let allowed: BTreeSet<SeatId> = match players {
                     crate::program::AffectedPlayers::BoundSlot(_) => BTreeSet::new(),
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        if *include_controller {
+                            [ctx.controller].into_iter().collect()
+                        } else {
+                            BTreeSet::new()
+                        }
+                    }
                     crate::program::AffectedPlayers::EachPlayer => {
                         ctx.participants.iter().copied().collect()
                     }
@@ -6579,6 +6593,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 let mut total = RulesInteger::from(0);
                 match players {
                     crate::program::AffectedPlayers::BoundSlot(_) => {}
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        if *include_controller {
+                            total = total.plus(&seat_count(ctx.controller));
+                        }
+                    }
                     crate::program::AffectedPlayers::EachPlayer => {
                         for &seat in ctx.participants {
                             total = total.plus(&seat_count(seat));
