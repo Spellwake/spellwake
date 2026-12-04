@@ -131781,3 +131781,396 @@ fn wave_b79_reflecting_mirror_scaled_x_conditional_player_retarget() {
         "Bob took 3 damage from redirected Bolt"
     );
 }
+
+#[test]
+fn wave_c63_panglacial_wurm_cast_from_library_while_searching() {
+    let vocab = test_vocab();
+    let panglacial_wurm = compile_card(
+        &vocab,
+        "Panglacial Wurm",
+        "Creature — Wurm",
+        Some("{5}{G}{G}"),
+        Some(("9", "5")),
+        "Trample\nWhile you're searching your library, you may cast this card from your library.",
+    );
+    let rampant_growth = compile_card(
+        &vocab,
+        "Rampant Growth",
+        "Sorcery",
+        Some("{1}{G}"),
+        None,
+        "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let grizzly_bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: rampant_growth,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: panglacial_wurm,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: forest.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: grizzly_bears,
+        },
+    ];
+    // 7 Forests on Alice's battlefield to tap while searching for {5}{G}{G}.
+    for idx in 10..17 {
+        seeds.push(SeedCard {
+            card: CardId(idx),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: forest.clone(),
+        });
+    }
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        seeds,
+        &[(ALICE, ManaType::Green, 2)],
+        vec![7; 32],
+    );
+
+    // Alice casts Rampant Growth and both players pass so it begins resolving and opens the library search.
+    let growth_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: growth_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let pending = g
+        .pending_decision()
+        .expect("search decision must be pending");
+    assert!(
+        matches!(
+            pending.frame(),
+            RuleFrame::LibraryTop(frame)
+                if frame.kind() == spellwake_engine::effects::LibraryChoiceKind::Search
+        ),
+        "expected pending LibraryTop Search frame"
+    );
+
+    // Casting a normal creature (Grizzly Bears) from library while searching must be rejected.
+    let bears_id = object(&g, 4).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastUntargeted {
+                spell: bears_id,
+                payment: None,
+            },
+        })
+        .is_err(),
+        "cards without CastWhileSearchingLibrary must not be castable while searching"
+    );
+
+    // Tap 7 Forests for {G}x7 while the library search is active (CR 601.2g).
+    for idx in 10..17 {
+        let land_id = object(&g, idx).id();
+        let mana_ab = g
+            .execution()
+            .evaluated_characteristics()
+            .expect("eval")
+            .get(land_id)
+            .expect("forest")
+            .printed_text
+            .mana[0]
+            .id;
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ab),
+            },
+        )
+        .into_state();
+    }
+
+    // Cast Panglacial Wurm directly from Alice's library while searching!
+    let wurm_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: wurm_id,
+            payment: pay_mana(&[(ManaType::Green, 7)]),
+        },
+    )
+    .into_state();
+
+    // Panglacial Wurm is now on the stack and no longer in library, while the search frame remains pending.
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Stack);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::LibraryTop(frame))
+                if frame.kind() == spellwake_engine::effects::LibraryChoiceKind::Search
+                    && !frame.domain_top_first().contains(&wurm_id)
+        ),
+        "search frame must remain active without the already-cast Panglacial Wurm"
+    );
+
+    // Finish the Rampant Growth search (selecting the Forest in library).
+    let lib_forest_id = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(lib_forest_id),
+        }),
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Rampant Growth must put the searched Forest onto the battlefield"
+    );
+
+    // Panglacial Wurm is still on the stack waiting to resolve.
+    assert_eq!(g.execution().window().entries().len(), 1);
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Panglacial Wurm must resolve onto the battlefield"
+    );
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let wurm_view = eval.get(object(&g, 2).id()).expect("wurm");
+    let wurm_pt = wurm_view.power_toughness.as_ref().expect("wurm pt");
+    assert_eq!(wurm_pt.derived.power, 9.into());
+    assert_eq!(wurm_pt.derived.toughness, 5.into());
+    assert!(wurm_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Trample));
+}
+
+#[test]
+fn wave_c63_zenos_yae_galvus_chosen_creature_leaves_transforms_to_shinryu() {
+    let vocab = test_vocab();
+    let zenos_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c631".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c631".to_string()),
+        name: "Zenos yae Galvus // Shinryu, Transcendent Rival".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Zenos yae Galvus".to_string(),
+                type_line: Some("Legendary Creature — Human Noble Warrior".to_string()),
+                oracle_text: Some(
+                    "My First Friend — When Zenos yae Galvus enters, choose a creature an opponent controls. Until end of turn, creatures other than Zenos yae Galvus and the chosen creature get -2/-2.\n\
+                     When the chosen creature leaves the battlefield, transform Zenos yae Galvus."
+                        .to_string(),
+                ),
+                mana_cost: Some("{3}{B}{B}".to_string()),
+                power: Some("4".to_string()),
+                toughness: Some("4".to_string()),
+            },
+            CatalogFace {
+                name: "Shinryu, Transcendent Rival".to_string(),
+                type_line: Some("Legendary Creature — Dragon".to_string()),
+                oracle_text: Some(
+                    "Flying\n\
+                     As this creature transforms into Shinryu, choose an opponent.\n\
+                     Burning Chains — When the chosen player loses the game, you win the game."
+                        .to_string(),
+                ),
+                mana_cost: Some(String::new()),
+                power: Some("8".to_string()),
+                toughness: Some("8".to_string()),
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let zenos = compile_v2_with_reason(&zenos_card, &vocab)
+        .unwrap_or_else(|e| panic!("failed to lower Zenos yae Galvus: {e:?}"));
+    zenos
+        .validate(&vocab)
+        .unwrap_or_else(|e| panic!("failed to validate Zenos yae Galvus: {e:?}"));
+
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: zenos,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 8)],
+    );
+
+    // Alice casts Zenos yae Galvus.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // ETB trigger resolves and prompts Alice to choose a creature an opponent controls.
+    assert_eq!(g.execution().window().entries().len(), 1);
+    g = pass(&g);
+    g = pass(&g);
+    let giant_id = object(&g, 3).id();
+    let pending = g
+        .pending_decision()
+        .expect("ETB must prompt Alice to choose an opponent's creature");
+    assert!(matches!(pending.frame(), RuleFrame::PromptChoice(_)));
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![
+            giant_id,
+        ])),
+    );
+
+    // Grizzly Bears (2/2) got -2/-2 and died to SBA, while Hill Giant (chosen) is still 3/3.
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "unchosen Grizzly Bears must die to -2/-2"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "chosen Hill Giant must survive and not get -2/-2"
+    );
+    // Grizzly Bears leaving must NOT have triggered Zenos's transform!
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "unchosen creature leaving must NOT trigger Zenos's transform"
+    );
+    let eval_mid = g.execution().evaluated_characteristics().expect("eval");
+    let zenos_mid = eval_mid.get(object(&g, 1).id()).expect("zenos");
+    let zenos_pt = zenos_mid.power_toughness.as_ref().expect("zenos pt");
+    assert_eq!(zenos_pt.derived.power, 4.into());
+    assert_eq!(zenos_pt.derived.toughness, 4.into());
+
+    // Now Alice casts Murder targeting the chosen Hill Giant.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(BOB));
+    // Chosen creature leaving MUST trigger Zenos's transform trigger!
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "chosen creature leaving must trigger Zenos yae Galvus's transform ability"
+    );
+    g = resolve_top(&g);
+
+    // Zenos yae Galvus is now transformed into Shinryu, Transcendent Rival (8/8 Flying)!
+    let eval_after = g.execution().evaluated_characteristics().expect("eval");
+    let shinryu = eval_after.get(object(&g, 1).id()).expect("shinryu");
+    let shinryu_pt = shinryu.power_toughness.as_ref().expect("shinryu pt");
+    assert_eq!(shinryu_pt.derived.power, 8.into());
+    assert_eq!(shinryu_pt.derived.toughness, 8.into());
+    assert!(shinryu.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying));
+}

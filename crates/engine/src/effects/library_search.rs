@@ -492,6 +492,13 @@ impl EffectWindow {
         }
     }
 
+    /// Recompute the active library-search `LibraryTopFrame` at the current revision after a
+    /// mid-search mana activation or cast (CR 701.19 / 601.2, e.g. Panglacial Wurm).
+    pub(crate) fn refresh_search_frame(&self) -> Result<LibraryTopFrame, EffectError> {
+        let instruction = self.current_instruction()?;
+        self.search_frame(instruction)
+    }
+
     pub(super) fn search_frame(
         &self,
         operation: &Instruction,

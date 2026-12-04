@@ -881,6 +881,9 @@ pub enum SourceRelation {
     OtherThanAbilitySourceSharingName,
     /// Must share a name with a secret/face-up Conspiracy agenda slot on the source.
     MatchesNamedAgendaSlot,
+    /// CR 607.2a. Matches only the permanent chosen for the source permanent's linked ability
+    /// (`entry_chosen_permanent(source)`).
+    ChosenObject,
 }
 
 /// Power or toughness bound on a creature.
@@ -2147,6 +2150,12 @@ impl ObjectClause {
     }
 
     #[must_use]
+    pub const fn chosen_object(mut self) -> Self {
+        self.source_relation = SourceRelation::ChosenObject;
+        self
+    }
+
+    #[must_use]
     pub const fn forbid_types(mut self, mask: CardTypeMask) -> Self {
         self.forbidden_types = self.forbidden_types.union(mask);
         self
@@ -3233,6 +3242,11 @@ impl ObjectFilter {
     #[must_use]
     pub const fn attached_to_self(self) -> Self {
         map_const_clauses!(self, attached_to_self)
+    }
+
+    #[must_use]
+    pub const fn chosen_object(self) -> Self {
+        map_const_clauses!(self, chosen_object)
     }
 
     /// Require `kind` among the object's card types (conjunctive with `any_types`).
@@ -4638,6 +4652,7 @@ impl ObjectFilter {
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
                 SourceRelation::MatchesNamedAgendaSlot
+                | SourceRelation::ChosenObject
                 | SourceRelation::OtherThanTriggerSubject
                 | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
             };

@@ -1698,17 +1698,39 @@ impl GameState {
                     || matches!(
                         pending.frame,
                         RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
+                    )
+                    || matches!(
+                        &pending.frame,
+                        RuleFrame::LibraryTop(frame)
+                            if frame.kind() == crate::effects::LibraryChoiceKind::Search
                     ) =>
             {
                 if input.actor != pending.chooser {
                     return Err(GameError::WrongChooser);
                 }
-                mana_progress = Some(self.execution.begin_mana_activation(
-                    self.execution.revision(),
-                    input.actor,
-                    source,
-                    ability,
-                )?);
+                if let RuleFrame::LibraryTop(frame) = &pending.frame
+                    && frame.kind() == crate::effects::LibraryChoiceKind::Search
+                {
+                    let progress = self.execution.begin_mana_while_searching(
+                        self.execution.revision(),
+                        input.actor,
+                        source,
+                        ability,
+                        frame.entry(),
+                    )?;
+                    next.accept_mana_progress(progress, &mut facts)?;
+                    if next.pending.is_none() {
+                        let refreshed = next.execution.refresh_search_frame()?;
+                        next.bind_decision(RuleFrame::LibraryTop(refreshed))?;
+                    }
+                } else {
+                    mana_progress = Some(self.execution.begin_mana_activation(
+                        self.execution.revision(),
+                        input.actor,
+                        source,
+                        ability,
+                    )?);
+                }
                 None
             }
             (
@@ -1722,6 +1744,11 @@ impl GameState {
                 || matches!(
                     pending.frame,
                     RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
+                )
+                || matches!(
+                    &pending.frame,
+                    RuleFrame::LibraryTop(frame)
+                        if frame.kind() == crate::effects::LibraryChoiceKind::Search
                 ) =>
             {
                 if input.actor != pending.chooser {
@@ -1734,6 +1761,75 @@ impl GameState {
                     ability,
                     &objects,
                 )?);
+                None
+            }
+            (Some(pending), GameCommand::CastUntargeted { spell, payment })
+                if matches!(
+                    &pending.frame,
+                    RuleFrame::LibraryTop(frame)
+                        if frame.kind() == crate::effects::LibraryChoiceKind::Search
+                ) =>
+            {
+                if input.actor != pending.chooser {
+                    return Err(GameError::WrongChooser);
+                }
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    unreachable!("guarded by match arm");
+                };
+                let cast = self.execution.cast_while_searching(
+                    self.execution.revision(),
+                    input.actor,
+                    spell,
+                    None,
+                    crate::mana::CastingPayment {
+                        mana: payment,
+                        ..Default::default()
+                    },
+                    self.turn.as_ref(),
+                    frame,
+                )?;
+                let payment = next.accept_execution(cast, &mut facts);
+                if !next.execution.has_deferred_payment() {
+                    facts.mana_payment = Some(payment);
+                }
+                let refreshed = next.execution.refresh_search_frame()?;
+                next.bind_decision(RuleFrame::LibraryTop(refreshed))?;
+                None
+            }
+            (
+                Some(pending),
+                GameCommand::CastWithResources {
+                    spell,
+                    target,
+                    payment,
+                },
+            ) if matches!(
+                &pending.frame,
+                RuleFrame::LibraryTop(frame)
+                    if frame.kind() == crate::effects::LibraryChoiceKind::Search
+            ) =>
+            {
+                if input.actor != pending.chooser {
+                    return Err(GameError::WrongChooser);
+                }
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    unreachable!("guarded by match arm");
+                };
+                let cast = self.execution.cast_while_searching(
+                    self.execution.revision(),
+                    input.actor,
+                    spell,
+                    target,
+                    payment,
+                    self.turn.as_ref(),
+                    frame,
+                )?;
+                let payment = next.accept_execution(cast, &mut facts);
+                if !next.execution.has_deferred_payment() {
+                    facts.mana_payment = Some(payment);
+                }
+                let refreshed = next.execution.refresh_search_frame()?;
+                next.bind_decision(RuleFrame::LibraryTop(refreshed))?;
                 None
             }
             (

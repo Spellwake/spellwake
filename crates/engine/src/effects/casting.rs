@@ -243,6 +243,80 @@ pub(super) fn evoke_hybrid_symbol(
 }
 
 impl EffectWindow {
+    /// CR 701.19 / 601.2. Whether `actor` may cast `spell` directly from their library while
+    /// actively searching that library in `frame` (e.g. Panglacial Wurm).
+    pub(crate) fn can_cast_while_searching(
+        &self,
+        actor: SeatId,
+        spell: ObjectId,
+        frame: &LibraryTopFrame,
+    ) -> bool {
+        if frame.kind() != LibraryChoiceKind::Search || frame.chooser() != actor {
+            return false;
+        }
+        if !frame.domain_top_first().contains(&spell) {
+            return false;
+        }
+        let Some(source) = self.window.cards().get(spell) else {
+            return false;
+        };
+        if source.zone() != ObjectZone::Library(actor)
+            || source.owner() != actor
+            || source.face_down().is_some()
+        {
+            return false;
+        }
+        let Some(program) = source.card_id().and_then(|card| self.programs.get(&card)) else {
+            return false;
+        };
+        program
+            .continuous
+            .iter()
+            .chain(&program.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        permission:
+                            crate::characteristics::CastPermissionRule::CastWhileSearchingLibrary,
+                        ..
+                    }
+                )
+            })
+    }
+
+    /// CR 701.19 / 601.2. Cast a card with `CastWhileSearchingLibrary` directly from the
+    /// searcher's library while the search `LibraryTopFrame` remains pending.
+    #[allow(clippy::too_many_arguments)] // Mirrors cast_in_context plus the active LibraryTopFrame.
+    pub(crate) fn cast_while_searching(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        spell: ObjectId,
+        target: Option<TargetRef>,
+        payment: crate::mana::CastingPayment,
+        turn: Option<&TurnScheduler>,
+        frame: &LibraryTopFrame,
+    ) -> Result<CastTransition, EffectError> {
+        if !self.can_cast_while_searching(actor, spell, frame) {
+            return Err(EffectError::NotOwnHand);
+        }
+        self.cast_in_context(
+            expected,
+            actor,
+            spell,
+            target,
+            payment,
+            turn,
+            Some(ResolvingCast {
+                parent: frame.entry(),
+                kind: ExileCastAbility::SearchingLibrary,
+                mana_abilities: &[],
+                immediate_override: None,
+            }),
+        )
+    }
+
     #[allow(clippy::too_many_arguments)] // One complete cast announcement plus an optional resolving parent.
     #[inline(never)]
     pub(super) fn cast_in_context(
@@ -505,6 +579,9 @@ impl EffectWindow {
                 && resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::MatchingHand));
         let cast_immediate =
             resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::ImmediateCast);
+        let cast_searching_library = resolving_cast
+            .is_some_and(|cast| cast.kind == ExileCastAbility::SearchingLibrary)
+            && source.zone() == ObjectZone::Library(actor);
         if cast_immediate && matches!(source.zone(), ObjectZone::Battlefield | ObjectZone::Stack) {
             return Err(EffectError::InvalidCastResource);
         }
@@ -513,6 +590,7 @@ impl EffectWindow {
             && (!cast_from_command
                 && !cast_graveyard_target
                 && !cast_revealed
+                && !cast_searching_library
                 && !cast_from_hand
                 && source.zone() != ObjectZone::Exile
                 || (source.owner() != actor
@@ -523,7 +601,12 @@ impl EffectWindow {
                         )
                     }))
                 || (payment.use_alternative
-                    && !resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Impulse)))
+                    && !resolving_cast.is_some_and(|cast| {
+                        matches!(
+                            cast.kind,
+                            ExileCastAbility::Impulse | ExileCastAbility::SearchingLibrary
+                        )
+                    })))
         {
             return Err(EffectError::InvalidCastResource);
         }
@@ -1663,7 +1746,12 @@ impl EffectWindow {
                 || mayhem
                 || from_foretell
                 || from_plot
-                || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
+                || resolving_cast.is_some_and(|cast| {
+                    !matches!(
+                        cast.kind,
+                        ExileCastAbility::Impulse | ExileCastAbility::SearchingLibrary
+                    )
+                })
             {
                 return Err(EffectError::InvalidCastResource);
             }
@@ -2956,7 +3044,12 @@ impl EffectWindow {
             price
         } else if from_free_exile
             || from_plot
-            || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
+            || resolving_cast.is_some_and(|cast| {
+                !matches!(
+                    cast.kind,
+                    ExileCastAbility::Impulse | ExileCastAbility::SearchingLibrary
+                )
+            })
         {
             ManaCost::free()
         } else if via_granted_escape {
@@ -3254,7 +3347,12 @@ impl EffectWindow {
             && !from_foretell
             && !from_plot
             && (!payment.use_alternative || via_granted_escape)
-            && resolving_cast.is_none_or(|cast| cast.kind == ExileCastAbility::Impulse);
+            && resolving_cast.is_none_or(|cast| {
+                matches!(
+                    cast.kind,
+                    ExileCastAbility::Impulse | ExileCastAbility::SearchingLibrary
+                )
+            });
         let symbols = if !evoke_hybrid_symbols.is_empty() {
             evoke_hybrid_symbols.as_slice()
         } else if pays_printed_cost {
@@ -3436,9 +3534,11 @@ impl EffectWindow {
                     && priced_x_symbols == 0)
                 || from_plot
                 || resolving_cast.is_some_and(|cast| {
-                    cast.kind != ExileCastAbility::Impulse
-                        && !(cast.kind == ExileCastAbility::Madness
-                            && (priced_x_symbols != 0 || active_madness_extra_uses_x))
+                    !matches!(
+                        cast.kind,
+                        ExileCastAbility::Impulse | ExileCastAbility::SearchingLibrary
+                    ) && !(cast.kind == ExileCastAbility::Madness
+                        && (priced_x_symbols != 0 || active_madness_extra_uses_x))
                 })
                 || (payment.use_alternative
                     && !via_granted_escape

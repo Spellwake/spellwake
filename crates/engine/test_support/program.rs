@@ -9691,6 +9691,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"TapFilterForMana","id":id.0,"filter":format!("{filter:?}"),"restriction":format!("{restriction:?}")})
                 }
+                CastPermissionRule::CastWhileSearchingLibrary => {
+                    json!({"tag":"CastWhileSearchingLibrary","id":id.0})
+                }
             };
         }
         StaticContinuousAbility::CostModifier { id, modifier } => {

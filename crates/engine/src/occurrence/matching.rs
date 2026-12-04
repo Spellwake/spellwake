@@ -695,6 +695,12 @@ pub(super) fn matches_evaluated_permanent(
                         .name_rules
                         .shares_name(&candidate.current_names, &source.current_names)
             }
+            crate::program::SourceRelation::ChosenObject => {
+                after
+                    .characteristics
+                    .entry_chosen_permanent(source.object.id())
+                    == Some(candidate.object)
+            }
             crate::program::SourceRelation::MatchesNamedAgendaSlot
             | crate::program::SourceRelation::OtherThanTriggerSubject
             | crate::program::SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
@@ -1094,6 +1100,20 @@ impl AppearanceFilterExt for ObjectFilter {
         stat_view: &RulesView<'_>,
     ) -> bool {
         let clause_ok = |mut clause: crate::program::ObjectClause| -> bool {
+            if clause.source_relation == crate::program::SourceRelation::ChosenObject {
+                let chosen = stat_view
+                    .characteristics
+                    .entry_chosen_permanent(source.object.id())
+                    .or_else(|| {
+                        after
+                            .characteristics
+                            .entry_chosen_permanent(source.object.id())
+                    });
+                if chosen != Some(object.object.id()) {
+                    return false;
+                }
+                clause.source_relation = crate::program::SourceRelation::Any;
+            }
             let global_stat = clause
                 .flags
                 .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL);

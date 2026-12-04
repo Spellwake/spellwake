@@ -436,6 +436,9 @@ pub enum CastPermissionRule {
     LoyaltyAsInstant {
         selector: Option<Box<PermanentSelector>>,
     },
+    /// CR 701.19 / 601.2. Self-permission to cast this card from its owner's library while
+    /// that player is searching their library (e.g. Panglacial Wurm).
+    CastWhileSearchingLibrary,
 }
 
 /// Parameterized or non-static keyword ability granted to spells or cards by static or temporary rules.
@@ -2861,6 +2864,7 @@ impl StaticContinuousAbility {
                     }
                     return Ok(());
                 }
+                CastPermissionRule::CastWhileSearchingLibrary => return Ok(()),
             },
             Self::DamageRule { rule, .. } => {
                 match rule {

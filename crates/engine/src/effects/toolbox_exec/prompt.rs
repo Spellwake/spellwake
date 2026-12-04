@@ -894,6 +894,47 @@ impl EffectWindow {
                         }
                     }
                 }
+                if chosen.len() == 1
+                    && spec.category == crate::toolbox::ChoiceCategory::Generic
+                    && let Some(chosen_id) = chosen.first().copied()
+                    && self.window.cards().get(chosen_id).is_some_and(|obj| {
+                        obj.zone() == crate::object_identity::ObjectZone::Battlefield
+                    })
+                    && let crate::stack_window::StackKind::TriggeredAbility { source }
+                    | crate::stack_window::StackKind::ActivatedAbility { source } = entry.kind()
+                    && self.window.cards().get(source.id()).is_some_and(|obj| {
+                        obj.zone() == crate::object_identity::ObjectZone::Battlefield
+                    })
+                {
+                    let should_record = self
+                        .characteristics
+                        .entry_chosen_permanent(source.id())
+                        .is_none()
+                        || self
+                            .window
+                            .cards()
+                            .get(source.id())
+                            .and_then(|obj| obj.card_id())
+                            .and_then(|cid| self.programs.get(&cid))
+                            .is_some_and(|prog| {
+                                prog.triggered.iter().any(|trig| {
+                                    matches!(
+                                        &trig.condition.event,
+                                        crate::program::TriggerEvent::LeavesBattlefield {
+                                            subject
+                                        } | crate::program::TriggerEvent::Dies { subject, .. }
+                                            if subject.any_clause(|c| {
+                                                c.source_relation
+                                                    == crate::program::SourceRelation::ChosenObject
+                                            })
+                                    )
+                                })
+                            });
+                    if should_record {
+                        self.characteristics
+                            .record_entry_chosen_permanent(source.id(), chosen_id);
+                    }
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());

@@ -6476,6 +6476,24 @@ impl EffectWindow {
             ManaActivationChoices::default(),
         )
     }
+    /// Activate a mana ability while searching a library (CR 601.2g / 701.19, e.g. Panglacial Wurm).
+    pub(crate) fn begin_mana_while_searching(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        source: ObjectId,
+        ability: crate::mana::ManaAbilityRef,
+        entry: StackEntryId,
+    ) -> Result<ManaActivationProgress, EffectError> {
+        self.begin_mana_with_parent(
+            expected,
+            actor,
+            source,
+            ability,
+            Some(ManaParent::Casting(entry)),
+            ManaActivationChoices::default(),
+        )
+    }
     /// Activate a mana ability with an explicit mana allocation for its cost.
     ///
     /// # Errors
@@ -11680,6 +11698,8 @@ impl EffectWindow {
         }
         let source_ok = match clause.source_relation {
             SourceRelation::Any | SourceRelation::MatchesNamedAgendaSlot => true,
+            SourceRelation::ChosenObject => ability_source
+                .is_some_and(|src| self.characteristics.entry_chosen_permanent(src) == Some(id)),
             SourceRelation::SharingNameWithAbilitySource => ability_source
                 .and_then(|src| self.ability_source_names(src, evaluated))
                 .or(source.names)

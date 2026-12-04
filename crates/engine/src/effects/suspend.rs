@@ -26,6 +26,8 @@ pub enum ExileCastAbility {
     TargetedGraveyard,
     /// CR 608.2g immediate cast executed by `StackOpKind::ImmediateCast`.
     ImmediateCast,
+    /// CR 701.19 / 601.2 cast directly from library while searching it (e.g. Panglacial Wurm).
+    SearchingLibrary,
 }
 /// One printed mode and its legal current target domain.
 #[derive(Debug, Clone, PartialEq, Eq)]

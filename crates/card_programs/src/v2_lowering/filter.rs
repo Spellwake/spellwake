@@ -7166,7 +7166,12 @@ fn apply_excluded_subject_to_clause(
             | v2::AnaphoraRef::EquippedCreature,
         ) => apply_exclude_attached_host(clause),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
-            clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+            let flag = if !ctx.has_object_target && ctx.last_moved_binding.is_some() {
+                ObjectFilterFlags::NOT_IN_LAST_MOVED
+            } else {
+                ObjectFilterFlags::OTHER_THAN_TARGET
+            };
+            clause.flags = clause.flags.union(flag);
             Ok(())
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ChosenObject) => {

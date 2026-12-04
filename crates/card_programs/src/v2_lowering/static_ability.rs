@@ -4409,9 +4409,14 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::CastWhileSearchingLibrary => Err(LoweringError::Unsupported(
-            "v2:static-cast-while-searching-library",
-        )),
+        v2::StaticAbility::CastWhileSearchingLibrary => push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::CastWhileSearchingLibrary,
+            },
+            None,
+        ),
         v2::StaticAbility::MulliganExileHandDraw => {
             program.opening_hand_action =
                 spellwake_engine::program::OpeningHandAction::MulliganExileHandDraw;

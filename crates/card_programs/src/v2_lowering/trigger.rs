@@ -7244,6 +7244,10 @@ fn lower_trigger_subject_list(
                     Err(LoweringError::Unsupported("v2:trigger-subject-anaphora"))
                 }
             }
+            v2::AnaphoraRef::SameTarget => Ok((
+                vec![ObjectFilter::any().chosen_object()],
+                TriggerGrouping::EachOccurrence,
+            )),
             _ => Err(LoweringError::Unsupported("v2:trigger-subject-anaphora")),
         },
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {

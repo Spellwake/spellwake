@@ -2588,6 +2588,9 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
                         "revealed_library"
                     }
                     spellwake_engine::effects::ExileCastAbility::ImmediateCast => "immediate_cast",
+                    spellwake_engine::effects::ExileCastAbility::SearchingLibrary => {
+                        "searching_library"
+                    }
                     spellwake_engine::effects::ExileCastAbility::Impulse
                     | spellwake_engine::effects::ExileCastAbility::MatchingHand => "impulse_cast",
                 };

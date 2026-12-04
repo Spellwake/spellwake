@@ -1254,6 +1254,7 @@ fn matches_world_clause_with_loop(
             id != ctx.source && ctx.trigger_subject != Some(id)
         }
         SourceRelation::OtherThanBound(bound) => id != bound,
+        SourceRelation::ChosenObject => ctx.state.entry_chosen_permanent(ctx.source) == Some(id),
     };
     if !source_ok {
         return false;

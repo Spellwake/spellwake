@@ -35,7 +35,8 @@ impl Projection<'_, '_> {
             | spellwake_engine::effects::ExileCastAbility::FoundSpell
             | spellwake_engine::effects::ExileCastAbility::MatchingHand
             | spellwake_engine::effects::ExileCastAbility::Impulse
-            | spellwake_engine::effects::ExileCastAbility::ImmediateCast => {
+            | spellwake_engine::effects::ExileCastAbility::ImmediateCast
+            | spellwake_engine::effects::ExileCastAbility::SearchingLibrary => {
                 let price = offer
                     .normal_price
                     .as_ref()
