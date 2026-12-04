@@ -199,6 +199,7 @@ impl EffectWindow {
                 }
                 crate::program::ManaValueFilter::AtMostX
                 | crate::program::ManaValueFilter::EqualX
+                | crate::program::ManaValueFilter::TwiceEqualsX
                 | crate::program::ManaValueFilter::AtLeastX
                 | crate::program::ManaValueFilter::CompareAnchor { .. } => false,
             }

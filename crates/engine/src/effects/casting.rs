@@ -5839,6 +5839,7 @@ impl EffectWindow {
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
                     None,
+                    None,
                 );
             }
             for _ in 0..granted_next_spell_storms {
@@ -5854,6 +5855,7 @@ impl EffectWindow {
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
                     None,
+                    None,
                 );
             }
             if paid_casualty {
@@ -5868,6 +5870,7 @@ impl EffectWindow {
                     ability.body,
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
+                    None,
                     None,
                 );
             }

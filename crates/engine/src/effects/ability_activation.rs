@@ -1786,7 +1786,50 @@ impl EffectWindow {
         if multi_target_activation.is_none()
             && let Some(target) = target
         {
-            let bound_target = selected.body.target.clone().with_ability_source(source);
+            let mut bound_target = selected.body.target.clone().with_ability_source(source);
+            if let Some(ref x_val) = chosen_x
+                && let Some(x_usize) = x_val.to_usize()
+            {
+                let x_u32 = u32::try_from(x_usize).unwrap_or(u32::MAX);
+                let x_u16 = u16::try_from(x_usize).unwrap_or(u16::MAX);
+                bound_target = match bound_target {
+                    BodyTarget::Object { zone, filter } => BodyTarget::Object {
+                        zone,
+                        filter: filter
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16),
+                    },
+                    BodyTarget::Spell {
+                        mut filter,
+                        include_abilities,
+                    } => {
+                        filter.object = filter
+                            .object
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16);
+                        BodyTarget::Spell {
+                            filter,
+                            include_abilities,
+                        }
+                    }
+                    BodyTarget::SpellOrPermanent {
+                        mut spell,
+                        permanent,
+                    } => {
+                        spell.object = spell
+                            .object
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16);
+                        BodyTarget::SpellOrPermanent {
+                            spell,
+                            permanent: permanent
+                                .bind_mana_value_at_most_x(x_u32)
+                                .bind_power_at_most_x(x_u16),
+                        }
+                    }
+                    other => other,
+                };
+            }
             let legal_target = if bound_target == selected.body.target {
                 self.legal_body_target_in(&selected.body, target, actor, &evaluated)
             } else {

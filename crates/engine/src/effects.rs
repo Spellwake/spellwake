@@ -11145,14 +11145,76 @@ impl EffectWindow {
             .execution_bindings(entry.id())
             .and_then(|b| b.trigger.as_ref())
             .map(|t| &t.source);
-        Ok(self.mentor_target(body, target, source, current)
-            && self.legal_body_target_in_with_source(
+        let legal = if let Some(x_val) = entry.chosen_x()
+            && let Some(x_usize) = x_val.to_usize()
+        {
+            let x_u32 = u32::try_from(x_usize).unwrap_or(u32::MAX);
+            let x_u16 = u16::try_from(x_usize).unwrap_or(u16::MAX);
+            let bound = match &body.target {
+                BodyTarget::Object { zone, filter } => Some(BodyTarget::Object {
+                    zone: *zone,
+                    filter: filter
+                        .bind_mana_value_at_most_x(x_u32)
+                        .bind_power_at_most_x(x_u16),
+                }),
+                BodyTarget::Spell {
+                    filter,
+                    include_abilities,
+                } => {
+                    let mut bound_sf = *filter;
+                    bound_sf.object = bound_sf
+                        .object
+                        .bind_mana_value_at_most_x(x_u32)
+                        .bind_power_at_most_x(x_u16);
+                    Some(BodyTarget::Spell {
+                        filter: bound_sf,
+                        include_abilities: *include_abilities,
+                    })
+                }
+                BodyTarget::SpellOrPermanent { spell, permanent } => {
+                    let mut bound_sf = *spell;
+                    bound_sf.object = bound_sf
+                        .object
+                        .bind_mana_value_at_most_x(x_u32)
+                        .bind_power_at_most_x(x_u16);
+                    Some(BodyTarget::SpellOrPermanent {
+                        spell: bound_sf,
+                        permanent: permanent
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16),
+                    })
+                }
+                _ => None,
+            };
+            if let Some(bound_target) = bound
+                && bound_target != body.target
+            {
+                self.legal_target_kind_with_source(
+                    &bound_target,
+                    target,
+                    entry.controller(),
+                    source_ctx,
+                    current,
+                )
+            } else {
+                self.legal_body_target_in_with_source(
+                    body,
+                    target,
+                    entry.controller(),
+                    source_ctx,
+                    current,
+                )
+            }
+        } else {
+            self.legal_body_target_in_with_source(
                 body,
                 target,
                 entry.controller(),
                 source_ctx,
                 current,
-            ))
+            )
+        };
+        Ok(self.mentor_target(body, target, source, current) && legal)
     }
     fn legal_dependent_target(
         &self,
@@ -11354,9 +11416,28 @@ impl EffectWindow {
                             .bind_mana_value_at_most_x(x_u32)
                             .bind_power_at_most_x(x_u16),
                     },
+                    BodyTarget::Spell {
+                        filter,
+                        include_abilities,
+                    } => {
+                        let mut bound_sf = *filter;
+                        bound_sf.object = bound_sf
+                            .object
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16);
+                        BodyTarget::Spell {
+                            filter: bound_sf,
+                            include_abilities: *include_abilities,
+                        }
+                    }
                     BodyTarget::SpellOrPermanent { spell, permanent } => {
+                        let mut bound_sf = *spell;
+                        bound_sf.object = bound_sf
+                            .object
+                            .bind_mana_value_at_most_x(x_u32)
+                            .bind_power_at_most_x(x_u16);
                         BodyTarget::SpellOrPermanent {
-                            spell: *spell,
+                            spell: bound_sf,
                             permanent: permanent
                                 .bind_mana_value_at_most_x(x_u32)
                                 .bind_power_at_most_x(x_u16),

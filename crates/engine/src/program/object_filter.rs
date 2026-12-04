@@ -951,6 +951,8 @@ pub enum ManaValueFilter {
     EqualX,
     /// Mana value is at least the announced X (bound at cast/activation time).
     AtLeastX,
+    /// Twice the mana value equals the announced X (X is even and MV == X / 2; CR 107.3b).
+    TwiceEqualsX,
     /// Mana value compared against a Copy-preserving dynamic world anchor.
     CompareAnchor {
         op: super::Comparison,
@@ -2981,7 +2983,10 @@ impl ObjectClause {
             ManaValueFilter::Equal(exact) => {
                 mana_value().is_some_and(|value| value == i64::from(exact).into())
             }
-            ManaValueFilter::AtMostX | ManaValueFilter::EqualX | ManaValueFilter::AtLeastX => false,
+            ManaValueFilter::AtMostX
+            | ManaValueFilter::EqualX
+            | ManaValueFilter::AtLeastX
+            | ManaValueFilter::TwiceEqualsX => false,
             ManaValueFilter::CompareAnchor { .. } | ManaValueFilter::ExactGenericOnly { .. } => {
                 true
             }
@@ -3861,6 +3866,7 @@ impl ObjectFilter {
                 ManaValueFilter::AtMostX
                     | ManaValueFilter::EqualX
                     | ManaValueFilter::AtLeastX
+                    | ManaValueFilter::TwiceEqualsX
                     | ManaValueFilter::CompareAnchor {
                         anchor: DynamicStatAnchor::ChosenX,
                         ..
@@ -3878,6 +3884,13 @@ impl ObjectFilter {
                 ManaValueFilter::AtMostX => ManaValueFilter::AtMost(value),
                 ManaValueFilter::EqualX => ManaValueFilter::Equal(value),
                 ManaValueFilter::AtLeastX => ManaValueFilter::AtLeast(value),
+                ManaValueFilter::TwiceEqualsX => {
+                    if value.is_multiple_of(2) {
+                        ManaValueFilter::Equal(value / 2)
+                    } else {
+                        ManaValueFilter::Equal(u32::MAX)
+                    }
+                }
                 ManaValueFilter::CompareAnchor {
                     op,
                     anchor: DynamicStatAnchor::ChosenX,

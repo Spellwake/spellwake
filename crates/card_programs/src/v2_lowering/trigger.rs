@@ -7697,3 +7697,49 @@ fn intervening_if_references_linked_exile(cond: &v2::ConditionExpr) -> bool {
         _ => false,
     }
 }
+
+/// CR 701.15a / CR 603.7: Lower `[MutateObject(Regenerate), ReflexiveTrigger(body)]`
+/// ("Regenerate this creature. When it regenerates this way, ...") into the regeneration shield
+/// plus a one-shot delayed `StatusChanged { kind: Regenerated }` trigger until end of turn.
+pub(super) fn try_lower_regenerate_reflexive_pair(
+    first: &v2::Effect,
+    second: Option<&v2::Effect>,
+    acc: &mut super::ctx::BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let (
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::StateAction(v2::ObjectStateAction::Regenerate),
+            ..
+        },
+        Some(v2::Effect::ReflexiveTrigger(refl_body)),
+    ) = (first, second)
+    else {
+        return Ok(false);
+    };
+    let (regen_filter, bind_target) = match subject {
+        v2::SubjectRef::SelfObject => (ObjectFilter::self_object(), false),
+        v2::SubjectRef::TargetObject { .. } => (ObjectFilter::any(), true),
+        _ => return Ok(false),
+    };
+    super::effect::lower_step_with_target_dispatch(first, acc, ctx)?;
+    let mut sub_acc = super::ctx::BodyAcc::new();
+    let mut sub_ctx = LowerCtx::new(ctx.vocab, ctx.face_name, ctx.face_name);
+    sub_ctx.in_trigger = true;
+    if ctx.last_player_target.is_some() {
+        sub_ctx.last_player_target = Some(ResolvingPlayer::UniqueRelatedPlayer);
+    }
+    super::effect::lower_effects_into(refl_body, &mut sub_acc, &mut sub_ctx)?;
+    acc.push(Instruction::ScheduleDelayedEventTrigger {
+        trigger: Box::new(EngineTriggerSpec::new(EngineTriggerEvent::StatusChanged {
+            subject: regen_filter,
+            kind: StatusTriggerKind::Regenerated,
+        })),
+        body: Box::new(sub_acc.into_body()?),
+        expires: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+        once: true,
+        bind_target,
+    });
+    Ok(true)
+}

@@ -3652,7 +3652,8 @@ impl Instruction {
             } => {
                 *bind_target
                     || (body.target == BodyTarget::None
-                        && body.instructions.iter().any(Self::uses_mode_target))
+                        && (body.instructions.iter().any(Self::uses_mode_target)
+                            || body.uses_unique_related_player()))
             }
             Self::ZoneOp(spec) => spec.uses_target(),
             Self::DrawCards(spec) => spec.uses_target(),
@@ -5144,6 +5145,23 @@ impl BodyTarget {
 }
 
 impl ExecutableBody {
+    /// Returns `true` when this body references `ResolvingPlayer::UniqueRelatedPlayer`
+    /// (e.g. a delayed trigger that binds an enclosing ability's target player).
+    #[must_use]
+    pub fn uses_unique_related_player(&self) -> bool {
+        self.instructions.iter().any(|ins| match ins {
+            Instruction::OptionalSequence { chooser, .. } => {
+                matches!(chooser, ResolvingPlayer::UniqueRelatedPlayer)
+            }
+            Instruction::DrawCards(spec) => {
+                matches!(
+                    spec.players,
+                    crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::UniqueRelatedPlayer)
+                )
+            }
+            _ => false,
+        })
+    }
     /// Returns `true` when this body is a Ward triggered ability body (`Counter { ward_source: true }`).
     #[must_use]
     pub fn is_ward_trigger(&self) -> bool {

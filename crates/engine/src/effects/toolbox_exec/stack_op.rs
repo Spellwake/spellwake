@@ -1361,13 +1361,14 @@ impl EffectWindow {
 
         if is_land && spec.allow_lands {
             let before = self.rules_snapshot(None)?;
-            let (window, record) = self.window.record_land_play_replaced(
-                self.window.revision(),
-                caster,
+            let (window, movements) = self.window.record_linked_return_moves(&[(
                 card_id,
                 ObjectDestination::Battlefield { controller: caster },
-                true,
-            )?;
+            )])?;
+            let movement = movements
+                .into_iter()
+                .next()
+                .ok_or(EffectError::InconsistentProgram)?;
             self.window = window;
             let count = self
                 .characteristics
@@ -1375,12 +1376,8 @@ impl EffectWindow {
                 .entry(caster)
                 .or_insert(0);
             *count = count.saturating_add(1);
-            let movement = crate::object_identity::ObjectMovement {
-                before: record.before.clone(),
-                after: record.after.clone(),
-            };
             self.characteristics
-                .register_battlefield_entry(record.after.id())?;
+                .register_battlefield_entry(movement.after.id())?;
             self.emit_from(
                 EventCause::Instruction {
                     entry: entry.id(),

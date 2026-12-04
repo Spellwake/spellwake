@@ -3521,6 +3521,7 @@ fn lower_player_mutation_inner(
                             single_target_only: force_change_other,
                             new_target: lowered_new_target,
                             new_target_player_only,
+                            require_current_target_player: None,
                         },
                     })));
                     return Ok(());
@@ -3540,6 +3541,7 @@ fn lower_player_mutation_inner(
                             single_target_only: force_change_other,
                             new_target: lowered_new_target,
                             new_target_player_only,
+                            require_current_target_player: None,
                         },
                     })));
                     return Ok(());
@@ -3569,6 +3571,7 @@ fn lower_player_mutation_inner(
                         single_target_only: force_change_other,
                         new_target: lowered_new_target,
                         new_target_player_only,
+                        require_current_target_player: None,
                     },
                 })));
                 return Ok(());
@@ -3595,6 +3598,7 @@ fn lower_player_mutation_inner(
                             || f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
                         new_target: lowered_new_target,
                         new_target_player_only,
+                        require_current_target_player: None,
                     },
                 })));
                 return Ok(());
@@ -3621,6 +3625,7 @@ fn lower_player_mutation_inner(
                             || f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
                         new_target: lowered_new_target,
                         new_target_player_only,
+                        require_current_target_player: None,
                     },
                 })));
                 return Ok(());
@@ -3656,6 +3661,7 @@ fn lower_player_mutation_inner(
                         single_target_only: force_change_other,
                         new_target: lowered_new_target,
                         new_target_player_only,
+                        require_current_target_player: None,
                     },
                 })));
                 return Ok(());
@@ -3698,6 +3704,7 @@ fn lower_player_mutation_inner(
                     single_target_only,
                     new_target: lowered_new_target,
                     new_target_player_only,
+                    require_current_target_player: None,
                 },
             })));
             Ok(())
@@ -14890,4 +14897,129 @@ fn rewrite_that_player_in_effect(eff: &mut v2::Effect) {
         }
         _ => {}
     }
+}
+
+/// CR 107.3b / CR 115.7a: Lower `BindVariable { var: X, expr: 2 * MV(ThatSpell), body: [BranchCondition(ThatSpell targets You, [Retarget(TargetObject(single-target spell), new_target)])] }`
+/// (e.g. Reflecting Mirror) by constraining the targeted spell's mana value via `ManaValueFilter::TwiceEqualsX`
+/// and gating retargeting on `require_current_target_player: Some(PlayerRelation::Controller)`.
+pub(super) fn try_lower_scaled_x_retarget(
+    eff: &v2::Effect,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let v2::Effect::BindVariable {
+        var: v2::VarName::X,
+        expr: v2::ValueExpr::Mul(lhs, rhs),
+        body,
+    } = eff
+    else {
+        return Ok(false);
+    };
+    let is_twice_that_spell_mv = |a: &v2::ValueExpr, b: &v2::ValueExpr| {
+        matches!(a, v2::ValueExpr::Const(2))
+            && matches!(
+                b,
+                v2::ValueExpr::ObjectStat {
+                    subject,
+                    stat: ast::StatKind::ManaValue,
+                } if matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell)
+                )
+            )
+    };
+    if !is_twice_that_spell_mv(lhs, rhs) && !is_twice_that_spell_mv(rhs, lhs) {
+        return Ok(false);
+    }
+    let [
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::SubjectMatches {
+                    subject: cond_subj,
+                    filter: cond_flt,
+                },
+            then_body,
+            else_body,
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(false);
+    };
+    if !else_body.is_empty()
+        || !matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell)
+        )
+    {
+        return Ok(false);
+    }
+    let [v2::FilterPredicate::TargetsSubject(tgt_subj)] = cond_flt.predicates.as_slice() else {
+        return Ok(false);
+    };
+    let req_player = match tgt_subj.as_ref() {
+        v2::SubjectRef::Player(v2::PlayerRef::You) => PlayerRelation::Controller,
+        v2::SubjectRef::Player(v2::PlayerRef::AnyOpponent) => PlayerRelation::Opponent,
+        v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer) => PlayerRelation::AnyParticipant,
+        _ => return Ok(false),
+    };
+    let [
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation:
+                v2::PlayerMutation::Retarget {
+                    subject: retarget_subj,
+                    new_target,
+                },
+            duration: v2::Duration::Instant,
+        },
+    ] = then_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    let v2::SubjectRef::TargetObject {
+        filter: spell_flt,
+        count: v2::TargetCount::Exact(1),
+        ..
+    } = retarget_subj.as_ref()
+    else {
+        return Ok(false);
+    };
+    if !spell_flt.any_spell {
+        return Ok(false);
+    }
+    let single_target_only = spell_flt.flags.contains(v2::FilterFlags::SINGLE_TARGET);
+    let new_target_player_only = matches!(
+        new_target.as_deref(),
+        Some(v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer))
+    );
+    if new_target.is_some() && !new_target_player_only {
+        return Ok(false);
+    }
+    let mut engine_sf = filter::lower_spell_filter(spell_flt, ctx)?;
+    if single_target_only {
+        engine_sf.target_shape = spellwake_engine::program::SpellTargetShape::SingleTarget;
+    }
+    match &mut engine_sf.object {
+        EngineObjectFilter::Clause(clause) => {
+            clause.mana_value = spellwake_engine::program::ManaValueFilter::TwiceEqualsX;
+        }
+        _ => return Ok(false),
+    }
+    acc.register_target(
+        BodyTarget::Spell {
+            filter: engine_sf,
+            include_abilities: false,
+        },
+        v2::TargetCount::Exact(1),
+    )?;
+    acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+        target: StackTargetSelector::Targeted,
+        op: StackOpKind::Retarget {
+            single_target_only,
+            new_target: None,
+            new_target_player_only,
+            require_current_target_player: Some(req_player),
+        },
+    })));
+    Ok(true)
 }

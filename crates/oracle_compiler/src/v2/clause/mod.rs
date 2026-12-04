@@ -982,6 +982,70 @@ fn try_fold_branch_chosen_player_followup(
     }
 }
 
+/// Fold `The new target must be <subj>.` onto an immediately preceding `Retarget`
+/// (including one wrapped in a `BranchCondition` like `Reflecting Mirror`).
+fn try_fold_retarget_new_target_constraint(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_constraint = matches!(
+        effs.as_slice(),
+        [Effect::MutatePlayer {
+            mutation: PlayerMutation::Retarget {
+                subject,
+                new_target: Some(_),
+            },
+            ..
+        }] if matches!(
+            subject.as_ref(),
+            SubjectRef::Anaphora(
+                crate::v2::ir::AnaphoraRef::ThatSpell
+                    | crate::v2::ir::AnaphoraRef::It
+            )
+        )
+    );
+    if !is_constraint {
+        return Err(effs);
+    }
+    let target_slot = match prev {
+        [
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::Retarget { new_target, .. },
+                ..
+            },
+        ] if new_target.is_none() => Some(new_target),
+        [
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            },
+        ] if else_body.is_empty() => match then_body.as_mut_slice() {
+            [
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::Retarget { new_target, .. },
+                    ..
+                },
+            ] if new_target.is_none() => Some(new_target),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(slot) = target_slot else {
+        return Err(effs);
+    };
+    if let [
+        Effect::MutatePlayer {
+            mutation: PlayerMutation::Retarget { new_target, .. },
+            ..
+        },
+    ] = effs.as_slice()
+    {
+        *slot = new_target.clone();
+    }
+    Ok(())
+}
+
 /// Fold `You may choose new targets for the copy/copies.` inside the immediately preceding
 /// delayed copy trigger (`Repeated Reverberation`, etc.).
 fn try_fold_delayed_copy_retarget(
@@ -1694,6 +1758,13 @@ fn parse_effect_body_str_inner(
                     prior_exile_until = Some(found);
                 }
                 if pending_count_x.is_none() && prev_sentence_start < out.len() {
+                    effs = match try_fold_retarget_new_target_constraint(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs =
                         match try_fold_delayed_copy_retarget(&mut out[prev_sentence_start..], effs)
                         {

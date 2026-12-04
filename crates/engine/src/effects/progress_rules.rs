@@ -2015,6 +2015,15 @@ impl EffectWindow {
                             .ok()
                         }),
                 };
+                let target_bound_player =
+                    entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .find_map(|t| match t.choice().target {
+                            crate::targets::TargetRef::Player(seat) => Some(seat),
+                            _ => None,
+                        });
                 let mut bound_trigger = (*trigger).clone();
                 if let Some(seat) = bound_player {
                     bound_trigger.event.bind_specific_player_scope(seat);
@@ -2028,6 +2037,7 @@ impl EffectWindow {
                         resolved_expires.clone(),
                         once,
                         bound_target,
+                        target_bound_player,
                     );
                 }
             }
@@ -2803,6 +2813,31 @@ impl EffectWindow {
                                 .and_then(|obj| self.copiable_program(obj))
                                 .is_some_and(|program| program.cannot_be_copied));
                     if copy_prohibited {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                }
+                if let crate::toolbox::StackOpKind::Retarget {
+                    require_current_target_player: Some(rel),
+                    ..
+                } = spec.op
+                {
+                    let targets = source.targets().targets();
+                    let matches_rel = targets.len() == 1
+                        && matches!(
+                            targets[0].choice().target,
+                            TargetRef::Player(seat)
+                                if match rel {
+                                    crate::program::PlayerRelation::Controller => {
+                                        seat == entry.controller()
+                                    }
+                                    crate::program::PlayerRelation::Opponent => {
+                                        seat != entry.controller()
+                                    }
+                                    crate::program::PlayerRelation::AnyParticipant => true,
+                                }
+                        );
+                    if !matches_rel {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);
                     }

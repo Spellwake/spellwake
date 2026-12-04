@@ -7296,3 +7296,107 @@ pub(crate) fn try_lower_repeat_exiled_pool_round_robin(
     )));
     Ok(true)
 }
+
+/// CR 701 / CR 608.2g: Lower resolution-time play-lands-and-cast-spells from a chosen pile
+/// (`Optional([ZoneOp(ChoosePile), MutatePlayer(GrantPlayPermission(OnePile|OtherPile), Instant)])`,
+/// optionally fused with `If you cast a spell this way, cast it without paying its mana cost`)
+/// into `emit_choose_pile` + a `RepeatLoop` of `StackOpKind::ImmediateCast` over the chosen pile.
+pub(super) fn try_lower_choose_pile_immediate_play(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::Optional { actor, body } = &effects[i] else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::ChoosePile,
+            ..
+        },
+        v2::Effect::MutatePlayer {
+            mutation:
+                v2::PlayerMutation::GrantPlayPermission {
+                    cast_only,
+                    subject,
+                    free,
+                },
+            duration: v2::Duration::Instant,
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let is_other_pile = match subject.as_ref() {
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => false,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::OtherPile) => true,
+        _ => return Ok(None),
+    };
+    let mut effective_free = *free;
+    let mut next_i = i + 1;
+    if let Some(v2::Effect::BranchCondition {
+        condition:
+            v2::ConditionExpr::PriorActionMatched {
+                action: v2::PriorActionKind::CastThisWay,
+                ..
+            },
+        then_body,
+        else_body,
+    }) = effects.get(i + 1)
+        && else_body.is_empty()
+        && matches!(
+            then_body.as_slice(),
+            [v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::GrantPlayPermission { free: true, .. },
+                ..
+            }]
+        )
+    {
+        effective_free = true;
+        next_i = i + 2;
+    }
+
+    let chooser = atoms::lower_player_ref(*actor, acc, ctx)?;
+    let (chosen_slot, other_slot) = emit_choose_pile(chooser.clone(), acc, ctx)?;
+    let pile_slot = if is_other_pile {
+        other_slot
+    } else {
+        chosen_slot
+    };
+    let ok_slot = ctx.alloc_binding()?;
+    let cast_insn = Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec {
+        target: spellwake_engine::toolbox::StackTargetSelector::Source,
+        op: spellwake_engine::toolbox::StackOpKind::ImmediateCast(Box::new(
+            spellwake_engine::toolbox::ImmediateCastSpec {
+                query: ObjectQuery::Bound(pile_slot),
+                caster: chooser,
+                optional: true,
+                without_paying_mana_cost: effective_free,
+                allow_lands: !*cast_only,
+                extra_mana_cost: None,
+                cost_reduction: None,
+                copy_card: false,
+                pay_life_equal_to_mv: false,
+                pay_suspend_cost: false,
+                exile_if_would_go_to_graveyard: false,
+                bind_succeeded: Some(ok_slot),
+            },
+        )),
+    }));
+    acc.push(Instruction::RepeatLoop(Box::new(
+        spellwake_engine::program::RepeatLoopSpec {
+            body: ExecutableBody::new(BodyTarget::None, vec![cast_insn]),
+            count: None,
+            continue_if: Some(spellwake_engine::toolbox::ConditionExpr::BoundBool(ok_slot)),
+            check_before_first: false,
+            optional_repeat_by: None,
+            reset_continue_slot: Some(ok_slot),
+            player_rebind: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        },
+    )));
+    Ok(Some(next_i))
+}
