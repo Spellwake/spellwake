@@ -2903,6 +2903,7 @@ pub enum PlayerTriggerKind {
     OpenAttraction,
     VisitAttraction,
     ClaimAttractionPrize,
+    ClaimThisAttractionPrize,
     RollToVisitAttractions,
     PlaceSticker,
 }

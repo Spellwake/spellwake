@@ -562,6 +562,28 @@ pub enum TargetSourceKind {
 }
 
 /// Core orthogonal trigger event replacing the flat 135-variant `OrdinaryCondition` enum.
+/// Sub-kind for [`TriggerEvent::Attraction`] (CR 701.49 / CR 701.51).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttractionTriggerKind {
+    /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
+    SelfVisited,
+    /// A player matching `player` visits any Attraction (e.g. Motion Sickness).
+    AnyVisited { player: TriggerPlayerScope },
+    /// A player matching `player` visits a specific bound Attraction (e.g. Myra the Magnificent).
+    SpecificVisited { player: TriggerPlayerScope },
+    /// A player matching `player` opens an Attraction (CR 701.49a).
+    Opened { player: TriggerPlayerScope },
+    /// A player matching `player` rolls to visit their Attractions (CR 505.5).
+    RolledToVisit {
+        player: TriggerPlayerScope,
+        result_filter: Option<DieRollTriggerFilter>,
+    },
+    /// A player matching `player` claims the prize of any Attraction (CR 701.51).
+    ClaimedPrize { player: TriggerPlayerScope },
+    /// The prize of this specific Attraction is claimed (CR 701.51).
+    SelfClaimedPrize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TriggerEvent {
     Enters {
@@ -740,8 +762,8 @@ pub enum TriggerEvent {
         exact: bool,
         combat_only: Option<bool>,
     },
-    /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
-    AttractionVisited,
+    /// Attraction lifecycle event (CR 701.49 / CR 701.51).
+    Attraction(AttractionTriggerKind),
     /// A sticker matching `kind` is put on a permanent matching `subject` (CR 701.51).
     PutSticker {
         subject: ObjectFilter,
@@ -913,7 +935,7 @@ impl TriggerEvent {
                     _ => {}
                 }
             }
-            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => {}
+            Self::Attraction(_) | Self::PlayerCountersChanged { .. } => {}
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.rewrite_creature_type(from, to);
             }
@@ -1082,7 +1104,7 @@ impl TriggerEvent {
                 }
                 Ok(())
             }
-            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => Ok(()),
+            Self::Attraction(_) | Self::PlayerCountersChanged { .. } => Ok(()),
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.validate_vocabulary(vocabulary)
             }

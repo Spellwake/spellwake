@@ -137586,3 +137586,559 @@ fn wave_a65_territorial_hellkite_random_opponent_history_and_tap_fallback() {
         "Hellkite must stay untapped on Turn 5 because it did not attack Bob during Turn 3 combat"
     );
 }
+
+#[test]
+fn wave_b85_attraction_lifecycle_triggers_and_prize() {
+    let vocab = test_vocab();
+
+    let mut pick_a_beeble = compile_card(
+        &vocab,
+        "Pick-a-Beeble",
+        "Artifact — Attraction",
+        None,
+        None,
+        "Visit — Roll a six-sided die. Put a number of luck counters on Pick-a-Beeble equal to the result and create a Treasure token. Then if there are six or more luck counters on Pick-a-Beeble, claim the prize!\nPrize — Create two Treasure tokens, then sacrifice Pick-a-Beeble and open an Attraction.",
+    );
+    pick_a_beeble.attraction_lights = (1u8 << 2) | (1u8 << 6);
+
+    let pass_holder = compile_card(
+        &vocab,
+        "\"Lifetime\" Pass Holder",
+        "Creature — Zombie",
+        Some("{B}"),
+        Some(("2", "1")),
+        "This creature enters tapped.\nWhen this creature dies, open an Attraction.\nWhenever you roll to visit your Attractions, if you roll a 6, you may return this card from your graveyard to the battlefield.",
+    );
+
+    let gamer = compile_card(
+        &vocab,
+        "The Most Dangerous Gamer",
+        "Legendary Creature — Human",
+        Some("{2}{B}{G}"),
+        Some(("2", "2")),
+        "Deathtouch\nWhenever The Most Dangerous Gamer enters or attacks, open an Attraction.\nWhenever you open an Attraction, put a +1/+1 counter on The Most Dangerous Gamer.\nWhenever you claim the prize of an Attraction, destroy target permanent.",
+    );
+
+    let motion_sickness = compile_card(
+        &vocab,
+        "Motion Sickness",
+        "Enchantment — Aura",
+        Some("{3}{U}"),
+        None,
+        "Enchant creature\nWhen this Aura enters, tap enchanted creature.\nEnchanted creature doesn't untap during its controller's untap step.\nWhenever you visit an Attraction, you may attach this Aura to target tapped creature.",
+    );
+
+    let myra = compile_card(
+        &vocab,
+        "Myra the Magnificent",
+        "Legendary Creature — Human",
+        Some("{2}{U}{R}"),
+        Some(("2", "4")),
+        "Whenever you cast an instant or sorcery spell from your hand, open an Attraction.\n{X}, {T}: Exile target instant or sorcery card with mana value X from your graveyard and choose an Attraction you control that doesn't have a midway counter on it. Put a midway counter on it. For as long as that Attraction is on the battlefield, whenever you visit it, copy the exiled card. You may cast the copy without paying its mana cost.",
+    );
+
+    assert!(
+        motion_sickness.triggered.iter().any(|t| matches!(
+            t.condition.event,
+            spellwake_engine::program::TriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::AnyVisited { .. }
+            )
+        )),
+        "Motion Sickness must lower VisitAttraction to Attraction(AnyVisited)"
+    );
+    assert!(
+        !myra.activated.is_empty(),
+        "Myra must retain her activated ability with SpecificVisited delayed trigger"
+    );
+    assert!(
+        pick_a_beeble.triggered.iter().any(|t| matches!(
+            t.condition.event,
+            spellwake_engine::program::TriggerEvent::Attraction(
+                spellwake_engine::program::AttractionTriggerKind::SelfClaimedPrize
+            )
+        )),
+        "Pick-a-Beeble must lower Prize ability to Attraction(SelfClaimedPrize)"
+    );
+
+    let dummy = compile_card(
+        &vocab,
+        "Training Dummy",
+        "Artifact Creature — Construct",
+        Some("{1}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pick_a_beeble,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: pass_holder,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gamer,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: dummy,
+            },
+        ],
+        &[],
+        vec![3, 3, 3, 3],
+    );
+
+    // 1. Negative case: roll 5 -> neither light 5 nor "roll a 6" triggers.
+    let r5 = g.roll_to_visit_attractions(ALICE, Some(5)).expect("roll 5");
+    assert_eq!(r5, 5);
+    assert!(
+        g.execution().waiting_triggers().count() == 0,
+        "rolling 5 must not trigger Pick-a-Beeble (lights 2,6) or Lifetime Pass Holder (needs 6)"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Lifetime Pass Holder must stay in graveyard on roll 5"
+    );
+
+    // 2. Positive case: roll 6 -> triggers Lifetime Pass Holder from graveyard AND visits Pick-a-Beeble.
+    let r6 = g.roll_to_visit_attractions(ALICE, Some(6)).expect("roll 6");
+    assert_eq!(r6, 6);
+    assert_eq!(
+        g.execution().waiting_triggers().count(),
+        2,
+        "rolling 6 must discover both Lifetime Pass Holder (graveyard) and Pick-a-Beeble (light 6) triggers"
+    );
+    // Pass once to flush waiting triggers onto the stack.
+    g = pass(&g);
+
+    for _ in 0..40 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::Triggers(frame) => {
+                    let order: Vec<_> = frame.instances().to_vec();
+                    g = reply(&g, DecisionReply::OrderTriggers(order));
+                }
+                _ => break,
+            }
+        } else if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Lifetime Pass Holder must return from graveyard to battlefield when rolling a 6 to visit"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Pick-a-Beeble remains on battlefield"
+    );
+}
+
+#[test]
+fn wave_b85_rocketship_letter_choice_and_wicker_picker_sticker_kicker() {
+    let vocab = test_vocab();
+
+    let rocketship = compile_card(
+        &vocab,
+        "_____ _____ Rocketship",
+        "Artifact — Vehicle",
+        Some("{4}"),
+        Some(("2", "3")),
+        "Flying\nWhen this Vehicle enters, you may put up to two name stickers on it.\nWhenever this Vehicle attacks, choose a letter. This Vehicle gets +1/+1 until end of turn for each name sticker on it that begins with the chosen letter.\nCrew 2",
+    );
+
+    let wicker = compile_card(
+        &vocab,
+        "Wicker Picker",
+        "Artifact Creature — Construct",
+        Some("{3}"),
+        Some(("2", "3")),
+        "Creature spells you cast have sticker kicker {1}. (You may pay an additional {1} as you cast a creature spell. If you do, you get {TK}, then you may put a sticker on it.)",
+    );
+
+    assert!(
+        matches!(
+            wicker.continuous,
+            Some(spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                permission: spellwake_engine::characteristics::CastPermissionRule::GrantSpellAbility {
+                    ref grant,
+                    ..
+                },
+                ..
+            }) if matches!(
+                grant.as_ref(),
+                spellwake_engine::characteristics::GrantedSpellKeyword::StickerKicker(cost)
+                    if cost.generic == 1.into()
+            )
+        ),
+        "Wicker Picker must grant StickerKicker({{1}}) to creature spells you cast"
+    );
+    assert_eq!(
+        rocketship.triggered.len(),
+        2,
+        "Rocketship must have both ETB and Attacks triggers"
+    );
+
+    let crew_id = rocketship.activated[0].id;
+    let pilot = compile_card(
+        &vocab,
+        "Crew Pilot",
+        "Creature — Human",
+        Some("{1}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rocketship,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pilot,
+            },
+        ],
+        &[],
+        8,
+        Step::PrecombatMain,
+    );
+
+    // Advance to Alice's next turn so Rocketship has no summoning sickness when crewed.
+    let mut g = g;
+    let start_turn = g.turn().expect("turn").position().number;
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn").position();
+        if pos.number == start_turn + 2 && pos.step == Step::PrecombatMain {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            if matches!(pending.frame(), RuleFrame::Combat(_)) {
+                g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                continue;
+            }
+            break;
+        }
+        g = pass(&g);
+    }
+
+    let rocket_id = object(&g, 1).id();
+    let pilot_id = object(&g, 2).id();
+    g.put_name_sticker(rocket_id, "Goblin");
+    g.put_name_sticker(rocket_id, "Giant");
+    g.put_name_sticker(rocket_id, "Astral");
+
+    let mut ga = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCreatures {
+            source: rocket_id,
+            ability: crew_id,
+            creatures: vec![pilot_id],
+        },
+    )
+    .into_state();
+    // Answer Crew tap selection if prompted, then resolve.
+    for _ in 0..10 {
+        if let Some(pending) = ga.pending_decision() {
+            if let RuleFrame::PromptChoice(f) = pending.frame()
+                && let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { .. } = &f.domain
+            {
+                ga = reply(
+                    &ga,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pilot_id])),
+                );
+                continue;
+            }
+            break;
+        } else if !ga.execution().window().entries().is_empty() {
+            ga = pass(&ga);
+        } else {
+            break;
+        }
+    }
+
+    // Advance to DeclareAttackers for Alice and attack with Rocketship.
+    for _ in 0..40 {
+        if let Some(pending) = ga.pending_decision() {
+            if matches!(pending.frame(), RuleFrame::Combat(_)) {
+                ga = reply(
+                    &ga,
+                    DecisionReply::DeclareAttackers(vec![
+                        spellwake_engine::combat::AttackDeclaration {
+                            attacker: rocket_id,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                    ]),
+                );
+                break;
+            }
+            break;
+        }
+        ga = pass(&ga);
+    }
+
+    // Resolve attack trigger: choose letter 'G' -> 2 'G' stickers ("Goblin", "Giant") => +2/+2 (4/5)!
+    let mut chose_letter = false;
+    for _ in 0..30 {
+        if let Some(pending) = ga.pending_decision() {
+            if let RuleFrame::PromptChoice(f) = pending.frame()
+                && let spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } =
+                    &f.domain
+            {
+                let g_idx = labels
+                    .iter()
+                    .position(|l| l == "G")
+                    .expect("letter G in A..=Z options");
+                ga = reply(
+                    &ga,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![g_idx as u8])),
+                );
+                chose_letter = true;
+                continue;
+            }
+            break;
+        } else if !ga.execution().window().entries().is_empty() {
+            ga = pass(&ga);
+        } else {
+            break;
+        }
+    }
+    assert!(
+        chose_letter,
+        "Rocketship attack trigger must prompt for a letter"
+    );
+
+    let eval = ga
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval after attack trigger");
+    let pt = eval.objects[&rocket_id]
+        .power_toughness
+        .as_ref()
+        .expect("rocket pt");
+    assert_eq!(
+        pt.derived.power,
+        4.into(),
+        "Rocketship (2/3) with 2 'G' name stickers must become 4/5 (+2/+2)"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        5.into(),
+        "Rocketship (2/3) with 2 'G' name stickers must become 4/5 (+2/+2)"
+    );
+}
+
+#[test]
+fn wave_b85_space_beleren_sectors_and_raging_river_piles() {
+    let vocab = test_vocab();
+
+    let sb_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000b851".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000b851".to_string()),
+        name: "Space Beleren".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Space Beleren".to_string(),
+            type_line: Some("Legendary Planeswalker — Jace".to_string()),
+            oracle_text: Some(
+                "Space sculptor (Space Beleren divides the battlefield into alpha, beta, and gamma sectors. If a creature isn't assigned to a sector, its controller assigns it to one. Opponents assign first.)\n+1: Creatures in each sector can be blocked this turn only by creatures in the same sector.\n−1: Put a +1/+1 counter on each creature in the sector of your choice.\n−5: Destroy all creatures in the sector of your choice."
+                    .to_string(),
+            ),
+            mana_cost: Some("{2}{W}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let sb_inv = spellwake_content::Inventory::single_custom(
+        sb_card.clone(),
+        vec![Some("5".to_string())],
+        vec![None],
+        None,
+        vec!["W".to_string(), "U".to_string()],
+    );
+    let space_beleren = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &sb_inv.cards[0],
+        Some(&sb_inv),
+        &vocab,
+        true,
+    )
+    .expect("compile Space Beleren");
+
+    let raging_river = compile_card(
+        &vocab,
+        "Raging River",
+        "Enchantment",
+        Some("{R}{R}"),
+        None,
+        "Whenever one or more creatures you control attack, each defending player divides all creatures without flying they control into a \"left\" pile and a \"right\" pile. Then, for each attacking creature you control, choose \"left\" or \"right.\" That creature can't be blocked this combat except by creatures with flying and creatures in a pile with the chosen label.",
+    );
+
+    assert_eq!(
+        space_beleren.activated.len(),
+        3,
+        "Space Beleren must lower all 3 loyalty abilities (+1, -1, -5)"
+    );
+    assert_eq!(
+        raging_river.triggered.len(),
+        1,
+        "Raging River must lower its attack trigger"
+    );
+
+    let minus_one_id = space_beleren.activated[1].id;
+    let bear = compile_card(
+        &vocab,
+        "Sector Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: space_beleren,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        8,
+        Step::PrecombatMain,
+    );
+
+    // Cast Space Beleren from hand ({2}{W}{U}) so it enters with 5 loyalty counters and runs SpaceSculptor ETB.
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g); // resolve Space Beleren spell -> enters with 5 loyalty + ETB trigger
+    let mut g = resolve_top(&g); // resolve SpaceSculptor ETB trigger
+
+    let jace_id = object(&g, 1).id();
+    let alpha_bear = object(&g, 2).id();
+    let beta_bear = object(&g, 3).id();
+
+    // Assign alpha_bear to sector 0 (alpha) and beta_bear to sector 1 (beta).
+    g.set_object_partition(alpha_bear, 1, 0);
+    g.set_object_partition(beta_bear, 1, 1);
+
+    // Activate Space Beleren's -1 choosing sector 0 ("alpha"):
+    // alpha_bear gets +1/+1 counter (becomes 3/3), beta_bear stays 2/2!
+    let mut ga = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: jace_id,
+            ability: minus_one_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    for _ in 0..20 {
+        if let Some(pending) = ga.pending_decision() {
+            if let RuleFrame::PromptChoice(f) = pending.frame()
+                && let spellwake_engine::toolbox::ResolvedPromptDomain::Options { .. } = &f.domain
+            {
+                ga = reply(
+                    &ga,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+                continue;
+            }
+            break;
+        } else if !ga.execution().window().entries().is_empty() {
+            ga = pass(&ga);
+        } else {
+            break;
+        }
+    }
+
+    let eval = ga.execution().evaluated_characteristics().expect("eval");
+    let alpha_pt = eval.objects[&alpha_bear]
+        .power_toughness
+        .as_ref()
+        .expect("alpha pt");
+    let beta_pt = eval.objects[&beta_bear]
+        .power_toughness
+        .as_ref()
+        .expect("beta pt");
+    assert_eq!(
+        alpha_pt.derived.power,
+        3.into(),
+        "alpha_bear in chosen sector alpha must receive +1/+1 counter (2/2 -> 3/3)"
+    );
+    assert_eq!(
+        beta_pt.derived.power,
+        2.into(),
+        "beta_bear in unchosen sector beta must stay 2/2"
+    );
+}

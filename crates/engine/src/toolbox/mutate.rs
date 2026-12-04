@@ -354,6 +354,16 @@ pub enum ObjectStateMarkerOp {
     RememberPermanentTarget,
     /// Put a sticker of `kind` onto each selected permanent (CR 701.51).
     PutSticker { kind: StickerKind, optional: bool },
+    /// Assign each selected permanent to a numbered bucket (`0..bucket_count`) under `TagKey::Partition(partition)`.
+    /// When `only_unassigned` is true, preserves existing partition assignments (e.g. Space Sculptor).
+    AssignPartition {
+        partition: u16,
+        bucket_count: u8,
+        only_unassigned: bool,
+    },
+    /// Assign each selected permanent to the bucket index chosen by the most recent option choice
+    /// under `TagKey::Partition(partition)` (e.g. Raging River per-attacker pile label).
+    AssignPartitionFromChosenOption { partition: u16 },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -563,7 +573,9 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
-                | ObjectStateMarkerOp::AdvanceClassLevel(_),
+                | ObjectStateMarkerOp::AdvanceClassLevel(_)
+                | ObjectStateMarkerOp::AssignPartition { .. }
+                | ObjectStateMarkerOp::AssignPartitionFromChosenOption { .. },
             )
             | Self::Explore
             | Self::ResolveCounterKeyword(_)
@@ -705,7 +717,9 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
-                | ObjectStateMarkerOp::RememberPermanentTarget,
+                | ObjectStateMarkerOp::RememberPermanentTarget
+                | ObjectStateMarkerOp::AssignPartition { .. }
+                | ObjectStateMarkerOp::AssignPartitionFromChosenOption { .. },
             )
             | Self::Explore
             | Self::ResolveCounterKeyword(_)

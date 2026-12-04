@@ -5015,6 +5015,39 @@ pub(crate) fn apply_face_keyword(
                 .insert(KeywordAbility::TrampleOverPlaneswalkers);
             Ok(())
         }
+        v2::KeywordKind::SpaceSculptor if spec.param.is_none() => {
+            let creature_filter =
+                ObjectFilter::from_clause(spellwake_engine::program::ObjectClause::creature());
+            let assign_body = vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(creature_filter),
+                    slice: spellwake_engine::toolbox::QuerySlice::All,
+                },
+                ObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::AssignPartition {
+                        partition: 1,
+                        bucket_count: 3,
+                        only_unassigned: true,
+                    },
+                ),
+            )))];
+            let etb_id = ctx.alloc_triggered_id();
+            program.triggered.push(TriggeredAbility {
+                id: etb_id,
+                condition: TriggerSpec::self_enters(),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(BodyTarget::None, assign_body.clone()),
+            });
+            let creature_etb_id = ctx.alloc_triggered_id();
+            program.triggered.push(TriggeredAbility {
+                id: creature_etb_id,
+                condition: TriggerSpec::enters(creature_filter),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(BodyTarget::None, assign_body),
+            });
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-keyword")),
     }
 }

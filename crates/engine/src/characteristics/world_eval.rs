@@ -8306,6 +8306,7 @@ fn eval_world_query_aggregate_op(
                                 .count();
                             total = total.saturating_add(count);
                         }
+                        crate::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter => {}
                         crate::program::StickerMetadataQuery::NameStickerCount {
                             min_letters,
                             max_letters,

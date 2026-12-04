@@ -38,6 +38,8 @@ pub enum TagValue {
     Object(ObjectId),
     Text(String),
     Flag(bool),
+    /// Dynamic sentinel resolved at query time to `TagValue::Int(chosen_option_index)`.
+    ChosenOptionIndex,
 }
 
 /// Deterministic store of generic metadata tags and partition memberships on game objects.
@@ -310,6 +312,8 @@ pub enum SideDeckOpKind {
     RecycleDiscardToBottom,
     /// Open the top Attraction (or side-deck permanent) directly onto the battlefield.
     OpenToBattlefield,
+    /// Claim the prize of this Attraction (CR 701.51).
+    ClaimAttractionPrize,
 }
 
 /// Program specification for `Instruction::SideDeckOp`.

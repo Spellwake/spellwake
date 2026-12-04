@@ -5390,6 +5390,54 @@ pub(crate) fn lower_subject_to_query(
     ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f)
+            if f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::InSectorOfChoice)) =>
+        {
+            let mut cleaned = f.clone();
+            cleaned
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::InSectorOfChoice));
+            let ef = super::filter::lower_object_filter(&cleaned, ctx)?;
+            let bind_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::labeled_option(vec![
+                    "alpha".to_owned(),
+                    "beta".to_owned(),
+                    "gamma".to_owned(),
+                ]),
+                bind_to: bind_slot,
+                bind_unchosen: None,
+                category: ChoiceCategory::Generic,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(ObjectQuery::Tagged {
+                key: spellwake_engine::toolbox::TagKey::Partition(1),
+                value: Some(spellwake_engine::toolbox::TagValue::ChosenOptionIndex),
+                zone: Some(QueryZone::Battlefield),
+                filter: Some(Box::new(ef)),
+            })
+        }
+        v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f)
+            if f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::InEachSector)) =>
+        {
+            let mut cleaned = f.clone();
+            cleaned
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::InEachSector));
+            let ef = super::filter::lower_object_filter(&cleaned, ctx)?;
+            Ok(ObjectQuery::ZoneScan {
+                zone: QueryZone::Battlefield,
+                filter: Box::new(ef),
+                slice: spellwake_engine::toolbox::QuerySlice::All,
+            })
+        }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => {
             if let Some((chosen, _)) = ctx.bindings.last_chosen_pile {
                 Ok(ObjectQuery::Bound(chosen))

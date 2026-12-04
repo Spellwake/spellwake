@@ -550,11 +550,11 @@ pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
 };
 pub use trigger_spec::{
-    ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
-    CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter, DiesTriggerMode,
-    ElementbendKind, KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
-    StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent,
-    TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
+    ActivatedAbilityKindFilter, AttackTriggerMode, AttractionTriggerKind, BlockTriggerKind,
+    CastEntryKind, CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter,
+    DiesTriggerMode, ElementbendKind, KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction,
+    StateThresholdKind, StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone,
+    TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, ManaSourceTrait,

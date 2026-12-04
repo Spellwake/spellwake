@@ -1525,6 +1525,21 @@ pub enum RulesOccurrence {
         option_indices: Vec<u8>,
         chosen_count: usize,
     },
+    /// Attraction lifecycle occurrence (CR 701.49 / CR 701.51).
+    AttractionEvent {
+        player: SeatId,
+        attraction: Option<ObjectId>,
+        kind: AttractionEventKind,
+    },
+}
+
+/// Kind of Attraction lifecycle occurrence (CR 701.49 / CR 701.51).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttractionEventKind {
+    Opened,
+    RolledToVisit { result: u8 },
+    Visited,
+    ClaimedPrize,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventOccurrence {
@@ -2335,6 +2350,7 @@ struct DelayedEventTrigger {
     once: bool,
     bound_target: Option<ObjectId>,
     bound_player: Option<SeatId>,
+    linked_object: Option<ObjectId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2371,6 +2387,7 @@ pub(crate) struct TriggerState {
     )>,
     delayed_steps: Vec<DelayedStepTrigger>,
     delayed_event_triggers: Vec<DelayedEventTrigger>,
+    pub(crate) delayed_linked_objects: BTreeMap<TriggerInstanceId, ObjectId>,
     next_spell_or_loyalty: Vec<(
         SeatId,
         StackEntryId,
@@ -2401,6 +2418,7 @@ impl Default for TriggerState {
             once_ever: BTreeSet::new(),
             delayed_steps: vec![],
             delayed_event_triggers: vec![],
+            delayed_linked_objects: BTreeMap::new(),
             next_spell_or_loyalty: Vec::new(),
             ability_copy_watches: vec![],
         }
@@ -2755,6 +2773,7 @@ impl TriggerState {
         once: bool,
         bound_target: Option<ObjectId>,
         bound_player: Option<SeatId>,
+        linked_object: Option<ObjectId>,
     ) {
         self.delayed_event_triggers.push(DelayedEventTrigger {
             source,
@@ -2765,6 +2784,7 @@ impl TriggerState {
             once,
             bound_target,
             bound_player,
+            linked_object,
         });
     }
     pub(crate) fn expire_delayed_event_triggers_at_cleanup(&mut self, active: SeatId, turn: u64) {
@@ -3494,12 +3514,17 @@ impl TriggerState {
                         .is_some_and(|o| {
                             o.zone == ObjectZone::Battlefield && o.tapped == Some(true)
                         }),
-                    crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield
-                    | crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
-                        ..
+                    crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield => {
+                        !after
+                            .evaluated
+                            .get(delay.source.object.id())
+                            .is_some_and(|o| o.zone == ObjectZone::Battlefield)
+                    }
+                    crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
+                        source,
                     } => !after
                         .evaluated
-                        .get(delay.source.object.id())
+                        .get(source)
                         .is_some_and(|o| o.zone == ObjectZone::Battlefield),
                     crate::characteristics::ResolvedDuration::WhileControllingAbilitySource
                     | crate::characteristics::ResolvedDuration::WhileSourceControlled { .. } => {
@@ -3599,6 +3624,9 @@ impl TriggerState {
                             .next_instance
                             .checked_add(1)
                             .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                        if let Some(linked_id) = delay.linked_object {
+                            self.delayed_linked_objects.insert(instance.id, linked_id);
+                        }
                         self.waiting.insert(instance.id, instance.clone());
                         discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                     }

@@ -9789,6 +9789,16 @@ impl EffectWindow {
             results.paid_energy = ctx.paid_energy.clone();
             exiled_target = ctx.exiled_target.clone();
         }
+        let delayed_instance = next
+            .execution_bindings(entry.id())
+            .and_then(|b| b.trigger.as_ref())
+            .map(|t| t.instance);
+        if let Some(inst) = delayed_instance
+            && let Some(linked_id) = next.triggers.delayed_linked_objects.remove(&inst)
+            && results.last_moved_objects.is_empty()
+        {
+            results.last_moved_objects.push(linked_id);
+        }
         for bound in entry.targets().targets() {
             if let TargetRef::Object(id) = bound.choice().target
                 && let Some(lki) = next.capture_target_lki(id, &current)

@@ -473,8 +473,8 @@ pub enum GrantedSpellKeyword {
     Casualty(u8),
     Warp(crate::mana::ManaCost),
     Evoke(crate::mana::ManaCost),
-    Emerge(crate::mana::ManaCost),
-    EmergeEqualToManaCost,
+    Emerge(Option<crate::mana::ManaCost>),
+    StickerKicker(crate::mana::ManaCost),
     Embalm(Option<crate::mana::ManaCost>),
     Offspring(crate::mana::ManaCost),
     WebSlinging(crate::mana::ManaCost),
@@ -2039,6 +2039,10 @@ pub enum CombatTargetRule {
     CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
     /// The attacking player chooses how each creature blocks each combat (CR 509.1, e.g. Invasion Plans).
     AttackingPlayerChoosesBlockers,
+    /// Matching attacking creatures can be blocked only by creatures with the same `TagKey::Partition(partition)` value (CR 702.159).
+    BlockedOnlyBySamePartition { partition: u16 },
+    /// Matching attacking creatures can't be blocked except by creatures with flying and creatures with the same `TagKey::Partition(partition)` value (Raging River).
+    CantBeBlockedExceptByFlyingAndPartition { partition: u16 },
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].

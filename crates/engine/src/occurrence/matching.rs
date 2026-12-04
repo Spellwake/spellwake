@@ -1458,26 +1458,74 @@ pub(super) fn match_trigger_event(
     let start_len = members.len();
 
     match event {
-        TriggerEvent::AttractionVisited => {
-            if let RulesOccurrence::DieRolled {
+        TriggerEvent::Attraction(kind) => {
+            if let RulesOccurrence::AttractionEvent {
                 player,
-                sides: 6,
-                result,
+                attraction,
+                kind: ev_kind,
             } = value
-                && *player == controller
-                && source.object.zone() == ObjectZone::Battlefield
-                && (1..=6).contains(result)
-                && source
-                    .object
-                    .card_id()
-                    .and_then(|cid| after.programs.get(&cid))
-                    .is_some_and(|prog| (prog.attraction_lights & (1u8 << *result)) != 0)
             {
-                members.push(TriggerCauseMember {
-                    occurrence: occurrence.id,
-                    related_player: Some(*player),
-                    related: TriggerRelated::StateTriggerSource(source.object.id()),
-                });
+                let matched = match (kind, ev_kind) {
+                    (
+                        crate::program::AttractionTriggerKind::SelfVisited,
+                        crate::occurrence::AttractionEventKind::Visited,
+                    ) => {
+                        source.object.zone() == ObjectZone::Battlefield
+                            && *attraction == Some(source.object.id())
+                    }
+                    (
+                        crate::program::AttractionTriggerKind::SelfClaimedPrize,
+                        crate::occurrence::AttractionEventKind::ClaimedPrize,
+                    ) => {
+                        source.object.zone() == ObjectZone::Battlefield
+                            && *attraction == Some(source.object.id())
+                    }
+                    (
+                        crate::program::AttractionTriggerKind::AnyVisited { player: scope },
+                        crate::occurrence::AttractionEventKind::Visited,
+                    )
+                    | (
+                        crate::program::AttractionTriggerKind::SpecificVisited { player: scope },
+                        crate::occurrence::AttractionEventKind::Visited,
+                    )
+                    | (
+                        crate::program::AttractionTriggerKind::Opened { player: scope },
+                        crate::occurrence::AttractionEventKind::Opened,
+                    )
+                    | (
+                        crate::program::AttractionTriggerKind::ClaimedPrize { player: scope },
+                        crate::occurrence::AttractionEventKind::ClaimedPrize,
+                    ) => player_scope_matches(*scope, source, controller, *player, after),
+                    (
+                        crate::program::AttractionTriggerKind::RolledToVisit {
+                            player: scope,
+                            result_filter,
+                        },
+                        crate::occurrence::AttractionEventKind::RolledToVisit { result },
+                    ) => {
+                        let result_ok = match result_filter {
+                            None => true,
+                            Some(crate::program::DieRollTriggerFilter::Exact(v)) => {
+                                u16::from(*result) == *v
+                            }
+                            Some(crate::program::DieRollTriggerFilter::HighestNatural) => {
+                                *result == 6
+                            }
+                            Some(crate::program::DieRollTriggerFilter::NthThisTurn(_)) => true,
+                        };
+                        result_ok
+                            && player_scope_matches(*scope, source, controller, *player, after)
+                    }
+                    _ => false,
+                };
+                if matched {
+                    let related_id = attraction.unwrap_or_else(|| source.object.id());
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*player),
+                        related: TriggerRelated::StateTriggerSource(related_id),
+                    });
+                }
             }
         }
         TriggerEvent::PutSticker { subject, kind } => {

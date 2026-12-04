@@ -4580,6 +4580,13 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         } => {
             json!({"tag":"StickerPlaced","object":opaque(object),"player":player.0,"kind":format!("{kind:?}")})
         }
+        RulesOccurrence::AttractionEvent {
+            player,
+            attraction,
+            kind,
+        } => {
+            json!({"tag":"AttractionEvent","player":player.0,"attraction":attraction.map(opaque),"kind":format!("{kind:?}")})
+        }
     }
 }
 /// Common exact placement fields for journals and pending executor snapshots.
