@@ -1413,6 +1413,8 @@ pub enum SpecialColorYield {
     CommanderColorIdentity,
     /// Add one mana of either of the colors circled on this card during deckbuilding (e.g. Cryptic Spires).
     CircledColors,
+    /// Add one mana of any color chosen while drafting cards with this name (e.g. Paliano, the High City).
+    DraftColorsForCardName(String),
     /// Add one mana of any color a land an opponent controls could produce (CR 106.7).
     OpponentsLandColors,
     /// Add one mana of any color among battlefield permanents matching `selector`.
@@ -1720,6 +1722,7 @@ impl ManaOutput {
             Self::SpecialColor(yield_kind) => match yield_kind {
                 SpecialColorYield::CommanderColorIdentity
                 | SpecialColorYield::CircledColors
+                | SpecialColorYield::DraftColorsForCardName(_)
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ExiledWithSource
                 | SpecialColorYield::ChosenPlayerColor
@@ -1797,6 +1800,7 @@ impl ManaOutput {
                             Self::Dynamic(DynamicManaYield::GreatestCreaturePower)
                                 | Self::SpecialColor(SpecialColorYield::CommanderColorIdentity)
                                 | Self::SpecialColor(SpecialColorYield::CircledColors)
+                                | Self::SpecialColor(SpecialColorYield::DraftColorsForCardName(_))
                         );
                         cost.valid() && (allows_zero || cost.total().is_positive())
                     }

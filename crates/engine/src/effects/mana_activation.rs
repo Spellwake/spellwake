@@ -1853,12 +1853,21 @@ impl EffectWindow {
                         append,
                     ))
                 }
-                SpecialColorYield::CircledColors => {
-                    let colors = self
-                        .circled_colors
-                        .get(&source)
-                        .cloned()
-                        .unwrap_or_default();
+                SpecialColorYield::CircledColors | SpecialColorYield::DraftColorsForCardName(_) => {
+                    let colors = match kind {
+                        SpecialColorYield::CircledColors => self
+                            .circled_colors
+                            .get(&source)
+                            .cloned()
+                            .unwrap_or_default(),
+                        SpecialColorYield::DraftColorsForCardName(card_name) => self
+                            .characteristics
+                            .noted_draft_colors
+                            .get(&(actor, card_name.clone()))
+                            .cloned()
+                            .unwrap_or_default(),
+                        _ => BTreeSet::new(),
+                    };
                     if colors.is_empty() {
                         let production = next.credit_mana_at_cut(
                             source,

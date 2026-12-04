@@ -621,7 +621,9 @@ impl StackOpSpec {
                     ..
                 } | StackOpKind::Retarget { .. }
             ) | (
-                StackTargetSelector::Bound(_) | StackTargetSelector::Source,
+                StackTargetSelector::Bound(_)
+                    | StackTargetSelector::Source
+                    | StackTargetSelector::Triggering,
                 StackOpKind::Retarget { .. }
             )
         )

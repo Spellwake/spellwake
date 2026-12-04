@@ -6536,6 +6536,20 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                PlayerTriggerAction::ChoseTargets => {
+                    if let RulesOccurrence::TargetsChosen {
+                        player: actor,
+                        entry: stack_entry,
+                    } = value
+                        && player_matches(*relation, controller, *actor, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*actor),
+                            related: TriggerRelated::TargetingEntry(*stack_entry),
+                        });
+                    }
+                }
                 PlayerTriggerAction::CommittedCrime => match value {
                     RulesOccurrence::PermanentTargeted {
                         object,
@@ -6942,7 +6956,7 @@ pub(super) fn match_trigger_event(
                 | PlayerTriggerAction::Foretold
                 | PlayerTriggerAction::Exerted
                 | PlayerTriggerAction::Plotted
-                | PlayerTriggerAction::Clashed
+                | PlayerTriggerAction::Clashed { .. }
                 | PlayerTriggerAction::Exhausted
                 | PlayerTriggerAction::Evolved
                 | PlayerTriggerAction::RingTemptsYou
@@ -6954,7 +6968,6 @@ pub(super) fn match_trigger_event(
                 | PlayerTriggerAction::ManifestedDread
                 | PlayerTriggerAction::PaidLife
                 | PlayerTriggerAction::GaveGift
-                | PlayerTriggerAction::WonClash
                 | PlayerTriggerAction::Enlisted
                 | PlayerTriggerAction::Trained
                 | PlayerTriggerAction::KickedSpell

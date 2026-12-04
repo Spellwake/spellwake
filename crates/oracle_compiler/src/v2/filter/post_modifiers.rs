@@ -1771,6 +1771,12 @@ pub(super) fn parse_filter_post_modifiers(
                 &["exiled", "with", "cards", "named"],
             ]) && let Some(name) = parse_one_proper_card_name(ts)
             {
+                if flt.zones.is_empty() {
+                    flt.zones.push(ZoneRef {
+                        zone: ZoneKind::Exile,
+                        owner: ZoneOwner::Default,
+                    });
+                }
                 flt.predicates
                     .push(FilterPredicate::ExiledWithCardsNamed(name));
                 continue;
@@ -2160,6 +2166,18 @@ pub(super) fn parse_filter_post_modifiers(
                 if ts.eat_phrase(&["cards", "named"])
                     && let Some(name) = parse_one_proper_card_name(ts)
                 {
+                    flt.predicates.retain(|p| {
+                        !matches!(
+                            p,
+                            FilterPredicate::AffectedByPriorAction(PriorActionKind::ExiledThisWay)
+                        )
+                    });
+                    if flt.zones.is_empty() {
+                        flt.zones.push(ZoneRef {
+                            zone: ZoneKind::Exile,
+                            owner: ZoneOwner::Default,
+                        });
+                    }
                     flt.predicates
                         .push(FilterPredicate::ExiledWithCardsNamed(name));
                     continue;

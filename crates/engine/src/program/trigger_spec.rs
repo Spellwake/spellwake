@@ -346,7 +346,12 @@ pub enum PlayerTriggerAction {
     Saddled,
     Exerted,
     Plotted,
-    Clashed,
+    /// Player clashed (when `won_only` is true, only matches winning a clash; CR 701.23).
+    Clashed {
+        won_only: bool,
+    },
+    /// Player chose one or more targets for a spell or ability (e.g. Psychic Battle).
+    ChoseTargets,
     Exhausted,
     Evolved,
     RingTemptsYou,
@@ -358,7 +363,6 @@ pub enum PlayerTriggerAction {
     ManifestedDread,
     PaidLife,
     GaveGift,
-    WonClash,
     /// Player copied a spell or ability (optionally restricted by `SpellFilter`).
     CopiedSpellOrAbility(Option<SpellFilter>),
     Enlisted,

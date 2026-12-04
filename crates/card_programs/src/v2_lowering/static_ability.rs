@@ -653,9 +653,24 @@ pub(crate) fn lower_static_into_program(
             condition,
         } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
             for part in &expanded {
+                let resolved_part =
+                    if matches!(
+                        part,
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThoseCreatures)
+                    ) && let Some(v2::ConditionExpr::Controls { player, filter, .. }) = condition
+                    {
+                        let mut controlled = (**filter).clone();
+                        if controlled.controller.is_none() && *player == v2::PlayerRef::You {
+                            controlled.controller =
+                                Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+                        }
+                        v2::SubjectRef::Each(Box::new(controlled))
+                    } else {
+                        part.clone()
+                    };
                 lower_static_into_program(
                     &v2::StaticAbility::ContinuousModifyPT {
-                        subject: part.clone(),
+                        subject: resolved_part,
                         power: *power,
                         toughness: *toughness,
                         grant_keywords: grant_keywords.clone(),

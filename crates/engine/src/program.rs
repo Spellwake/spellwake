@@ -538,9 +538,9 @@ use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
     AttachedHostFilter, BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter,
-    ControllerFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject,
-    ExactNameFingerprint, ExactNameKey, FilterStatKind, GraveyardPositionFilter, KeywordTag,
-    ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags,
+    ControllerFilter, DraftNoteFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound,
+    EffectSubject, ExactNameFingerprint, ExactNameKey, FilterStatKind, GraveyardPositionFilter,
+    KeywordTag, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags,
     ObjectRelation, ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, RelationReference,
     SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
     StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,

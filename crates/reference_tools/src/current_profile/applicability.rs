@@ -1927,7 +1927,8 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::CreatureTrained { .. }
         | RulesOccurrence::RingBearerChosen { .. }
         | RulesOccurrence::StickerPlaced { .. }
-        | RulesOccurrence::AttractionEvent { .. } => Ok(()),
+        | RulesOccurrence::AttractionEvent { .. }
+        | RulesOccurrence::TargetsChosen { .. } => Ok(()),
     }
 });
 

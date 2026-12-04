@@ -1554,6 +1554,8 @@ pub struct PermanentSelector {
     pub matches_source_entry_type: bool,
     /// Require the recipient to have a creature subtype noted by the source's controller for cards with this name (e.g. Paliano Vanguard).
     pub noted_draft_creature_types_for: Option<String>,
+    /// Require the recipient to have a card name noted by the source's controller for cards with this name (e.g. Noble Banneret).
+    pub noted_draft_card_names_for: Option<String>,
     pub controller_type_threshold: Option<(CardType, std::num::NonZeroU16)>,
     /// Additional condition on the source and its evaluated controller.
     pub source_condition: Option<crate::toolbox::ConditionExpr>,
@@ -1703,6 +1705,7 @@ impl Default for PermanentSelector {
             planeswalker_subtype: None,
             matches_source_entry_type: false,
             noted_draft_creature_types_for: None,
+            noted_draft_card_names_for: None,
             controller_type_threshold: None,
             equipped_by_at_least: 0,
             requires_enchanted: false,

@@ -478,6 +478,7 @@ pub(crate) fn matches_compact_clause(
         || clause.forbidden_counter_kind.is_some()
         || clause.counter_put_not_removed_by_source.is_some()
         || clause.attached_host.is_some()
+        || clause.draft_note.is_some()
     {
         return false;
     }
@@ -2016,6 +2017,44 @@ fn matches_world_clause_with_loop(
                 })
         );
         if !attached_ok {
+            return false;
+        }
+    }
+    if let Some(draft_note) = clause.draft_note {
+        let Some(source_name) = ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| src.current_names.iter().next())
+            .map(|n| n.as_str())
+        else {
+            return false;
+        };
+        let key = (ctx.controller, source_name.to_owned());
+        let ok = match draft_note {
+            crate::program::DraftNoteFilter::NotedCardName => ctx
+                .state
+                .noted_draft_card_names
+                .get(&key)
+                .is_some_and(|noted| p.current_names.iter().any(|n| noted.contains(n.as_str()))),
+            crate::program::DraftNoteFilter::DraftChosenColors => ctx
+                .state
+                .noted_draft_colors
+                .get(&key)
+                .is_some_and(|colors| {
+                    colors
+                        .iter()
+                        .any(|mt| mt.color().is_some_and(|c| p.current_colors.contains(&c)))
+                }),
+            crate::program::DraftNoteFilter::ExiledWithCardsNamed => {
+                p.zone == ObjectZone::Exile
+                    && ctx
+                        .state
+                        .noted_draft_exiled_cards
+                        .get(&key)
+                        .is_some_and(|ids| ids.contains(&p.object))
+            }
+        };
+        if !ok {
             return false;
         }
     }

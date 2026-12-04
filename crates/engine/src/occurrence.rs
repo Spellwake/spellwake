@@ -1356,6 +1356,11 @@ pub enum RulesOccurrence {
         player: SeatId,
         action: crate::program::PlayerTriggerAction,
     },
+    /// A player chose one or more targets for a spell or ability on the stack (e.g. Psychic Battle).
+    TargetsChosen {
+        player: SeatId,
+        entry: StackEntryId,
+    },
     /// A sticker of `kind` was put on `object` by `player` (CR 123.3 / CR 701.51).
     StickerPlaced {
         object: ObjectId,

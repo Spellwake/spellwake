@@ -10600,6 +10600,21 @@ impl EffectWindow {
             .map(crate::stack_window::StackEntry::id)
     }
 
+    pub(in crate::effects) fn triggering_stack_entry(
+        &self,
+        entry: StackEntryId,
+    ) -> Option<StackEntryId> {
+        self.execution_bindings(entry)
+            .and_then(|b| b.trigger.as_ref())
+            .and_then(|t| t.causes.members().first())
+            .and_then(|m| match &m.related {
+                crate::occurrence::TriggerRelated::TargetingEntry(id)
+                | crate::occurrence::TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                _ => None,
+            })
+    }
+
     pub(in crate::effects) fn copy_resolution_frame(&self) -> Result<CopyResolution, EffectError> {
         let entry = self.window.resolving().ok_or(EffectError::WrongPhase)?;
         let original = if matches!(
@@ -10636,6 +10651,9 @@ impl EffectWindow {
                     self.stack_entry_for_source(entry)
                         .ok_or(EffectError::InconsistentProgram)?
                 }
+                crate::toolbox::StackTargetSelector::Triggering => self
+                    .triggering_stack_entry(entry.id())
+                    .ok_or(EffectError::InconsistentProgram)?,
                 _ => {
                     let bound = self.instruction_target(entry)?;
                     let TargetRef::Stack(original) = bound.choice().target else {
@@ -10649,14 +10667,25 @@ impl EffectWindow {
         };
         let bound_retarget_chooser = if let Instruction::StackOp(spec) =
             self.current_instruction()?
-            && matches!(spec.target, crate::toolbox::StackTargetSelector::Bound(_))
             && matches!(spec.op, crate::toolbox::StackOpKind::Retarget { .. })
         {
-            self.window
-                .entries()
-                .iter()
-                .find(|s| s.id() == original)
-                .map(|s| s.controller())
+            match spec.target {
+                crate::toolbox::StackTargetSelector::Bound(_) => self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|s| s.id() == original)
+                    .map(|s| s.controller()),
+                crate::toolbox::StackTargetSelector::Triggering => {
+                    self.resolution_cursor().and_then(|c| {
+                        c.env
+                            .players(crate::toolbox::BindingId::LOOP_PLAYER)
+                            .first()
+                            .copied()
+                    })
+                }
+                _ => None,
+            }
         } else {
             None
         };
@@ -14978,6 +15007,59 @@ impl EffectWindow {
                 return false;
             }
         }
+        if let Some(draft_note) = clause.draft_note {
+            let Some(source_name) = source
+                .names
+                .and_then(|ns| ns.iter().next())
+                .or_else(|| {
+                    source
+                        .id
+                        .and_then(|sid| evaluated.get(sid))
+                        .and_then(|src| src.current_names.iter().next())
+                })
+                .or_else(|| {
+                    source
+                        .id
+                        .and_then(|sid| self.window.cards().get(sid))
+                        .and_then(|obj| obj.card_id())
+                        .and_then(|cid| self.programs.get(&cid))
+                        .and_then(|prog| prog.names.iter().next())
+                })
+                .map(|n| n.as_str())
+            else {
+                return false;
+            };
+            let key = (controller, source_name.to_owned());
+            let ok = match draft_note {
+                crate::program::DraftNoteFilter::NotedCardName => self
+                    .characteristics
+                    .noted_draft_card_names
+                    .get(&key)
+                    .is_some_and(|noted| {
+                        p.current_names.iter().any(|n| noted.contains(n.as_str()))
+                    }),
+                crate::program::DraftNoteFilter::DraftChosenColors => self
+                    .characteristics
+                    .noted_draft_colors
+                    .get(&key)
+                    .is_some_and(|colors| {
+                        colors
+                            .iter()
+                            .any(|mt| mt.color().is_some_and(|c| p.current_colors.contains(&c)))
+                    }),
+                crate::program::DraftNoteFilter::ExiledWithCardsNamed => {
+                    p.zone == ObjectZone::Exile
+                        && self
+                            .characteristics
+                            .noted_draft_exiled_cards
+                            .get(&key)
+                            .is_some_and(|ids| ids.contains(&p.object))
+                }
+            };
+            if !ok {
+                return false;
+            }
+        }
         if clause
             .flags
             .contains(ObjectFilterFlags::HAS_AT_LEAST_ONE_TARGET)
@@ -16336,6 +16418,7 @@ impl EffectWindow {
             | ManaOutput::SpecialColor(
                 SpecialColorYield::CommanderColorIdentity
                 | SpecialColorYield::CircledColors
+                | SpecialColorYield::DraftColorsForCardName(_)
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ColorsAmong(_)
                 | SpecialColorYield::ExiledWithSource

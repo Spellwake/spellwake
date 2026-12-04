@@ -2472,7 +2472,7 @@ impl EffectWindow {
                                     entry.id(),
                                     index,
                                     state.chooser,
-                                    PlayerTriggerAction::Clashed,
+                                    PlayerTriggerAction::Clashed { won_only: false },
                                     ctx.append,
                                 )?;
                                 if chooser_won {
@@ -2480,7 +2480,7 @@ impl EffectWindow {
                                         entry.id(),
                                         index,
                                         state.chooser,
-                                        PlayerTriggerAction::WonClash,
+                                        PlayerTriggerAction::Clashed { won_only: true },
                                         ctx.append,
                                     )?;
                                 } else if opponent_won {
@@ -2488,7 +2488,7 @@ impl EffectWindow {
                                         entry.id(),
                                         index,
                                         state.opponent,
-                                        PlayerTriggerAction::WonClash,
+                                        PlayerTriggerAction::Clashed { won_only: true },
                                         ctx.append,
                                     )?;
                                 }

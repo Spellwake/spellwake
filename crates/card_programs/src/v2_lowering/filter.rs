@@ -4832,10 +4832,24 @@ fn apply_predicates_to_clause(
                 let kind = lower_counter_kind(ck)?;
                 clause.counter_put_not_removed_by_source = Some(kind);
             }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CardName,
+                for_cards_named: Some(_),
+            } => {
+                clause.draft_note = Some(spellwake_engine::program::DraftNoteFilter::NotedCardName);
+            }
+            v2::FilterPredicate::ExiledWithCardsNamed(_) => {
+                clause.draft_note =
+                    Some(spellwake_engine::program::DraftNoteFilter::ExiledWithCardsNamed);
+                clause.flags = clause.flags.difference(ObjectFilterFlags::IN_LAST_MOVED);
+            }
+            v2::FilterPredicate::DraftColorsForCardsNamed(_) => {
+                clause.draft_note =
+                    Some(spellwake_engine::program::DraftNoteFilter::DraftChosenColors);
+            }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
-            | v2::FilterPredicate::ExiledWithCardsNamed(_)
             | v2::FilterPredicate::DraftedNotInDeck
             | v2::FilterPredicate::InSectorOfChoice
             | v2::FilterPredicate::InSameSector
@@ -4865,7 +4879,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::CardOfEachColor { .. }
             | v2::FilterPredicate::WithNotedCounters
             | v2::FilterPredicate::WithFirstChosenType
-            | v2::FilterPredicate::DraftColorsForCardsNamed(_)
             | v2::FilterPredicate::InEachSector
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
             | v2::FilterPredicate::OfChosenKind
@@ -10555,6 +10568,12 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 for_cards_named: Some(card_name),
             } => {
                 sel.noted_draft_creature_types_for = Some(card_name.clone());
+            }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CardName,
+                for_cards_named: Some(card_name),
+            } => {
+                sel.noted_draft_card_names_for = Some(card_name.clone());
             }
             v2::FilterPredicate::OfChosenName => {
                 if sel.name != NameFilter::Any && sel.name != NameFilter::MatchesSourceChosenName {
