@@ -88,6 +88,9 @@ impl EffectWindow {
                     .copied()
                     .unwrap_or(0),
             )),
+            ObjectStatKind::StickerStatTotal { toughness } => Some(RulesInteger::from(
+                self.characteristics.sticker_pt_total(id, toughness),
+            )),
             ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
             | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
@@ -143,7 +146,8 @@ impl EffectWindow {
             | ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
             | ObjectStatKind::ExcessDamageDealtThisResolution
-            | ObjectStatKind::ModesChosen => Some(0.into()),
+            | ObjectStatKind::ModesChosen
+            | ObjectStatKind::StickerStatTotal { .. } => Some(0.into()),
             ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
@@ -271,6 +275,10 @@ impl EffectWindow {
                     .get(&app.object.id())
                     .copied()
                     .unwrap_or(0),
+            )),
+            ObjectStatKind::StickerStatTotal { toughness } => Some(RulesInteger::from(
+                self.characteristics
+                    .sticker_pt_total(app.object.id(), toughness),
             )),
             ObjectStatKind::TotalToxic
             | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -1784,6 +1792,9 @@ impl EffectWindow {
                                     .copied()
                                     .unwrap_or(0),
                             ),
+                            ObjectStatKind::StickerStatTotal { toughness } => RulesInteger::from(
+                                self.characteristics.sticker_pt_total(source_id, *toughness),
+                            ),
                             ObjectStatKind::TimesAttackedThisTurn => RulesInteger::from(i64::from(
                                 self.characteristics.times_attacked_this_turn(source_id),
                             )),
@@ -2018,6 +2029,9 @@ impl EffectWindow {
                                 .get(&id)
                                 .copied()
                                 .unwrap_or(0),
+                        )),
+                        ObjectStatKind::StickerStatTotal { toughness } => Ok(RulesInteger::from(
+                            self.characteristics.sticker_pt_total(id, *toughness),
                         )),
                         ObjectStatKind::TotalToxic
                         | ObjectStatKind::SharedCardTypesWithSourceExiled

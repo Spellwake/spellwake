@@ -2827,9 +2827,42 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
-        v2::ObjectMutation::DistributeStickers { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-distribute-stickers",
-        )),
+        v2::ObjectMutation::DistributeStickers {
+            kind,
+            max_count,
+            up_to,
+        } => {
+            if !matches!(duration, v2::Duration::Instant | v2::Duration::Permanent) {
+                return Err(LoweringError::Unsupported(
+                    "v2:put-sticker-unexpected-duration",
+                ));
+            }
+            let (source, _) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            let min = if *up_to { 0 } else { 1 };
+            let engine_kind = lower_sticker_kind(*kind);
+            for _ in 0..*max_count {
+                emit_object_mutation_selected(
+                    source.clone(),
+                    spellwake_engine::toolbox::ZoneSelection::Prompt {
+                        chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        min: Box::new(EngineValueExpr::literal(min)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                        hidden: false,
+                    },
+                    EngineObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
+                        kind: engine_kind,
+                        optional: *up_to,
+                    }),
+                    acc,
+                    ctx,
+                )?;
+            }
+            Ok(())
+        }
         v2::ObjectMutation::MoveCounterOfEachMissingKind { from, not_on: _ } => {
             require_instant_duration(duration, "v2:move-counters-unexpected-duration")?;
             let from_q = lower_mutation_subject_query(from, acc, ctx)?;
@@ -2947,9 +2980,44 @@ pub(crate) fn lower_object_mutation(
             )));
             Ok(())
         }
-        v2::ObjectMutation::SetBasePTFromStickers { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-set-base-pt-from-stickers",
-        )),
+        v2::ObjectMutation::SetBasePTFromStickers { power, toughness } => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let pow_val = value::lower_value_expr(power, ctx)?;
+            let resolved_toughness = match (power.as_ref(), toughness.as_ref()) {
+                (
+                    v2::ValueExpr::StickerStatTotal {
+                        filter: power_filter,
+                        ..
+                    },
+                    v2::ValueExpr::StickerStatTotal {
+                        filter: tough_filter,
+                        stat,
+                    },
+                ) if tough_filter
+                    .predicates
+                    .contains(&v2::FilterPredicate::AmongPriorCards) =>
+                {
+                    v2::ValueExpr::StickerStatTotal {
+                        filter: power_filter.clone(),
+                        stat: *stat,
+                    }
+                }
+                _ => toughness.as_ref().clone(),
+            };
+            let tgh_val = value::lower_value_expr(&resolved_toughness, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::SetPTExpr {
+                        power: Box::new(pow_val),
+                        toughness: Box::new(tgh_val),
+                    }]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::ObjectMutation::StopBlockingAndBlockOther { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-stop-blocking-and-block-other",
         )),

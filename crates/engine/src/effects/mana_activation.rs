@@ -1853,6 +1853,73 @@ impl EffectWindow {
                         append,
                     ))
                 }
+                SpecialColorYield::CircledColors => {
+                    let colors = self
+                        .circled_colors
+                        .get(&source)
+                        .cloned()
+                        .unwrap_or_default();
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    if colors.len() == 1
+                        && let Some(&only_color) = colors.iter().next()
+                    {
+                        let mut bundle = BTreeMap::new();
+                        bundle.insert(only_color, 1.into());
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            bundle,
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage: None,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
                 SpecialColorYield::CommanderColorIdentity => {
                     if commander_colors.as_ref().is_some_and(BTreeSet::is_empty) {
                         let production = next.credit_mana_at_cut(

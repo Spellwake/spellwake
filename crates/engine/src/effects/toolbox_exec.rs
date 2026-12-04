@@ -58,6 +58,70 @@ impl EffectWindow {
             .push(row);
     }
 
+    pub(crate) fn put_pt_sticker(&mut self, object: ObjectId, power: i64, toughness: i64) {
+        self.characteristics
+            .pt_stickers
+            .entry(object)
+            .or_default()
+            .push((power, toughness));
+        self.object_tags.set(
+            object,
+            crate::toolbox::TagKey::Label("sticker:power_toughness".to_owned()),
+            crate::toolbox::TagValue::Text(format!("{power}/{toughness}")),
+        );
+        self.object_tags.set(
+            object,
+            crate::toolbox::TagKey::Label("STICKERED".to_owned()),
+            crate::toolbox::TagValue::Flag(true),
+        );
+    }
+
+    pub(crate) fn note_draft_number(&mut self, seat: SeatId, card_name: String, number: u32) {
+        let entry = self
+            .characteristics
+            .noted_draft_numbers
+            .entry((seat, card_name.clone()))
+            .or_insert(0);
+        if number > *entry {
+            *entry = number;
+        }
+        let best = *entry;
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Player(seat, format!("draft_noted_max:{card_name}")),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(best))),
+        );
+    }
+
+    pub(crate) fn note_draft_creature_type(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) {
+        self.characteristics
+            .noted_draft_creature_types
+            .entry((seat, card_name))
+            .or_default()
+            .insert(creature_type);
+    }
+
+    pub(crate) fn note_draft_player(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        noted_seat: SeatId,
+    ) {
+        self.characteristics
+            .noted_draft_players
+            .entry((seat, card_name))
+            .or_default()
+            .insert(noted_seat);
+    }
+
+    pub(crate) fn set_circled_colors(&mut self, object: ObjectId, colors: BTreeSet<ManaType>) {
+        self.circled_colors.insert(object, colors);
+    }
+
     /// Read-only access to the recorded interactive choice history.
     #[must_use]
     pub fn choice_history(&self) -> &[ChoiceRecord] {

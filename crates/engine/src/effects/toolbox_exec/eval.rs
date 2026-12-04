@@ -53,6 +53,7 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::ModesChosen
+        | ObjectStatKind::StickerStatTotal { .. }
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution => Some(RulesInteger::from(0)),
@@ -120,6 +121,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::ModesChosen
+        | ObjectStatKind::StickerStatTotal { .. }
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution => None,
@@ -2893,6 +2895,12 @@ impl EffectWindow {
                                     }
                                     return if *stat == ObjectStatKind::Loyalty {
                                         Some(self.counters_of_kind(*id, CounterKind::Loyalty))
+                                    } else if let ObjectStatKind::StickerStatTotal { toughness } =
+                                        *stat
+                                    {
+                                        Some(RulesInteger::from(
+                                            self.characteristics.sticker_pt_total(*id, toughness),
+                                        ))
                                     } else {
                                         live_stat(live, *stat)
                                     };
@@ -2919,6 +2927,12 @@ impl EffectWindow {
                                     }
                                     return if *stat == ObjectStatKind::Loyalty {
                                         Some(self.counters_of_kind(id, CounterKind::Loyalty))
+                                    } else if let ObjectStatKind::StickerStatTotal { toughness } =
+                                        *stat
+                                    {
+                                        Some(RulesInteger::from(
+                                            self.characteristics.sticker_pt_total(id, toughness),
+                                        ))
                                     } else {
                                         live_stat(live, *stat)
                                     };
@@ -3078,6 +3092,10 @@ impl EffectWindow {
                             }
                             return if stat == ObjectStatKind::Loyalty {
                                 Some(self.counters_of_kind(oid, CounterKind::Loyalty))
+                            } else if let ObjectStatKind::StickerStatTotal { toughness } = stat {
+                                Some(RulesInteger::from(
+                                    self.characteristics.sticker_pt_total(oid, toughness),
+                                ))
                             } else {
                                 live_stat(live, stat)
                             };

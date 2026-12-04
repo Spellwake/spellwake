@@ -705,6 +705,17 @@ pub(crate) fn lower_static_into_program(
             return Ok(());
         }
         v2::StaticAbility::RuleRestriction {
+            rule: v2::RuleRestrictionKind::CantLookAtPacksMustDraftRandom,
+            ..
+        } => {
+            program
+                .draft_metadata
+                .get_or_insert_default()
+                .rule_tags
+                .push("cant_look_at_packs_must_draft_random".to_string());
+            return Ok(());
+        }
+        v2::StaticAbility::RuleRestriction {
             subject: Some(v2::SubjectRef::Compound(parts)),
             rule,
             condition,
@@ -19160,6 +19171,9 @@ fn lower_subject_rule_into_program(
                 }
                 v2::PlayerRef::ItsController | v2::PlayerRef::EnchantedPlayer => {
                     spellwake_engine::characteristics::MustAttackPlayerTarget::AttachedController
+                }
+                v2::PlayerRef::NotedPlayer => {
+                    spellwake_engine::characteristics::MustAttackPlayerTarget::NotedDraftPlayer
                 }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-must-attack-player"));

@@ -1411,6 +1411,8 @@ pub enum CounterManaYield {
 pub enum SpecialColorYield {
     /// Add one mana of a color in the activating player's commander color identity.
     CommanderColorIdentity,
+    /// Add one mana of either of the colors circled on this card during deckbuilding (e.g. Cryptic Spires).
+    CircledColors,
     /// Add one mana of any color a land an opponent controls could produce (CR 106.7).
     OpponentsLandColors,
     /// Add one mana of any color among battlefield permanents matching `selector`.
@@ -1717,6 +1719,7 @@ impl ManaOutput {
             Self::Counted { permanents, .. } => permanents.validate(vocabulary).is_ok(),
             Self::SpecialColor(yield_kind) => match yield_kind {
                 SpecialColorYield::CommanderColorIdentity
+                | SpecialColorYield::CircledColors
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ExiledWithSource
                 | SpecialColorYield::ChosenPlayerColor
@@ -1793,6 +1796,7 @@ impl ManaOutput {
                             output.base(),
                             Self::Dynamic(DynamicManaYield::GreatestCreaturePower)
                                 | Self::SpecialColor(SpecialColorYield::CommanderColorIdentity)
+                                | Self::SpecialColor(SpecialColorYield::CircledColors)
                         );
                         cost.valid() && (allows_zero || cost.total().is_positive())
                     }

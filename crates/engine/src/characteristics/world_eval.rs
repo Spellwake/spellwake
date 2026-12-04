@@ -2546,10 +2546,17 @@ fn matches_world_clause_with_loop(
         || clause
             .flags
             .contains(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_PRODUCED)
-        || clause.flags.contains(ObjectFilterFlags::STICKERED)
-        || clause.required_sticker_kind.is_some()
     {
         return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::STICKERED) || clause.required_sticker_kind.is_some()
+    {
+        let kind = clause
+            .required_sticker_kind
+            .unwrap_or(crate::program::StickerKindFilter::Any);
+        if !ctx.state.has_sticker_kind(id, kind) {
+            return false;
+        }
     }
     // `NOT_ALREADY_CHOSEN` and `NOT_IN_LAST_MOVED` hold trivially in pure world snapshots.
     let _ = clause.flags.contains(ObjectFilterFlags::NOT_ALREADY_CHOSEN);
@@ -3712,6 +3719,17 @@ fn matches_world_clause_with_loop(
                         })
                 })
             }
+            DynamicBoundValue::HighestNotedDraftNumber => {
+                let source_name = ctx
+                    .objects
+                    .get(&ctx.source)
+                    .and_then(|src| src.current_names.iter().next())
+                    .map(|n| n.as_str());
+                let val = source_name.map_or(0, |name| {
+                    ctx.state.highest_noted_draft_number(ctx.controller, name)
+                });
+                Some(RulesInteger::from(i64::from(val)))
+            }
             DynamicBoundValue::LastMovedStatOffset { .. } => None,
         };
         if !cand_val
@@ -3998,6 +4016,9 @@ fn eval_world_object_stat(
                 .get(&o.object)
                 .copied()
                 .unwrap_or(0),
+        )),
+        ObjectStatKind::StickerStatTotal { toughness } => Some(RulesInteger::from(
+            ctx.state.sticker_pt_total(o.object, toughness),
         )),
         ObjectStatKind::SharedCardTypesWithSourceExiled => {
             let mut exiled_types = BTreeSet::new();
