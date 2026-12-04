@@ -3754,6 +3754,45 @@ impl EffectWindow {
             RulesInteger::from_usize(base.saturating_add(splice_targets))
         };
         let mut optional_entry_counters: Vec<(CounterKind, RulesInteger)> = Vec::new();
+        for (rule_idx, active) in self.temporary_rules.iter().enumerate() {
+            if active.consumed || !active.resolved_players.contains(&actor) {
+                continue;
+            }
+            if let crate::program::TemporaryRuleKind::NextSpellModifier {
+                filter,
+                entry_counters,
+                ..
+            } = &active.rule
+                && !entry_counters.is_empty()
+                && filter.is_none_or(|f| {
+                    self.matches_object_filter(
+                        f,
+                        current_spell,
+                        active.controller,
+                        active.source_object,
+                        &BTreeSet::new(),
+                        &current,
+                    )
+                })
+            {
+                for (ck, amt_expr) in entry_counters {
+                    let amt = self
+                        .resolve_value_expr_with_source(
+                            active.controller,
+                            amt_expr,
+                            None,
+                            active.source_object,
+                        )
+                        .unwrap_or_else(|_| 0.into());
+                    if amt.is_positive() {
+                        optional_entry_counters.push((*ck, amt));
+                    }
+                }
+                if !consumed_temp_rules.contains(&rule_idx) {
+                    consumed_temp_rules.push(rule_idx);
+                }
+            }
+        }
         if let Some(extra_mana) = payment.optional_variable_mana.as_ref() {
             if *extra_mana < 0.into() {
                 return Err(EffectError::InvalidCastResource);
@@ -4190,6 +4229,19 @@ impl EffectWindow {
                             .count(),
                     )
                     .times(&i64::from(*per_card).into())
+                }
+                crate::program::CastReduction::RemoveCounters { per_counter, .. } => {
+                    let removed_total: usize = payment
+                        .objects
+                        .iter()
+                        .filter_map(|r| match r {
+                            CastResource::RemoveCountersForReduction { count, .. } => {
+                                Some(usize::from(*count))
+                            }
+                            _ => None,
+                        })
+                        .sum();
+                    RulesInteger::from_usize(removed_total).times(&i64::from(*per_counter).into())
                 }
                 crate::program::CastReduction::PerObject(count) => {
                     self.counted_cast_discount(*count, spell, actor, &current)

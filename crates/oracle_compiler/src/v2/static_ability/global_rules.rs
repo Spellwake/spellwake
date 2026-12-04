@@ -213,7 +213,7 @@ pub(super) fn parse_global_static_ability(
         && ts.eat_phrase(&["that", "ability", "triggers", "an", "additional", "time"])
     {
         return Ok(StaticAbility::TriggerModifier {
-            kind: TriggerModifierKind::AdditionalTriggers,
+            kind: TriggerModifierKind::AdditionalOnDealtDamage,
             filter: event_filter,
             permanent_filter: Some(permanent_filter),
             extra_count: 1,

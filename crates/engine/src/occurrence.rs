@@ -4825,7 +4825,7 @@ fn additional_trigger_count_for(
     }
     fn check_ev(
         ev: &TriggerMultiplierEvent,
-        mult_source: Option<ObjectId>,
+        (mult_source, trigger_source): (Option<ObjectId>, Option<ObjectId>),
         controller: SeatId,
         causes: &TriggerCauseSet,
         before: &RulesView<'_>,
@@ -5028,6 +5028,30 @@ fn additional_trigger_count_for(
                     _ => false,
                 }
             }),
+            TriggerMultiplierEvent::DealtDamage(filter) => causes.members().iter().any(|m| {
+                let damaged_id = match &m.related {
+                    TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
+                    TriggerRelated::AttachedCreatureDamaged { creature, .. } => Some(*creature),
+                    TriggerRelated::DamageReceived { .. } => trigger_source,
+                    _ => None,
+                };
+                damaged_id.is_some_and(|id| {
+                    after
+                        .evaluated
+                        .get(id)
+                        .or_else(|| before.evaluated.get(id))
+                        .or_else(|| cut.evaluated.get(id))
+                        .is_some_and(|view| {
+                            matches_multiplier_object(
+                                *filter,
+                                mult_source,
+                                controller,
+                                enchanted_player,
+                                view,
+                            )
+                        })
+                })
+            }),
             TriggerMultiplierEvent::DungeonRoom => false,
             TriggerMultiplierEvent::PlayerDraw => causes
                 .members()
@@ -5061,9 +5085,17 @@ fn additional_trigger_count_for(
                             }
                 )
             }),
-            TriggerMultiplierEvent::AnyOf(items) => items
-                .iter()
-                .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),
+            TriggerMultiplierEvent::AnyOf(items) => items.iter().any(|item| {
+                check_ev(
+                    item,
+                    (mult_source, trigger_source),
+                    controller,
+                    causes,
+                    before,
+                    after,
+                    cut,
+                )
+            }),
         }
     }
     let mut total = 0usize;
@@ -5130,7 +5162,7 @@ fn additional_trigger_count_for(
                     }
                     if check_ev(
                         &mult.event,
-                        Some(permanent.object),
+                        (Some(permanent.object), source_object),
                         controller,
                         causes,
                         before,
@@ -5183,7 +5215,15 @@ fn additional_trigger_count_for(
                         continue;
                     }
                 }
-                if check_ev(&mult.event, None, controller, causes, before, after, cut) {
+                if check_ev(
+                    &mult.event,
+                    (None, source_object),
+                    controller,
+                    causes,
+                    before,
+                    after,
+                    cut,
+                ) {
                     total = total.saturating_add(usize::from(mult.additional));
                 }
             }

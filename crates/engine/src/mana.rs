@@ -95,12 +95,18 @@ pub enum CastResource {
     SacrificeForSpell(crate::object_identity::ObjectId),
     /// Object selected to satisfy a composable `Program::extra_cast_costs` requirement.
     ExtraCost(crate::object_identity::ObjectId),
+    /// Remove `count` counters from `object` to pay an optional counter-removal cost reduction.
+    RemoveCountersForReduction {
+        object: crate::object_identity::ObjectId,
+        count: u16,
+    },
 }
 impl CastResource {
     /// Exact incarnation selected to pay this cost.
     pub fn object(self) -> crate::object_identity::ObjectId {
         match self {
             Self::Convoke { creature, .. } => creature,
+            Self::RemoveCountersForReduction { object, .. } => object,
             Self::ExileHandForAlternative(id)
             | Self::RevealColorlessCreature(id)
             | Self::TapForFlashback(id)

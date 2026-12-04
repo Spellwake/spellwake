@@ -2015,25 +2015,34 @@ impl EffectWindow {
                 .activation_tables
                 .target_cost_reductions
                 .get(&selected.id)
-            && let Some(TargetRef::Object(target_id)) = target.or_else(|| match &origin {
-                ActivationOrigin::PermanentTargets(targets)
-                | ActivationOrigin::SelectedCostWithTargets { targets, .. }
-                    if targets.len() == 1 =>
-                {
-                    targets.first().copied()
-                }
-                _ => None,
-            })
-            && evaluated.get(target_id).is_some_and(|target_view| {
-                self.matches_object_filter(
-                    *target_filter,
-                    target_view,
-                    actor,
-                    Some(source),
-                    &BTreeSet::new(),
-                    &evaluated,
-                )
-            }) {
+            && {
+                let checked_targets: Vec<TargetRef> = if let Some(single) = target {
+                    vec![single]
+                } else {
+                    match &origin {
+                        ActivationOrigin::PermanentTargets(targets)
+                        | ActivationOrigin::SelectedCostWithTargets { targets, .. } => {
+                            targets.clone()
+                        }
+                        _ => Vec::new(),
+                    }
+                };
+                !checked_targets.is_empty()
+                    && checked_targets.iter().all(|t| {
+                        matches!(t, TargetRef::Object(target_id) if evaluated
+                        .get(*target_id)
+                        .is_some_and(|target_view| {
+                            self.matches_object_filter(
+                                *target_filter,
+                                target_view,
+                                actor,
+                                Some(source),
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                        }))
+                    })
+            } {
             let mut reduced = quoted;
             reduced.generic = reduced
                 .generic

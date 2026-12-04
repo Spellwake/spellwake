@@ -3770,17 +3770,27 @@ fn generate(
                         }
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {
-                                StaticNameOperand::Literal(names) => names.clone(),
+                                StaticNameOperand::Literal(names) => Some(names.clone()),
                                 StaticNameOperand::SourceCurrentNames => {
-                                    spellwake_contracts::names::ObjectNames::nameless()
+                                    Some(spellwake_contracts::names::ObjectNames::nameless())
                                 }
                                 StaticNameOperand::AllNonlegendaryCreatureNames => {
-                                    all_nonlegendary_creature_card_names(objects)
+                                    Some(all_nonlegendary_creature_card_names(objects))
                                 }
+                                StaticNameOperand::SourceChosenName => None,
                             };
                             ResolvedPart::Names(match change {
-                                NameOperation::Set(names) => NameOperation::Set(resolve(names)),
-                                NameOperation::Add(names) => NameOperation::Add(resolve(names)),
+                                NameOperation::Set(names) => match resolve(names) {
+                                    Some(resolved) => NameOperation::Set(resolved),
+                                    None => NameOperation::Add(
+                                        spellwake_contracts::names::ObjectNames::nameless(),
+                                    ),
+                                },
+                                NameOperation::Add(names) => NameOperation::Add(
+                                    resolve(names).unwrap_or_else(
+                                        spellwake_contracts::names::ObjectNames::nameless,
+                                    ),
+                                ),
                             })
                         }
                         StaticPart::Type(change) => ResolvedPart::Type(TypeChange {
@@ -4463,17 +4473,35 @@ fn generate(
                         }
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {
-                                StaticNameOperand::Literal(names) => names.clone(),
+                                StaticNameOperand::Literal(names) => Some(names.clone()),
                                 StaticNameOperand::SourceCurrentNames => {
-                                    objects[&source].current_names.clone()
+                                    Some(objects[&source].current_names.clone())
                                 }
                                 StaticNameOperand::AllNonlegendaryCreatureNames => {
-                                    all_nonlegendary_creature_card_names(objects)
+                                    Some(all_nonlegendary_creature_card_names(objects))
                                 }
+                                StaticNameOperand::SourceChosenName => world
+                                    .state
+                                    .named_cards
+                                    .get(&source)
+                                    .and_then(|n| {
+                                        spellwake_contracts::names::EnglishCardName::new(n.clone())
+                                            .ok()
+                                    })
+                                    .map(spellwake_contracts::names::ObjectNames::single),
                             };
                             ResolvedPart::Names(match change {
-                                NameOperation::Set(names) => NameOperation::Set(resolve(names)),
-                                NameOperation::Add(names) => NameOperation::Add(resolve(names)),
+                                NameOperation::Set(names) => match resolve(names) {
+                                    Some(resolved) => NameOperation::Set(resolved),
+                                    None => NameOperation::Add(
+                                        spellwake_contracts::names::ObjectNames::nameless(),
+                                    ),
+                                },
+                                NameOperation::Add(names) => NameOperation::Add(
+                                    resolve(names).unwrap_or_else(
+                                        spellwake_contracts::names::ObjectNames::nameless,
+                                    ),
+                                ),
                             })
                         }
                         StaticPart::Type(change) => ResolvedPart::Type(TypeChange {
@@ -4499,9 +4527,25 @@ fn generate(
                                 SubtypeOperation::Add(operand) => SubtypeOperation::Add(
                                     static_subtype(operand, source, objects, world.vocabulary),
                                 ),
-                                SubtypeOperation::Set(operand) => SubtypeOperation::Set(
-                                    static_subtype(operand, source, objects, world.vocabulary),
-                                ),
+                                SubtypeOperation::Set(operand) => {
+                                    if matches!(
+                                        operand,
+                                        StaticSubtypeOperand::SourceEntryCreatureType
+                                    ) && objects
+                                        .get(&source)
+                                        .and_then(|o| o.entry_creature_type)
+                                        .is_none()
+                                    {
+                                        SubtypeOperation::Keep
+                                    } else {
+                                        SubtypeOperation::Set(static_subtype(
+                                            operand,
+                                            source,
+                                            objects,
+                                            world.vocabulary,
+                                        ))
+                                    }
+                                }
                             },
                         }),
                         StaticPart::TypeWithSubtypes {

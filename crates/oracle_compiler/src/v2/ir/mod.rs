@@ -1829,6 +1829,7 @@ pub enum TriggerModifierKind {
     AdditionalOnAttacks,
     AdditionalOnSpellCastOrCopy,
     AdditionalOnCombatDamageToPlayer,
+    AdditionalOnDealtDamage,
     EntersDontTrigger,
     AdditionalOnAbility,
     // --- Stage 4B Pillar 5 ---

@@ -3117,12 +3117,43 @@ fn lower_face_v2_inner(
                 spell_exec_effects.push(eff.clone());
             }
         }
+        let mut active_next_spell_filter: Option<v2::ObjectFilter> = None;
         for st in &compiled.statics {
-            if matches!(st, v2::StaticAbility::NextSpellModifier { .. }) {
+            if let v2::StaticAbility::NextSpellModifier { filter, .. } = st {
+                active_next_spell_filter = Some(filter.clone());
                 spell_exec_effects.push(v2::Effect::ApplyContinuous {
                     effect: Box::new(st.clone()),
                     duration: v2::Duration::UntilEndOfTurn,
                 });
+            } else if let Some(ref next_filter) = active_next_spell_filter
+                && matches!(
+                    st,
+                    v2::StaticAbility::RuleRestriction {
+                        subject: Some(v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It
+                        )),
+                        rule: v2::RuleRestrictionKind::CantBeCountered,
+                        condition: None,
+                    } | v2::StaticAbility::EntersWithCountersStatic {
+                        subject: v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatSpell
+                        ),
+                        condition: None,
+                        ..
+                    }
+                )
+            {
+                spell_exec_effects.push(v2::Effect::ApplyContinuous {
+                    effect: Box::new(v2::StaticAbility::NextSpellModifier {
+                        filter: next_filter.clone(),
+                        effect: Box::new(st.clone()),
+                    }),
+                    duration: v2::Duration::UntilEndOfTurn,
+                });
+            } else {
+                active_next_spell_filter = None;
             }
         }
         if spell_restrictions_imply_opponents_turn(&spell_restrictions)
@@ -3627,8 +3658,56 @@ fn lower_face_v2_inner(
                 continue;
             }
             let st = &compiled.statics[st_idx];
+            let prev_was_next_spell_chain = is_spell
+                && compiled.statics[..st_idx]
+                    .iter()
+                    .rev()
+                    .take_while(|prev| {
+                        matches!(
+                            prev,
+                            v2::StaticAbility::NextSpellModifier { .. }
+                                | v2::StaticAbility::RuleRestriction {
+                                    subject: Some(v2::SubjectRef::Anaphora(
+                                        v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It
+                                    )),
+                                    rule: v2::RuleRestrictionKind::CantBeCountered,
+                                    condition: None,
+                                }
+                                | v2::StaticAbility::EntersWithCountersStatic {
+                                    subject: v2::SubjectRef::Anaphora(
+                                        v2::AnaphoraRef::ThatCreature
+                                            | v2::AnaphoraRef::ThatPermanent
+                                            | v2::AnaphoraRef::ThatSpell
+                                    ),
+                                    condition: None,
+                                    ..
+                                }
+                        )
+                    })
+                    .any(|prev| matches!(prev, v2::StaticAbility::NextSpellModifier { .. }));
             st_idx += 1;
-            if is_spell && matches!(st, v2::StaticAbility::NextSpellModifier { .. }) {
+            if is_spell
+                && (matches!(st, v2::StaticAbility::NextSpellModifier { .. })
+                    || (prev_was_next_spell_chain
+                        && matches!(
+                            st,
+                            v2::StaticAbility::RuleRestriction {
+                                subject: Some(v2::SubjectRef::Anaphora(
+                                    v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It
+                                )),
+                                rule: v2::RuleRestrictionKind::CantBeCountered,
+                                condition: None,
+                            } | v2::StaticAbility::EntersWithCountersStatic {
+                                subject: v2::SubjectRef::Anaphora(
+                                    v2::AnaphoraRef::ThatCreature
+                                        | v2::AnaphoraRef::ThatPermanent
+                                        | v2::AnaphoraRef::ThatSpell
+                                ),
+                                condition: None,
+                                ..
+                            }
+                        )))
+            {
                 continue;
             }
             let normalized = normalize_static_ability_v2(st);

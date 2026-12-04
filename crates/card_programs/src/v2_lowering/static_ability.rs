@@ -18072,7 +18072,8 @@ fn lower_trigger_modifier_into_program(
         | v2::TriggerModifierKind::AdditionalOnAttacks
         | v2::TriggerModifierKind::AdditionalOnTurnFaceUp
         | v2::TriggerModifierKind::AdditionalOnSpellCastOrCopy
-        | v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer => {
+        | v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer
+        | v2::TriggerModifierKind::AdditionalOnDealtDamage => {
             if extra_count == 0 {
                 return Err(LoweringError::Unsupported(
                     "v2:static-trigger-modifier-zero",
@@ -18232,6 +18233,10 @@ fn lower_trigger_modifier_into_program(
                 v2::TriggerModifierKind::AdditionalOnSpellCastOrCopy => {
                     let sf = lower_spell_filter(filter, ctx)?;
                     (TriggerMultiplierEvent::SpellCastOrCopy(sf), false)
+                }
+                v2::TriggerModifierKind::AdditionalOnDealtDamage => {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    (TriggerMultiplierEvent::DealtDamage(ef), false)
                 }
                 v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer => {
                     let types = filter.all_types.union(filter.any_types);
@@ -19018,9 +19023,32 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
-        v2::SubjectStaticRule::SetNameAndCreatureTypeLastChosen => Err(LoweringError::Unsupported(
-            "v2:static-set-name-and-creature-type-last-chosen",
-        )),
+        v2::SubjectStaticRule::SetNameAndCreatureTypeLastChosen => {
+            use spellwake_engine::characteristics::{
+                NameOperation, StaticNameOperand, StaticPart, StaticParts, StaticSubtypeOperand,
+                StaticTypeChange, SubtypeOperation, TypeOperation,
+            };
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![
+                        StaticPart::Names(NameOperation::Set(StaticNameOperand::SourceChosenName)),
+                        StaticPart::Type(StaticTypeChange {
+                            land_subtypes: SubtypeOperation::Keep,
+                            supertypes: TypeOperation::Keep,
+                            types: TypeOperation::Keep,
+                            subtypes: SubtypeOperation::Set(
+                                StaticSubtypeOperand::SourceEntryCreatureType,
+                            ),
+                        }),
+                    ]),
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::MustAttackPlayer(target_player) => {
             let target = match target_player {
                 v2::PlayerRef::OpponentWithMostLife => {
@@ -19836,6 +19864,19 @@ pub(super) fn try_lower_optional_cost_reduction_pair(
         {
             Ok(Some(CastReduction::TapCreatures { per_card }))
         }
+        v2::Cost::RemoveCounters {
+            kind,
+            count: v2::ValueExpr::Var(v2::VarName::X),
+            subject: Some(v2::SubjectRef::Group(filter)),
+        } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            let counter_kind = lower_counter_kind(kind)?;
+            Ok(Some(CastReduction::RemoveCounters {
+                filter: Box::new(ef),
+                kind: counter_kind,
+                per_counter: per_card,
+            }))
+        }
         _ => Ok(None),
     }
 }
@@ -19963,7 +20004,8 @@ fn lower_temp_next_spell_modifier(
             Ok(())
         }
         v2::StaticAbility::RuleRestriction {
-            subject: None,
+            subject:
+                None | Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It)),
             rule: v2::RuleRestrictionKind::CantBeCountered,
             condition: None,
         } => {
@@ -20185,6 +20227,44 @@ fn lower_temp_next_spell_modifier(
                     ApplyContinuousSpec::temporary_rule(rule, duration.clone()),
                 )));
             }
+            Ok(())
+        }
+        v2::StaticAbility::EntersWithCountersStatic {
+            subject:
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent,
+                ),
+            kind,
+            count,
+            condition: None,
+            ..
+        } => {
+            let Some(rp) = caster_rp_opt else {
+                return Err(LoweringError::Unsupported(
+                    "v2:temp-next-spell-modifier-caster",
+                ));
+            };
+            let ck = lower_counter_kind(kind)?;
+            let amt = lower_value_expr(count, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::NextSpellModifier {
+                        player: rp,
+                        filter: Some(ef),
+                        cost_override: None,
+                        keyword: None,
+                        cast_keyword: None,
+                        affinity_filter: None,
+                        grant_ability: None,
+                        entry_counters: vec![(ck, amt)],
+                        entry_tapped: false,
+                    },
+                    duration,
+                ),
+            )));
             Ok(())
         }
         v2::StaticAbility::AlternativeCost(costs) if is_pay_life_equal_to_mv_cost(costs) => {
