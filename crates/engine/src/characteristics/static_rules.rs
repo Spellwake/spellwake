@@ -252,6 +252,10 @@ pub enum SpellCostModifier {
         delta: u8,
         less: bool,
         any_players_turn: bool,
+        /// When true, applies only to the first such special action the player takes each turn.
+        first_each_turn: bool,
+        /// Optional replacement base mana cost (e.g. `{0}` for the first foretell each turn).
+        set_cost: Option<Box<crate::mana::ManaCost>>,
     },
     /// Controller may pay `life` life instead of one `color` mana while casting spells matching `filter`.
     OptionalPayLifeColorDiscount {
@@ -2483,8 +2487,10 @@ impl StaticContinuousAbility {
                 | SpellCostModifier::FreeSubtypeCreatureSpells(subtype) => {
                     return validate_subtypes(&BTreeSet::from([*subtype]), vocabulary);
                 }
-                SpellCostModifier::KeywordCastCost { delta, .. } => {
-                    if *delta == 0 {
+                SpellCostModifier::KeywordCastCost {
+                    delta, set_cost, ..
+                } => {
+                    if *delta == 0 && set_cost.is_none() {
                         return Err(CharacteristicDefinitionError::EmptyParts);
                     }
                     return Ok(());

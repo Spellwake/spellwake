@@ -127,6 +127,29 @@ impl EffectWindow {
                 0.into()
             };
         }
+        if let Some(reduction_expr) = rule.and_then(FaceUpAbility::cost_reduction) {
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &evaluated.objects,
+                source: object,
+                controller: actor,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: None,
+                defending_player: None,
+                mana: Some(&self.mana),
+            };
+            let discount =
+                crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
+            adjusted_price.generic = adjusted_price.generic.minus(&discount).max(0.into());
+        }
         let chosen_x = if let Some(FaceUpAbility::VariableX { x_count, .. }) = rule {
             let x_mult = usize::from((*x_count).max(1));
             if let Some(pay) = payment {

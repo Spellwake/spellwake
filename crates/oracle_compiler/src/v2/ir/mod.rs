@@ -2971,6 +2971,8 @@ pub enum TriggerEvent {
         exclude_from: Option<ZoneKind>,
         to: Option<ZoneKind>,
         subject: SubjectRef,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_controller_spell_or_ability: bool,
     },
     Dies {
         subject: SubjectRef,

@@ -13138,7 +13138,13 @@ pub fn condition(value: &TriggerSpec) -> Value {
         (TriggerEvent::LeavesBattlefield { subject }, _, _) => {
             json!({"tag":"LeavesBattlefield","object":object_relation_label(*subject)})
         }
-        (TriggerEvent::Exiled { subject, from_zone }, _, _) => {
+        (
+            TriggerEvent::Exiled {
+                subject, from_zone, ..
+            },
+            _,
+            _,
+        ) => {
             json!({"tag":"Exiled","object":object_relation_label(*subject),"from_zone":format!("{from_zone:?}")})
         }
         (TriggerEvent::ReturnedToHand { subject, .. }, _, _) => {
@@ -13966,6 +13972,9 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
                 } => json!({"VariableX":cost(mana),"kind":format!("{kind:?}"),"x_count":x_count}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
+                FaceUpAbility::Reduced { kind, mana, .. } => {
+                    json!({"Reduced":cost(mana),"kind":format!("{kind:?}")})
+                }
             })
             .collect::<Vec<_>>()
     )

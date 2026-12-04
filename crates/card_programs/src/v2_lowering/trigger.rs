@@ -418,6 +418,7 @@ fn lower_triggered_ability_with_engine_guards(
             exclude_from: None,
             to: Some(v2::ZoneKind::Exile),
             subject: v2::SubjectRef::SelfObject,
+            by_controller_spell_or_ability: false,
         }]
     ) && matches!(
         effective_spec.intervening_if.as_ref(),
@@ -1176,6 +1177,7 @@ fn lower_trigger_events_inner(
                 exclude_from: None,
                 to: Some(v2::ZoneKind::CommandZone),
                 subject: cmd_subj,
+                by_controller_spell_or_ability: false,
             }),
         ) = (&spec.events[idx], spec.events.get(idx + 1))
             && dies_subj == cmd_subj
@@ -3100,7 +3102,16 @@ fn lower_single_trigger_event(
             exclude_from,
             to,
             subject,
-        } => lower_zone_change_trigger(*from, *exclude_from, *to, subject, extracted, ctx),
+            by_controller_spell_or_ability,
+        } => lower_zone_change_trigger(
+            *from,
+            *exclude_from,
+            *to,
+            subject,
+            *by_controller_spell_or_ability,
+            extracted,
+            ctx,
+        ),
         v2::TriggerEvent::Dies { subject } => lower_dies_trigger(
             subject,
             extracted.damaged_by_attached_host,
@@ -4005,6 +4016,7 @@ fn lower_single_trigger_event(
                     Some(v2::ZoneKind::Battlefield),
                     *to,
                     subject,
+                    false,
                     extracted,
                     ctx,
                 )
@@ -4381,7 +4393,7 @@ fn lower_single_trigger_event(
             "v2:stage4c:trigger-object-put-into-zone-this-way",
         )),
         v2::TriggerEvent::SubjectPutIntoZoneThisTurn { subject, dest } => {
-            lower_zone_change_trigger(None, None, Some(*dest), subject, extracted, ctx)
+            lower_zone_change_trigger(None, None, Some(*dest), subject, false, extracted, ctx)
         }
     }
 }
@@ -4391,9 +4403,15 @@ fn lower_zone_change_trigger(
     exclude_from: Option<v2::ZoneKind>,
     to: Option<v2::ZoneKind>,
     subject: &v2::SubjectRef,
+    by_controller_spell_or_ability: bool,
     extracted: &ExtractedTriggerHeaderConds,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
+    if by_controller_spell_or_ability && to != Some(v2::ZoneKind::Exile) {
+        return Err(LoweringError::Unsupported(
+            "v2:trigger-zone-change-by-controller-cause",
+        ));
+    }
     let leaves_without_dying = extracted.leaves_without_dying;
     let had_counters = extracted.dies_or_leaves_had_counters;
     let not_put_by_this_ability = extracted.not_put_by_this_ability;
@@ -4534,6 +4552,7 @@ fn lower_zone_change_trigger(
                     EngineTriggerSpec::new(EngineTriggerEvent::Exiled {
                         subject: f,
                         from_zone,
+                        by_controller_spell_or_ability,
                     })
                 })
                 .collect();

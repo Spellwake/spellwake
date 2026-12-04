@@ -1165,10 +1165,16 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         }
     }
     for ability in &mut text.face_up_abilities {
-        if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
-            for cost in extra_costs {
-                cost.rewrite_creature_type(change.from, change.to);
+        match ability {
+            crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } => {
+                for cost in extra_costs {
+                    cost.rewrite_creature_type(change.from, change.to);
+                }
             }
+            crate::face_down::FaceUpAbility::Reduced { reduction, .. } => {
+                reduction.rewrite_creature_type(change.from, change.to);
+            }
+            _ => {}
         }
     }
     for cost in &mut text.additional_cast_costs {

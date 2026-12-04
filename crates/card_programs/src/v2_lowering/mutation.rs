@@ -8221,9 +8221,16 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::RollPlanarDie => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-roll-planar-die",
-        )),
+        v2::PlayerActionKind::RollPlanarDie => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Designation(
+                    spellwake_engine::toolbox::PlayerDesignationOp::RollPlanarDie,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::RollToVisitAttractions => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-roll-to-visit-attractions",
         )),
