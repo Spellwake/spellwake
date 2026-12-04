@@ -6820,7 +6820,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                 e,
                 Effect::ZoneOp {
                     op: ZoneOpKind::Move,
-                    subject: SubjectRef::Group(f),
+                    subject: SubjectRef::All(f),
                     ..
                 } if f.predicates.contains(&FilterPredicate::AmongPriorCards)
             )),

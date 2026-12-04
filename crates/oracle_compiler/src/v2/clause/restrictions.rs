@@ -577,10 +577,7 @@ pub(super) fn parse_activation_restrictions(
             out.push(ActivationRestriction::DuringEndOfCombat);
             push_optional_turn_owner_restriction(ts, &mut out);
         } else if ts.eat_phrase(&["during", "combat", "before", "blockers", "are", "declared"]) {
-            out.push(ActivationRestriction::DuringCombat);
-            out.push(ActivationRestriction::DuringCombatStep(
-                CombatStepKind::DeclareAttackers,
-            ));
+            out.push(ActivationRestriction::DuringCombatBeforeBlockers);
         } else if ts.eat_phrase(&["during", "combat", "after", "blockers", "are", "declared"]) {
             out.push(ActivationRestriction::DuringCombat);
             out.push(ActivationRestriction::DuringCombatStep(
@@ -598,9 +595,10 @@ pub(super) fn parse_activation_restrictions(
                     ),
                 ),
             )));
+        } else if ts.eat_phrase(&["before", "combat"]) {
+            out.push(ActivationRestriction::BeforeCombat);
         } else if ts.eat_any_phrase(&[
             &["before", "the", "end", "of", "combat", "step"],
-            &["before", "combat"],
             &["before", "attackers", "are", "declared"],
         ]) {
             out.push(ActivationRestriction::BeforeAttackers);

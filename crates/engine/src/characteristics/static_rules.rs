@@ -1782,6 +1782,12 @@ pub enum StaticContinuousAbility {
         life: u16,
         add: crate::mana::ManaCost,
     },
+    /// Runs `body` as the controller cascades, after the last card is exiled and before deciding
+    /// whether to cast a nonland card (CR 702.85a, e.g. Averna, the Chaos Bloom).
+    AsYouCascade {
+        id: StaticAbilityId,
+        body: Box<crate::program::ExecutableBody>,
+    },
 }
 
 /// Which action spells and abilities opponents control cannot cause.
@@ -1854,6 +1860,7 @@ impl StaticContinuousAbility {
             | Self::DeckMaxCopies { id, .. }
             | Self::AlternativePowerCost { id, .. }
             | Self::PayLifeAsManaAbility { id, .. }
+            | Self::AsYouCascade { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1892,6 +1899,7 @@ impl StaticContinuousAbility {
             | Self::DeckMaxCopies { id, .. }
             | Self::AlternativePowerCost { id, .. }
             | Self::PayLifeAsManaAbility { id, .. }
+            | Self::AsYouCascade { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1938,6 +1946,7 @@ impl StaticContinuousAbility {
             | Self::IgnoreOpponentsPlayerHexproof { .. }
             | Self::ManaSpendConversion { .. }
             | Self::IgnorableStatic { .. }
+            | Self::AsYouCascade { .. }
             | Self::AsBecomesAttachedChoice { .. }
             | Self::AdditionalVotes { .. }
             | Self::CombatTargetRule { .. }
@@ -2045,6 +2054,7 @@ impl StaticContinuousAbility {
                 | Self::DeckMaxCopies { .. }
                 | Self::AlternativePowerCost { .. }
                 | Self::PayLifeAsManaAbility { .. }
+                | Self::AsYouCascade { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
@@ -2924,6 +2934,12 @@ impl StaticContinuousAbility {
             }
             Self::PayLifeAsManaAbility { life, add, .. } => {
                 if *life == 0 || (add.required.is_empty() && !add.generic.is_positive()) {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                return Ok(());
+            }
+            Self::AsYouCascade { body, .. } => {
+                if body.instructions.is_empty() {
                     return Err(CharacteristicDefinitionError::EmptyParts);
                 }
                 return Ok(());

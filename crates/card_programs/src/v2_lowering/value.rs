@@ -2221,12 +2221,18 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::ItemsRevealed(_)
-        | v2::ValueExpr::NumberGuessed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
         }
+        v2::ValueExpr::NumberGuessed(_) => ctx
+            .last_guessed_number_binding
+            .map(|binding| EngineValueExpr::BoundCount {
+                binding,
+                filter: None,
+            })
+            .ok_or(LoweringError::Unsupported("v2:stage4c:value")),
         v2::ValueExpr::ManaProducedBySubject(subject) => {
             let query = match subject.as_ref() {
                 v2::SubjectRef::SelfObject => ObjectQuery::Source,

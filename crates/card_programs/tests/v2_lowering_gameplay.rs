@@ -116483,3 +116483,691 @@ fn wave_c56_lightning_storm_stack_activation_and_retarget() {
         "Bob must take 0 damage after retargeting Lightning Storm to Alice"
     );
 }
+
+// =========================================================================
+// Lane A - Wave A54:
+//   1. Disjunctive cast timing (`CastTimingRestriction::Any` + `BeforeCombat`, Berserker's Frenzy)
+//   2. As-you-cascade static hook (`StaticContinuousAbility::AsYouCascade`, Averna, the Chaos Bloom)
+//   3. Secret non-repeating number choice & opponent guess (The Toymaker's Trap)
+//   4. Reveal-until-N-matching + permanent goad + distinct-opponent assignment (Dack Fayden, Helping Hand)
+// =========================================================================
+
+#[test]
+fn wave_a54_berserkers_frenzy_disjunctive_cast_timing_and_roll() {
+    let vocab = test_vocab();
+    let frenzy = compile_card(
+        &vocab,
+        "Berserker's Frenzy",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Cast this spell only before combat or during combat before blockers are declared.\nRoll two d20 and ignore the lower roll.\n1\u{2014}14 | Choose any number of creatures. They block this turn if able.\n15\u{2014}20 | You choose which creatures block this turn and how those creatures block.",
+    );
+    assert_eq!(
+        frenzy.cast_timing,
+        Some(spellwake_engine::program::CastTimingRestriction::Any(vec![
+            spellwake_engine::program::CastTimingRestriction::BeforeCombat,
+            spellwake_engine::program::CastTimingRestriction::DuringCombatBeforeBlockers,
+        ])),
+        "Berserker's Frenzy must lower to Any([BeforeCombat, DuringCombatBeforeBlockers])"
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // 1. Casting during PrecombatMain (BeforeCombat) succeeds!
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: frenzy.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+        vec![18, 5, 0, 0],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        if let Some(dec) = g.pending_decision() {
+            let chooser = dec.chooser();
+            g = advance(
+                &g,
+                chooser,
+                GameCommand::Reply {
+                    decision: dec.id(),
+                    choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+                },
+            )
+            .into_state();
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Berserker's Frenzy must resolve cleanly when cast before combat"
+    );
+
+    // 2. Casting during PostcombatMain (after combat) must be REJECTED!
+    let g_post = start_game_at(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: frenzy.clone(),
+        }],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+        4,
+        Step::PostcombatMain,
+    );
+    assert!(
+        g_post
+            .advance(GameInput {
+                basis: g_post.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastUntargeted {
+                    spell: object(&g_post, 1).id(),
+                    payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                },
+            })
+            .is_err(),
+        "Berserker's Frenzy must be rejected during PostcombatMain"
+    );
+
+    // 3. Casting during DeclareAttackers (DuringCombatBeforeBlockers) succeeds!
+    let g_atk = start_game_at(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: frenzy,
+        }],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+        4,
+        Step::DeclareAttackers,
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![
+        19, 2, 0, 0,
+    ]));
+    let g_atk = advance(
+        &g_atk,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g_atk, 1).id(),
+            payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_atk, 1).zone(),
+        ObjectZone::Stack,
+        "Berserker's Frenzy must be castable during DeclareAttackers (before blockers)"
+    );
+}
+
+#[test]
+fn wave_a54_averna_as_you_cascade_puts_exiled_land_onto_battlefield_tapped() {
+    let vocab = test_vocab();
+    let averna = compile_card(
+        &vocab,
+        "Averna, the Chaos Bloom",
+        "Legendary Creature \u{2014} Elemental Shaman",
+        Some("{G}{U}{R}"),
+        Some(("4", "2")),
+        "As you cascade, you may put a land card from among the exiled cards onto the battlefield tapped. (Do this after the last card is exiled but before deciding whether to cast a nonland card.)",
+    );
+    let bbe = compile_card(
+        &vocab,
+        "Bloodbraid Elf",
+        "Creature \u{2014} Elf Berserker",
+        Some("{2}{R}{G}"),
+        Some(("3", "2")),
+        "Haste\nCascade",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: averna,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bbe,
+            },
+            // Library top-to-bottom: Forest (CardId 3), then Grizzly Bears (CardId 4)
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        vec![0, 1, 2, 3],
+    );
+
+    // Cast Bloodbraid Elf -> triggers Cascade!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[
+                (ManaType::Red, 1),
+                (ManaType::Green, 1),
+                (ManaType::Colourless, 2),
+            ]),
+        },
+    )
+    .into_state();
+
+    while g.pending_decision().is_none() && !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let mut saw_averna_prompt = false;
+    let mut saw_cascade_cast = false;
+    for _ in 0..20 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            break;
+        }
+        if g.pending_decision().is_some() {
+            match g
+                .execution()
+                .pending_resolution_decision()
+                .expect("resolution decision")
+            {
+                spellwake_engine::effects::EffectDecision::OptionalEffect(_) => {
+                    if object(&g, 3).zone() == ObjectZone::Exile && !saw_averna_prompt {
+                        saw_averna_prompt = true;
+                        g = reply(
+                            &g,
+                            DecisionReply::OptionalEffect(
+                                spellwake_engine::effects::OptionalEffectChoice::Take,
+                            ),
+                        );
+                    } else {
+                        saw_cascade_cast = true;
+                        g = reply(
+                            &g,
+                            DecisionReply::CascadeCast {
+                                target: None,
+                                payment: CastingPayment::default(),
+                            },
+                        );
+                    }
+                }
+                spellwake_engine::effects::EffectDecision::PromptChoice(p) => {
+                    saw_averna_prompt = true;
+                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates,
+                        ..
+                    } = &p.domain
+                    {
+                        assert!(
+                            candidates.contains(&object(&g, 3).id()),
+                            "Averna must offer the exiled Forest as a land candidate"
+                        );
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                                object(&g, 3).id(),
+                            ])),
+                        );
+                    } else {
+                        panic!(
+                            "Unexpected prompt domain during Averna cascade: {:?}",
+                            p.domain
+                        );
+                    }
+                }
+                other => panic!("Unexpected decision during Averna cascade: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert!(
+        saw_averna_prompt,
+        "Averna AsYouCascade hook must run during cascade"
+    );
+    assert!(
+        saw_cascade_cast,
+        "Cascade must still offer casting Grizzly Bears after Averna"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Forest put onto battlefield via Averna must remain on the battlefield"
+    );
+    assert_eq!(
+        object(&g, 3).tapped(),
+        Some(true),
+        "Forest put onto battlefield via Averna must enter tapped"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears cast via Cascade must resolve onto the battlefield"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Bloodbraid Elf must resolve onto the battlefield"
+    );
+}
+
+#[test]
+fn wave_a54_toymakers_trap_secret_nonrepeating_number_and_guess() {
+    let vocab = test_vocab();
+    let trap = compile_card(
+        &vocab,
+        "The Toymaker's Trap",
+        "Enchantment",
+        Some("{2}{B}"),
+        None,
+        "At the beginning of your upkeep, secretly choose a number between 1 and 5 that hasn't been chosen. If you do, an opponent guesses which number you chose, then you reveal the number you chose. If they guessed wrong, they lose life equal to the number they guessed and you draw a card. If they guessed right, sacrifice this enchantment.",
+    );
+    let dummy = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: trap,
+    }];
+    for i in 2..=12u64 {
+        cards.push(SeedCard {
+            card: CardId(i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: dummy.clone(),
+        });
+        cards.push(SeedCard {
+            card: CardId(i + 20),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: dummy.clone(),
+        });
+    }
+
+    let mut g = start_game_at(Arc::clone(&vocab), cards, &[], 0, Step::Upkeep);
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+
+    let alice_hand_before = hand_count(&g, ALICE);
+    let bob_life_before = life(&g, BOB);
+
+    // Upkeep 1: Alice secretly chooses "3" (index 2 of ["1", "2", "3", "4", "5"]).
+    let dec1 = g.pending_decision().expect("secret number prompt");
+    assert_eq!(dec1.chooser(), ALICE);
+    if let Some(spellwake_engine::effects::EffectDecision::PromptChoice(p)) =
+        g.execution().pending_resolution_decision()
+    {
+        if let spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } = &p.domain {
+            assert_eq!(labels, &vec!["1", "2", "3", "4", "5"]);
+        } else {
+            panic!(
+                "Expected Options domain for secret number, got {:?}",
+                p.domain
+            );
+        }
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![2])),
+    );
+
+    // Bob guesses 4 (WRONG! Alice chose 3).
+    let dec2 = g.pending_decision().expect("opponent guess prompt");
+    assert_eq!(dec2.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(4.into())),
+    );
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        bob_life_before.minus(&4.into()),
+        "Wrong guess of 4 must cause Bob to lose 4 life"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before + 1,
+        "Wrong guess must cause Alice to draw a card"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "The Toymaker's Trap must stay on the battlefield after a wrong guess"
+    );
+
+    // Advance to Alice's NEXT upkeep!
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+
+    // Upkeep 2: "3" MUST be excluded! Offered labels must be ["1", "2", "4", "5"].
+    let dec3 = g
+        .pending_decision()
+        .expect("second upkeep secret number prompt");
+    assert_eq!(dec3.chooser(), ALICE);
+    if let Some(spellwake_engine::effects::EffectDecision::PromptChoice(p)) =
+        g.execution().pending_resolution_decision()
+    {
+        if let spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } = &p.domain {
+            assert_eq!(
+                labels,
+                &vec!["1", "2", "4", "5"],
+                "Previously chosen number 3 must be excluded on subsequent upkeeps"
+            );
+        } else {
+            panic!("Expected Options domain, got {:?}", p.domain);
+        }
+    }
+    // Alice chooses "5" (index 3 of ["1", "2", "4", "5"]).
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![3])),
+    );
+
+    // Bob guesses 5 (RIGHT!).
+    let bob_life_before_2 = life(&g, BOB);
+    let dec4 = g.pending_decision().expect("second opponent guess prompt");
+    assert_eq!(dec4.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(5.into())),
+    );
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        bob_life_before_2,
+        "Correct guess must NOT cause Bob to lose life"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Correct guess must sacrifice The Toymaker's Trap"
+    );
+}
+
+#[test]
+fn wave_a54_dack_fayden_helping_hand_reveal_goad_and_distinct_opponents() {
+    let vocab = test_vocab();
+    let dack = compile_card(
+        &vocab,
+        "Dack Fayden, Helping Hand",
+        "Legendary Creature \u{2014} Human Advisor",
+        Some("{1}{U}{R}"),
+        Some(("2", "3")),
+        "When Dack Fayden enters, reveal cards from the top of your library until you reveal X creature cards, where X is the number of opponents you have. Put those creature cards onto the battlefield, then shuffle. They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control of the permanent for which they were chosen.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    const CHARLIE: SeatId = SeatId(2);
+    let names = Arc::new(NameRules::literal_names());
+    let ctx = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: dack,
+        },
+        // Library top-to-bottom: Island (2), Grizzly Bears (3), Island (4), Hill Giant (5), Island (6)
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: island.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: bear,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: island.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: giant,
+        },
+        SeedCard {
+            card: CardId(6),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: island,
+        },
+    ];
+
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        ctx,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, CHARLIE],
+            ALICE,
+            cards,
+            vec![],
+            vec![
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Blue,
+                    amount: 1.into(),
+                },
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Red,
+                    amount: 1.into(),
+                },
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Colourless,
+                    amount: 1.into(),
+                },
+            ],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3-player game")
+    .into_state()
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![
+        1, 2, 3, 4, 5, 6,
+    ]));
+
+    // Cast Dack Fayden, Helping Hand
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[
+                (ManaType::Blue, 1),
+                (ManaType::Red, 1),
+                (ManaType::Colourless, 1),
+            ]),
+        },
+    )
+    .into_state();
+
+    // Pass priority until Dack enters and his ETB prompts Alice to pick the first opponent
+    while g.pending_decision().is_none() && !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let dec = g
+        .pending_decision()
+        .expect("Dack Fayden must prompt Alice to choose an opponent for the first creature");
+    assert_eq!(dec.chooser(), ALICE);
+    match dec.frame() {
+        spellwake_engine::game::RuleFrame::PromptChoice(p) => {
+            if let spellwake_engine::toolbox::ResolvedPromptDomain::Players { candidates, .. } =
+                &p.domain
+            {
+                assert_eq!(
+                    candidates.len(),
+                    2,
+                    "Alice must choose from both opponents (BOB and CHARLIE)"
+                );
+            } else {
+                panic!("Expected Players prompt domain, got {:?}", p.domain);
+            }
+        }
+        other => panic!(
+            "Expected PromptChoice(Players) for Dack Fayden, got res={other:?} pending={dec:?} zone1={:?}",
+            object(&g, 1).zone()
+        ),
+    }
+    // Choose BOB for the first permanent; the second permanent must auto-resolve to CHARLIE!
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![BOB])),
+    );
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Battlefield);
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_ctrl = eval.get(object(&g, 3).id()).unwrap().controller.unwrap();
+    let giant_ctrl = eval.get(object(&g, 5).id()).unwrap().controller.unwrap();
+    assert!(
+        (bear_ctrl == BOB && giant_ctrl == CHARLIE) || (bear_ctrl == CHARLIE && giant_ctrl == BOB),
+        "Each creature must be controlled by a DIFFERENT opponent (dack={:?}, bear={bear_ctrl:?}, giant={giant_ctrl:?})",
+        eval.get(object(&g, 1).id()).unwrap().controller
+    );
+    assert!(
+        g.execution().is_goaded_by(object(&g, 3).id(), ALICE),
+        "Grizzly Bears must be goaded for the rest of the game"
+    );
+    assert!(
+        g.execution().is_goaded_by(object(&g, 5).id(), ALICE),
+        "Hill Giant must be goaded for the rest of the game"
+    );
+    // All 3 Islands must still be in Alice's library
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Library(ALICE));
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Library(ALICE));
+    assert_eq!(object(&g, 6).zone(), ObjectZone::Library(ALICE));
+}

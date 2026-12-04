@@ -84,6 +84,8 @@ fn lower_inline_restriction_cond(
         v2::ActivationRestriction::OnceEachTurn
         | v2::ActivationRestriction::AsSorcery
         | v2::ActivationRestriction::AsInstant
+        | v2::ActivationRestriction::BeforeCombat
+        | v2::ActivationRestriction::DuringCombatBeforeBlockers
         | v2::ActivationRestriction::BeforeAttackers
         | v2::ActivationRestriction::MaxTimesPerTurn(_)
         | v2::ActivationRestriction::Once

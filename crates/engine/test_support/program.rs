@@ -10473,6 +10473,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         } => {
             return json!({"tag":"CastTargetRestriction","id":id.0,"forbidden_filter":format!("{forbidden_filter:?}")});
         }
+        StaticContinuousAbility::AsYouCascade { id, body } => {
+            return json!({"tag":"AsYouCascade","id":id.0,"body":format!("{body:?}")});
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
         StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),

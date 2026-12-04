@@ -4379,9 +4379,24 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::AsYouCascade(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-as-you-cascade",
-        )),
+        v2::StaticAbility::AsYouCascade(body) => {
+            let prev_cascade = ctx.inside_as_you_cascade;
+            ctx.inside_as_you_cascade = true;
+            let exec_body = super::effect::lower_effect_body(body, ctx);
+            ctx.inside_as_you_cascade = prev_cascade;
+            let exec_body = exec_body?;
+            if exec_body.instructions.is_empty() {
+                return Err(LoweringError::Unsupported("v2:static-as-you-cascade-empty"));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::AsYouCascade {
+                    id: ctx.alloc_static_id(),
+                    body: Box::new(exec_body),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::SpendOnlyColoredManaOnX => {
             let colored = [
                 spellwake_engine::mana::ManaType::White,
@@ -6090,6 +6105,7 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::DeckMaxCopies { .. }
         | StaticContinuousAbility::AlternativePowerCost { .. }
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+        | StaticContinuousAbility::AsYouCascade { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }
@@ -9898,6 +9914,7 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::DeckMaxCopies { .. }
         | StaticContinuousAbility::AlternativePowerCost { .. }
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+        | StaticContinuousAbility::AsYouCascade { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }

@@ -592,7 +592,7 @@ pub(super) fn try_parse_put_ext(
                 SubjectRef::Anaphora(AnaphoraRef::ThosePermanents)
             } else {
                 mark_among_prior_cards(&mut flt);
-                SubjectRef::Group(Box::new(flt))
+                SubjectRef::All(Box::new(flt))
             };
             let mut out = vec![move_zone_op(actor, subj, Vec::new(), dest, modifiers, None)];
             append_optional_and_the_rest(ts, actor, &mut out);

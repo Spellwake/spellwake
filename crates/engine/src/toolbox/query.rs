@@ -83,6 +83,12 @@ pub enum PlayerSelector {
         attackers: Box<ObjectQuery>,
         blockers: Box<ObjectQuery>,
     },
+    /// Players from `base` excluding any seats currently bound in `exclude`
+    /// (e.g. "choose a different opponent" per iteration).
+    WithoutBound {
+        base: Box<PlayerSelector>,
+        exclude: BindingId,
+    },
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -156,6 +162,7 @@ impl PlayerSelector {
                 attackers,
                 blockers,
             } => attackers.uses_target() || blockers.uses_target(),
+            Self::WithoutBound { base, .. } => base.uses_target(),
         }
     }
 
@@ -214,6 +221,7 @@ impl PlayerSelector {
                 attackers.validate_vocabulary(vocabulary)?;
                 blockers.validate_vocabulary(vocabulary)
             }
+            Self::WithoutBound { base, .. } => base.validate_vocabulary(vocabulary),
         }
     }
 }

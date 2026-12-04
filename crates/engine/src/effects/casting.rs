@@ -5748,6 +5748,10 @@ impl EffectWindow {
                 let max_val = crate::characteristics::eval_world_value_expr(&ctx, bound);
                 Ok(chosen_x.is_none_or(|x| *x <= max_val))
             }
+            R::BeforeCombat => Ok(matches!(
+                step,
+                Some(Step::Untap | Step::Upkeep | Step::Draw | Step::PrecombatMain)
+            ) && self.characteristics.combat_phases_this_turn == 0),
             R::AfterCombat => Ok(matches!(
                 step,
                 Some(Step::PostcombatMain | Step::End | Step::Cleanup)
@@ -5816,6 +5820,21 @@ impl EffectWindow {
                     }
                 }
                 Ok(true)
+            }
+            R::Any(items) => {
+                for item in items {
+                    if self.cast_timing_satisfied_with_x(
+                        item,
+                        source,
+                        caster,
+                        turn,
+                        chosen_x,
+                        via_alternative,
+                    )? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             }
         }
     }

@@ -2150,7 +2150,24 @@ impl EffectWindow {
                             Instruction::StackOp(spec)
                                 if matches!(spec.op, crate::toolbox::StackOpKind::Cascade)
                         ) {
-                            self.exile_for_cascade(&cursor, append)?;
+                            if self.cascade_batch(cursor.entry).is_none() {
+                                self.exile_for_cascade(&cursor, append)?;
+                            }
+                            let actor = self.resolving_player(ResolvingPlayer::Controller)?;
+                            if let Some(as_you_cascade_ops) =
+                                self.next_as_you_cascade_body(cursor.entry, actor)?
+                            {
+                                let remaining = self.cascade_remaining(cursor.entry)?;
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_moved_objects = remaining;
+                                }
+                                self.splice_before_current(
+                                    cursor.entry,
+                                    cursor.instruction,
+                                    &as_you_cascade_ops,
+                                )?;
+                                return Ok(true);
+                            }
                         }
                         let Some(cast) = self.exiled_cast_offer(instruction)? else {
                             if matches!(

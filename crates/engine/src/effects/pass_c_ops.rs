@@ -95,7 +95,7 @@ impl EffectWindow {
         Ok(())
     }
 
-    fn splice_before_current(
+    pub(super) fn splice_before_current(
         &mut self,
         entry_id: StackEntryId,
         index: usize,

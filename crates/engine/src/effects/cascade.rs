@@ -7,6 +7,7 @@ pub(super) struct CascadeBatch {
     pub(super) limit: RulesInteger,
     pub(super) candidate: Option<ObjectId>,
     exiled: Vec<ObjectId>,
+    pub(super) as_you_cascade_done: usize,
 }
 
 impl CascadeBatch {
@@ -174,6 +175,7 @@ impl EffectWindow {
             limit,
             candidate: None,
             exiled: Vec::new(),
+            as_you_cascade_done: 0,
         };
         let actor = self
             .window
@@ -221,6 +223,40 @@ impl EffectWindow {
             }
         }
         self.set_cascade(cursor.entry, Some(batch))
+    }
+    pub(super) fn next_as_you_cascade_body(
+        &mut self,
+        entry: StackEntryId,
+        actor: SeatId,
+    ) -> Result<Option<Vec<Instruction>>, EffectError> {
+        let done = self
+            .cascade_batch(entry)
+            .ok_or(EffectError::InconsistentProgram)?
+            .as_you_cascade_done;
+        let eval = self.evaluated_characteristics()?;
+        let mut bodies: Vec<Vec<Instruction>> = Vec::new();
+        for perm in eval.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(actor) {
+                continue;
+            }
+            for ability in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::AsYouCascade {
+                    body, ..
+                } = ability
+                {
+                    bodies.push(body.instructions.clone());
+                }
+            }
+        }
+        let Some(next_ops) = bodies.into_iter().nth(done) else {
+            return Ok(None);
+        };
+        if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+            && let Some(batch) = payload.cascade.as_mut()
+        {
+            batch.as_you_cascade_done = done.saturating_add(1);
+        }
+        Ok(Some(next_ops))
     }
     pub(super) fn cascade_remaining(
         &self,
