@@ -430,10 +430,10 @@ export const trigger = style([
         background: t.color.hover,
       },
       '&[data-size="compact"]': {
-        minHeight: "34px",
-        paddingInline: "12px",
-        borderRadius: "10px",
-        fontSize: "13.5px",
+        height: t.size.compactAction,
+        paddingInline: "14px",
+        borderRadius: t.size.radius,
+        fontSize: t.font.small,
       },
       "&:disabled": { opacity: 0.46, cursor: "default" },
     },
@@ -504,9 +504,11 @@ export const option = style({
   color: t.color.ink,
   selectors: {
     '&[data-size="compact"]': {
-      minHeight: "34px",
-      paddingInline: "10px",
-      fontSize: "13.5px",
+      minHeight: "38px",
+      padding: "8px 12px",
+      fontSize: t.font.small,
+      lineHeight: 1.28,
+      whiteSpace: "normal",
     },
     '&[data-state="checked"]': {
       background: t.color.emphasis,
