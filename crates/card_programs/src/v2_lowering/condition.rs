@@ -5125,13 +5125,58 @@ pub(crate) fn lower_resolution_condition(
                 right: EngineValueExpr::literal(i64::from(*min_damage)),
             })
         }
+        v2::ConditionExpr::PlayerGuessedForCardsNamed { player, name } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                        )),
+                        name: format!("draft_guessed:{name}"),
+                    },
+                )),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            })
+        }
+        v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player,
+            name,
+            filter,
+        } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            let [kw_kind] = filter.required_keywords.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:stage4c:cond"));
+            };
+            let kw = super::atoms::lower_keyword_ability(
+                &v2::KeywordSpec {
+                    kind: *kw_kind,
+                    param: None,
+                },
+                ctx,
+            )
+            .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                        )),
+                        name: format!("draft_removed_kw:{name}:{kw:?}"),
+                    },
+                )),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            })
+        }
         v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
-        | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
-        | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }
         | v2::ConditionExpr::SubjectNotTurnedFaceUp(_)
         | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }

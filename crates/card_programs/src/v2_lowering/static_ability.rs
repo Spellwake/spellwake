@@ -24400,6 +24400,21 @@ fn substitute_keyword_in_condition(
                 c,
             )
         }
+        v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player,
+            name,
+            filter,
+        } => {
+            let (nf, c) = substitute_keyword_in_filter(filter, from, to);
+            (
+                v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+                    player: *player,
+                    name: name.clone(),
+                    filter: Box::new(nf),
+                },
+                c,
+            )
+        }
         v2::ConditionExpr::InZone { subject, zone } => {
             let (ns, c) = substitute_keyword_in_subject(subject, from, to);
             (

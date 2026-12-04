@@ -1265,6 +1265,25 @@ impl GameState {
         self.execution.put_name_sticker(object, name.into());
     }
 
+    /// Record a card removed from the draft by `seat` with cards named `card_name`, along with its
+    /// creature keywords (e.g. Cogwork Grinder, Animus of Predation).
+    pub fn record_draft_removed_card(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        keywords: &[crate::characteristics::KeywordAbility],
+    ) {
+        self.execution
+            .record_draft_removed_card(seat, card_name.into(), keywords);
+    }
+
+    /// Record that `seat` guessed correctly during the draft for a card named `card_name`
+    /// (e.g. Spire Phantasm).
+    pub fn record_draft_guess_correct(&mut self, seat: SeatId, card_name: impl Into<String>) {
+        self.execution
+            .record_draft_guess_correct(seat, card_name.into());
+    }
+
     /// Record a pre-game/draft noted number for `seat` and `card_name` (Conspiracy draft-matters).
     /// Roll to visit Attractions for `seat` (CR 701.49 / CR 505.5).
     /// When `forced_result` is `Some(1..=6)`, uses that result; otherwise rolls deterministically.

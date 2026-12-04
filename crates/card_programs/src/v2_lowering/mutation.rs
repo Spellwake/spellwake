@@ -4324,9 +4324,41 @@ fn lower_player_mutation_inner(
             ))));
             Ok(())
         }
-        v2::PlayerMutation::RollDieAndStore { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-roll-die-and-store",
-        )),
+        v2::PlayerMutation::RollDieAndStore {
+            sides,
+            count,
+            target,
+        } => {
+            require_instant_duration(duration, "v2:stage4c:player-mutation-roll-die-and-store")?;
+            let Some(sides_nz) = std::num::NonZeroU16::new(u16::from(*sides)) else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-roll-die-and-store",
+                ));
+            };
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let dice_count = value::lower_value_expr(count, ctx)?;
+            let target_query = match target.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:player-mutation-roll-die-and-store",
+                    ));
+                }
+            };
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RollDieAndStore {
+                        sides: sides_nz,
+                        count: dice_count,
+                        target: Box::new(target_query),
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::ChooseFromNamedOptions {
             options,
             secret,
@@ -8570,9 +8602,19 @@ fn lower_player_action(
         v2::PlayerActionKind::TargetsRemainUnchanged => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-targets-remain-unchanged",
         )),
-        v2::PlayerActionKind::RerollStoredResults => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-reroll-stored-results",
-        )),
+        v2::PlayerActionKind::RerollStoredResults => {
+            require_instant_duration(duration, "v2:stage4c:player-action-reroll-stored-results")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RerollStoredResults {
+                        target: Box::new(ObjectQuery::Source),
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::HideAtLeastOneItem => {
             let players = atoms::lower_player_ref(player, acc, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
