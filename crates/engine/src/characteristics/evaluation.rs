@@ -1855,6 +1855,19 @@ fn apply_definitions(
                         subtypes: SubtypeOperation::Set(values),
                     })
                 }
+                DefiningPart::LandTypes {
+                    types,
+                    keep_existing,
+                } => ResolvedPart::Type(TypeChange {
+                    land_subtypes: if *keep_existing {
+                        SubtypeOperation::Add(types.clone())
+                    } else {
+                        SubtypeOperation::Set(types.clone())
+                    },
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Keep,
+                    subtypes: SubtypeOperation::Keep,
+                }),
                 DefiningPart::PowerToughness { power, toughness } => {
                     let physical = world
                         .cards

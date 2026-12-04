@@ -3952,7 +3952,9 @@ impl StaticAbility {
             Self::OtherCreaturesEnterWithSourceCounters { id } => {
                 StaticContinuousAbility::Modifier {
                     id: StaticAbilityId(id),
-                    rule: StaticModifierRule::OtherCreaturesEnterWithSourceCounters,
+                    rule: StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                        spellwake_engine::characteristics::SourceCounterCopyMode::PlusOnePerSourcePlusOne,
+                    ),
                 }
             }
             Self::ExtraEntryLoyalty { id } => StaticContinuousAbility::Modifier {
@@ -10014,6 +10016,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticUntapRule::PermanentsCannotPhaseIn => {
                     json!({"tag":"PermanentsCannotPhaseIn","id":id.0})
                 }
+                StaticUntapRule::DrawDuringOtherPlayersDrawStep {
+                    player,
+                    opponents_only,
+                } => {
+                    json!({"tag":"DrawDuringOtherPlayersDrawStep","id":id.0,"player":format!("{player:?}"),"opponents_only":opponents_only})
+                }
             };
         }
         StaticContinuousAbility::Restriction { id, rule } => {
@@ -10235,8 +10243,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AdditionalSelfPlusOneCounter => {
                     json!({"tag":"AdditionalSelfPlusOneCounter","id":id.0})
                 }
-                StaticModifierRule::OtherCreaturesEnterWithSourceCounters => {
-                    json!({"tag":"OtherCreaturesEnterWithSourceCounters","id":id.0})
+                StaticModifierRule::OtherCreaturesEnterWithSourceCounters(mode) => {
+                    json!({"tag":"OtherCreaturesEnterWithSourceCounters","id":id.0,"mode":format!("{mode:?}")})
                 }
                 StaticModifierRule::OthersEnterWithCounters {
                     selector,
@@ -10474,6 +10482,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     DefiningCreatureTypes::All => json!({"tag":"All"}),
                     DefiningCreatureTypes::Literal(types) => literal_subtypes(types),
                 }}),
+                DefiningPart::LandTypes { types, keep_existing } => json!({"tag":"LandTypes","types":types.iter().map(|t| t.wire_label()).collect::<Vec<_>>(),"keep_existing":keep_existing}),
                 DefiningPart::PowerToughness { power, toughness } => json!({"tag":"PowerToughness","power":power.as_ref().map(|value|expression(value)),"toughness":toughness.as_ref().map(|value|expression(value))}),
             }).collect();
             return json!({"tag":"CharacteristicDefining","id":id.0,"parts":parts});

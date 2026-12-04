@@ -1165,6 +1165,35 @@ pub enum StaticUntapRule {
     },
     /// Permanents can't phase in (Disciple of Caelus Nin).
     PermanentsCannotPhaseIn,
+    /// CR 504.1: Players matching `player` draw a card during each opponent's (or each other
+    /// player's) draw step (e.g. Teferi, Who Slows the Sunset emblem).
+    DrawDuringOtherPlayersDrawStep {
+        player: crate::program::PlayerRelation,
+        opponents_only: bool,
+    },
+}
+
+/// Scope of triggers suppressed by [`StaticRestriction::SuppressEntersTriggers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerSuppressionScope {
+    /// Enters-the-battlefield triggers only (Torpor Orb, Doorkeeper Thrull, Elesh Norn).
+    Enters,
+    /// Ward triggered abilities only (CR 702.21, Nowhere to Run).
+    Ward,
+    /// Both enters-the-battlefield and dying triggers (CR 603.6a / 603.10a, Hushbringer).
+    EntersOrDies,
+}
+
+/// How [`StaticModifierRule::OtherCreaturesEnterWithSourceCounters`] derives entry counters
+/// from counters currently on the static source (CR 614.1c).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceCounterCopyMode {
+    /// Other creatures you control enter with an additional +1/+1 counter for each +1/+1 counter
+    /// on the static source (Master Biomancer).
+    PlusOnePerSourcePlusOne,
+    /// Matching permanents enter with one counter of each kind currently on the static source
+    /// (Blue, Loyal Raptor).
+    OneOfEachSourceKind(Box<PermanentSelector>),
 }
 
 /// Scope of cost payments prohibited by [`StaticRestriction::ProhibitLifeAndCreatureCosts`].
@@ -1360,7 +1389,7 @@ pub enum StaticModifierRule {
     DoubleCreatedTokens,
     DoublePlacedCounters,
     AdditionalSelfPlusOneCounter,
-    OtherCreaturesEnterWithSourceCounters,
+    OtherCreaturesEnterWithSourceCounters(SourceCounterCopyMode),
     /// Matching permanents enter with `count` additional `kind` counters (Good-Fortune Unicorn, Grumgully).
     OthersEnterWithCounters {
         selector: Box<PermanentSelector>,
@@ -2227,7 +2256,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::DoublePlacedCounters
                         | StaticModifierRule::DoubleCreatedTokens
                         | StaticModifierRule::AdditionalSelfPlusOneCounter
-                        | StaticModifierRule::OtherCreaturesEnterWithSourceCounters
+                        | StaticModifierRule::OtherCreaturesEnterWithSourceCounters(_)
                         | StaticModifierRule::OthersEnterWithCounters { .. }
                         | StaticModifierRule::OthersEnterWithCountersExpr { .. }
                         | StaticModifierRule::ModifyCounters { .. }
@@ -2485,6 +2514,11 @@ impl StaticContinuousAbility {
                 _ => {}
             },
             Self::Modifier { rule, .. } => match rule {
+                StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                    SourceCounterCopyMode::OneOfEachSourceKind(sel),
+                ) => {
+                    crate::characteristics::text::rewrite_selector_creature_type(change, sel);
+                }
                 StaticModifierRule::IgnoreLegendForSelector(sel) => {
                     crate::characteristics::text::rewrite_selector_creature_type(change, sel);
                 }
@@ -3158,6 +3192,11 @@ impl StaticContinuousAbility {
             }
             Self::Modifier { rule, .. } => {
                 match rule {
+                    StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                        SourceCounterCopyMode::OneOfEachSourceKind(selector),
+                    ) => {
+                        selector.validate(vocabulary)?;
+                    }
                     StaticModifierRule::IgnoreLegendForSelector(selector) => {
                         selector.validate(vocabulary)?;
                     }
@@ -3380,6 +3419,11 @@ impl StaticContinuousAbility {
                             }
                             for expression in power.iter().chain(toughness) {
                                 expression.validate(vocabulary)?;
+                            }
+                        }
+                        DefiningPart::LandTypes { types, .. } => {
+                            if types.is_empty() {
+                                return Err(CharacteristicDefinitionError::EmptyParts);
                             }
                         }
                         DefiningPart::CreatureTypes(DefiningCreatureTypes::All)

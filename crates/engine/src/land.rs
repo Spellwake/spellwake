@@ -259,6 +259,21 @@ impl LandType {
         1u32 << (self as u8)
     }
 
+    /// Returns `true` for the five basic land types (CR 205.3i).
+    #[must_use]
+    pub const fn is_basic(self) -> bool {
+        matches!(
+            self,
+            Self::Plains | Self::Island | Self::Swamp | Self::Mountain | Self::Forest
+        )
+    }
+
+    /// Returns every nonbasic land type in CR 205.3i.
+    #[must_use]
+    pub fn all_nonbasic() -> std::collections::BTreeSet<Self> {
+        Self::ALL.into_iter().filter(|lt| !lt.is_basic()).collect()
+    }
+
     /// Stable strict contract label. `Urzas` explicitly denotes CR's `Urza’s`;
     /// source catalogue spellings are not implicitly normalized by this API.
     pub const fn wire_label(self) -> &'static str {
