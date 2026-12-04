@@ -9505,9 +9505,17 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllPlayersRevealLibraryTop => {
                     json!({"tag":"AllPlayersRevealLibraryTop","id":id.0})
                 }
-                CastPermissionRule::RevealHands { opponents_only } => {
-                    json!({"tag":"RevealHands","id":id.0,"opponents_only":opponents_only})
-                }
+                CastPermissionRule::RevealHands { players } => match players {
+                    spellwake_engine::program::PlayerRelation::Opponent => {
+                        json!({"tag":"RevealHands","id":id.0,"opponents_only":true})
+                    }
+                    spellwake_engine::program::PlayerRelation::AnyParticipant => {
+                        json!({"tag":"RevealHands","id":id.0,"opponents_only":false})
+                    }
+                    spellwake_engine::program::PlayerRelation::Controller => {
+                        json!({"tag":"RevealHands","id":id.0,"players":"Controller"})
+                    }
+                },
                 CastPermissionRule::PlayLibraryTop(matching) => {
                     json!({"tag":"PlayLibraryTop","id":id.0,"matching":format!("{matching:?}")})
                 }
@@ -9788,6 +9796,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     ..
                 } => {
                     json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only,"scale":scale.as_ref().map(|e| format!("{e:?}"))})
+                }
+                SpellCostModifier::MinimumTotalCost { minimum } => {
+                    json!({"tag":"MinimumTotalCost","id":id.0,"minimum":minimum.get()})
                 }
             };
         }
@@ -10074,8 +10085,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::PreventMatchingActivations {
                     selector,
                     tap_cost_only,
+                    player_condition,
                 } => {
-                    json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only})
+                    if let Some(cond) = player_condition {
+                        json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only,"player_condition":format!("{cond:?}")})
+                    } else {
+                        json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only})
+                    }
                 }
                 StaticRestriction::OneSpellPerTurn => {
                     json!({"tag":"OneSpellPerTurn","id":id.0})
@@ -10083,10 +10099,18 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::SuppressEntersTriggers {
                     entering,
                     source,
-                    ward_only,
-                } => {
-                    json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":ward_only})
-                }
+                    kind,
+                } => match kind {
+                    spellwake_engine::characteristics::TriggerSuppressionKind::Enters => {
+                        json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":false})
+                    }
+                    spellwake_engine::characteristics::TriggerSuppressionKind::Ward => {
+                        json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":true})
+                    }
+                    spellwake_engine::characteristics::TriggerSuppressionKind::EntersOrDies => {
+                        json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"kind":"EntersOrDies"})
+                    }
+                },
                 StaticRestriction::ProhibitCasting { player, filter, .. } => {
                     json!({"tag":"ProhibitCasting","id":id.0,"player":format!("{player:?}"),"filter":format!("{filter:?}")})
                 }
@@ -10290,12 +10314,19 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AttachmentRestriction(filter) => {
                     json!({"tag":"AttachmentRestriction","id":id.0,"filter":format!("{filter:?}")})
                 }
-                StaticModifierRule::RetainMana {
-                    colors,
-                    include_colorless,
-                    players,
-                } => {
+                StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Retain {
+                        colors,
+                        include_colorless,
+                        players,
+                    },
+                ) => {
                     json!({"tag":"RetainMana","id":id.0,"colors":colors.bits(),"include_colorless":include_colorless,"players":format!("{players:?}")})
+                }
+                StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::LoseLife,
+                ) => {
+                    json!({"tag":"UnspentManaLoseLife","id":id.0})
                 }
                 StaticModifierRule::ThresholdDesignation(ThresholdDesignation::CitysBlessing) => {
                     json!({"tag":"Ascend","id":id.0})
@@ -10321,7 +10352,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"BonusTokenOnCreate","id":id.0,"controller":format!("{controller:?}"),"token":format!("{token:?}"),"count":count,"per_created":per_created})
                 }
-                StaticModifierRule::ConvertUnspentMana(kind) => {
+                StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Convert(kind),
+                ) => {
                     json!({"tag":"ConvertUnspentMana","id":id.0,"mana":format!("{kind:?}")})
                 }
                 StaticModifierRule::ModifyTokensFiltered {

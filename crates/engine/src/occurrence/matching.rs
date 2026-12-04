@@ -3289,7 +3289,12 @@ pub(super) fn match_trigger_event(
                         if change.before.object.id() == source.object.id()
                             && change.before.object.zone() == ObjectZone::Battlefield
                             && matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
-                            && keyword.eligible_at_death(&change.before) =>
+                            && keyword.eligible_at_death(&change.before)
+                            && !dies_trigger_suppressed(
+                                before,
+                                change.before.object.id(),
+                                source.object.id(),
+                            ) =>
                     {
                         Some(TriggerRelated::ZoneChange {
                             before: change.before.clone(),
@@ -4176,6 +4181,12 @@ pub(super) fn match_trigger_event(
                         && change.after.object.zone() != ObjectZone::Battlefield
                         && (!without_dying
                             || !matches!(change.after.object.zone(), ObjectZone::Graveyard(_)))
+                        && !(matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
+                            && dies_trigger_suppressed(
+                                before,
+                                change.before.object.id(),
+                                source.object.id(),
+                            ))
                         && subject.matches_appearance_with_views(
                             source,
                             controller,
@@ -4216,6 +4227,12 @@ pub(super) fn match_trigger_event(
                             && change.after.object.zone() == ObjectZone::Command))
             };
             if !zone_ok {
+                return Ok(());
+            }
+            if change.before.object.zone() == ObjectZone::Battlefield
+                && matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
+                && dies_trigger_suppressed(before, change.before.object.id(), source.object.id())
+            {
                 return Ok(());
             }
             let (matched, related_player) = match mode {
@@ -7659,7 +7676,7 @@ fn matches_cast_spell_filter(
     }
 }
 
-/// Returns `true` when an active battlefield `SuppressEntersTriggers { ward_only: true }`
+/// Returns `true` when an active battlefield `SuppressEntersTriggers { kind: Ward }`
 /// rule suppresses ward abilities of `trigger_source` (CR 702.21, e.g. Nowhere to Run).
 fn ward_trigger_suppressed(after: &RulesView<'_>, trigger_source: ObjectId) -> bool {
     for (&suppressor_id, permanent) in &after.evaluated.objects {
@@ -7675,7 +7692,7 @@ fn ward_trigger_suppressed(after: &RulesView<'_>, trigger_source: ObjectId) -> b
                     crate::characteristics::StaticRestriction::SuppressEntersTriggers {
                         entering,
                         source,
-                        ward_only: true,
+                        kind: crate::characteristics::TriggerSuppressionKind::Ward,
                     },
                 ..
             } = rule
@@ -7735,7 +7752,9 @@ fn enters_trigger_suppressed(
                     crate::characteristics::StaticRestriction::SuppressEntersTriggers {
                         entering,
                         source,
-                        ward_only: false,
+                        kind:
+                            crate::characteristics::TriggerSuppressionKind::Enters
+                            | crate::characteristics::TriggerSuppressionKind::EntersOrDies,
                     },
                 ..
             } = rule
@@ -7762,6 +7781,66 @@ fn enters_trigger_suppressed(
                     source_sel.as_ref(),
                     trigger_source,
                     after.name_rules,
+                )
+            {
+                return false;
+            }
+            true
+        });
+        if suppressed {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns `true` when an active battlefield `SuppressEntersTriggers { kind: EntersOrDies }`
+/// rule suppresses a dies trigger on `trigger_source` caused by `dying_id` (CR 603.6c / 603.10a).
+fn dies_trigger_suppressed(
+    before: &RulesView<'_>,
+    dying_id: ObjectId,
+    trigger_source: ObjectId,
+) -> bool {
+    for (&suppressor_id, permanent) in &before.evaluated.objects {
+        if permanent.zone != ObjectZone::Battlefield {
+            continue;
+        }
+        let Some(suppressor_ctrl) = permanent.controller else {
+            continue;
+        };
+        let suppressed = permanent.has_battlefield_rule(|rule| {
+            let crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::SuppressEntersTriggers {
+                        entering,
+                        source,
+                        kind: crate::characteristics::TriggerSuppressionKind::EntersOrDies,
+                    },
+                ..
+            } = rule
+            else {
+                return false;
+            };
+            if !crate::characteristics::selector_matches_permanent(
+                before.cards,
+                &before.evaluated,
+                suppressor_id,
+                suppressor_ctrl,
+                entering.as_ref(),
+                dying_id,
+                before.name_rules,
+            ) {
+                return false;
+            }
+            if let Some(source_sel) = source
+                && !crate::characteristics::selector_matches_permanent(
+                    before.cards,
+                    &before.evaluated,
+                    suppressor_id,
+                    suppressor_ctrl,
+                    source_sel.as_ref(),
+                    trigger_source,
+                    before.name_rules,
                 )
             {
                 return false;

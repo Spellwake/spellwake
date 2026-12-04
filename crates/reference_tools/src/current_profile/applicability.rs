@@ -235,7 +235,9 @@ native!(StaticContinuousAbility, self, {
                 | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
                 | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
-                | StaticModifierRule::RetainMana { .. }
+                | StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Retain { .. },
+                )
                 | StaticModifierRule::AdditionalSelfPlusOneCounter
                 | StaticModifierRule::DoubleCreatedTokens
                 | StaticModifierRule::ExtraEntryLoyalty

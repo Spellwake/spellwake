@@ -885,7 +885,7 @@ fn cast_permission_reveal_library_top_and_hands() {
     telepathy.continuous = Some(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::RevealHands {
-            opponents_only: true,
+            players: spellwake_engine::program::PlayerRelation::Opponent,
         },
     });
     let game_opp_hands = world(
@@ -922,7 +922,7 @@ fn cast_permission_reveal_library_top_and_hands() {
     revelation.continuous = Some(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::RevealHands {
-            opponents_only: false,
+            players: spellwake_engine::program::PlayerRelation::AnyParticipant,
         },
     });
     let game_all_hands = world(vocab, vec![card(1, revelation, true)], vec![CardId(1)]);

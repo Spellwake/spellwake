@@ -81,11 +81,13 @@ impl EffectWindow {
             if let Some(ability) = self.active_temporary_static(active, current)
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
                     rule:
-                        crate::characteristics::StaticModifierRule::RetainMana {
-                            colors,
-                            include_colorless,
-                            players,
-                        },
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Retain {
+                                colors,
+                                include_colorless,
+                                players,
+                            },
+                        ),
                     ..
                 } = ability
             {
@@ -109,11 +111,13 @@ impl EffectWindow {
             for ability in object.active_battlefield_rules() {
                 if let crate::characteristics::StaticContinuousAbility::Modifier {
                     rule:
-                        crate::characteristics::StaticModifierRule::RetainMana {
-                            colors,
-                            include_colorless,
-                            players,
-                        },
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Retain {
+                                colors,
+                                include_colorless,
+                                players,
+                            },
+                        ),
                     ..
                 } = ability
                 {
@@ -132,7 +136,10 @@ impl EffectWindow {
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, current)
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::ConvertUnspentMana(target),
+                    rule:
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Convert(target),
+                        ),
                     ..
                 } = ability
             {
@@ -149,7 +156,10 @@ impl EffectWindow {
             };
             for ability in object.active_battlefield_rules() {
                 if let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::ConvertUnspentMana(target),
+                    rule:
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Convert(target),
+                        ),
                     ..
                 } = ability
                 {
@@ -158,6 +168,42 @@ impl EffectWindow {
             }
         }
         converted
+    }
+
+    pub(super) fn unspent_mana_life_loss_count(&self, current: &EvaluatedCharacteristics) -> u32 {
+        let mut count: u32 = 0;
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::UnspentMana(
+                        crate::characteristics::UnspentManaPolicy::LoseLife,
+                    ),
+                ..
+            }) = self.active_temporary_static(active, current)
+            {
+                count = count.saturating_add(1);
+            }
+        }
+        for object in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            for ability in object.active_battlefield_rules() {
+                if matches!(
+                    ability,
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::LoseLife,
+                        ),
+                        ..
+                    }
+                ) {
+                    count = count.saturating_add(1);
+                }
+            }
+        }
+        count
     }
 
     /// Whether active battlefield or temporary rules (not one-shot step skips) cause `active` to skip `step`.
@@ -650,11 +696,20 @@ impl EffectWindow {
             let before = self.rules_snapshot(Some(ended))?;
             let retained = self.retained_mana_types(&before.view().evaluated);
             let converted = self.converted_unspent_mana_types(&before.view().evaluated);
+            let burn_multiplier = self.unspent_mana_life_loss_count(&before.view().evaluated);
+            let cant_lose_life = if burn_multiplier > 0 {
+                let mut set = self.life_loss_prohibitions();
+                set.extend(self.life_total_cant_change_players(&before.view().evaluated));
+                set
+            } else {
+                BTreeSet::new()
+            };
             if ended.position().step == crate::turn::Step::EndCombat {
                 next.floating_mana.end_combat_effects();
             }
             next.expire_step_mana_with_conversion(&retained, &converted);
             let mut values = Vec::new();
+            let mut burn_losses = BTreeMap::new();
             for player in self.window.apnap_players()? {
                 if converted.contains_key(&player) {
                     continue;
@@ -674,6 +729,16 @@ impl EffectWindow {
                 if expired.is_empty() {
                     continue;
                 }
+                if burn_multiplier > 0 && !cant_lose_life.contains(&player) {
+                    let total_lost = expired
+                        .values()
+                        .fold(RulesInteger::from(0), |acc, amt| acc.plus(amt));
+                    if total_lost.is_positive() {
+                        let loss =
+                            total_lost.times(&RulesInteger::from(i64::from(burn_multiplier)));
+                        burn_losses.insert(player, crate::life::LifeAdjustment::Lose(loss));
+                    }
+                }
                 values.push(if remaining.is_empty() {
                     RulesOccurrence::ManaPoolEmptied {
                         player,
@@ -686,6 +751,13 @@ impl EffectWindow {
                         remaining,
                     }
                 });
+            }
+            if !burn_losses.is_empty() {
+                let changed = next
+                    .life
+                    .apply_adjustments(&burn_losses)
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                values.extend(changed.into_iter().map(RulesOccurrence::LifeChanged));
             }
             if !values.is_empty() {
                 next.emit_from(

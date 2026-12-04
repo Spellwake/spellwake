@@ -1376,7 +1376,9 @@ fn crew_power_bonus_modify_max_hand_size_skip_step_and_convert_unspent_mana() {
         .additional_battlefield_abilities
         .push(StaticContinuousAbility::Modifier {
             id: StaticAbilityId(2),
-            rule: StaticModifierRule::ConvertUnspentMana(ManaType::Colourless),
+            rule: StaticModifierRule::UnspentMana(
+                spellwake_engine::characteristics::UnspentManaPolicy::Convert(ManaType::Colourless),
+            ),
         });
     rules_engine
         .additional_battlefield_abilities

@@ -642,11 +642,17 @@ impl EffectWindow {
                 && source.has_battlefield_rule(|rule| match rule {
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         permission:
-                            crate::characteristics::CastPermissionRule::RevealHands {
-                                opponents_only,
-                            },
+                            crate::characteristics::CastPermissionRule::RevealHands { players },
                         ..
-                    } => !opponents_only || source.controller.is_some_and(|ctrl| ctrl != owner),
+                    } => match players {
+                        crate::program::PlayerRelation::Controller => {
+                            source.controller == Some(owner)
+                        }
+                        crate::program::PlayerRelation::Opponent => {
+                            source.controller.is_some_and(|ctrl| ctrl != owner)
+                        }
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    },
                     _ => false,
                 })
         })

@@ -60,14 +60,22 @@ impl EffectWindow {
                         crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
                             tap_cost_only: false,
+                            player_condition,
                         },
                     ..
                 }) = self.active_temporary_static(active, &evaluated)
                 {
-                    crate::characteristics::selector_matches_permanent(
+                    let src_id = active.source_object.unwrap_or(ObjectId::SENTINEL);
+                    self.player_scoped_static_cond_matches(
+                        &evaluated,
+                        src_id,
+                        active.controller,
+                        actor,
+                        player_condition.as_deref(),
+                    ) && crate::characteristics::selector_matches_permanent(
                         self.window.cards(),
                         &evaluated,
-                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        src_id,
                         active.controller,
                         selector,
                         source,
@@ -88,9 +96,16 @@ impl EffectWindow {
                     if let crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
                         tap_cost_only: false,
+                        player_condition,
                     } = rule
                     {
-                        crate::characteristics::selector_matches_permanent(
+                        self.player_scoped_static_cond_matches(
+                            &evaluated,
+                            permanent.object,
+                            perm_ctrl,
+                            actor,
+                            player_condition.as_deref(),
+                        ) && crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
                             &evaluated,
                             permanent.object,
@@ -277,9 +292,16 @@ impl EffectWindow {
                             rule: crate::characteristics::StaticRestriction::PreventMatchingActivations {
                                 selector,
                                 tap_cost_only: true,
+                                player_condition,
                             },
                             ..
-                        }) if crate::characteristics::selector_matches_permanent(
+                        }) if self.player_scoped_static_cond_matches(
+                            &evaluated,
+                            active.source_object.unwrap_or(ObjectId::SENTINEL),
+                            active.controller,
+                            actor,
+                            player_condition.as_deref(),
+                        ) && crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
                             &evaluated,
                             active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -298,7 +320,14 @@ impl EffectWindow {
                                 crate::characteristics::StaticRestriction::PreventMatchingActivations {
                                     selector,
                                     tap_cost_only: true,
-                                } if crate::characteristics::selector_matches_permanent(
+                                    player_condition,
+                                } if self.player_scoped_static_cond_matches(
+                                    &evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    actor,
+                                    player_condition.as_deref(),
+                                ) && crate::characteristics::selector_matches_permanent(
                                     self.window.cards(),
                                     &evaluated,
                                     permanent.object,

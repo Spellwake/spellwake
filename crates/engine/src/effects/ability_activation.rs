@@ -2,6 +2,37 @@
 use super::*;
 
 impl EffectWindow {
+    pub(super) fn player_scoped_static_cond_matches(
+        &self,
+        current: &EvaluatedCharacteristics,
+        source: ObjectId,
+        controller: SeatId,
+        actor: SeatId,
+        player_condition: Option<&crate::program::ResolutionCondition>,
+    ) -> bool {
+        player_condition.is_none_or(|cond| {
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &current.objects,
+                source,
+                controller,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: Some(actor),
+                defending_player: None,
+                mana: Some(&self.mana),
+            };
+            crate::characteristics::eval_world_condition(&ctx, cond)
+        })
+    }
+
     #[inline(never)]
     pub(crate) fn activate_ability_on_turn_restricted(
         &self,
@@ -616,11 +647,19 @@ impl EffectWindow {
                         crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
                             tap_cost_only,
+                            player_condition,
                         } if !*tap_cost_only || selected.source_cost.taps_source() => {
-                            crate::characteristics::selector_matches_permanent(
+                            let src_id = active.source_object.unwrap_or(ObjectId::SENTINEL);
+                            self.player_scoped_static_cond_matches(
+                                &evaluated,
+                                src_id,
+                                active.controller,
+                                actor,
+                                player_condition.as_deref(),
+                            ) && crate::characteristics::selector_matches_permanent(
                                 self.window.cards(),
                                 &evaluated,
-                                active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                src_id,
                                 active.controller,
                                 selector,
                                 source,
@@ -680,8 +719,15 @@ impl EffectWindow {
                         crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
                             tap_cost_only,
+                            player_condition,
                         } if !*tap_cost_only || selected.source_cost.taps_source() => {
-                            crate::characteristics::selector_matches_permanent(
+                            self.player_scoped_static_cond_matches(
+                                &evaluated,
+                                permanent.object,
+                                perm_ctrl,
+                                actor,
+                                player_condition.as_deref(),
+                            ) && crate::characteristics::selector_matches_permanent(
                                 self.window.cards(),
                                 &evaluated,
                                 permanent.object,

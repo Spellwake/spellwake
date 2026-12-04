@@ -110956,7 +110956,7 @@ fn wave_b62_nowhere_to_run_ignores_hexproof_and_suppresses_ward() {
                 spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
                     rule: spellwake_engine::characteristics::StaticRestriction::SuppressEntersTriggers {
                         entering,
-                        ward_only: true,
+                        kind: spellwake_engine::characteristics::TriggerSuppressionKind::Ward,
                         ..
                     },
                     ..
@@ -123154,5 +123154,530 @@ fn wave_a57_goblin_game_secret_number_and_fewest_half_life() {
         bob_b,
         8.into(),
         "Tied for fewest at 3: 20 - 3 = 17, then loses ceil(17/2)=9 once -> 8"
+    );
+}
+
+#[test]
+fn wave_c59_hushbringer_suppresses_creature_etb_and_dies_triggers() {
+    let vocab = test_vocab();
+
+    // Hushbringer: "Flying, lifelink | Creatures entering or dying don't cause abilities to trigger."
+    let hushbringer = compile_card(
+        &vocab,
+        "Hushbringer",
+        "Creature — Faerie",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+    );
+    let etb_dies_creature = compile_card(
+        &vocab,
+        "Soul Shepherd",
+        "Creature — Spirit",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "When this creature enters, you gain 3 life.\nWhen this creature dies, each opponent loses 3 life.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hushbringer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_dies_creature.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_dies_creature,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (ALICE, ManaType::Black, 9)],
+    );
+    let hush_id = object(&game, 1).id();
+    let shepherd1_id = object(&game, 2).id();
+    let murder1_id = object(&game, 3).id();
+    let murder_hush_id = object(&game, 4).id();
+    let shepherd2_id = object(&game, 5).id();
+    let murder2_id = object(&game, 6).id();
+
+    // Cast Soul Shepherd #1 while Hushbringer is on the battlefield: ETB must NOT trigger.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shepherd1_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Hushbringer must suppress creature ETB triggers (CR 603.6a)"
+    );
+    assert_eq!(life(&game, ALICE), 20.into());
+
+    // Destroy Soul Shepherd #1 while Hushbringer is on the battlefield: dies trigger must NOT trigger.
+    let shepherd1_bf = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder1_id,
+            target: Some(TargetRef::Object(shepherd1_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Hushbringer must suppress creature dies triggers (CR 603.6c / 603.10a)"
+    );
+    assert_eq!(life(&game, BOB), 20.into());
+
+    // Destroy Hushbringer, then cast and destroy Soul Shepherd #2: both triggers must now fire.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder_hush_id,
+            target: Some(TargetRef::Object(hush_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shepherd2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        23.into(),
+        "Once Hushbringer leaves, creature ETB triggers must fire normally"
+    );
+
+    let shepherd2_bf = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder2_id,
+            target: Some(TargetRef::Object(shepherd2_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Once Hushbringer leaves, creature dies triggers must fire normally"
+    );
+}
+
+#[test]
+fn wave_c59_trinisphere_enforces_minimum_spell_cost_floor() {
+    let vocab = test_vocab();
+
+    // Trinisphere: "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast."
+    let trinisphere = compile_card(
+        &vocab,
+        "Trinisphere",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let ornithopter = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Artifact Creature — Thopter",
+        Some("{0}"),
+        Some(("0", "2")),
+        "Flying",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: trinisphere,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ornithopter,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6)],
+    );
+    let bolt_id = object(&game, 2).id();
+    let thopter_id = object(&game, 3).id();
+
+    // Paying only {R} for Lightning Bolt under untapped Trinisphere must be rejected (CR 601.2f).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: bolt_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Trinisphere must reject casting a 1-mana spell for only 1 mana"
+    );
+
+    // Paying {2}{R} (3 total mana) succeeds.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(life(&game, BOB), 17.into());
+
+    // Paying {0} for Ornithopter must be rejected; paying 3 mana succeeds.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: thopter_id,
+                target: None,
+                payment: CastingPayment::default(),
+            },
+        })
+        .is_err(),
+        "Trinisphere must reject casting a 0-mana spell for 0 mana"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: thopter_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Battlefield);
+}
+
+#[test]
+fn wave_c59_enduring_renewal_reveals_controller_hand_only() {
+    let vocab = test_vocab();
+
+    // Enduring Renewal: "Play with your hand revealed. | If you would draw a card, reveal the top card of your library instead. If it's a creature card, put it into your graveyard. Otherwise, draw a card. | Whenever a creature is put into your graveyard from the battlefield, return it to your hand."
+    let renewal = compile_card(
+        &vocab,
+        "Enduring Renewal",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "Play with your hand revealed.\nIf you would draw a card, reveal the top card of your library instead. If it's a creature card, put it into your graveyard. Otherwise, draw a card.\nWhenever a creature is put into your graveyard from the battlefield, return it to your hand.",
+    );
+    let game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: renewal,
+        }],
+        &[],
+    );
+    let evaluated = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    assert!(
+        game.execution().hand_revealed_to(&evaluated, ALICE, BOB),
+        "Enduring Renewal must reveal its controller's hand to opponents (CR 701.16)"
+    );
+    assert!(
+        !game.execution().hand_revealed_to(&evaluated, BOB, ALICE),
+        "Enduring Renewal must not reveal opponents' hands"
+    );
+}
+
+#[test]
+fn wave_c59_city_of_solitude_restricts_spells_and_abilities_to_own_turn() {
+    let vocab = test_vocab();
+
+    // City of Solitude: "Players can cast spells and activate abilities only during their own turns."
+    let city = compile_card(
+        &vocab,
+        "City of Solitude",
+        "Enchantment",
+        Some("{2}{G}"),
+        None,
+        "Players can cast spells and activate abilities only during their own turns.",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Sorcerer",
+        "Creature — Human Wizard",
+        Some("{2}{U}"),
+        Some(("1", "1")),
+        "Haste\n{T}: Prodigal Sorcerer deals 1 damage to any target.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Mox Emerald",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add {G}.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let forest_mana = forest.mana[0].id;
+    let pinger_ability = pinger.activated[0].id;
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: city,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pinger.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: pinger,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(BOB, ManaType::Red, 1)],
+    );
+    let alice_pinger = object(&game, 2).id();
+    let bob_pinger = object(&game, 3).id();
+    let bob_forest = object(&game, 4).id();
+    let bob_bolt = object(&game, 5).id();
+
+    // Alice (active player) CAN activate her Prodigal Sorcerer on her own turn.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: alice_pinger,
+            ability: pinger_ability,
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // Pass priority to Bob during Alice's turn.
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+
+    // Bob (non-active player) CANNOT cast an instant during Alice's turn.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastWithResources {
+                spell: bob_bolt,
+                target: Some(TargetRef::Player(ALICE)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "City of Solitude must prevent non-active player from casting spells"
+    );
+
+    // Bob CANNOT activate a non-mana activated ability during Alice's turn.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: BOB,
+            command: GameCommand::ActivateAbility {
+                source: bob_pinger,
+                ability: pinger_ability,
+                target: TargetRef::Player(ALICE),
+                payment: None,
+            },
+        })
+        .is_err(),
+        "City of Solitude must prevent non-active player from activating non-mana abilities"
+    );
+
+    // Bob CANNOT activate a mana ability during Alice's turn (CR 602.2 / City of Solitude).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: BOB,
+            command: GameCommand::ActivateMana {
+                source: bob_forest,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+            },
+        })
+        .is_err(),
+        "City of Solitude must prevent non-active player from activating mana abilities"
+    );
+}
+
+#[test]
+fn wave_c59_yurlok_unspent_mana_loss_causes_life_loss() {
+    let vocab = test_vocab();
+
+    // Yurlok of Scorch Thrash: "Vigilance | A player losing unspent mana causes that player to lose that much life. | {1}, {T}: Each player adds {B}{R}{G}."
+    let yurlok = compile_card(
+        &vocab,
+        "Yurlok of Scorch Thrash",
+        "Legendary Creature — Lizard Shaman",
+        Some("{1}{B}{R}{G}"),
+        Some(("4", "4")),
+        "Vigilance\nA player losing unspent mana causes that player to lose that much life.\n{1}, {T}: Each player adds {B}{R}{G}.",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: yurlok,
+        }],
+        &[(ALICE, ManaType::Red, 2), (BOB, ManaType::Green, 3)],
+    );
+
+    // Pass priority twice to end Alice's first main phase and empty mana pools (CR 500.4).
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+
+    assert_eq!(
+        life(&game, ALICE),
+        18.into(),
+        "Yurlok must cause Alice to lose 2 life when 2 unspent Red mana empties"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Yurlok must cause Bob to lose 3 life when 3 unspent Green mana empties"
     );
 }

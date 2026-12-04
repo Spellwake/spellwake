@@ -5894,7 +5894,7 @@ pub(crate) fn lower_temporary_static(
                         rule: StaticRestriction::SuppressEntersTriggers {
                             entering: Box::new(entering),
                             source,
-                            ward_only: false,
+                            kind: spellwake_engine::characteristics::TriggerSuppressionKind::Enters,
                         },
                     }),
                     duration,
@@ -6253,7 +6253,7 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::StealCreatedTokens { .. }
                 | StaticModifierRule::CrewAndSaddlePowerBonus { .. }
                 | StaticModifierRule::ModifyMaxHandSize { .. }
-                | StaticModifierRule::ConvertUnspentMana { .. }
+                | StaticModifierRule::UnspentMana(_)
                 | StaticModifierRule::BonusTokenOnCreate { .. }
                 | StaticModifierRule::HalveOpponentCounters
                 | StaticModifierRule::ModifyLifeGain { .. }
@@ -6261,7 +6261,6 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::IgnoreLegendRule
                 | StaticModifierRule::IgnoreLegendForSelector(_)
                 | StaticModifierRule::AttachmentRestriction(_)
-                | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
                 | StaticModifierRule::SpendManaAsAnyColor { .. }
@@ -11369,6 +11368,7 @@ fn lower_rule_restriction_into_program(
                     rule: StaticRestriction::PreventMatchingActivations {
                         selector: Box::new(sel),
                         tap_cost_only: true,
+                        player_condition: None,
                     },
                 },
                 cond,
@@ -11661,6 +11661,7 @@ fn lower_rule_restriction_into_program(
                 StaticRestriction::PreventMatchingActivations {
                     selector: Box::new(sel),
                     tap_cost_only: false,
+                    player_condition: None,
                 }
             };
             push_static_ability(
@@ -12981,12 +12982,35 @@ fn lower_player_restriction_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let is_not_own_turn_for_each_player =
+        matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
+            && matches!(
+                condition,
+                Some(v2::ConditionExpr::Not(inner))
+                    if matches!(
+                        inner.as_ref(),
+                        v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)
+                    )
+            );
+    let actor_not_active_player = || {
+        Box::new(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerIsActivePlayer(
+                ResolvingPlayer::UniqueRelatedPlayer,
+            )),
+            comparison: Comparison::Equal,
+            right: EngineValueExpr::literal(RulesInteger::from(0)),
+        })
+    };
     if matches!(
         restriction,
         v2::PlayerRestrictionKind::CantCastSpells | v2::PlayerRestrictionKind::CantPlayLands
     ) {
         let rel = lower_static_player_relation(player)?;
-        let (cond, player_condition) = lower_opt_player_scoped_static_cond(condition, ctx)?;
+        let (cond, player_condition) = if is_not_own_turn_for_each_player {
+            (None, Some(actor_not_active_player()))
+        } else {
+            lower_opt_player_scoped_static_cond(condition, ctx)?
+        };
         let rule = match restriction {
             v2::PlayerRestrictionKind::CantCastSpells => StaticRestriction::ProhibitCasting {
                 player: rel,
@@ -13008,6 +13032,24 @@ fn lower_player_restriction_into_program(
                 rule,
             },
             cond,
+        );
+    }
+    if matches!(
+        restriction,
+        v2::PlayerRestrictionKind::CantActivateAbilities { except_mana: false }
+    ) && is_not_own_turn_for_each_player
+    {
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PreventMatchingActivations {
+                    selector: Box::default(),
+                    tap_cost_only: false,
+                    player_condition: Some(actor_not_active_player()),
+                },
+            },
+            None,
         );
     }
     let cond = lower_opt_static_cond(condition, ctx)?;
@@ -13044,6 +13086,7 @@ fn lower_player_restriction_into_program(
                 StaticRestriction::PreventMatchingActivations {
                     selector: Box::default(),
                     tap_cost_only: false,
+                    player_condition: None,
                 }
             };
             StaticContinuousAbility::Restriction {
@@ -13065,16 +13108,21 @@ fn lower_player_restriction_into_program(
             }
         },
         v2::PlayerRestrictionKind::PlaysWithHandRevealed => {
-            let opponents_only = match player {
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => true,
-                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => false,
+            let players = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    PlayerRelation::Opponent
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-reveal-hands-player"));
                 }
             };
             StaticContinuousAbility::CastPermission {
                 id: ctx.alloc_static_id(),
-                permission: CastPermissionRule::RevealHands { opponents_only },
+                permission: CastPermissionRule::RevealHands { players },
             }
         }
         v2::PlayerRestrictionKind::CantGainLife => {
@@ -13258,11 +13306,13 @@ fn lower_player_restriction_into_program(
                 program,
                 StaticContinuousAbility::Modifier {
                     id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::RetainMana {
-                        colors: mask,
-                        include_colorless: mask.is_empty(),
-                        players,
-                    },
+                    rule: StaticModifierRule::UnspentMana(
+                        spellwake_engine::characteristics::UnspentManaPolicy::Retain {
+                            colors: mask,
+                            include_colorless: mask.is_empty(),
+                            players,
+                        },
+                    ),
                 },
                 cond,
             )?;
@@ -13286,7 +13336,9 @@ fn lower_player_restriction_into_program(
             };
             StaticContinuousAbility::Modifier {
                 id: ctx.alloc_static_id(),
-                rule: StaticModifierRule::ConvertUnspentMana(mt),
+                rule: StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Convert(mt),
+                ),
             }
         }
         v2::PlayerRestrictionKind::CantCastDuringEarlyTurns { max_turn } => {
@@ -17331,7 +17383,7 @@ fn lower_trigger_modifier_into_program(
                     rule: StaticRestriction::SuppressEntersTriggers {
                         entering: Box::new(entering),
                         source,
-                        ward_only: false,
+                        kind: spellwake_engine::characteristics::TriggerSuppressionKind::Enters,
                     },
                 },
                 None,
@@ -17675,9 +17727,28 @@ fn lower_trigger_modifier_into_program(
                 "v2:static-trigger-modifier-event-unspecified",
             ))
         }
-        v2::TriggerModifierKind::EntersOrDiesDontTrigger => Err(LoweringError::Unsupported(
-            "v2:static-enters-or-dies-dont-trigger",
-        )),
+        v2::TriggerModifierKind::EntersOrDiesDontTrigger => {
+            let entering = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            let source = match permanent_filter {
+                Some(pf) => Some(Box::new(lower_filter_to_permanent_selector(
+                    pf, false, ctx,
+                )?)),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::SuppressEntersTriggers {
+                        entering: Box::new(entering),
+                        source,
+                        kind:
+                            spellwake_engine::characteristics::TriggerSuppressionKind::EntersOrDies,
+                    },
+                },
+                None,
+            )
+        }
         v2::TriggerModifierKind::AdditionalOnTurnFaceUp => Err(LoweringError::Unsupported(
             "v2:static-trigger-modifier-turn-face-up",
         )),
@@ -17724,7 +17795,7 @@ fn lower_trigger_modifier_into_program(
                     rule: StaticRestriction::SuppressEntersTriggers {
                         entering: Box::new(sel),
                         source: None,
-                        ward_only: true,
+                        kind: spellwake_engine::characteristics::TriggerSuppressionKind::Ward,
                     },
                 },
                 None,
@@ -18766,12 +18837,31 @@ fn lower_global_flag_into_program(
             },
             None,
         ),
-        v2::StaticFlagKind::MinimumSpellCost(_) => Err(LoweringError::Unsupported(
-            "v2:static-flag-minimum-spell-cost",
-        )),
-        v2::StaticFlagKind::UnspentManaLossDealsDamage => Err(LoweringError::Unsupported(
-            "v2:static-flag-unspent-mana-loss-deals-damage",
-        )),
+        v2::StaticFlagKind::MinimumSpellCost(min) => {
+            let Some(minimum) = std::num::NonZeroU8::new(min) else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-flag-minimum-spell-cost",
+                ));
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CostModifier {
+                    id: ctx.alloc_static_id(),
+                    modifier: SpellCostModifier::MinimumTotalCost { minimum },
+                },
+                None,
+            )
+        }
+        v2::StaticFlagKind::UnspentManaLossDealsDamage => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::LoseLife,
+                ),
+            },
+            None,
+        ),
         v2::StaticFlagKind::GainLifeFromRadiation => Err(LoweringError::Unsupported(
             "v2:static-flag-gain-life-from-radiation",
         )),
@@ -19745,6 +19835,7 @@ fn lower_temp_rule_restriction(
                 StaticRestriction::PreventMatchingActivations {
                     selector: Box::new(sel),
                     tap_cost_only: false,
+                    player_condition: None,
                 }
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -20266,7 +20357,9 @@ fn lower_temp_player_restriction(
             };
             TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                 id: ctx.alloc_static_id(),
-                rule: StaticModifierRule::ConvertUnspentMana(mt),
+                rule: StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Convert(mt),
+                ),
             })
         }
         v2::PlayerRestrictionKind::CantPlayLands => TemporaryRuleKind::CantPlayLands {
