@@ -1840,13 +1840,65 @@ impl EffectWindow {
                         matches!(
                             rule,
                             crate::characteristics::StaticContinuousAbility::Modifier {
-                                rule: crate::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters,
+                                rule: crate::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                                    crate::characteristics::SourceCounterCopyMode::PlusOnePerSourcePlusOne,
+                                ),
                                 ..
                             }
                         )
                     })
                 {
                     placement.plus_one = placement.plus_one.plus(&source.plus_one_counters);
+                }
+                for ability in source.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                                crate::characteristics::SourceCounterCopyMode::OneOfEachSourceKind(selector),
+                            ),
+                        ..
+                    } = ability
+                        && crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &current_eval,
+                            source.object,
+                            source_controller,
+                            selector.as_ref(),
+                            object,
+                            &self.name_rules,
+                        )
+                    {
+                        for kind in self.characteristics.present_permanent_counter_kinds(source.object) {
+                            if self.permanent_counter_prevented(&current_eval, object, kind) {
+                                continue;
+                            }
+                            let one = RulesInteger::from(1);
+                            match kind {
+                                CounterKind::PlusOne => {
+                                    placement.plus_one = placement.plus_one.plus(&one);
+                                }
+                                CounterKind::MinusOne => {
+                                    placement.minus_one = placement.minus_one.plus(&one);
+                                }
+                                other => {
+                                    let mult =
+                                        controlled_counter_multiplier(&previous.evaluated, controller);
+                                    let added = one.times(&mult);
+                                    if let Some(map) =
+                                        self.characteristics.named_permanent_counters_mut(other)
+                                    {
+                                        let entry = map.entry(object).or_insert_with(|| 0.into());
+                                        *entry = entry.plus(&added);
+                                    }
+                                    self.characteristics.refresh_keyword_counter_grant(
+                                        grant_entry,
+                                        object,
+                                        other,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
                 }
                 for ability in source.active_battlefield_rules() {
                     let entry_spec: Option<(

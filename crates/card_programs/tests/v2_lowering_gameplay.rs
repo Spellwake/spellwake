@@ -123681,3 +123681,421 @@ fn wave_c59_yurlok_unspent_mana_loss_causes_life_loss() {
         "Yurlok must cause Bob to lose 3 life when 3 unspent Green mana empties"
     );
 }
+
+#[test]
+fn wave_b71_planar_nexus_is_every_nonbasic_land_type_in_all_zones() {
+    let vocab = test_vocab();
+    let planar_nexus = compile_card(
+        &vocab,
+        "Planar Nexus",
+        "Land",
+        None,
+        None,
+        "This land is every nonbasic land type.\n{T}: Add {C}.\n{1}, {T}: Add one mana of any color.",
+    );
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: planar_nexus.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: planar_nexus,
+            },
+        ],
+        &[],
+    );
+
+    let expected_nonbasic = spellwake_engine::land::LandType::all_nonbasic();
+    for (label, card_no) in [("battlefield", 1), ("library", 2)] {
+        let obj_id = object(&game, card_no).id();
+        let chars = game
+            .execution()
+            .current_characteristics(obj_id)
+            .expect("eval")
+            .expect("present");
+        assert_eq!(
+            chars.current_land_subtypes, expected_nonbasic,
+            "Planar Nexus in {label} must have every nonbasic land type and no basic land types"
+        );
+    }
+
+    // Verify {T}: Add {C} activates as a CR 605 mana ability (no stack usage).
+    let nexus_id = object(&game, 1).id();
+    let tap_c = wave_a21_first_mana_id(&game, 1);
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: nexus_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(tap_c),
+        },
+    )
+    .into_state();
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Planar Nexus {{T}}: Add {{C}} must resolve as a mana ability without using the stack"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        1.into(),
+        "Planar Nexus {{T}}: Add {{C}} must add 1 colorless mana"
+    );
+}
+
+#[test]
+fn wave_b71_teferi_emblem_untaps_and_draws_during_opponents_turn() {
+    let vocab = test_vocab();
+    use spellwake_card_programs::custom_card::{
+        CustomCardCompileInput, CustomCardFaceRules, compile_custom_card,
+    };
+    let teferi_input = CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![CustomCardFaceRules {
+            name: "Teferi, Who Slows the Sunset".to_string(),
+            mana_cost: Some("{2}{W}{U}".to_string()),
+            type_line: "Legendary Planeswalker \u{2014} Teferi".to_string(),
+            oracle_text: "+1: Choose up to one target artifact, up to one target creature, and up to one target land. Untap the chosen permanents you control. Tap the chosen permanents you don't control. You gain 2 life.\n\u{2212}2: Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.\n\u{2212}7: You get an emblem with \"Untap all permanents you control during each opponent's untap step\" and \"You draw a card during each opponent's draw step.\"".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("4".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let teferi = *compile_custom_card(&teferi_input, &vocab)
+        .program
+        .expect("Teferi, Who Slows the Sunset should lower cleanly");
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let loyalty_surge = compile_card(
+        &vocab,
+        "Loyalty Surge",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Put three loyalty counters on target planeswalker.",
+    );
+
+    let mut game = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: teferi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: loyalty_surge,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (ALICE, ManaType::Blue, 1)],
+        10,
+    );
+    // Cast Teferi so it enters the battlefield with 4 loyalty counters.
+    let teferi_hand_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: teferi_hand_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let teferi_id = object(&game, 1).id();
+    let forest_id = object(&game, 2).id();
+    let surge_id = object(&game, 3).id();
+
+    // Add 3 loyalty counters (4 -> 7) on Teferi and tap Forest.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: surge_id,
+            target: Some(TargetRef::Object(teferi_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let forest_tap = wave_a21_first_mana_id(&game, 2);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: forest_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_tap),
+        },
+    )
+    .into_state();
+    assert_eq!(object(&game, 2).tapped(), Some(true));
+
+    // Activate Teferi's -7 (3rd activated ability, index 2) to create the emblem.
+    let ult_id = game
+        .execution()
+        .current_characteristics(teferi_id)
+        .expect("eval")
+        .expect("teferi")
+        .abilities
+        .activated[2];
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: teferi_id,
+            ability: ult_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let alice_hand_before = hand_count(&game, ALICE);
+    let bob_hand_before = hand_count(&game, BOB);
+
+    // Advance until Bob's PrecombatMain (passing through Bob's Untap and Draw steps).
+    let mut safety = 0;
+    while !(game.execution().window().active_player() == BOB
+        && game.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        game = pass(&game);
+        safety += 1;
+        assert!(safety < 100, "stuck advancing to Bob's PrecombatMain");
+    }
+
+    assert!(
+        object(&game, 2).tapped() == Some(false),
+        "Teferi emblem must untap Alice's tapped Forest during Bob's untap step"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_before + 1,
+        "Bob must draw 1 card during his own draw step"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before + 1,
+        "Teferi emblem must make Alice draw 1 card during Bob's draw step"
+    );
+
+    // Negative check: advance to Alice's next PrecombatMain; Alice draws only 1 (not 2), Bob draws 0.
+    let alice_hand_mid = hand_count(&game, ALICE);
+    let bob_hand_mid = hand_count(&game, BOB);
+    let mut safety = 0;
+    while !(game.execution().window().active_player() == ALICE
+        && game.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        game = pass(&game);
+        safety += 1;
+        assert!(safety < 100, "stuck advancing to Alice's PrecombatMain");
+    }
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_mid + 1,
+        "Alice must draw only 1 card during her own draw step"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_mid,
+        "Bob must not draw during Alice's draw step"
+    );
+}
+
+#[test]
+fn wave_b71_blue_loyal_raptor_copies_each_counter_kind_onto_entering_dinosaurs() {
+    let vocab = test_vocab();
+    let blue = compile_card(
+        &vocab,
+        "Blue, Loyal Raptor",
+        "Legendary Creature — Dinosaur",
+        Some("{2}{G}{U}"),
+        Some(("4", "3")),
+        "Partner with Owen Grady, Raptor Trainer\nFor each kind of counter on Blue, Loyal Raptor, each other Dinosaur you control enters with a counter of that kind on it.",
+    );
+    let buff_counters = compile_card(
+        &vocab,
+        "Raptor Training",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put two +1/+1 counters and a flying counter on target creature.",
+    );
+    let dino = compile_card(
+        &vocab,
+        "Colossal Hatchling",
+        "Creature — Dinosaur",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: blue,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: buff_counters,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dino,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 6)],
+    );
+
+    let blue_id = object(&game, 1).id();
+    let buff_id = object(&game, 2).id();
+    let dino_id = object(&game, 3).id();
+    let bear_id = object(&game, 4).id();
+
+    // Put two +1/+1 counters and a flying counter on Blue.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: buff_id,
+            target: Some(TargetRef::Object(blue_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let blue_chars = game
+        .execution()
+        .current_characteristics(blue_id)
+        .expect("eval")
+        .expect("blue");
+    assert_eq!(blue_chars.plus_one_counters, 2.into());
+    assert!(
+        blue_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying)
+    );
+
+    // Cast another Dinosaur: must enter with ONE +1/+1 counter (not 2) and ONE flying counter.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: dino_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let dino_bf_id = object(&game, 3).id();
+    let dino_chars = game
+        .execution()
+        .current_characteristics(dino_bf_id)
+        .expect("eval")
+        .expect("dino");
+    assert_eq!(
+        dino_chars.plus_one_counters,
+        1.into(),
+        "Other Dinosaur must enter with exactly 1 +1/+1 counter (one per kind, not two)"
+    );
+    assert!(
+        dino_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Other Dinosaur must enter with a flying counter granting Flying"
+    );
+    let pt = dino_chars.power_toughness.expect("creature pt");
+    assert_eq!(
+        (pt.derived.power, pt.derived.toughness),
+        (3.into(), 3.into())
+    );
+
+    // Negative check: non-Dinosaur Bear enters with 0 +1/+1 counters and no Flying.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bear_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bear_bf_id = object(&game, 4).id();
+    let bear_chars = game
+        .execution()
+        .current_characteristics(bear_bf_id)
+        .expect("eval")
+        .expect("bear");
+    assert_eq!(bear_chars.plus_one_counters, 0.into());
+    assert!(
+        !bear_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying)
+    );
+}

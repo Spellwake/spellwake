@@ -10587,7 +10587,8 @@ impl ExecutableBody {
                             selector_allowed(selector)
                         }
                         StaticUntapRule::UntapCap { .. }
-                        | StaticUntapRule::PermanentsCannotPhaseIn => true,
+                        | StaticUntapRule::PermanentsCannotPhaseIn
+                        | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. } => true,
                         _ => false,
                     },
                     StaticContinuousAbility::Restriction { rule, .. } => !matches!(

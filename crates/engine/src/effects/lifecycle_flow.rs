@@ -285,6 +285,74 @@ impl EffectWindow {
     }
 
     /// Whether active static rules or a pending one-shot skip effect causes `active` to skip `step`.
+    /// CR 504.1: Collects additional players who draw a card during the active player's draw step
+    /// due to active `StaticUntapRule::DrawDuringOtherPlayersDrawStep` rules on battlefield
+    /// permanents, emblems, or temporary rules (e.g. Teferi, Who Slows the Sunset emblem).
+    pub(crate) fn extra_draw_step_drawers(
+        &self,
+    ) -> Result<std::collections::VecDeque<SeatId>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let active = self.window.active_player();
+        let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
+        let mut counts: BTreeMap<SeatId, usize> = BTreeMap::new();
+        let mut process_rule =
+            |rule_ctrl: SeatId, ability: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::UntapRule {
+                    rule:
+                        crate::characteristics::StaticUntapRule::DrawDuringOtherPlayersDrawStep {
+                            player,
+                            opponents_only,
+                        },
+                    ..
+                } = ability
+                else {
+                    return;
+                };
+                if active == rule_ctrl {
+                    return;
+                }
+                let _ = opponents_only;
+                for &seat in &apnap {
+                    let matches_seat = match player {
+                        crate::program::PlayerRelation::Controller => seat == rule_ctrl,
+                        crate::program::PlayerRelation::Opponent => seat != rule_ctrl,
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if matches_seat {
+                        *counts.entry(seat).or_insert(0) += 1;
+                    }
+                }
+            };
+        for obj in evaluated.objects.values() {
+            if obj.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = obj.controller else {
+                continue;
+            };
+            for ability in obj.active_battlefield_rules() {
+                process_rule(ctrl, ability);
+            }
+        }
+        for (ctrl, ability) in &evaluated.emblem_rules {
+            process_rule(*ctrl, ability);
+        }
+        for tr in &self.temporary_rules {
+            if let Some(ability) = self.active_temporary_static(tr, &evaluated) {
+                process_rule(tr.controller, ability);
+            }
+        }
+        let mut queue = std::collections::VecDeque::new();
+        for seat in apnap {
+            if let Some(&n) = counts.get(&seat) {
+                for _ in 0..n {
+                    queue.push_back(seat);
+                }
+            }
+        }
+        Ok(queue)
+    }
+
     pub(crate) fn should_skip_step(&self, active: SeatId, step: Step) -> Result<bool, EffectError> {
         if self.has_static_skip_step(active, step)? {
             return Ok(true);
@@ -1511,6 +1579,42 @@ impl EffectWindow {
                         {
                             additional.insert(candidate.object);
                         }
+                    }
+                }
+            }
+        }
+        for (source_controller, ability) in
+            evaluated.emblem_rules.iter().map(|(s, a)| (*s, a)).chain(
+                next.temporary_rules.iter().filter_map(|tr| {
+                    let ab = next.active_temporary_static(tr, &evaluated)?;
+                    Some((tr.controller, ab))
+                }),
+            )
+        {
+            if source_controller == active {
+                continue;
+            }
+            if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                rule:
+                    crate::characteristics::StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(
+                        selector,
+                    ),
+                ..
+            } = ability
+            {
+                for candidate in evaluated.objects.values() {
+                    if candidate.zone == ObjectZone::Battlefield
+                        && crate::characteristics::selector_matches_permanent(
+                            next.window.cards(),
+                            &evaluated,
+                            ObjectId::SENTINEL,
+                            source_controller,
+                            selector,
+                            candidate.object,
+                            &next.name_rules,
+                        )
+                    {
+                        additional.insert(candidate.object);
                     }
                 }
             }

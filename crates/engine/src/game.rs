@@ -3033,29 +3033,72 @@ impl GameState {
                             WorkCompleted::Draw
                         }
                         TurnWork::Draw => {
-                            let turn =
-                                self.turn.as_ref().ok_or(GameError::UnexpectedKernelPhase)?;
-                            let transition = self.execution.progress_direct_draw(
-                                self.execution.revision(),
-                                self.execution.window().active_player(),
-                                1.into(),
-                                DrawOrigin::Turn {
-                                    position: turn.position(),
-                                },
-                            )?;
-                            match self.accept_execution(transition, facts) {
-                                Ok(journal) => facts.draw_journal.append(journal),
-                                Err(frame) => {
-                                    facts
-                                        .draw_journal
-                                        .append(self.execution.take_draw_receipts());
-                                    self.bind_decision(frame.into())?;
-                                    return Ok(self);
+                            let position = self
+                                .turn
+                                .as_ref()
+                                .ok_or(GameError::UnexpectedKernelPhase)?
+                                .position();
+                            if self.execution.extra_draw_step_queue.is_none() {
+                                let transition = self.execution.progress_direct_draw(
+                                    self.execution.revision(),
+                                    self.execution.window().active_player(),
+                                    1.into(),
+                                    DrawOrigin::Turn { position },
+                                )?;
+                                match self.accept_execution(transition, facts) {
+                                    Ok(journal) => facts.draw_journal.append(journal),
+                                    Err(frame) => {
+                                        facts
+                                            .draw_journal
+                                            .append(self.execution.take_draw_receipts());
+                                        self.bind_decision(frame.into())?;
+                                        return Ok(self);
+                                    }
+                                }
+                                if self.execution.won_by_effect.is_some() {
+                                    continue;
+                                }
+                                let extra = self.execution.extra_draw_step_drawers()?;
+                                if !extra.is_empty() {
+                                    self.execution.extra_draw_step_queue = Some(extra);
+                                }
+                            }
+                            while let Some(drawer) = self
+                                .execution
+                                .extra_draw_step_queue
+                                .as_mut()
+                                .and_then(|q| q.front().copied())
+                            {
+                                let transition = self.execution.progress_direct_draw(
+                                    self.execution.revision(),
+                                    drawer,
+                                    1.into(),
+                                    DrawOrigin::Turn { position },
+                                )?;
+                                match self.accept_execution(transition, facts) {
+                                    Ok(journal) => {
+                                        facts.draw_journal.append(journal);
+                                        if let Some(q) = &mut self.execution.extra_draw_step_queue {
+                                            q.pop_front();
+                                        }
+                                    }
+                                    Err(frame) => {
+                                        facts
+                                            .draw_journal
+                                            .append(self.execution.take_draw_receipts());
+                                        self.bind_decision(frame.into())?;
+                                        return Ok(self);
+                                    }
+                                }
+                                if self.execution.won_by_effect.is_some() {
+                                    break;
                                 }
                             }
                             if self.execution.won_by_effect.is_some() {
+                                self.execution.extra_draw_step_queue = None;
                                 continue;
                             }
+                            self.execution.extra_draw_step_queue = None;
                             WorkCompleted::Draw
                         }
                         TurnWork::Cleanup => {

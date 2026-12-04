@@ -1398,6 +1398,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
                     }
                 }
                 DefiningPart::CreatureTypes(DefiningCreatureTypes::All)
+                | DefiningPart::LandTypes { .. }
                 | DefiningPart::CommanderChosenColor(_)
                 | DefiningPart::Colors(_) => {}
             }

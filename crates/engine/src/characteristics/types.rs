@@ -2117,6 +2117,11 @@ pub enum DefiningPart {
     /// the value out of the printed program so copied abilities never copy the choice.
     CommanderChosenColor(Option<Color>),
     CreatureTypes(DefiningCreatureTypes),
+    /// CR 604.3 / 205.3i: characteristic-defining land subtypes in all zones (e.g. Planar Nexus).
+    LandTypes {
+        types: BTreeSet<LandType>,
+        keep_existing: bool,
+    },
     Colors(BTreeSet<Color>),
     /// Box present expressions to keep non-PT variants compact. This is a
     /// representation requirement from Clippy, not a measured speedup.
@@ -2129,7 +2134,7 @@ impl DefiningPart {
     /// Evaluation bucket of this unconditional self-only component.
     pub fn bucket(&self) -> CharacteristicBucket {
         match self {
-            Self::CreatureTypes(_) => CharacteristicBucket::Type,
+            Self::CreatureTypes(_) | Self::LandTypes { .. } => CharacteristicBucket::Type,
             Self::CommanderChosenColor(_) | Self::Colors(_) => CharacteristicBucket::Color,
             Self::PowerToughness { .. } => CharacteristicBucket::DefinePT,
         }

@@ -1360,6 +1360,7 @@ pub struct EffectWindow {
     additional_combats: usize,
     additional_combats_no_main: usize,
     additional_steps: std::collections::VecDeque<crate::turn::Step>,
+    pub(crate) extra_draw_step_queue: Option<std::collections::VecDeque<SeatId>>,
     additional_step_after_phase: bool,
     additional_step_resume: Option<crate::turn::Step>,
     pending_turn_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
@@ -3079,6 +3080,7 @@ impl EffectWindow {
             additional_combats: 0,
             additional_combats_no_main: 0,
             additional_steps: std::collections::VecDeque::new(),
+            extra_draw_step_queue: None,
             additional_step_after_phase: false,
             additional_step_resume: None,
             pending_turn_controls: Vec::new(),
@@ -5543,6 +5545,7 @@ impl EffectWindow {
         next.additional_combats = 0;
         next.additional_combats_no_main = 0;
         next.additional_steps.clear();
+        next.extra_draw_step_queue = None;
         next.additional_step_after_phase = false;
         next.additional_step_resume = None;
         if let Some(defenders) = next.departed_attack_defenders.as_mut() {

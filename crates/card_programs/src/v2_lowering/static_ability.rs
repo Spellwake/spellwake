@@ -4281,9 +4281,21 @@ pub(crate) fn lower_static_into_program(
             program,
             ctx,
         ),
-        v2::StaticAbility::EntersWithCopyOfEachCounterKindOnSelf { .. } => Err(
-            LoweringError::Unsupported("v2:static-enters-with-copy-of-each-counter-kind"),
-        ),
+        v2::StaticAbility::EntersWithCopyOfEachCounterKindOnSelf { subject } => {
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                        spellwake_engine::characteristics::SourceCounterCopyMode::OneOfEachSourceKind(
+                            Box::new(selector),
+                        ),
+                    ),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::LookAtFaceDownAnyTime { player, filter } => {
             let players = lower_static_player_relation(*player)?;
             let filter_ok = filter.zones.is_empty()
@@ -4343,8 +4355,24 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::PayLifeInsteadOfManaSymbol { .. } => Err(LoweringError::Unsupported(
             "v2:static-pay-life-instead-of-mana-symbol",
         )),
-        v2::StaticAbility::DrawDuringStep { .. } => {
-            Err(LoweringError::Unsupported("v2:static-draw-during-step"))
+        v2::StaticAbility::DrawDuringStep { player, step_owner } => {
+            let opponents_only = match step_owner {
+                v2::StepOwner::EachOpponent => true,
+                v2::StepOwner::EachOtherPlayer => false,
+                _ => return Err(LoweringError::Unsupported("v2:static-draw-during-step")),
+            };
+            let rel = lower_static_player_relation(*player)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::UntapRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticUntapRule::DrawDuringOtherPlayersDrawStep {
+                        player: rel,
+                        opponents_only,
+                    },
+                },
+                None,
+            )
         }
         v2::StaticAbility::PlayerCantSacrificeForCosts {
             player: v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer,
@@ -6232,7 +6260,9 @@ fn temporary_static_allowed_in_context(
             StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
                 selector_allowed_in_temp_static(selector, is_spell_body)
             }
-            StaticUntapRule::UntapCap { .. } | StaticUntapRule::PermanentsCannotPhaseIn => true,
+            StaticUntapRule::UntapCap { .. }
+            | StaticUntapRule::PermanentsCannotPhaseIn
+            | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. } => true,
             _ => false,
         },
         StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -18569,9 +18599,43 @@ fn lower_subject_rule_into_program(
             }
             Ok(())
         }
-        v2::SubjectStaticRule::EveryNonbasicLandType { .. } => Err(LoweringError::Unsupported(
-            "v2:static-every-nonbasic-land-type",
-        )),
+        v2::SubjectStaticRule::EveryNonbasicLandType { keep_existing } => {
+            let nonbasic_types = spellwake_engine::land::LandType::all_nonbasic();
+            if matches!(subject, v2::SubjectRef::SelfObject) && cond.is_none() {
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::CharacteristicDefining {
+                        id: ctx.alloc_static_id(),
+                        parts: DefiningParts(vec![DefiningPart::LandTypes {
+                            types: nonbasic_types,
+                            keep_existing: *keep_existing,
+                        }]),
+                    },
+                    None,
+                )
+            } else {
+                let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+                let land_subtypes = if *keep_existing {
+                    SubtypeOperation::Add(StaticLandSubtypeOperand::Literal(nonbasic_types))
+                } else {
+                    SubtypeOperation::Set(StaticLandSubtypeOperand::Literal(nonbasic_types))
+                };
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
+                            land_subtypes,
+                            supertypes: TypeOperation::Keep,
+                            types: TypeOperation::Keep,
+                            subtypes: SubtypeOperation::Keep,
+                        })]),
+                    },
+                    cond,
+                )
+            }
+        }
         v2::SubjectStaticRule::IsChosenColorWithKeep { keep_existing } => {
             let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             let op = if *keep_existing {

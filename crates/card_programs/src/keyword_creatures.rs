@@ -689,7 +689,7 @@ fn compile_legacy(
         program
             .entry_counter_abilities
             .push(spellwake_engine::program::EntryCounterAbility::Devour(n));
-        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters });
+        program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters(spellwake_engine::characteristics::SourceCounterCopyMode::PlusOnePerSourcePlusOne) });
         return Ok(program);
     }
     if profile == Profile::Current
