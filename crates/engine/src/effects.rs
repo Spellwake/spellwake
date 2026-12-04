@@ -1479,6 +1479,7 @@ pub struct EffectWindow {
     pending_entry_reveals: Vec<GameObject>,
     independent_exile_links:
         BTreeMap<(ObjectId, crate::program::LinkedExileGroup), BTreeSet<ObjectId>>,
+    noted_object_counters: BTreeMap<ObjectId, BTreeMap<CounterKind, RulesInteger>>,
     linked_search_results: BTreeMap<ObjectId, Vec<ObjectId>>,
     monarch_linked_exiles: Vec<(ObjectId, SeatId)>,
     linked_return_work: Option<LinkedReturnWork>,
@@ -2979,6 +2980,7 @@ impl EffectWindow {
             settled_entry_destinations: BTreeMap::new(),
             pending_entry_reveals: Vec::new(),
             independent_exile_links: BTreeMap::new(),
+            noted_object_counters: BTreeMap::new(),
             linked_search_results:BTreeMap::new(),
             monarch_linked_exiles: Vec::new(),
             linked_return_work: None,

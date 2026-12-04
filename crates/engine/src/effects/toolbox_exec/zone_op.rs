@@ -1852,6 +1852,46 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        if spec.enter_with_noted_counters
+                            && let Some(noted) = self.noted_object_counters.remove(&mv.before.id())
+                        {
+                            for (ck, amount) in noted {
+                                if !amount.is_positive() {
+                                    continue;
+                                }
+                                match ck {
+                                    CounterKind::PlusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: amount,
+                                                minus_one: 0.into(),
+                                            },
+                                        );
+                                    }
+                                    CounterKind::MinusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: 0.into(),
+                                                minus_one: amount,
+                                            },
+                                        );
+                                    }
+                                    other => {
+                                        if let Some(map) =
+                                            self.characteristics.named_permanent_counters_mut(other)
+                                        {
+                                            let cur = map
+                                                .get(&new_id)
+                                                .cloned()
+                                                .unwrap_or_else(|| 0.into());
+                                            map.insert(new_id, cur.plus(&amount));
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if !spec.conditional_entering_counters.is_empty()
                             && let Ok(post_eval) = self.evaluated_characteristics()
                             && let Some(view) = post_eval.get(new_id)

@@ -381,6 +381,10 @@ pub struct ZoneOpSpec {
     pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
     /// Optional elementbending keyword action emitted when at least one object is moved.
     pub emit_elementbend: Option<crate::program::ElementbendKind>,
+    /// When `true`, restore any counters previously recorded via
+    /// [`crate::toolbox::NoteCharacteristicAction::ObjectCounters`] for each moved object's
+    /// pre-move ID as it enters the battlefield.
+    pub enter_with_noted_counters: bool,
 }
 
 impl ZoneOpSpec {
@@ -402,6 +406,7 @@ impl ZoneOpSpec {
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
             emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -480,6 +485,7 @@ impl ZoneOpSpec {
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
             emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -514,6 +520,7 @@ impl ZoneOpSpec {
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
             emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -653,6 +660,7 @@ impl ZoneOpSpec {
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
             emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -674,6 +682,7 @@ impl ZoneOpSpec {
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
             emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 

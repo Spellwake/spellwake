@@ -1083,6 +1083,18 @@ pub(crate) fn lower_effects_into(
     if let Some(consumed) = try_lower_paired_reveal_and_cross_life_loss(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
+    if let Some(consumed) = try_lower_exile_with_noted_counters_and_attachments(effects, acc, ctx)?
+    {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_per_target_tiered_mana_payment(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) =
+        try_lower_reveal_hand_choose_one_of_each_color_discard_rest(effects, acc, ctx)?
+    {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
     if let [
         first_dmg @ v2::Effect::DealDamage {
             source: orig_src,
@@ -41724,4 +41736,731 @@ fn try_lower_paired_reveal_and_cross_life_loss(
 
     ctx.last_moved_binding = Some(b_one);
     Ok(Some(consumed))
+}
+
+/// Lower the reusable pattern: exile a target permanent and all matching attachments on it, note
+/// the number and kind of counters on that permanent, and schedule a one-shot delayed event trigger
+/// returning the exiled permanent with its noted counters (and optionally returning the exiled
+/// attachments attached to that returned permanent if it returned).
+fn try_lower_exile_with_noted_counters_and_attachments(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::ZoneOp {
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down,
+                    counters: None,
+                },
+            subject: v2::SubjectRef::Compound(exile_parts),
+            ..
+        },
+        v2::Effect::MutatePlayer {
+            player: note_player,
+            mutation: v2::PlayerMutation::NoteCharacteristic(v2::NoteKind::NumberAndKindOfCounters),
+            duration: v2::Duration::Instant,
+        },
+        v2::Effect::DelayedTrigger {
+            trigger: v2::DelayedTriggerKind::Event(trig_spec),
+            body: delayed_ir_body,
+        },
+        rest @ ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+
+    let [primary_subj, v2::SubjectRef::All(attached_flt)] = exile_parts.as_slice() else {
+        return Ok(None);
+    };
+    let is_attached_to_it = |p: &v2::FilterPredicate| {
+        matches!(
+            p,
+            v2::FilterPredicate::AttachedTo(subj)
+                if matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                    )
+                )
+        )
+    };
+    if !attached_flt.predicates.iter().any(is_attached_to_it) {
+        return Ok(None);
+    }
+
+    let [
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject:
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::TheExiledCard
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::It,
+                ),
+            to:
+                Some(v2::ZoneDest {
+                    zone: v2::ZoneKind::Battlefield,
+                    under_control: primary_ctrl,
+                    ..
+                }),
+            modifiers: primary_mods,
+            ..
+        },
+        v2::Effect::MutateObject {
+            subject:
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::TheExiledCard
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::It,
+                ),
+            mutation: v2::ObjectMutation::EnterWithNotedCounters,
+            duration: v2::Duration::Instant,
+        },
+    ] = delayed_ir_body.as_slice()
+    else {
+        return Ok(None);
+    };
+
+    let (bt, tc) = atoms::lower_subject_to_target(primary_subj, ctx)?;
+    acc.register_target(bt, tc)?;
+    sync_ctx_target_flags(acc, ctx);
+
+    let mut stripped_attached = (**attached_flt).clone();
+    stripped_attached
+        .predicates
+        .retain(|p| !is_attached_to_it(p));
+    let mut attached_ef = filter::lower_object_filter(&stripped_attached, ctx)?;
+    attached_ef =
+        attached_ef.with_flags(spellwake_engine::program::ObjectFilterFlags::ATTACHED_TO_TARGET);
+
+    let aura_bf_slot = ctx.alloc_binding()?;
+    let primary_exiled_slot = ctx.alloc_binding()?;
+    let primary_snap_slot = ctx.alloc_binding()?;
+    let primary_tag = TagKey::Label(format!("v2:noted_exile_primary:{}", primary_exiled_slot.0));
+    let auras_tag = TagKey::Label(format!("v2:noted_exile_attached:{}", aura_bf_slot.0));
+
+    // Snapshot all matching permanents attached to the target before exiling it.
+    let mut snap_attached = ZoneOpSpec::move_all(
+        ObjectQuery::zone(QueryZone::Battlefield, attached_ef),
+        EngineZoneDest::None,
+    );
+    snap_attached.bind_moved = Some(aura_bf_slot);
+    acc.push(Instruction::ZoneOp(Box::new(snap_attached)));
+
+    // Exile the primary target and record its pre-move snapshot for counter noting.
+    let mut exile_primary = ZoneOpSpec::move_all(
+        ObjectQuery::Targets,
+        EngineZoneDest::Exile {
+            face_down: *face_down,
+            viewer: None,
+            link_to_source: true,
+            delayed_return: None,
+            link_group: Some(spellwake_engine::program::LinkedExileGroup::SourceLinked),
+        },
+    );
+    exile_primary.bind_moved = Some(primary_exiled_slot);
+    exile_primary.bind_snapshots = Some(primary_snap_slot);
+    exile_primary.tag_moved = Some((primary_tag.clone(), TagValue::Unit));
+    acc.push(Instruction::ZoneOp(Box::new(exile_primary)));
+
+    // Exile the snapshotted attachments linked to the same source.
+    let mut exile_attached = ZoneOpSpec::move_all(
+        ObjectQuery::Bound(aura_bf_slot),
+        EngineZoneDest::Exile {
+            face_down: *face_down,
+            viewer: None,
+            link_to_source: true,
+            delayed_return: None,
+            link_group: Some(spellwake_engine::program::LinkedExileGroup::SourceLinked),
+        },
+    );
+    exile_attached.tag_moved = Some((auras_tag.clone(), TagValue::Unit));
+    acc.push(Instruction::ZoneOp(Box::new(exile_attached)));
+
+    // Note the number and kind of counters that were on the primary permanent.
+    let note_actor = atoms::lower_player_ref(*note_player, acc, ctx)?;
+    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        note_actor,
+        EnginePlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::NoteCharacteristic(
+                spellwake_engine::toolbox::NoteCharacteristicAction::ObjectCounters {
+                    objects: primary_exiled_slot,
+                    snapshots: primary_snap_slot,
+                },
+            ),
+        ),
+    ))));
+
+    let (specs, _grouping, _intervening) = trigger::lower_trigger_events(trig_spec, ctx)?;
+    if specs.is_empty() {
+        return Err(LoweringError::Unsupported("v2:delayed-event-trigger-empty"));
+    }
+
+    let lower_return_ctrl = |ctrl: &Option<v2::ZoneOwner>| match ctrl {
+        Some(v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners | v2::ZoneOwner::Default)
+        | None => Ok(ZoneController::Owner),
+        Some(v2::ZoneOwner::You) => Ok(ZoneController::Player(Box::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        ))),
+        _ => Err(LoweringError::Unsupported(
+            "v2:noted-counters-return-controller",
+        )),
+    };
+    let primary_dest_ctrl = lower_return_ctrl(primary_ctrl)?;
+
+    let mut delayed_ins = Vec::new();
+    let returned_slot = BindingId(1);
+    let returned_ok_slot = BindingId(2);
+
+    let mut return_primary = ZoneOpSpec::move_all(
+        ObjectQuery::Intersect(
+            Box::new(ObjectQuery::LinkedExile {
+                group: Some(spellwake_engine::program::LinkedExileGroup::SourceLinked),
+            }),
+            Box::new(ObjectQuery::Tagged {
+                key: primary_tag,
+                value: Some(TagValue::Unit),
+                zone: Some(QueryZone::Exile),
+                filter: None,
+            }),
+        ),
+        EngineZoneDest::Battlefield {
+            controller: primary_dest_ctrl,
+            tapped: primary_mods.tapped,
+            attacking: primary_mods.attacking,
+            transformed: primary_mods.transformed,
+            face_down: None,
+            entering_counters: Vec::new(),
+            attach_to: None,
+        },
+    );
+    return_primary.enter_with_noted_counters = true;
+    return_primary.bind_moved = Some(returned_slot);
+    return_primary.bind_succeeded = Some(returned_ok_slot);
+    delayed_ins.push(Instruction::ZoneOp(Box::new(return_primary)));
+
+    let mut consumed = 3usize;
+    if let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body: if_body,
+    }) = rest.first()
+        && let [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Move,
+                subject:
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ExiledObject
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::Them,
+                    ),
+                to:
+                    Some(v2::ZoneDest {
+                        zone: v2::ZoneKind::Battlefield,
+                        under_control: aura_ctrl,
+                        ..
+                    }),
+                modifiers: aura_mods,
+                ..
+            },
+        ] = if_body.as_slice()
+        && matches!(
+            aura_mods.attached_to.as_deref(),
+            Some(v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::It
+            ))
+        )
+    {
+        let aura_dest_ctrl = lower_return_ctrl(aura_ctrl)?;
+        let end_pc = delayed_ins.len() + 2;
+        delayed_ins.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::BoundBool(returned_ok_slot)),
+            destination: end_pc,
+        });
+        delayed_ins.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            ObjectQuery::Intersect(
+                Box::new(ObjectQuery::LinkedExile {
+                    group: Some(spellwake_engine::program::LinkedExileGroup::SourceLinked),
+                }),
+                Box::new(ObjectQuery::Tagged {
+                    key: auras_tag,
+                    value: Some(TagValue::Unit),
+                    zone: Some(QueryZone::Exile),
+                    filter: None,
+                }),
+            ),
+            EngineZoneDest::Battlefield {
+                controller: aura_dest_ctrl,
+                tapped: aura_mods.tapped,
+                attacking: aura_mods.attacking,
+                transformed: aura_mods.transformed,
+                face_down: None,
+                entering_counters: Vec::new(),
+                attach_to: Some(Box::new(ObjectQuery::Bound(returned_slot))),
+            },
+        ))));
+        consumed += 1;
+    }
+
+    let delayed_body = ExecutableBody::new(BodyTarget::None, delayed_ins);
+    trigger::push_delayed_event_triggers(
+        specs,
+        delayed_body,
+        ResolvedDuration::NoStatedDuration,
+        true,
+        false,
+        acc,
+    );
+
+    ctx.last_moved_binding = Some(primary_exiled_slot);
+    Ok(Some(consumed))
+}
+
+/// Subtract `smaller` from `larger` if `smaller` is a sub-multiset of `larger`, returning the
+/// additional mana cost needed to upgrade a payment of `smaller` into `larger`.
+fn subtract_mana_cost(
+    larger: &spellwake_engine::mana::ManaCost,
+    smaller: &spellwake_engine::mana::ManaCost,
+) -> Option<spellwake_engine::mana::ManaCost> {
+    if larger.generic < smaller.generic {
+        return None;
+    }
+    let mut required = larger.required.clone();
+    for (mana_type, amt) in &smaller.required {
+        let cur = required.get_mut(mana_type)?;
+        if &*cur < amt {
+            return None;
+        }
+        *cur = cur.minus(amt);
+        if !cur.is_positive() {
+            required.remove(mana_type);
+        }
+    }
+    Some(spellwake_engine::mana::ManaCost {
+        generic: larger.generic.minus(&smaller.generic),
+        required,
+    })
+}
+
+/// Lower the reusable pattern: choose targeted permanents, then for each of them its controller
+/// may pay `<cost1>` or `<cost2>` (where `<cost2>` extends `<cost1>`); if they don't pay, destroy
+/// that permanent at end of combat; if they pay only `<cost1>`, prevent all (combat) damage dealt
+/// to and dealt by that permanent for the stated duration (e.g. Winter's Chill).
+fn try_lower_per_target_tiered_mana_payment(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind: v2::ChoiceKind::ChooseObject(target_subj @ v2::SubjectRef::TargetObject { .. }),
+        },
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Object(_),
+            body: each_body,
+        },
+        v2::Effect::IfPrevious {
+            succeeded: false,
+            body: unpaid_ir_body,
+        },
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PlayerPaidOnlyCost {
+                    player: v2::PlayerRef::ThatPlayer,
+                    cost: paid_only_cost,
+                },
+            then_body: paid_only_ir_body,
+            else_body,
+        },
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    if !else_body.is_empty() {
+        return Ok(None);
+    }
+
+    let [
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::ItsController,
+            body: opt_body,
+        },
+    ] = each_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::ItsController,
+            mutation: v2::PlayerMutation::PayCost(v2::Cost::Or(first_cost, second_cost)),
+            duration: v2::Duration::Instant,
+        },
+    ] = opt_body.as_slice()
+    else {
+        return Ok(None);
+    };
+
+    let (v2::Cost::Mana(mc1), v2::Cost::Mana(mc2), v2::Cost::Mana(mc_only)) = (
+        first_cost.as_ref(),
+        second_cost.as_ref(),
+        paid_only_cost.as_ref(),
+    ) else {
+        return Ok(None);
+    };
+    if mc_only != mc1 {
+        return Ok(None);
+    }
+    let (cost1, x1, hy1) = atoms::lower_mana_cost(mc1)?;
+    let (cost2, x2, hy2) = atoms::lower_mana_cost(mc2)?;
+    if x1 != 0 || x2 != 0 || !hy1.is_empty() || !hy2.is_empty() {
+        return Ok(None);
+    }
+    let Some(delta_cost) = subtract_mana_cost(&cost2, &cost1) else {
+        return Ok(None);
+    };
+
+    let [
+        v2::Effect::ScopedDuration {
+            duration: v2::Duration::UntilEndOfCombat,
+            body: eoc_body,
+        },
+    ] = unpaid_ir_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Destroy { can_regenerate },
+            subject:
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::It,
+                ),
+            ..
+        },
+    ] = eoc_body.as_slice()
+    else {
+        return Ok(None);
+    };
+
+    let [
+        v2::Effect::PreventDamage {
+            amount: None,
+            combat_only,
+            source:
+                Some(v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::It,
+                )),
+            target:
+                Some(v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::It,
+                )),
+            duration: prev_dur,
+        },
+    ] = paid_only_ir_body.as_slice()
+    else {
+        return Ok(None);
+    };
+
+    let (bt, tc) = atoms::lower_subject_to_target(target_subj, ctx)?;
+    acc.register_target(bt, tc)?;
+    sync_ctx_target_flags(acc, ctx);
+
+    let resolved_prev_dur = match prev_dur {
+        v2::Duration::Instant => ResolvedDuration::UntilEndOfTurn,
+        other => atoms::lower_duration_with_ctx(other, ctx)?,
+    };
+    let dmg_kind = if *combat_only {
+        spellwake_engine::characteristics::StaticDamageKind::CombatOnly
+    } else {
+        spellwake_engine::characteristics::StaticDamageKind::Any
+    };
+
+    let loop_obj = ctx.alloc_binding()?;
+    let destroy_tag = TagKey::Label(format!("v2:tiered_pay_destroy:{}", loop_obj.0));
+
+    // Clear any stale tag on battlefield permanents before tagging unpaid targets.
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(ObjectQuery::Tagged {
+            key: destroy_tag.clone(),
+            value: Some(TagValue::Unit),
+            zone: Some(QueryZone::Battlefield),
+            filter: None,
+        }),
+        key: destroy_tag.clone(),
+        value: None,
+    });
+
+    let controller_of_loop = PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(loop_obj)));
+    let mut loop_ins = Vec::new();
+    // pc 0: offer cost1; paid -> pc 1, declined -> pc 2 (unpaid)
+    let pay1 = PromptChoiceSpec::offer_dynamic_mana_payment(
+        ResolvingPlayer::LoopPlayer,
+        cost1,
+        EngineValueExpr::literal(0),
+        1,
+        2,
+    );
+    loop_ins.push(Instruction::PromptChoice(Box::new(pay1)));
+    // pc 1: offer delta_cost; paid (reached cost2) -> pc 6 (end), declined (paid only cost1) -> pc 4
+    let pay2 = PromptChoiceSpec::offer_dynamic_mana_payment(
+        ResolvingPlayer::LoopPlayer,
+        delta_cost,
+        EngineValueExpr::literal(0),
+        6,
+        4,
+    );
+    loop_ins.push(Instruction::PromptChoice(Box::new(pay2)));
+    // pc 2: unpaid -> tag for destruction at end of combat
+    loop_ins.push(Instruction::SetObjectTag {
+        query: Box::new(ObjectQuery::Bound(loop_obj)),
+        key: destroy_tag.clone(),
+        value: Some(TagValue::Unit),
+    });
+    // pc 3: jump to end
+    loop_ins.push(Instruction::Jump { destination: 6 });
+    // pc 4: paid only cost1 -> prevent damage dealt to loop_obj
+    loop_ins.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::temporary_rule(
+            TemporaryRuleKind::PreventDamageShield {
+                amount: None,
+                source: None,
+                source_chosen_color: false,
+                source_chosen_type: false,
+                source_chosen_object: false,
+                source_is_target: false,
+                half_round_down: false,
+                recipient: StaticDamageRecipient::BoundTarget(loop_obj),
+                combat_only: *combat_only,
+                one_shot: false,
+                divided: false,
+                followup: None,
+            },
+            resolved_prev_dur.clone(),
+        ),
+    )));
+    // pc 5: paid only cost1 -> prevent damage dealt by loop_obj
+    loop_ins.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::static_rule(
+            Some(ObjectQuery::Bound(loop_obj)),
+            StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                    source: None,
+                    source_controller: PlayerRelation::AnyParticipant,
+                    recipient: StaticDamageRecipient::Any,
+                    kind: dmg_kind,
+                    op: spellwake_engine::characteristics::StaticDamageOp::PreventAll,
+                },
+            },
+            resolved_prev_dur,
+        ),
+    )));
+
+    acc.push(Instruction::ForEach {
+        query: Box::new(ObjectQuery::Targets),
+        bind_item: loop_obj,
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::ForEachPlayerQuery {
+                selector: Box::new(controller_of_loop),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(ExecutableBody::new(BodyTarget::None, loop_ins)),
+            }],
+        )),
+    });
+
+    // If any target was tagged as unpaid, schedule one end-of-combat delayed trigger to destroy them.
+    let tagged_battlefield = ObjectQuery::Tagged {
+        key: destroy_tag.clone(),
+        value: Some(TagValue::Unit),
+        zone: Some(QueryZone::Battlefield),
+        filter: None,
+    };
+    let after_sched_pc = acc.instructions.len() + 2;
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::HasTag {
+            query: Box::new(tagged_battlefield.clone()),
+            key: destroy_tag,
+            value: Some(TagValue::Unit),
+        }),
+        destination: after_sched_pc,
+    });
+    acc.push(Instruction::ScheduleDelayedStepTrigger {
+        step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::EndCombat),
+        own_step_only: false,
+        step_owner: None,
+        skip_current_turn: false,
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                tagged_battlefield,
+                EngineZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Destroy {
+                        allow_regenerate: *can_regenerate,
+                    },
+                },
+            )))],
+        )),
+    });
+
+    Ok(Some(4))
+}
+
+/// Lower the reusable pattern: player(s) reveal their hand, choose one card of each color from it,
+/// and discard all other matching cards (e.g. Noxious Vapors).
+fn try_lower_reveal_hand_choose_one_of_each_color_discard_rest(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::ZoneOp {
+            actor: reveal_actor,
+            op: v2::ZoneOpKind::Reveal,
+            subject: v2::SubjectRef::HandOf(_),
+            ..
+        },
+        v2::Effect::PromptChoice {
+            chooser,
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(choice_flt)),
+        },
+        v2::Effect::ZoneOp {
+            actor: discard_actor,
+            op:
+                v2::ZoneOpKind::Discard {
+                    hand: false,
+                    random: false,
+                },
+            subject: v2::SubjectRef::All(discard_flt),
+            ..
+        },
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    if reveal_actor != chooser || discard_actor != chooser {
+        return Ok(None);
+    }
+    let Some(nonland) = choice_flt.predicates.iter().find_map(|p| match p {
+        v2::FilterPredicate::CardOfEachColor { nonland } => Some(*nonland),
+        _ => None,
+    }) else {
+        return Ok(None);
+    };
+    if !discard_flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::NotChosenThisWay)
+        )
+    }) {
+        return Ok(None);
+    }
+
+    let players = lower_player_selector(*chooser, acc, ctx)?;
+
+    // Step 1: Reveal all affected players' hands before anyone chooses.
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::zone(
+            QueryZone::Hand(Box::new(players.clone())),
+            spellwake_engine::program::ObjectFilter::any(),
+        ),
+        EngineZoneDest::RevealOnly,
+    ))));
+
+    // Step 2: Initialize the kept-card accumulator, then for each player in APNAP order choose one
+    // card of each WUBRG color present in their hand (multicolored cards may be chosen for any of
+    // their colors).
+    let kept_slot = ctx.alloc_binding()?;
+    acc.push(Instruction::BindEnv {
+        binding: kept_slot,
+        value: Box::new(ExecValue::Objects(Vec::new())),
+    });
+
+    let color_masks = [
+        ast::ColorMask::WHITE,
+        ast::ColorMask::BLUE,
+        ast::ColorMask::BLACK,
+        ast::ColorMask::RED,
+        ast::ColorMask::GREEN,
+    ];
+    let mut loop_ins = Vec::with_capacity(color_masks.len());
+    for mask in color_masks {
+        let color_v2 = v2::ObjectFilter {
+            any_colors: mask,
+            forbidden_types: if nonland {
+                ast::CardTypeMask::LAND
+            } else {
+                ast::CardTypeMask::EMPTY
+            },
+            any_card: true,
+            ..Default::default()
+        };
+        let color_ef = filter::lower_object_filter(&color_v2, ctx)?;
+        loop_ins.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+            domain: PromptDomain::Objects {
+                query: ObjectQuery::zone(
+                    QueryZone::Hand(Box::new(PlayerSelector::Resolving(
+                        ResolvingPlayer::LoopPlayer,
+                    ))),
+                    color_ef,
+                ),
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: true,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: kept_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+    }
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(players.clone()),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(ExecutableBody::new(BodyTarget::None, loop_ins)),
+    });
+
+    // Step 3: Simultaneously discard all matching cards in those hands that were not chosen.
+    let mut stripped_discard = (**discard_flt).clone();
+    stripped_discard.zones.clear();
+    stripped_discard.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::NotChosenThisWay)
+        )
+    });
+    let discard_ef = filter::lower_object_filter(&stripped_discard, ctx)?;
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::difference(
+            ObjectQuery::zone(QueryZone::Hand(Box::new(players)), discard_ef),
+            ObjectQuery::Bound(kept_slot),
+        ),
+        EngineZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Discard,
+        },
+    ))));
+
+    Ok(Some(3))
 }
