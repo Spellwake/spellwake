@@ -10633,7 +10633,8 @@ impl ExecutableBody {
                             amount: SpellDiscount::Fixed(_)
                                 | SpellDiscount::PerExperienceCounter(_)
                                 | SpellDiscount::ControlledCreaturesWithPlusOneCounters
-                                | SpellDiscount::Dynamic(_),
+                                | SpellDiscount::Dynamic(_)
+                                | SpellDiscount::PerTarget(_),
                             ..
                         } | SpellCostModifier::IncreaseExceptType { .. }
                             | SpellCostModifier::Increase { .. }
@@ -10647,6 +10648,8 @@ impl ExecutableBody {
                             | SpellCostModifier::HighManaValueProtected { .. }
                             | SpellCostModifier::FirstSpellRule { .. }
                             | SpellCostModifier::AlternativeForMatching { .. }
+                            | SpellCostModifier::OptionalPayLifeColorDiscount { .. }
+                            | SpellCostModifier::OptionalVariableManaEntryCounters { .. }
                             | SpellCostModifier::MinimumTotalCost { .. }
                     ),
                     StaticContinuousAbility::CastPermission { permission, .. } => !matches!(

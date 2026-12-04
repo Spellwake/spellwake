@@ -77,6 +77,9 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Efreet".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
+        "Dryad".to_string(),
+        "Minion".to_string(),
+        "Kirin".to_string(),
         "Homunculus".to_string(),
         "Advisor".to_string(),
         "Flagbearer".to_string(),
@@ -127265,5 +127268,624 @@ fn wave_a59_spend_mana_as_any_color_not_owned_nathan_drake() {
         object(&g, 3).zone(),
         ObjectZone::Stack,
         "Nathan Drake must let Alice spend {{R}} as {{U}} to cast Bob's exiled Opt"
+    );
+}
+
+#[test]
+fn wave_b75_scaled_spell_cost_modifiers_hinata_and_hum_of_the_radix() {
+    let vocab = test_vocab();
+    let hinata = compile_card(
+        &vocab,
+        "Hinata, Dawn-Crowned",
+        "Legendary Creature — Kirin Spirit",
+        Some("{1}{U}{R}{W}"),
+        Some(("4", "4")),
+        "Flying, trample\nSpells you cast cost {1} less to cast for each target.\nSpells your opponents cast cost {1} more to cast for each target.",
+    );
+    let hum = compile_card(
+        &vocab,
+        "Hum of the Radix",
+        "Enchantment",
+        Some("{2}{G}{G}"),
+        None,
+        "Each artifact spell costs {1} more to cast for each artifact its controller controls.",
+    );
+
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Strike",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Lightning Strike deals 3 damage to any target.",
+    );
+    let sol = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+
+    // Part A: Hinata discounts Alice's 1-target spell by {1} and taxes Bob's 1-target spell by {1}.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hinata.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (BOB, ManaType::Red, 1),
+            (BOB, ManaType::Colourless, 1),
+        ],
+    );
+    // Alice casts Lightning Strike ({1}{R}) targeting Bob with only {R} (1 target -> -{1}).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Bob only has {1}{R}, which is insufficient because Hinata increases Bob's 1-target spell by {1} to {2}{R}.
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastWithResources {
+                spell: object(&g, 3).id(),
+                target: Some(TargetRef::Player(ALICE)),
+                payment: CastingPayment::default(),
+            },
+        })
+        .is_err(),
+        "Hinata must increase opponent's 1-target spell by {{1}}"
+    );
+    // Resolve Alice's Lightning Strike -> Bob takes 3 damage (20 -> 17).
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 17.into());
+
+    // Give Bob {2}{R} and verify Bob can now cast Lightning Strike targeting Alice.
+    let mut g2 = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hinata,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(BOB, ManaType::Red, 1), (BOB, ManaType::Colourless, 2)],
+    );
+    g2 = pass(&g2); // Alice passes priority to Bob
+    g2 = advance(
+        &g2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(life(&g2, ALICE), 17.into());
+
+    // Part B: Hum of the Radix taxes each artifact spell by {1} per artifact its controller controls.
+    let mut g3 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hum,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sol.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sol.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sol,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    // Alice controls 2 artifacts, so Sol Ring ({1}) costs {3}; with only {2} it must fail.
+    assert!(
+        g3.advance(GameInput {
+            basis: g3.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&g3, 4).id(),
+                target: None,
+                payment: CastingPayment::default(),
+            },
+        })
+        .is_err(),
+        "Hum of the Radix must tax Alice's artifact spell by {{2}} for her 2 artifacts"
+    );
+    // Tap one Sol Ring for {C}{C} -> Alice now has {4}, enough to pay {3} for Sol Ring in hand.
+    let sol_id = object(&g3, 2).id();
+    let chars = g3
+        .execution()
+        .current_characteristics(sol_id)
+        .expect("eval")
+        .expect("sol");
+    let ability = spellwake_engine::mana::ManaAbilityRef::Printed(
+        *chars.abilities.mana.first().expect("mana ability"),
+    );
+    g3 = advance(
+        &g3,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: sol_id,
+            ability,
+        },
+    )
+    .into_state();
+    g3 = advance(
+        &g3,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g3, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g3 = resolve_top(&g3);
+    assert_eq!(object(&g3, 4).zone(), ObjectZone::Battlefield);
+}
+
+#[test]
+fn wave_b75_leveler_grant_mana_joraga_treespeaker() {
+    let vocab = test_vocab();
+    let joraga = compile_card(
+        &vocab,
+        "Joraga Treespeaker",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "Level up {1}{G} ({1}{G}: Put a level counter on this. Level up only as a sorcery.)\nLEVEL 1-4\n1/2\n{T}: Add {G}{G}.\nLEVEL 5+\n1/4\nElves you control have \"{T}: Add {G}{G}.\"",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Woodland Elf",
+        "Creature — Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "Haste",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: joraga,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 5),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+    );
+
+    // Level 0: Joraga Treespeaker is 1/1 and has no mana abilities.
+    let joraga_id = object(&g, 1).id();
+    let elf_id = object(&g, 2).id();
+    let c0 = g
+        .execution()
+        .current_characteristics(joraga_id)
+        .expect("eval")
+        .expect("joraga");
+    assert_eq!(
+        c0.power_toughness.as_ref().expect("pt").derived.power,
+        1.into()
+    );
+    assert_eq!(
+        c0.power_toughness.as_ref().expect("pt").derived.toughness,
+        1.into()
+    );
+    assert!(c0.abilities.mana.is_empty());
+    assert!(c0.inherited_mana.is_empty());
+
+    // Activate Level up {1}{G} once -> Level 1 (1/2, gains "{T}: Add {G}{G}").
+    let lvl_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: joraga_id,
+            ability: lvl_id,
+            payment: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let c1 = g
+        .execution()
+        .current_characteristics(joraga_id)
+        .expect("eval")
+        .expect("joraga");
+    assert_eq!(
+        c1.power_toughness.as_ref().expect("pt").derived.power,
+        1.into()
+    );
+    assert_eq!(
+        c1.power_toughness.as_ref().expect("pt").derived.toughness,
+        2.into()
+    );
+    assert!(
+        !c1.inherited_mana.is_empty(),
+        "Level 1 Joraga Treespeaker must have granted {{T}}: Add {{G}}{{G}} mana ability"
+    );
+    // Other Elf does NOT have the mana ability yet at Level 1.
+    let e1 = g
+        .execution()
+        .current_characteristics(elf_id)
+        .expect("eval")
+        .expect("elf");
+    assert!(e1.inherited_mana.is_empty());
+
+    // Level up 4 more times -> Level 5 (1/4, Elves you control have "{T}: Add {G}{G}").
+    for _ in 0..4 {
+        let id = first_activated_id(&g, 1);
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: joraga_id,
+                ability: id,
+                payment: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+    }
+
+    let c5 = g
+        .execution()
+        .current_characteristics(joraga_id)
+        .expect("eval")
+        .expect("joraga");
+    assert_eq!(
+        c5.power_toughness.as_ref().expect("pt").derived.power,
+        1.into()
+    );
+    assert_eq!(
+        c5.power_toughness.as_ref().expect("pt").derived.toughness,
+        4.into()
+    );
+
+    // Now the other Elf has "{T}: Add {G}{G}" as a CR 605 mana ability!
+    let e5 = g
+        .execution()
+        .current_characteristics(elf_id)
+        .expect("eval")
+        .expect("elf");
+    assert!(
+        !e5.inherited_mana.is_empty(),
+        "Level 5+ Joraga Treespeaker must grant {{T}}: Add {{G}}{{G}} to Elves you control"
+    );
+    let granted_ref = spellwake_engine::mana::ManaAbilityRef::Inherited(
+        *e5.inherited_mana.keys().next().expect("granted mana key"),
+    );
+    let green_before = g.execution().unrestricted_mana(ALICE, ManaType::Green);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: elf_id,
+            ability: granted_ref,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().unrestricted_mana(ALICE, ManaType::Green),
+        green_before.plus(&2.into()),
+        "Tapping granted Elf mana ability must add {{G}}{{G}} immediately"
+    );
+}
+
+#[test]
+fn wave_b75_pay_life_instead_of_mana_symbol_krrik() {
+    let vocab = test_vocab();
+    let krrik = compile_card(
+        &vocab,
+        "K'rrik, Son of Yawgmoth",
+        "Legendary Creature — Phyrexian Horror Minion",
+        Some("{4}{B/P}{B/P}{B/P}"),
+        Some(("2", "2")),
+        "({B/P} can be paid with either {B} or 2 life.)\nLifelink\nFor each {B} in a cost, you may pay 2 life rather than pay that mana.\nWhenever you cast a black spell, put a +1/+1 counter on K'rrik.",
+    );
+    let sign_in_blood = compile_card(
+        &vocab,
+        "Sign in Blood",
+        "Sorcery",
+        Some("{B}{B}"),
+        None,
+        "Target player draws two cards and loses 2 life.",
+    );
+    let black_activator = compile_card(
+        &vocab,
+        "Black Conduit",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{B}: Draw a card.",
+    );
+
+    // Alice has 0 black mana, 20 life, K'rrik + Black Conduit on battlefield, Sign in Blood in hand.
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krrik,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: black_activator,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sign_in_blood,
+            },
+        ],
+        &[],
+    );
+
+    // 1. Cast Sign in Blood ({B}{B}) with 0 {B} mana by paying 4 life instead of {B}{B}!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        life(&g, ALICE),
+        16.into(),
+        "K'rrik must allow paying 4 life instead of {{B}}{{B}}"
+    );
+    // Resolve K'rrik's cast trigger (+1/+1 counter on K'rrik) and Sign in Blood.
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    let kc = g
+        .execution()
+        .current_characteristics(object(&g, 1).id())
+        .expect("eval")
+        .expect("krrik");
+    assert_eq!(
+        kc.power_toughness.as_ref().expect("pt").derived.power,
+        3.into()
+    );
+    assert_eq!(
+        kc.power_toughness.as_ref().expect("pt").derived.toughness,
+        3.into()
+    );
+
+    // 2. Activate Black Conduit's "{B}: Draw a card." with 0 {B} mana by paying 2 life!
+    let act_id = first_activated_id(&g, 2);
+    let hand_before = hand_count(&g, ALICE);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 2).id(),
+            ability: act_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        life(&g, ALICE),
+        14.into(),
+        "K'rrik must allow paying 2 life instead of {{B}} in an activated ability cost"
+    );
+    g = resolve_top(&g);
+    assert_eq!(hand_count(&g, ALICE), hand_before + 1);
+}
+
+#[test]
+fn wave_b75_optional_variable_mana_entry_counters_chorus_of_the_conclave() {
+    let vocab = test_vocab();
+    let chorus = compile_card(
+        &vocab,
+        "Chorus of the Conclave",
+        "Legendary Creature — Dryad",
+        Some("{4}{G}{G}{W}{W}"),
+        Some(("3", "8")),
+        "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nAs an additional cost to cast creature spells, you may pay any amount of mana. If you do, that creature enters with that many additional +1/+1 counters on it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chorus,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+    );
+
+    // 1. Alice casts Grizzly Bears ({1}{G}) paying 3 extra mana -> enters with three +1/+1 counters (5/5)!
+    let payment = CastingPayment {
+        mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 4)]),
+        optional_variable_mana: Some(3.into()),
+        ..Default::default()
+    };
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let b1 = g
+        .execution()
+        .current_characteristics(object(&g, 2).id())
+        .expect("eval")
+        .expect("bear1");
+    assert_eq!(
+        b1.power_toughness.as_ref().expect("pt").derived.power,
+        5.into()
+    );
+    assert_eq!(
+        b1.power_toughness.as_ref().expect("pt").derived.toughness,
+        5.into()
+    );
+
+    // 2. Alice casts second Grizzly Bears paying 0 extra mana -> enters as a 2/2.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let b2 = g
+        .execution()
+        .current_characteristics(object(&g, 3).id())
+        .expect("eval")
+        .expect("bear2");
+    assert_eq!(
+        b2.power_toughness.as_ref().expect("pt").derived.power,
+        2.into()
+    );
+    assert_eq!(
+        b2.power_toughness.as_ref().expect("pt").derived.toughness,
+        2.into()
+    );
+
+    // 3. Negative check: Bob does not control Chorus, so paying optional_variable_mana must fail.
+    let g_bob = pass(&g);
+    assert!(
+        g_bob
+            .advance(GameInput {
+                basis: g_bob.basis().clone(),
+                actor: BOB,
+                command: GameCommand::CastWithResources {
+                    spell: object(&g_bob, 4).id(),
+                    target: None,
+                    payment: CastingPayment {
+                        optional_variable_mana: Some(2.into()),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Opponent who does not control Chorus of the Conclave must not be allowed to pay optional_variable_mana"
     );
 }

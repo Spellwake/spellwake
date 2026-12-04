@@ -2028,7 +2028,7 @@ pub(crate) fn lower_static_into_program(
                         StaticContinuousAbility::CostModifier {
                             id: ctx.alloc_static_id(),
                             modifier: SpellCostModifier::OptionalPayLifeColorDiscount {
-                                filter: Box::new(ef),
+                                filter: Some(Box::new(ef)),
                                 life,
                                 color,
                             },
@@ -2736,6 +2736,44 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::Compound(parts) => {
             if parts.is_empty() {
                 return Err(LoweringError::Unsupported("v2:static-empty-compound"));
+            }
+            // CR 601.2b: "As an additional cost to cast <filtered> spells, you may pay any amount
+            // of mana. If you do, that permanent enters with that many additional <kind> counters."
+            if let [
+                v2::StaticAbility::AdditionalCost {
+                    costs,
+                    optional: true,
+                    spell_filter: Some(sf),
+                },
+                v2::StaticAbility::EntersWithCountersStatic {
+                    subject:
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::It,
+                        ),
+                    kind,
+                    count: v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                    additional: true,
+                    condition: None,
+                },
+            ] = parts.as_slice()
+                && matches!(costs.as_slice(), [v2::Cost::PayAnyAmountMana])
+            {
+                let ef = lower_object_filter(sf, ctx)?;
+                let counter = lower_counter_kind(kind)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CostModifier {
+                        id: ctx.alloc_static_id(),
+                        modifier: SpellCostModifier::OptionalVariableManaEntryCounters {
+                            filter: Box::new(ef),
+                            counter,
+                        },
+                    },
+                    None,
+                );
             }
             // Flatten "[GrantKeywords(..., kw), KeywordCostFormula { keyword: kw, extra_cost: None }, ...]"
             // when `kw` is a spell/graveyard/hand granted keyword whose None parameter already means
@@ -4622,9 +4660,41 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::PayLifeInsteadOfManaSymbol { .. } => Err(LoweringError::Unsupported(
-            "v2:static-pay-life-instead-of-mana-symbol",
-        )),
+        v2::StaticAbility::PayLifeInsteadOfManaSymbol { symbol, life } => {
+            let color = match symbol {
+                v2::ManaSymbol::White => spellwake_engine::mana::ManaType::White,
+                v2::ManaSymbol::Blue => spellwake_engine::mana::ManaType::Blue,
+                v2::ManaSymbol::Black => spellwake_engine::mana::ManaType::Black,
+                v2::ManaSymbol::Red => spellwake_engine::mana::ManaType::Red,
+                v2::ManaSymbol::Green => spellwake_engine::mana::ManaType::Green,
+                v2::ManaSymbol::Colorless => spellwake_engine::mana::ManaType::Colourless,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-pay-life-instead-of-mana-symbol",
+                    ));
+                }
+            };
+            let life_u8 = u8::try_from(*life).map_err(|_| {
+                LoweringError::Unsupported("v2:static-pay-life-instead-of-mana-symbol")
+            })?;
+            if life_u8 == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-pay-life-instead-of-mana-symbol",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CostModifier {
+                    id: ctx.alloc_static_id(),
+                    modifier: SpellCostModifier::OptionalPayLifeColorDiscount {
+                        filter: None,
+                        life: life_u8,
+                        color,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::DrawDuringStep { player, step_owner } => {
             let opponents_only = match step_owner {
                 v2::StepOwner::EachOpponent => true,
@@ -6577,7 +6647,8 @@ fn temporary_static_allowed_in_context(
                 amount: SpellDiscount::Fixed(_)
                     | SpellDiscount::PerExperienceCounter(_)
                     | SpellDiscount::ControlledCreaturesWithPlusOneCounters
-                    | SpellDiscount::Dynamic(_),
+                    | SpellDiscount::Dynamic(_)
+                    | SpellDiscount::PerTarget(_),
                 ..
             } | SpellCostModifier::IncreaseExceptType { .. }
                 | SpellCostModifier::Increase { .. }
@@ -10911,6 +10982,15 @@ fn lower_cost_scale_value_expr(
             },
         ));
     }
+    // CR 601.2f: In spell cost modifiers ("for each artifact its controller controls"),
+    // `ThatPlayer` refers to the spell's controller (`WorldEvalCtx.controller = actor`).
+    if let v2::ValueExpr::Count(flt) = scale_expr
+        && flt.controller == Some(spellwake_oracle_compiler::ast::ControllerRelation::ThatPlayer)
+    {
+        let mut adjusted = flt.as_ref().clone();
+        adjusted.controller = Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+        return lower_value_expr(&v2::ValueExpr::Count(Box::new(adjusted)), ctx);
+    }
     lower_value_expr(scale_expr, ctx)
 }
 
@@ -11402,6 +11482,11 @@ fn lower_cost_modifier_into_program(
                         .ok_or(LoweringError::Unsupported("v2:static-cost-discount-zero"))?;
                     SpellDiscount::Fixed(nz)
                 }
+                Some(v2::ValueExpr::TargetCount) => {
+                    let nz = NonZeroU8::new(generic_u8)
+                        .ok_or(LoweringError::Unsupported("v2:static-cost-discount-zero"))?;
+                    SpellDiscount::PerTarget(nz)
+                }
                 Some(scale_expr) => {
                     let mut ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
                     if !ve.is_world_evaluable() {
@@ -11462,6 +11547,11 @@ fn lower_cost_modifier_into_program(
                     let nz = NonZeroU8::new(generic_u8)
                         .ok_or(LoweringError::Unsupported("v2:static-cost-increase-zero"))?;
                     SpellDiscount::Fixed(nz)
+                }
+                Some(v2::ValueExpr::TargetCount) => {
+                    let nz = NonZeroU8::new(generic_u8)
+                        .ok_or(LoweringError::Unsupported("v2:static-cost-increase-zero"))?;
+                    SpellDiscount::PerTarget(nz)
                 }
                 Some(scale_expr) => {
                     let mut ve = if is_damping_sphere_scale {
@@ -23388,6 +23478,12 @@ fn lower_permanent_next_spell_modifier(
                                 LoweringError::Unsupported("v2:static-cost-discount-zero"),
                             )?;
                             SpellDiscount::Fixed(nz)
+                        }
+                        Some(v2::ValueExpr::TargetCount) => {
+                            let nz = NonZeroU8::new(generic_u8).ok_or(
+                                LoweringError::Unsupported("v2:static-cost-discount-zero"),
+                            )?;
+                            SpellDiscount::PerTarget(nz)
                         }
                         Some(scale_expr) => {
                             let mut ve = lower_value_expr(scale_expr, ctx)?;

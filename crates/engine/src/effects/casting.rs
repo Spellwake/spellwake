@@ -3713,6 +3713,81 @@ impl EffectWindow {
                     crate::program::PlayerRelation::AnyParticipant => true,
                 }
             };
+        let chosen_target_count = {
+            let base = if !payment.slot_targets.is_empty() {
+                payment.slot_targets.iter().map(Vec::len).sum::<usize>()
+            } else if !payment.permanent_targets.is_empty() {
+                payment.permanent_targets.len()
+            } else if !payment.fixed_targets.is_empty() {
+                payment.fixed_targets.len()
+            } else if !mode_targets.is_empty() {
+                mode_targets.len()
+            } else {
+                usize::from(target.is_some())
+            };
+            let splice_targets: usize = payment
+                .splice
+                .iter()
+                .map(|s| usize::from(s.target.is_some()) + s.extra_targets.len())
+                .sum();
+            RulesInteger::from_usize(base.saturating_add(splice_targets))
+        };
+        let mut optional_entry_counters: Vec<(CounterKind, RulesInteger)> = Vec::new();
+        if let Some(extra_mana) = payment.optional_variable_mana.as_ref() {
+            if *extra_mana < 0.into() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            if extra_mana.is_positive() {
+                let mut matched_counter: Option<CounterKind> = None;
+                for permanent in current
+                    .objects
+                    .values()
+                    .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+                {
+                    for rule in permanent
+                        .printed_text
+                        .continuous
+                        .iter()
+                        .chain(&permanent.printed_text.additional_battlefield_abilities)
+                    {
+                        let active = permanent.abilities.continuous == Some(rule.id())
+                            || permanent
+                                .abilities
+                                .additional_battlefield_abilities
+                                .contains(&rule.id());
+                        if !active {
+                            continue;
+                        }
+                        if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                            modifier:
+                                crate::characteristics::SpellCostModifier::OptionalVariableManaEntryCounters {
+                                    filter,
+                                    counter,
+                                },
+                            ..
+                        } = rule
+                            && self.matches_object_filter(
+                                **filter,
+                                current_spell,
+                                actor,
+                                Some(permanent.object),
+                                &BTreeSet::new(),
+                                &current,
+                            )
+                        {
+                            matched_counter = Some(*counter);
+                            break;
+                        }
+                    }
+                    if matched_counter.is_some() {
+                        break;
+                    }
+                }
+                let counter = matched_counter.ok_or(EffectError::InvalidCastResource)?;
+                cost.generic = cost.generic.plus(extra_mana);
+                optional_entry_counters.push((counter, extra_mana.clone()));
+            }
+        }
         for permanent in current
             .objects
             .values()
@@ -3827,6 +3902,9 @@ impl EffectWindow {
                                     actor,
                                     &current,
                                 )
+                            }
+                            crate::characteristics::SpellDiscount::PerTarget(n) => {
+                                chosen_target_count.times(&i64::from(n.get()).into())
                             }
                         };
                         cost.generic = cost.generic.plus(&delta);
@@ -4395,6 +4473,9 @@ impl EffectWindow {
                             };
                             crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
                         }
+                        SpellDiscount::PerTarget(n) => {
+                            chosen_target_count.times(&i64::from(n.get()).into())
+                        }
                     };
                     cost.generic = cost.generic.minus(&delta).max(0.into());
                 }
@@ -4584,6 +4665,9 @@ impl EffectWindow {
                                 };
                                 crate::characteristics::eval_world_value_expr(&ctx, expr)
                                     .max(0.into())
+                            }
+                            SpellDiscount::PerTarget(n) => {
+                                chosen_target_count.times(&i64::from(n.get()).into())
                             }
                         }
                     }
@@ -5199,7 +5283,7 @@ impl EffectWindow {
         } else {
             life_payment
         };
-        let life_payment = if via_printed_flashback && program.flashback_life > 0 {
+        let mut life_payment = if via_printed_flashback && program.flashback_life > 0 {
             Some(
                 life_payment
                     .unwrap_or_else(|| 0.into())
@@ -5208,8 +5292,137 @@ impl EffectWindow {
         } else {
             life_payment
         };
+        // CR 118.9 / 601.2f-h: OptionalPayLifeColorDiscount (K'rrik, Son of Yawgmoth & Defiler cycle).
+        let mut pay_life_rules: BTreeMap<ManaType, (bool, u8, u8)> = BTreeMap::new();
+        for permanent in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+        {
+            for rule in permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+            {
+                let active = permanent.abilities.continuous == Some(rule.id())
+                    || permanent
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&rule.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::OptionalPayLifeColorDiscount {
+                            filter,
+                            life,
+                            color,
+                        },
+                    ..
+                } = rule
+                {
+                    let applies = match filter {
+                        None => true,
+                        Some(f) => self.matches_object_filter(
+                            **f,
+                            current_spell,
+                            actor,
+                            Some(permanent.object),
+                            &BTreeSet::new(),
+                            &current,
+                        ),
+                    };
+                    if applies {
+                        let entry_rule = pay_life_rules.entry(*color).or_insert((false, 0, *life));
+                        if filter.is_none() {
+                            entry_rule.0 = true;
+                        } else {
+                            entry_rule.1 = entry_rule.1.saturating_add(1);
+                        }
+                        if *life < entry_rule.2 {
+                            entry_rule.2 = *life;
+                        }
+                    }
+                }
+            }
+        }
+        if !payment.pay_life_for_mana.is_empty() {
+            for (&mt, &count) in &payment.pay_life_for_mana {
+                if count == 0 {
+                    continue;
+                }
+                let &(unlimited, limited_count, life_per) = pay_life_rules
+                    .get(&mt)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                if !unlimited && count > limited_count {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let count_ri = RulesInteger::from(i64::from(count));
+                let cur_req = unpaid_mana
+                    .required
+                    .get(&mt)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                if cur_req < count_ri {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let rem = cur_req.minus(&count_ri);
+                if rem.is_positive() {
+                    unpaid_mana.required.insert(mt, rem);
+                } else {
+                    unpaid_mana.required.remove(&mt);
+                }
+                let extra_life = RulesInteger::from(i64::from(count) * i64::from(life_per));
+                if extra_life.is_positive() {
+                    life_payment = Some(life_payment.unwrap_or_else(|| 0.into()).plus(&extra_life));
+                }
+            }
+        } else if payment.mana.is_none() && !pay_life_rules.is_empty() {
+            for (mt, (unlimited, limited_count, life_per)) in &pay_life_rules {
+                let Some(req) = unpaid_mana.required.get(mt).cloned() else {
+                    continue;
+                };
+                if !req.is_positive() {
+                    continue;
+                }
+                let pool_avail = self.unrestricted_mana(actor, *mt);
+                if pool_avail >= req {
+                    continue;
+                }
+                let mut shortfall = req.minus(&pool_avail);
+                if !*unlimited {
+                    shortfall = shortfall.min(RulesInteger::from(i64::from(*limited_count)));
+                }
+                if !shortfall.is_positive() {
+                    continue;
+                }
+                let extra_life = shortfall.times(&RulesInteger::from(i64::from(*life_per)));
+                let proposed_life = life_payment
+                    .clone()
+                    .unwrap_or_else(|| 0.into())
+                    .plus(&extra_life);
+                if !current.life_and_creature_costs_prohibited()
+                    && self.can_pay_life_at(&current, actor, &proposed_life)
+                {
+                    let rem = req.minus(&shortfall);
+                    if rem.is_positive() {
+                        unpaid_mana.required.insert(*mt, rem);
+                    } else {
+                        unpaid_mana.required.remove(mt);
+                    }
+                    if extra_life.is_positive() {
+                        life_payment = Some(proposed_life);
+                    }
+                }
+            }
+        }
         if let Some(x) = chosen_x {
             window.set_chosen_x(entry, x)?;
+        }
+        if !optional_entry_counters.is_empty() {
+            window.record_optional_entry_counters(entry, optional_entry_counters);
         }
         if let Some(target) = target {
             mode_targets.insert(

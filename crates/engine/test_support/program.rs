@@ -9725,6 +9725,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                         SpellDiscount::Dynamic(expr) => {
                             json!({"tag":"Dynamic","expr":instruction_amount(expr)})
                         }
+                        SpellDiscount::PerTarget(value) => {
+                            json!({"tag":"PerTarget","value":value.get()})
+                        }
                     };
                     json!({"tag":"ControllerSpellsCostLess","id":id.0,"matching":matching,"amount":amount})
                 }
@@ -9830,6 +9833,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     ..
                 } => {
                     json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only,"scale":scale.as_ref().map(|e| format!("{e:?}"))})
+                }
+                SpellCostModifier::OptionalVariableManaEntryCounters { filter, counter } => {
+                    json!({"tag":"OptionalVariableManaEntryCounters","id":id.0,"filter":format!("{filter:?}"),"counter":format!("{counter:?}")})
                 }
                 SpellCostModifier::MinimumTotalCost { minimum } => {
                     json!({"tag":"MinimumTotalCost","id":id.0,"minimum":minimum.get()})

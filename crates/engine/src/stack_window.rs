@@ -101,6 +101,7 @@ pub struct StackEntry {
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     pub(crate) cannot_be_copied: bool,
     pub(crate) entry_chosen_permanent: Option<ObjectId>,
+    pub(crate) optional_entry_counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -1379,6 +1380,7 @@ impl StackWindow {
             triggered_ability_id: None,
             cannot_be_copied: false,
             entry_chosen_permanent: None,
+            optional_entry_counters: Vec::new(),
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -1399,6 +1401,17 @@ impl StackWindow {
     pub(crate) fn record_entry_chosen_permanent(&mut self, id: StackEntryId, chosen: ObjectId) {
         if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
             entry.entry_chosen_permanent = Some(chosen);
+        }
+    }
+
+    /// Record bonus entry counters granted by an optional variable-mana additional cast cost (CR 601.2b).
+    pub(crate) fn record_optional_entry_counters(
+        &mut self,
+        id: StackEntryId,
+        counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
+    ) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.optional_entry_counters = counters;
         }
     }
     /// Trusted continuation only after the caller actually settles checks/triggers.

@@ -6446,13 +6446,12 @@ fn lower_leveler_table_rows(
         }
         for ma in granted.mana {
             let part = match ma.output {
-                ManaOutput::Fixed(bundle) if bundle.len() == 1 => {
-                    let Some((&color, qty)) = bundle.iter().next() else {
+                ManaOutput::Fixed(bundle)
+                    if bundle.len() == 1 && bundle.values().next() == Some(&1.into()) =>
+                {
+                    let Some((&color, _)) = bundle.iter().next() else {
                         return Err(LoweringError::Unsupported("v2:static-level-structure"));
                     };
-                    if *qty != 1.into() {
-                        return Err(LoweringError::Unsupported("v2:static-level-structure"));
-                    }
                     StaticPart::GrantFixedColorMana(color)
                 }
                 ManaOutput::ChooseColor { amount, colors }
@@ -6462,7 +6461,7 @@ fn lower_leveler_table_rows(
                 {
                     StaticPart::GrantAnyColorMana
                 }
-                _ => return Err(LoweringError::Unsupported("v2:static-level-structure")),
+                other => StaticPart::GrantMana(Box::new(other)),
             };
             parts.push(part);
         }
