@@ -455,6 +455,7 @@ fn apply_continuous_locks_tagged_objects_and_creates_authored_emblem() {
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             })),
             // Also install a permanent authored emblem giving controlled creatures +1/+1.
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec {
@@ -465,6 +466,7 @@ fn apply_continuous_locks_tagged_objects_and_creates_authored_emblem() {
                 one_shot: false,
                 as_emblem: Some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
                 emblem_label: Some("Toolbox Emblem".into()),
+                record_chosen_player: None,
             })),
         ],
         &vocab,

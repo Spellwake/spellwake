@@ -271,9 +271,37 @@ pub struct ApplyContinuousSpec {
     pub as_emblem: Option<PlayerSelector>,
     /// Human-readable emblem label when `as_emblem` is `Some`.
     pub emblem_label: Option<String>,
+    /// Optional player seat recorded into `entry_player_choices` on each affected object
+    /// when applying granted abilities that reference `SourceChosenPlayer` (e.g. Takklemaggot).
+    pub record_chosen_player: Option<PlayerSelector>,
 }
 
 impl ApplyContinuousSpec {
+    /// Construct a spec with an `OrderedIndexBoost` payload.
+    #[must_use]
+    pub fn ordered_index_boost(
+        selector: Option<ObjectQuery>,
+        binding: crate::toolbox::env::BindingId,
+        power: spellwake_contracts::RulesInteger,
+        toughness: spellwake_contracts::RulesInteger,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self {
+            selector,
+            payload: ContinuousPayload::OrderedIndexBoost {
+                binding,
+                power,
+                toughness,
+            },
+            duration,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+            record_chosen_player: None,
+        }
+    }
+
     /// Construct a spec with a `StaticContinuousAbility` payload.
     #[must_use]
     pub fn static_rule(
@@ -289,6 +317,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -303,6 +332,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -321,6 +351,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -347,6 +378,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -393,6 +425,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -407,6 +440,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -434,6 +468,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -461,6 +496,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -517,6 +553,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -531,6 +568,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -545,6 +583,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: Some(players),
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -559,6 +598,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -573,6 +613,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -586,6 +627,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -602,6 +644,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -617,6 +660,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -639,6 +683,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -663,6 +708,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 
@@ -682,6 +728,7 @@ impl ApplyContinuousSpec {
             one_shot: false,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         }
     }
 

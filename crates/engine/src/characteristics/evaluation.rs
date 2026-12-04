@@ -5211,6 +5211,16 @@ fn apply_part(
                 }
                 if object.has_type(CardType::Enchantment) {
                     apply_subtype_operation(ench_sub, &mut object.current_enchantment_subtypes);
+                    if !object
+                        .current_enchantment_subtypes
+                        .contains(&crate::program::EnchantmentSubtype::Aura)
+                        && matches!(
+                            object.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                    {
+                        object.attachment_kind = None;
+                    }
                 }
             }
             // CR 305.7 removes availability, not the retained semantic text

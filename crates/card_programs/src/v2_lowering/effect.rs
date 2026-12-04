@@ -783,19 +783,13 @@ fn try_lower_ordered_choose_and_index_boost(
         option_branches: Vec::new(),
     })));
     acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec {
-            selector: Some(ObjectQuery::Bound(bind_to)),
-            payload: ContinuousPayload::OrderedIndexBoost {
-                binding: bind_to,
-                power: i64::from(*p).into(),
-                toughness: i64::from(*t).into(),
-            },
-            duration: dur,
-            condition: None,
-            one_shot: false,
-            as_emblem: None,
-            emblem_label: None,
-        },
+        ApplyContinuousSpec::ordered_index_boost(
+            Some(ObjectQuery::Bound(bind_to)),
+            bind_to,
+            i64::from(*p).into(),
+            i64::from(*t).into(),
+            dur,
+        ),
     )));
     let after_end = acc.instructions.len();
     if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[guard_idx] {
@@ -22677,9 +22671,12 @@ fn lower_for_each(
         v2::ForEachDomain::DifferentPowerAmong(domain_filter) => {
             lower_for_each_different_power_among(domain_filter, body, acc, ctx)
         }
-        v2::ForEachDomain::ExcessOverYourFilter { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:for-each-excess-over-your-filter",
-        )),
+        v2::ForEachDomain::ExcessOverYourFilter {
+            target_player,
+            filter,
+        } => {
+            mutation::lower_for_each_excess_over_your_filter(*target_player, filter, body, acc, ctx)
+        }
         v2::ForEachDomain::PlayerWhoChoseOption(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-player-who-chose-option",
         )),
@@ -30280,7 +30277,8 @@ fn find_first_repeat_template_filter(effects: &[v2::Effect]) -> Option<&v2::Obje
                 }
             }
             v2::Effect::ForEach { over, body } => {
-                if let v2::ForEachDomain::Object(f) = over
+                if let v2::ForEachDomain::Object(f)
+                | v2::ForEachDomain::ExcessOverYourFilter { filter: f, .. } = over
                     && !f.is_empty()
                 {
                     return Some(f.as_ref());
@@ -30358,7 +30356,8 @@ fn substitute_filter_in_effects(
                 replaced += substitute_filter_in_subject(subj, template, replacement);
             }
             v2::Effect::ForEach { over, body } => {
-                if let v2::ForEachDomain::Object(f) = over
+                if let v2::ForEachDomain::Object(f)
+                | v2::ForEachDomain::ExcessOverYourFilter { filter: f, .. } = over
                     && filter_matches_template_core(f, template)
                 {
                     **f = merge_repeat_filter(f, replacement);

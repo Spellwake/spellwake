@@ -330,6 +330,7 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
                                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
@@ -577,6 +578,7 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
                                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreChosen
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage

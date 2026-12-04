@@ -507,6 +507,7 @@ pub(crate) fn lower_activated_ability(
     let res: LowerResult<()> = (|| {
         let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
         let from_graveyard = is_graveyard_activated_ability(cost, &exec_effects, program);
+        let mut choose_keyword_cost: Option<Vec<v2::KeywordKind>> = None;
         let mut filtered_costs: Vec<v2::Cost> = Vec::with_capacity(cost.len());
         let mut put_zone_costs: Vec<spellwake_engine::activated::PutZoneActivationCost> =
             Vec::new();
@@ -564,6 +565,13 @@ pub(crate) fn lower_activated_ability(
                     });
                     continue;
                 }
+            }
+            if let v2::Cost::ChooseKeyword(kws) = c
+                && kws.len() >= 2
+                && choose_keyword_cost.is_none()
+            {
+                choose_keyword_cost = Some(kws.clone());
+                continue;
             }
             if let v2::Cost::PutZone { subject, dest } = c
                 && !is_process_exiled_card_cost(subject, dest)
@@ -687,6 +695,144 @@ pub(crate) fn lower_activated_ability(
                         MutateObjectSpec::advance_class_level(*lvl),
                     ))],
                 ),
+            });
+            return Ok(());
+        }
+
+        // Check for keyword-choice activation cost paired with `GainAbilityFromChosenAndLose`
+        // (CR 602.2b / 613.1f, e.g. Phyrexian Splicer): lower as one mode per keyword so
+        // the chosen keyword constrains Target 1's legality before targets are chosen.
+        if let Some(chosen_kws) = choose_keyword_cost {
+            let transfer_spec = match exec_effects.as_slice() {
+                [v2::Effect::ScopedDuration { duration, body }] => match body.as_slice() {
+                    [
+                        v2::Effect::MutateObject {
+                            mutation: v2::ObjectMutation::GainAbilityFromChosenAndLose { from, to },
+                            ..
+                        },
+                    ] => Some((from.as_ref(), to.as_ref(), duration)),
+                    _ => None,
+                },
+                [
+                    v2::Effect::MutateObject {
+                        mutation: v2::ObjectMutation::GainAbilityFromChosenAndLose { from, to },
+                        duration,
+                        ..
+                    },
+                ] => Some((from.as_ref(), to.as_ref(), duration)),
+                _ => None,
+            };
+            let Some((from_ref, to_ref, dur)) = transfer_spec else {
+                return Err(LoweringError::Unsupported("v2:cost:choose-keyword"));
+            };
+            let mut lowered_modes: Vec<ExecutableBody> = Vec::with_capacity(chosen_kws.len());
+            let mut distinct_targets = false;
+            for kw in chosen_kws {
+                let mut from_with_kw = from_ref.clone();
+                if let v2::SubjectRef::TargetObject { filter, .. } = &mut from_with_kw {
+                    filter.required_keywords.push(kw);
+                } else {
+                    return Err(LoweringError::Unsupported("v2:cost:choose-keyword"));
+                }
+                let mut to_clean = to_ref.clone();
+                if let v2::SubjectRef::TargetObject {
+                    filter, another, ..
+                } = &mut to_clean
+                {
+                    if *another {
+                        distinct_targets = true;
+                        filter.flags =
+                            v2::FilterFlags(filter.flags.0 & !v2::FilterFlags::EXCLUDE_SELF.0);
+                    }
+                } else {
+                    return Err(LoweringError::Unsupported("v2:cost:choose-keyword"));
+                }
+                let kw_spec = v2::KeywordSpec {
+                    kind: kw,
+                    param: None,
+                };
+                let clause1 = lower_effect_body(
+                    &[v2::Effect::MutateObject {
+                        subject: from_with_kw,
+                        mutation: v2::ObjectMutation::RemoveKeywords(vec![kw_spec.clone()]),
+                        duration: dur.clone(),
+                    }],
+                    ctx,
+                )?;
+                let clause2 = lower_effect_body(
+                    &[v2::Effect::MutateObject {
+                        subject: to_clean,
+                        mutation: v2::ObjectMutation::GrantKeywords(vec![kw_spec]),
+                        duration: dur.clone(),
+                    }],
+                    ctx,
+                )?;
+                let mb = ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        Instruction::FixedTargetClause(Box::new(clause1)),
+                        Instruction::FixedTargetClause(Box::new(clause2)),
+                    ],
+                );
+                lowered_modes.push(mb);
+            }
+            let first = lowered_modes.remove(0);
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            if let Some(red) = inline_cost_reduction {
+                program.activation_tables.cost_reductions.insert(id, red);
+            }
+            if let Some(mred) = inline_mana_cost_reduction {
+                program
+                    .activation_tables
+                    .mana_cost_reductions
+                    .insert(id, mred);
+            }
+            if let Some(tred) = inline_target_cost_reduction {
+                program
+                    .activation_tables
+                    .target_cost_reductions
+                    .insert(id, tred);
+            }
+            if let Some(res) = restriction {
+                program.activation_tables.restrictions.insert(id, res);
+            }
+            program.activation_tables.modes.insert(
+                id,
+                SpellModes {
+                    minimum: 1,
+                    maximum: 1,
+                    conditional_maximum: None,
+                    allow_repeat: false,
+                    distinct_targets,
+                    uniqueness: spellwake_engine::program::ModalUniqueness::None,
+                    mode_costs: Vec::new(),
+                    escalate_mana: None,
+                    escalate_extra_costs: Vec::new(),
+                    pawprint_budget: None,
+                    mode_pawprint_costs: Vec::new(),
+                    prefix: None,
+                    suffix: None,
+                    additional: lowered_modes,
+                    dynamic_count: None,
+                    random: false,
+                    up_to_x: false,
+                    kicked_count: None,
+                },
+            );
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost,
+                body: first,
             });
             return Ok(());
         }
@@ -1851,6 +1997,7 @@ pub(crate) fn lower_extra_cost_atom(
         }
         v2::Cost::UnattachEquipment => Ok(ExtraActivationCost::Unattach { self_source: false }),
         v2::Cost::ChooseObject(subject) => lower_choose_object_cost(subject, ctx),
+        v2::Cost::ChooseKeyword(_) => Err(LoweringError::Unsupported("v2:cost:choose-keyword")),
         v2::Cost::RevealChosenPlayer => Ok(ExtraActivationCost::RevealSource(
             RevealCostTarget::ChosenPlayer,
         )),

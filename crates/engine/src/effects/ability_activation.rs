@@ -339,6 +339,16 @@ impl EffectWindow {
                         && legal_target
                 },
             )?;
+            if spec.distinct_targets
+                && choices
+                    .iter()
+                    .map(|choice| choice.target)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    != choices.len()
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
             let mut extra_cost = ManaCost::free();
             if !spec.mode_costs.is_empty() {
                 for c in chosen_modes {

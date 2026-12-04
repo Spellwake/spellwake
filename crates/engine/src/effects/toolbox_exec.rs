@@ -328,12 +328,30 @@ impl EffectWindow {
             ContinuousPayload::ResolvedParts(parts_spec) => {
                 let affected = locked_objects.unwrap_or_default();
                 if !affected.is_empty() {
+                    let chosen_player_seat = spec
+                        .record_chosen_player
+                        .as_ref()
+                        .and_then(|sel| {
+                            self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                sel,
+                                self.resolution_cursor(),
+                            )
+                            .ok()
+                        })
+                        .and_then(|seats| seats.into_iter().next());
                     let locals = self
                         .resolution_state()
                         .ok_or(EffectError::WrongResolutionFrame)?
                         .locals()
                         .clone();
                     for obj_id in affected {
+                        if let Some(seat) = chosen_player_seat {
+                            self.characteristics
+                                .entry_player_choices
+                                .insert(obj_id, seat);
+                        }
                         let Some(card) = self.window.cards().get(obj_id).filter(|c| {
                             matches!(c.zone(), ObjectZone::Battlefield | ObjectZone::Stack)
                         }) else {

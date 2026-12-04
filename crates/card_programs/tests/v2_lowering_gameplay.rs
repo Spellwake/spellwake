@@ -107077,3 +107077,578 @@ fn wave_c53_ellywick_distinct_dungeons_and_combat_attacked_opponent_counts() {
         "MV 3 Centaur Courser must remain in graveyard"
     );
 }
+
+#[test]
+fn wave_b59_ichor_elixir_planar_die_replacement_and_mana_ability() {
+    let vocab = test_vocab();
+    let ichor_prog = compile_card(
+        &vocab,
+        "Ichor Elixir",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "If you would roll one or more planar dice, instead roll that many planar dice plus one and ignore one.\n{T}: Add {C}{C}.",
+    );
+    assert_eq!(
+        ichor_prog.mana.len(),
+        1,
+        "Ichor Elixir's {{T}}: Add {{C}}{{C}} must lower as a CR 605 mana ability"
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: ichor_prog,
+        }],
+        &[],
+    );
+
+    // 1. Planar die replacement applies to Alice's planar dice only (CR 706.5 / 901.9).
+    let alice_planar = game
+        .execution()
+        .count_roll_dice_replacements_for(ALICE, true)
+        .expect("count planar replacements");
+    assert_eq!(
+        alice_planar,
+        (0, 0, 1),
+        "Ichor Elixir must grant 1 ignore-chosen planar die replacement to its controller"
+    );
+    let alice_regular = game
+        .execution()
+        .count_roll_dice_replacements_for(ALICE, false)
+        .expect("count regular replacements");
+    assert_eq!(
+        alice_regular,
+        (0, 0, 0),
+        "Ichor Elixir must not apply to non-planar die rolls"
+    );
+    let bob_planar = game
+        .execution()
+        .count_roll_dice_replacements_for(BOB, true)
+        .expect("count opponent planar replacements");
+    assert_eq!(
+        bob_planar,
+        (0, 0, 0),
+        "Ichor Elixir must not apply to opponent planar die rolls"
+    );
+
+    // 2. {T}: Add {C}{C} adds 2 colorless mana directly as a CR 605 mana ability.
+    let ichor_id = object(&game, 1).id();
+    let mana_id = game
+        .execution()
+        .current_characteristics(ichor_id)
+        .expect("eval")
+        .expect("ichor view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("ichor mana ability");
+    let before_pool = game.execution().mana(ALICE, ManaType::Colourless);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: ichor_id,
+            ability: mana_id,
+        },
+    )
+    .into_state();
+    let after_pool = game.execution().mana(ALICE, ManaType::Colourless);
+    assert_eq!(
+        after_pool,
+        before_pool.plus(&2.into()),
+        "Ichor Elixir must add {{C}}{{C}} when tapped"
+    );
+}
+
+#[test]
+fn wave_b59_phyrexian_splicer_choose_keyword_and_transfer() {
+    let vocab = test_vocab();
+    let splicer_prog = compile_card(
+        &vocab,
+        "Phyrexian Splicer",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{2}, {T}, Choose flying, first strike, trample, or shadow: Until end of turn, target creature with the chosen ability loses it and another target creature gains it.",
+    );
+    let drake_prog = compile_card(
+        &vocab,
+        "Wind Drake",
+        "Creature — Bird",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let bear_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: splicer_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: drake_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_prog,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+
+    let splicer_id = object(&game, 1).id();
+    let drake_id = object(&game, 2).id();
+    let bear_id = object(&game, 3).id();
+    let ability_id = first_activated_id(&game, 1);
+
+    // Negative case 1: Target 0 lacks flying when mode 0 (flying) is chosen.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateModalAbility {
+                source: splicer_id,
+                ability: ability_id,
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: None,
+                    targets: vec![TargetRef::Object(bear_id), TargetRef::Object(drake_id)],
+                }],
+                payment: pay_mana(&[(ManaType::Colourless, 2)]),
+            },
+        })
+        .is_err(),
+        "Phyrexian Splicer must reject a first target that does not have the chosen keyword"
+    );
+
+    // Negative case 2: Both targets are the same creature (violates "another target creature").
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateModalAbility {
+                source: splicer_id,
+                ability: ability_id,
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: None,
+                    targets: vec![TargetRef::Object(drake_id), TargetRef::Object(drake_id)],
+                }],
+                payment: pay_mana(&[(ManaType::Colourless, 2)]),
+            },
+        })
+        .is_err(),
+        "Phyrexian Splicer must reject targeting the same creature twice"
+    );
+
+    // Positive case: Mode 0 (flying), Wind Drake loses flying, Grizzly Bears gains flying until EOT.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateModalAbility {
+            source: splicer_id,
+            ability: ability_id,
+            modes: vec![spellwake_engine::mana::CastMode {
+                mode: 0,
+                target: None,
+                targets: vec![TargetRef::Object(drake_id), TargetRef::Object(bear_id)],
+            }],
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let drake_view = game
+        .execution()
+        .current_characteristics(drake_id)
+        .expect("eval")
+        .expect("drake");
+    let bear_view = game
+        .execution()
+        .current_characteristics(bear_id)
+        .expect("eval")
+        .expect("bear");
+    assert!(
+        !drake_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Wind Drake must lose flying until end of turn"
+    );
+    assert!(
+        bear_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Grizzly Bears must gain flying until end of turn"
+    );
+}
+
+#[test]
+fn wave_b59_takklemaggot_returns_as_non_aura_enchantment_and_damages_upkeep() {
+    let vocab = test_vocab();
+    let takkle_prog = compile_card(
+        &vocab,
+        "Takklemaggot",
+        "Enchantment — Aura",
+        Some("{2}{B}{B}"),
+        None,
+        "Enchant creature\nAt the beginning of the upkeep of enchanted creature's controller, put a -0/-1 counter on that creature.\nWhen enchanted creature dies, that creature's controller chooses a creature that this card could enchant. If the player does, return this card to the battlefield under your control attached to that creature. If they don't, return this card to the battlefield under your control as a non-Aura enchantment. It loses \"enchant creature\" and gains \"At the beginning of that player's upkeep, this enchantment deals 1 damage to that player.\"",
+    );
+    let bear_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder_prog = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut game = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: takkle_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder_prog,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 7)],
+        3,
+    );
+
+    // 1. Cast Takklemaggot enchanting Bob's Grizzly Bears.
+    let takkle_hand = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: takkle_hand,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // 2. Cast Murder destroying Bob's Grizzly Bears (the only creature on the battlefield).
+    let murder_hand = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder_hand,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Murder -> Bob's bear dies, Takklemaggot goes to graveyard via SBA, and its dies trigger goes on stack.
+    game = resolve_top(&game);
+    // Resolve Takklemaggot's dies trigger -> no other creature exists, so it returns as a non-Aura enchantment.
+    game = resolve_top(&game);
+
+    let takkle_bf = object(&game, 1);
+    assert_eq!(
+        takkle_bf.zone(),
+        ObjectZone::Battlefield,
+        "Takklemaggot must return to the battlefield as a non-Aura enchantment and survive SBAs"
+    );
+    assert_eq!(takkle_bf.controller(), Some(ALICE));
+    let takkle_view = game
+        .execution()
+        .current_characteristics(takkle_bf.id())
+        .expect("eval")
+        .expect("takklemaggot view");
+    assert!(
+        takkle_view.has_type(spellwake_engine::program::CardType::Enchantment),
+        "Takklemaggot must remain an Enchantment"
+    );
+    assert!(
+        !takkle_view
+            .current_enchantment_subtypes
+            .contains(&spellwake_engine::program::EnchantmentSubtype::Aura),
+        "Takklemaggot must lose the Aura subtype"
+    );
+    assert!(
+        takkle_view.attachment_kind.is_none(),
+        "Takklemaggot must no longer have Aura attachment_kind"
+    );
+
+    // 3. Advance to Bob's upkeep: Takklemaggot's granted trigger deals 1 damage to Bob.
+    let bob_life_before = life(&game, BOB);
+    let alice_life_before = life(&game, ALICE);
+    let mut guard = 0;
+    while !(game.execution().window().active_player() == BOB
+        && game
+            .turn()
+            .is_some_and(|t| t.position().step == Step::Upkeep))
+    {
+        guard += 1;
+        assert!(guard < 120, "stuck advancing to Bob's upkeep");
+        match game.pending_decision().map(|d| d.frame()) {
+            Some(RuleFrame::Combat(_)) => {
+                game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+            }
+            _ => {
+                game = pass(&game);
+            }
+        }
+    }
+    if !game.execution().window().entries().is_empty() {
+        game = resolve_top(&game);
+    }
+    assert_eq!(
+        life(&game, BOB),
+        bob_life_before.minus(&1.into()),
+        "Takklemaggot must deal 1 damage to Bob at the beginning of Bob's upkeep"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before,
+        "Takklemaggot must not damage Alice"
+    );
+}
+
+#[test]
+fn wave_b59_equipoise_phases_out_excess_lands_artifacts_creatures() {
+    let vocab = test_vocab();
+    let equipoise_prog = compile_card(
+        &vocab,
+        "Equipoise",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "At the beginning of your upkeep, for each land target player controls in excess of the number you control, choose a land that player controls, then the chosen permanents phase out. Repeat this process for artifacts and creatures.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let sol_ring = compile_card(&vocab, "Mox Stone", "Artifact", Some("{0}"), None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: equipoise_prog,
+            },
+            // Alice: 1 land, 1 artifact, 1 creature
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sol_ring.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            // Bob: 3 lands (excess 2), 2 artifacts (excess 1), 1 creature (excess 0)
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sol_ring.clone(),
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        3,
+        Step::Upkeep,
+    );
+
+    let bob_land_ids: Vec<_> = [10u64, 11, 12]
+        .into_iter()
+        .map(|cid| object(&game, cid).id())
+        .collect();
+    let bob_artifact_ids: Vec<_> = [13u64, 14]
+        .into_iter()
+        .map(|cid| object(&game, cid).id())
+        .collect();
+    let bob_creature_ids: Vec<_> = [15u64]
+        .into_iter()
+        .map(|cid| object(&game, cid).id())
+        .collect();
+
+    // Advance from Alice's Main/Upkeep to Alice's next Upkeep -> Equipoise triggers targeting Bob.
+    let mut safety = 0;
+    let mut saw_trigger = false;
+    while safety < 120 {
+        safety += 1;
+        match game.pending_decision().map(|d| d.frame().clone()) {
+            Some(RuleFrame::TriggerTarget(_)) => {
+                saw_trigger = true;
+                game = reply(&game, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+            }
+            Some(RuleFrame::PromptChoice(p)) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates,
+                    min,
+                    ..
+                } = p.domain
+                {
+                    let chosen = candidates.iter().copied().take(min).collect();
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(chosen)),
+                    );
+                } else {
+                    panic!("unexpected prompt domain: {:?}", p.domain);
+                }
+            }
+            Some(RuleFrame::Combat(_)) => {
+                game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+            }
+            None => {
+                if saw_trigger && game.execution().window().entries().is_empty() {
+                    break;
+                }
+                game = pass(&game);
+            }
+            other => panic!("unexpected frame: {other:?}"),
+        }
+    }
+    assert!(saw_trigger, "Equipoise upkeep trigger must fire");
+
+    let bob_phased_out_lands = bob_land_ids
+        .into_iter()
+        .filter(|&oid| {
+            game.execution()
+                .window()
+                .cards()
+                .phased_out_under(oid)
+                .is_some()
+        })
+        .count();
+    let bob_phased_out_artifacts = bob_artifact_ids
+        .into_iter()
+        .filter(|&oid| {
+            game.execution()
+                .window()
+                .cards()
+                .phased_out_under(oid)
+                .is_some()
+        })
+        .count();
+    let bob_phased_out_creatures = bob_creature_ids
+        .into_iter()
+        .filter(|&oid| {
+            game.execution()
+                .window()
+                .cards()
+                .phased_out_under(oid)
+                .is_some()
+        })
+        .count();
+
+    assert_eq!(
+        bob_phased_out_lands, 2,
+        "Equipoise must phase out 2 of Bob's 3 lands (excess over Alice's 1 land)"
+    );
+    assert_eq!(
+        bob_phased_out_artifacts, 1,
+        "Equipoise must phase out 1 of Bob's 2 artifacts (excess over Alice's 1 artifact)"
+    );
+    assert_eq!(
+        bob_phased_out_creatures, 0,
+        "Equipoise must phase out 0 of Bob's creatures (no excess over Alice's 1 creature)"
+    );
+}

@@ -724,6 +724,14 @@ pub(crate) fn lower_object_mutation(
                 }
             }
             clean_face.keywords = remaining_kws;
+            let mut record_chosen_player: Option<PlayerSelector> = None;
+            if let Some(outer_rp) = ctx.last_player_target.or_else(|| {
+                (ctx.in_trigger && ctx.trigger_has_object_subject)
+                    .then_some(ResolvingPlayer::TriggerSubjectController)
+            }) && rewrite_granted_that_player_to_chosen(&mut clean_face)
+            {
+                record_chosen_player = Some(PlayerSelector::Resolving(outer_rp));
+            }
             let (granted, activated_restricted) = ctx
                 .with_granted_ability_ctx(true, |inner_ctx| {
                     card::lower_granted_face_with_restrictions(&clean_face, inner_ctx)
@@ -816,13 +824,13 @@ pub(crate) fn lower_object_mutation(
                 return Err(LoweringError::Unsupported("v2:grant-ability-empty"));
             }
             if !parts.is_empty() {
-                acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::resolved_parts(
-                        resolved_parts_query(query, acc),
-                        ResolvedPartsSpec(parts),
-                        dur.clone(),
-                    ),
-                )));
+                let mut spec = ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(parts),
+                    dur.clone(),
+                );
+                spec.record_chosen_player = record_chosen_player;
+                acc.push(Instruction::ApplyContinuous(Box::new(spec)));
             }
             for spec in extra_continuous {
                 acc.push(Instruction::ApplyContinuous(Box::new(spec)));
@@ -1708,6 +1716,7 @@ pub(crate) fn lower_object_mutation(
                             as_emblem: None,
                             emblem_label: None,
                             one_shot: false,
+                            record_chosen_player: None,
                         },
                     )));
                     return Ok(());
@@ -1779,6 +1788,7 @@ pub(crate) fn lower_object_mutation(
                             as_emblem: None,
                             emblem_label: None,
                             one_shot: false,
+                            record_chosen_player: None,
                         },
                     )));
                     return Ok(());
@@ -3086,9 +3096,36 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::GainAbilityFromChosenAndLose { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-gain-ability-from-chosen-and-lose",
         )),
-        v2::ObjectMutation::EnterAsNonAuraEnchantment => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-enter-as-non-aura-enchantment",
-        )),
+        v2::ObjectMutation::EnterAsNonAuraEnchantment => {
+            let query = if matches!(subject, v2::SubjectRef::SelfObject)
+                && let Some(slot) = ctx.last_moved_binding
+            {
+                ObjectQuery::Bound(slot)
+            } else {
+                atoms::lower_subject_to_query(subject, acc, ctx)?
+            };
+            let resolved_dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let part = ResolvedPartSpec::TypeWithSubtypes {
+                base: TypeChangeSpec {
+                    land_subtypes: SubtypeOperation::Keep,
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Add(BTreeSet::from([CardType::Enchantment])),
+                    subtypes: SubtypeOperation::Keep,
+                },
+                artifact_subtypes: SubtypeOperation::Keep,
+                enchantment_subtypes: SubtypeOperation::Remove(BTreeSet::from([
+                    EnchantmentSubtype::Aura,
+                ])),
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![part]),
+                    resolved_dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::ObjectMutation::EnterWithNotedCounters => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-enter-with-noted-counters",
         )),
@@ -14528,4 +14565,152 @@ pub(super) fn try_lower_dedup_grant_ability_branch(
         *destination = after_idx;
     }
     Ok(true)
+}
+
+/// Lower `For each <filter> <target_player> controls in excess of the number you control,
+/// choose a <filter> that player controls, then the chosen permanents phase out`
+/// (CR 702.26a / 608.2c, e.g. `Equipoise`).
+pub(super) fn lower_for_each_excess_over_your_filter(
+    target_player: v2::PlayerRef,
+    domain_filter: &v2::ObjectFilter,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let target_rp = match target_player {
+        v2::PlayerRef::TargetPlayer => {
+            if !acc.target_set {
+                acc.register_target(
+                    BodyTarget::Player {
+                        opponents_only: false,
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+            }
+            ResolvingPlayer::TargetPlayer
+        }
+        v2::PlayerRef::TargetOpponent => {
+            if !acc.target_set {
+                acc.register_target(
+                    BodyTarget::Player {
+                        opponents_only: true,
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+            }
+            ResolvingPlayer::TargetPlayer
+        }
+        other => atoms::lower_resolving_player(other, acc, ctx)?,
+    };
+    let prev_last_player = ctx.last_player_target.replace(target_rp);
+    let res = (|| {
+        let [
+            v2::Effect::PromptChoice {
+                chooser,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(choose_flt)),
+            },
+            v2::Effect::MutateObject {
+                subject:
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::SameTarget
+                        | v2::AnaphoraRef::ThosePermanents
+                        | v2::AnaphoraRef::Them,
+                    ),
+                mutation: v2::ObjectMutation::StateAction(v2::ObjectStateAction::PhaseOut),
+                duration: v2::Duration::Instant,
+            },
+        ] = body
+        else {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:for-each-excess-over-your-filter",
+            ));
+        };
+        let domain_ef = filter::lower_object_filter(domain_filter, ctx)?;
+        let target_count = EngineValueExpr::Count {
+            zone: spellwake_engine::program::ValueZone::Battlefield,
+            filter: Box::new(domain_ef),
+            controller_scope: Some(target_rp),
+        };
+        let your_count = EngineValueExpr::Count {
+            zone: spellwake_engine::program::ValueZone::Battlefield,
+            filter: Box::new(domain_ef),
+            controller_scope: Some(ResolvingPlayer::Controller),
+        };
+        let excess_expr = EngineValueExpr::Sub(Box::new(target_count), Box::new(your_count));
+        let choose_ef = filter::lower_object_filter(choose_flt, ctx)?;
+        let chooser_sel = effect::lower_player_selector(*chooser, acc, ctx)?;
+        emit_object_mutation_selected(
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Battlefield,
+                filter: Box::new(choose_ef),
+                slice: QuerySlice::All,
+            },
+            ZoneSelection::Prompt {
+                chooser: chooser_sel,
+                min: Box::new(excess_expr.clone()),
+                max: Box::new(excess_expr),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            },
+            EngineObjectMutation::Orientation(OrientationOp::PhaseOut),
+            acc,
+            ctx,
+        )
+    })();
+    ctx.last_player_target = prev_last_player;
+    res
+}
+
+/// Rewrite `StepOwner::ThatPlayer` and body `PlayerRef::ThatPlayer` references in a granted
+/// triggered ability to `ChosenPlayer` so the outer effect can bind the referenced player via
+/// `ApplyContinuousSpec::record_chosen_player` (`entry_player_choices`, e.g. `Takklemaggot`).
+fn rewrite_granted_that_player_to_chosen(face: &mut v2::CompiledFaceV2) -> bool {
+    let mut changed = false;
+    for ab in &mut face.abilities {
+        if let v2::Ability::Triggered { trigger, body } = ab {
+            let mut trig_had_that = false;
+            for ev in &mut trigger.events {
+                if let v2::TriggerEvent::StepBegins { owner, .. } = ev
+                    && *owner == v2::StepOwner::ThatPlayer
+                {
+                    *owner = v2::StepOwner::ChosenPlayer;
+                    trig_had_that = true;
+                }
+            }
+            if trig_had_that {
+                changed = true;
+                for eff in body {
+                    rewrite_that_player_in_effect(eff);
+                }
+            }
+        }
+    }
+    changed
+}
+
+fn rewrite_that_player_in_effect(eff: &mut v2::Effect) {
+    match eff {
+        v2::Effect::DealDamage { target, .. } => {
+            if let v2::SubjectRef::Player(p) = target
+                && *p == v2::PlayerRef::ThatPlayer
+            {
+                *p = v2::PlayerRef::ChosenPlayer;
+            }
+        }
+        v2::Effect::MutatePlayer { player, .. } => {
+            if *player == v2::PlayerRef::ThatPlayer {
+                *player = v2::PlayerRef::ChosenPlayer;
+            }
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::Unless { body, .. } => {
+            for inner in body {
+                rewrite_that_player_in_effect(inner);
+            }
+        }
+        _ => {}
+    }
 }

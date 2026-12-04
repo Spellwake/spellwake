@@ -184,11 +184,12 @@ impl EffectWindow {
             ExtraActivationCost::RollDie { sides, count } => {
                 let n = usize::from(count.get());
                 let evaluated = self.evaluated_characteristics()?;
-                let (extra_ignore_lowest, extra_ignore_highest) =
-                    self.count_roll_dice_replacements(&evaluated, actor);
+                let (extra_ignore_lowest, extra_ignore_highest, extra_ignore_chosen) =
+                    self.count_roll_dice_replacements(&evaluated, actor, false);
                 let total_rolls = n
                     .saturating_add(extra_ignore_lowest)
                     .saturating_add(extra_ignore_highest)
+                    .saturating_add(extra_ignore_chosen)
                     .min(64);
                 let side_count = u64::from(sides.get());
                 let mut rolls = Vec::with_capacity(total_rolls);
@@ -218,6 +219,14 @@ impl EffectWindow {
                     }
                     if let Some((max_idx, _)) = rolls.iter().enumerate().max_by_key(|&(_, &v)| v) {
                         rolls.remove(max_idx);
+                    }
+                }
+                for _ in 0..extra_ignore_chosen {
+                    if rolls.len() <= n {
+                        break;
+                    }
+                    if let Some((min_idx, _)) = rolls.iter().enumerate().min_by_key(|&(_, &v)| v) {
+                        rolls.remove(min_idx);
                     }
                 }
                 let before = self.rules_snapshot(turn)?;

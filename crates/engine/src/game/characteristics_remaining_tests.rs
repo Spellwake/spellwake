@@ -329,6 +329,7 @@ fn effect_spell(parts: Vec<ResolvedPartSpec>, duration: ResolvedDuration) -> Pro
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             }],

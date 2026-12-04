@@ -183,6 +183,7 @@ fn accepted_first_choice() -> GameState {
                             one_shot: false,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))
                 },

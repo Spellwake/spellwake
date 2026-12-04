@@ -2670,7 +2670,7 @@ impl EffectWindow {
                 detach.insert(id);
             } else if object.has_type(CardType::Enchantment)
                 && matches!(
-                    object.attachment_kind.or_else(|| self.attachment_kind(id)),
+                    object.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(_))
                 )
             {

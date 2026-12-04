@@ -1189,6 +1189,58 @@ fn try_fold_reflexive_if_previous(
     Ok(())
 }
 
+/// Fold trailing `It loses ... and gains ...` mutations into an immediately preceding
+/// `IfPrevious { succeeded: false, body }` branch that returns the object as a non-Aura
+/// enchantment (e.g. `Takklemaggot`), so those mutations do not apply to the `succeeded: true` branch.
+fn try_fold_non_aura_entry_followup(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    use crate::v2::ir::AnaphoraRef;
+    if effs.is_empty()
+        || !effs.iter().all(|e| {
+            matches!(
+                e,
+                Effect::MutateObject {
+                    subject: SubjectRef::SelfObject
+                        | SubjectRef::Anaphora(
+                            AnaphoraRef::It
+                                | AnaphoraRef::ThatPermanent
+                                | AnaphoraRef::ThatCard
+                                | AnaphoraRef::ThatObject
+                        ),
+                    mutation: ObjectMutation::LoseQuotedAbility(_)
+                        | ObjectMutation::GrantAbility(_),
+                    ..
+                }
+            )
+        })
+    {
+        return Err(effs);
+    }
+    let Some(Effect::IfPrevious {
+        succeeded: false,
+        body,
+    }) = prev.last_mut()
+    else {
+        return Err(effs);
+    };
+    let has_non_aura_entry = body.iter().any(|e| {
+        matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::EnterAsNonAuraEnchantment,
+                ..
+            }
+        )
+    });
+    if !has_non_aura_entry {
+        return Err(effs);
+    }
+    body.extend(effs);
+    Ok(())
+}
+
 /// Fold a trailing `<subj> can't be regenerated.` sentence (`ObjectMutation::CantBeRegenerated`)
 /// into matching `Destroy` branches of an immediately preceding `ChooseBranch` (`Catastrophe`,
 /// `Reign of Terror`).
@@ -1672,6 +1724,13 @@ fn parse_effect_body_str_inner(
                             Ok(()) => return,
                             Err(e) => e,
                         };
+                    effs = match try_fold_non_aura_entry_followup(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs = match try_fold_choose_branch_cant_be_regenerated(
                         &mut out[prev_sentence_start..],
                         effs,

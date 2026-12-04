@@ -907,6 +907,14 @@ impl EffectWindow {
             ResolvingPlayer::ChosenPlayer => selection_cursor
                 .or_else(|| self.resolution_cursor())
                 .and_then(|cursor| cursor.chosen_opponent)
+                .or_else(|| {
+                    let src = match entry.kind() {
+                        StackKind::ActivatedAbility { source, .. }
+                        | StackKind::TriggeredAbility { source, .. } => source.id(),
+                        _ => return None,
+                    };
+                    self.characteristics.entry_player_choices.get(&src).copied()
+                })
                 .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::LoopPlayer => selection_cursor
                 .or_else(|| self.resolution_cursor())

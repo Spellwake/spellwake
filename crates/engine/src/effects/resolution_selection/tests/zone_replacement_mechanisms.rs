@@ -556,6 +556,7 @@ fn removed_replacement_abilities_do_not_execute_retained_printed_text() {
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             },

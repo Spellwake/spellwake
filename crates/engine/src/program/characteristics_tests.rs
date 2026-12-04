@@ -111,6 +111,7 @@ fn color_parts_and_indicators_have_strict_context_and_five_color_admission() {
                             one_shot: false,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))
                 }],
@@ -236,6 +237,7 @@ fn text_parts_validate_singular_words_local_scope_and_strict_wire_context() {
                             one_shot: false,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))
                 },
@@ -320,6 +322,7 @@ fn control_parts_bind_resolution_context_and_reject_foreign_operand_families() {
                             one_shot: false,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))
                 }],
@@ -364,6 +367,7 @@ fn control_parts_bind_resolution_context_and_reject_foreign_operand_families() {
                     one_shot: false,
                     as_emblem: None,
                     emblem_label: None,
+                    record_chosen_player: None,
                 },
             ))
         }],
@@ -457,6 +461,7 @@ fn ability_removal_definitions_round_trip_and_reject_malformed_or_duplicate_part
                             one_shot: false,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))
                 }],
@@ -696,6 +701,7 @@ fn cl_adm_undefined_slot() {
                         one_shot: false,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))
             }],
