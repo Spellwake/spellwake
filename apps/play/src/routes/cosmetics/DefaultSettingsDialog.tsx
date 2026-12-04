@@ -7,10 +7,10 @@ import {
 } from "react";
 import {
   ActionButton,
-  Dialog,
   FeedbackMessages,
   LoadingShape,
   LoadingState,
+  SplitStageDialog,
 } from "@spellwake/ui";
 import {
   KIND_NOUN,
@@ -23,7 +23,7 @@ import {
 import type { Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import {
-  CategoryList,
+  CategoryStrip,
   ItemPreview,
   TileGrid,
   WearSeedControls,
@@ -31,67 +31,11 @@ import {
 } from "./CosmeticPicker";
 import * as s from "./cosmetics.css";
 
-/** The choices being made: one per category, from what the account owns. */
-function Picker({
-  options,
-  draft,
-  setDraft,
-}: {
-  options: AppearanceOptions;
-  draft: DefaultSelection;
-  setDraft: (next: DefaultSelection) => void;
-}): ReactElement {
-  const panelId = useId();
-  const [kind, setKind] = useState<CosmeticKind>(
-    options.categories[0] ?? "sleeve",
-  );
-  const owned = options.items.items.filter((item) => item.kind === kind);
-  const selectedId = draft[kind];
-  const tiles: Tile[] = [
-    ...(options.optional.includes(kind) ? [{ item: null }] : []),
-    ...owned.map((item) => ({ item })),
-  ];
-  const selected = owned.find((item) => item.id === selectedId) ?? null;
-  return (
-    <div className={s.columns}>
-      <CategoryList
-        categories={options.categories}
-        current={kind}
-        onChange={setKind}
-        panelId={panelId}
-      />
-      <span className={s.divider} />
-      <div
-        id={panelId}
-        role="tabpanel"
-        aria-label={KIND_NOUN[kind]}
-        className={s.gallery}
-      >
-        <TileGrid
-          kind={kind}
-          tiles={tiles}
-          selectedId={selectedId}
-          showTick
-          state={options.items.state}
-          emptyText="No cosmetics found."
-          onSelect={(itemId) => setDraft({ ...draft, [kind]: itemId })}
-        />
-      </div>
-      <span className={s.divider} />
-      <div className={s.preview}>
-        <ItemPreview item={selected} kind={kind} />
-        <WearSeedControls item={selected} />
-      </div>
-    </div>
-  );
-}
-
 /**
- * Choosing an appearance: sleeves, card backs, dice, playmat and pet. Shared
- * by Default settings, which saves for new decks, and a deck's Appearance,
- * which applies to the deck being edited. The confirm action is enabled only
- * once something differs from `initial`. Closing any other way discards the
- * choices, with no question asked.
+ * Choosing an appearance: sleeves, card backs, dice, playmat, effects, and pet.
+ * Built on the shared Two-Tone Split Stage dialog primitive:
+ * - Left chamber (#10131a): bounded 3D/visual showcase with optional ambient artwork backdrop.
+ * - Right pane (#191d27): header, horizontal category strip, gallery grid, and primary action.
  */
 export function AppearanceDialog({
   title,
@@ -121,14 +65,40 @@ export function AppearanceDialog({
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
+  const panelId = useId();
   const [edited, setDraft] = useState<DefaultSelection | null>(null);
   const draft = edited ?? initial;
+  const [kind, setKind] = useState<CosmeticKind>(
+    options?.categories[0] ?? "sleeve",
+  );
   const command = useCommand();
   const notice = useNotice();
   const { say } = notice;
   useEffect(() => {
     if (failure) say(failure);
   }, [failure, say]);
+
+  useEffect(() => {
+    if (options && !options.categories.includes(kind)) {
+      setKind(options.categories[0] ?? "sleeve");
+    }
+  }, [options, kind]);
+
+  const owned = options
+    ? options.items.items.filter((item) => item.kind === kind)
+    : [];
+  const selectedId = draft ? draft[kind] : null;
+  const selected = owned.find((item) => item.id === selectedId) ?? null;
+  const tiles: Tile[] = options
+    ? [
+        ...(options.optional.includes(kind) ? [{ item: null }] : []),
+        ...owned.map((item) => ({ item })),
+      ]
+    : [];
+  const backdropArtUrl =
+    selected?.look && "imageUrl" in selected.look
+      ? selected.look.imageUrl
+      : null;
 
   const isChanged =
     options !== null &&
@@ -146,25 +116,83 @@ export function AppearanceDialog({
       });
   };
 
+  const showcase =
+    options && draft ? (
+      <div className={s.splitShowcase}>
+        <div className={s.splitPreviewFrame}>
+          <ItemPreview item={selected} kind={kind} showBackdrop={false} />
+        </div>
+        <div className={s.splitCaption}>
+          <p className={s.splitItemName}>{selected?.name ?? "None"}</p>
+          {selected?.subtitle && (
+            <p className={s.splitItemSub}>{selected.subtitle}</p>
+          )}
+          <WearSeedControls item={selected} />
+        </div>
+      </div>
+    ) : (
+      <div className={s.splitShowcase}>
+        <LoadingState label="Loading preview">
+          <LoadingShape width="220px" height="300px" />
+        </LoadingState>
+      </div>
+    );
+
   return (
-    <Dialog
+    <SplitStageDialog
       open
       title={title}
-      subtitle={subtitle}
-      size="wide"
-      className={s.shell}
+      showCloseButton
+      className={s.splitShell}
       busy={command.isBusy}
       onClose={onClose}
+      backdropArtUrl={backdropArtUrl}
+      {...(selected?.badge
+        ? { showcaseBadge: <span className={s.splitBadge}>{selected.badge}</span> }
+        : {})}
+      showcase={showcase}
       {...(returnFocusRef ? { returnFocusRef } : {})}
-      actions={
-        <>
-          <ActionButton
-            className={s.action}
-            disabled={command.isBusy}
-            onClick={onClose}
-          >
-            Cancel
-          </ActionButton>
+    >
+      <div className={s.splitPane} data-cosmetic-picker="appearance">
+        <div className={s.splitHeader}>
+          <h2 className={s.splitHeading}>{title}</h2>
+          {subtitle && <p className={s.splitSubheading}>{subtitle}</p>}
+        </div>
+
+        {options && draft ? (
+          <>
+            <CategoryStrip
+              categories={options.categories}
+              current={kind}
+              onChange={setKind}
+              panelId={panelId}
+            />
+            <div
+              id={panelId}
+              role="tabpanel"
+              aria-label={KIND_NOUN[kind]}
+              className={s.splitGallery}
+            >
+              <TileGrid
+                kind={kind}
+                tiles={tiles}
+                selectedId={selectedId}
+                showTick
+                state={options.items.state}
+                emptyText="No cosmetics found."
+                onSelect={(itemId) => setDraft({ ...draft, [kind]: itemId })}
+              />
+            </div>
+          </>
+        ) : (
+          <div className={s.splitGallery}>
+            <LoadingState label="Loading your cosmetics">
+              <LoadingShape width="100%" height="280px" />
+            </LoadingState>
+          </div>
+        )}
+
+        <div className={s.splitFooter}>
           <ActionButton
             className={s.action}
             emphasis="primary"
@@ -174,23 +202,8 @@ export function AppearanceDialog({
           >
             {confirmLabel}
           </ActionButton>
-        </>
-      }
-    >
-      <div className={s.layout} data-cosmetic-picker="appearance">
-        {options && draft ? (
-          <Picker options={options} draft={draft} setDraft={setDraft} />
-        ) : (
-          <LoadingState label="Loading your cosmetics">
-            <div className={s.columns}>
-              <LoadingShape width="100%" height="280px" />
-              <span className={s.divider} />
-              <LoadingShape width="100%" height="280px" />
-              <span className={s.divider} />
-              <LoadingShape width="100%" height="280px" />
-            </div>
-          </LoadingState>
-        )}
+        </div>
+
         <div className={s.notice}>
           <FeedbackMessages
             label={`${title} messages`}
@@ -199,7 +212,7 @@ export function AppearanceDialog({
           />
         </div>
       </div>
-    </Dialog>
+    </SplitStageDialog>
   );
 }
 

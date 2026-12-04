@@ -33,6 +33,8 @@ export function registrationProblem(
 ): { field: string } | { notice: string } {
   if (errors["username"] === "unavailable")
     return { field: "That username is taken." };
+  if (errors["username"] === "inappropriate")
+    return { field: "Please choose a different username." };
   if (errors["username"] === "invalid")
     return { field: "Use 3–24 letters, numbers or underscores." };
   return { notice: "Couldn’t create account." };

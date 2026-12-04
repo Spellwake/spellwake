@@ -69,7 +69,7 @@ const ogHtml = `<!doctype html>
 <meta charset="utf-8" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@500&family=Lora:wght@500;600&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Lora:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" />
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -80,7 +80,7 @@ const ogHtml = `<!doctype html>
     overflow: hidden;
     background: #070d14;
     color: #f7f1e6;
-    font-family: "Figtree", system-ui, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
   }
   .canvas {
     position: relative;
@@ -142,7 +142,7 @@ const ogHtml = `<!doctype html>
     margin: 0;
   }
   .tagline {
-    font-family: "Figtree", system-ui, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
     font-size: 30px;
     font-weight: 400;
     line-height: 1.38;
@@ -167,7 +167,7 @@ const ogHtml = `<!doctype html>
     letter-spacing: 0.01em;
   }
   .subpill {
-    font-family: "Figtree", system-ui, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
     font-size: 18px;
     font-weight: 500;
     color: #a69f92;

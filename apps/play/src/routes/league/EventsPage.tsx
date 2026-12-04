@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { Calendar, Eye, Layers, ShieldCheck, Trophy } from "@spellwake/ui/icons";
 import type {
   AccountTrophy,
@@ -25,6 +26,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
+  buildUpcomingCollectionCalendar,
   formatEventEntrySummary,
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
@@ -42,6 +44,8 @@ type DisplayEvent = {
   eventKind: string;
   formatKey: string;
   setCode: string | null;
+  flightLabel: string | null;
+  commanderBracket: number | null;
   startsAt: string;
   state: string;
   limitedEventId: string | null;
@@ -195,21 +199,35 @@ function normalizeFormatSlug(value: string): string {
 
 function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
   const defaults = defaultEntryForKind(o.eventKind);
+  const entryCoins = o.entryCoins ?? defaults.entryCoins;
+  const burnCoins = o.burnCoins ?? defaults.burnCoins;
+  const requiredProductKind =
+    o.requiredProductKind !== undefined
+      ? o.requiredProductKind
+      : defaults.requiredProductKind;
+  const requiredProductQty =
+    o.requiredProductQty ?? defaults.requiredProductQty;
   return {
     id: o.id,
     title: o.title,
     eventKind: o.eventKind,
     formatKey: o.formatKey,
     setCode: o.setCode,
+    flightLabel: o.flightLabel ?? null,
+    commanderBracket: o.commanderBracket ?? null,
     startsAt: o.startsAt,
     state: o.state,
     limitedEventId: o.limitedEventId,
     swissTournamentId: o.swissTournamentId,
-    entryCoins: defaults.entryCoins,
-    burnCoins: defaults.burnCoins,
-    requiredProductKind: defaults.requiredProductKind,
-    requiredProductQty: defaults.requiredProductQty,
-    entrySummary: summarizeEntry(defaults),
+    entryCoins,
+    burnCoins,
+    requiredProductKind,
+    requiredProductQty,
+    entrySummary: summarizeEntry({
+      entryCoins,
+      requiredProductKind,
+      requiredProductQty,
+    }),
   };
 }
 
@@ -219,9 +237,11 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
  * account trophies.
  */
 export function EventsPage(): ReactElement {
+  const [searchParams] = useSearchParams();
+  const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
   const { state: accountState, services } = useAccount();
   const owner =
-    accountState.status === "ready" && accountState.session.accountId
+    !isDemo && accountState.status === "ready" && accountState.session.accountId
       ? { ...accountState.session, accountId: accountState.session.accountId }
       : null;
   const queries = useQueryClient();
@@ -335,12 +355,87 @@ export function EventsPage(): ReactElement {
     );
   }, [rosterEvent, rosterQuery.data]);
 
-  const events = useMemo<readonly DisplayEvent[]>(
-    () => (calendarQuery.data ?? []).map(mapServerOccurrence),
-    [calendarQuery.data],
-  );
+  const events = useMemo<readonly DisplayEvent[]>(() => {
+    if (isDemo) {
+      // Curate a full 7-day cadence starting Wednesday so 3-Flight Premodern,
+      // Friday Keeper Draft, Saturday Majors, Sunday Commander Day Brackets 3/4/5,
+      // and EU-Prime Canadian Highlander are all visible immediately.
+      const generated = buildUpcomingCollectionCalendar("2026-12-09", 7);
+      const featuredKeys = new Set([
+        "wed-premodern-na",
+        "wed-premodern-apac",
+        "wed-premodern-eu",
+        "fri-draft-eu",
+        "sat-major-early",
+        "sat-flashback-draft",
+        "sun-commander-b3",
+        "sun-canlander-eu",
+        "sun-commander-b4",
+        "sun-commander-b5",
+        "sun-sealed-challenge",
+        "mon-pauper-na",
+      ]);
+      const ordered = [
+        ...generated.filter((ev) =>
+          featuredKeys.has(ev.idempotencyKey.split(":")[0] ?? ""),
+        ),
+        ...generated.filter(
+          (ev) => !featuredKeys.has(ev.idempotencyKey.split(":")[0] ?? ""),
+        ),
+      ];
+      return ordered.map((ev) => ({
+        id: ev.idempotencyKey,
+        title: ev.title,
+        eventKind: ev.kind,
+        formatKey: ev.formatKey,
+        setCode: ev.setCode,
+        flightLabel: ev.flightLabel,
+        commanderBracket: ev.commanderBracket,
+        startsAt: ev.startsAtIso,
+        state: "registering",
+        limitedEventId:
+          ev.kind.includes("draft") || ev.kind.includes("sealed")
+            ? ev.idempotencyKey
+            : null,
+        swissTournamentId:
+          !ev.kind.includes("draft") && !ev.kind.includes("sealed")
+            ? ev.idempotencyKey
+            : null,
+        entryCoins: ev.entryCoins,
+        burnCoins: ev.burnCoins,
+        requiredProductKind: ev.requiredProductKind,
+        requiredProductQty: ev.requiredProductQty,
+        entrySummary: formatEventEntrySummary(ev),
+      }));
+    }
+    return (calendarQuery.data ?? []).map(mapServerOccurrence);
+  }, [calendarQuery.data, isDemo]);
 
-  const trophies: readonly AccountTrophy[] = trophiesQuery.data ?? [];
+  const trophies: readonly AccountTrophy[] = useMemo(() => {
+    if (isDemo) {
+      return [
+        {
+          id: "demo-trophy-1",
+          sourceEventId: "wed-premodern-na:2026-12-02",
+          title: "Wednesday Premodern Champion",
+          formatKey: "premodern",
+          eventKind: "weekly_swiss",
+          recordLabel: "4-0",
+          awardedAt: "2026-12-02T22:00:00Z",
+        },
+        {
+          id: "demo-trophy-2",
+          sourceEventId: "fri-draft-eu:2026-11-28",
+          title: "FNM Draft 3-0 Trophy",
+          formatKey: "draft",
+          eventKind: "friday_night_draft",
+          recordLabel: "3-0",
+          awardedAt: "2026-11-28T03:30:00Z",
+        },
+      ];
+    }
+    return trophiesQuery.data ?? [];
+  }, [isDemo, trophiesQuery.data]);
 
   const eligibleDecks = useMemo(() => {
     if (!swissRegisterEvent) return [];
@@ -506,11 +601,11 @@ export function EventsPage(): ReactElement {
 
   const eventsPanel = (
     <>
-      {calendarQuery.isPending ? (
+      {!isDemo && calendarQuery.isPending ? (
         <LoadingState label="Loading upcoming events…">
           <LoadingShape width={280} height={40} />
         </LoadingState>
-      ) : calendarQuery.isError ? (
+      ) : !isDemo && calendarQuery.isError ? (
         <EmptyState
           title="Events unavailable"
           description="Couldn’t load the scheduled Collection Play event calendar."
@@ -537,6 +632,16 @@ export function EventsPage(): ReactElement {
                 </div>
                 <p className={s.metaLine}>
                   <span className={s.metaAccent}>{ev.formatKey}</span>
+                  {ev.commanderBracket !== null && (
+                    <span>· Bracket {ev.commanderBracket}</span>
+                  )}
+                  {ev.flightLabel &&
+                    !(
+                      ev.commanderBracket !== null &&
+                      ev.flightLabel.startsWith(
+                        `Bracket ${ev.commanderBracket}`,
+                      )
+                    ) && <span>· {ev.flightLabel}</span>}
                   {ev.setCode && <span>· {ev.setCode.toUpperCase()}</span>}
                   <span>· {formatStart(ev.startsAt)}</span>
                 </p>
@@ -658,7 +763,7 @@ export function EventsPage(): ReactElement {
 
   const trophiesPanel = (
     <>
-      {trophiesQuery.isPending ? (
+      {!isDemo && trophiesQuery.isPending ? (
         <LoadingState label="Loading trophies…">
           <LoadingShape width={240} height={36} />
         </LoadingState>

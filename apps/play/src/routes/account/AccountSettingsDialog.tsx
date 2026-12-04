@@ -32,6 +32,7 @@ import {
   FeedbackMessages,
   LoadingShape,
   LoadingState,
+  SplitStageBackdrop,
 } from "@spellwake/ui";
 import type {
   AccountSettingsSource,
@@ -39,6 +40,7 @@ import type {
   Portrait as PortraitData,
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
+import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { motionLanguage as m } from "../../lib/motion";
 import { ArtworkPane } from "./ArtworkPane";
 import { DangerPane } from "./DangerPane";
@@ -315,11 +317,17 @@ function OverviewPane({
   const unlockedPatreon = getUnlockedPatreonTiers(
     badges?.activePatreonTier ?? null,
   );
+  const hasEarnedRank =
+    badges?.highestRank !== null &&
+    badges?.highestRank !== undefined &&
+    badges.highestRank.tier !== "unranked";
   const rankSealId = rankToSealId(badges?.highestRank ?? null);
 
   const frameOptions: readonly FrameOption[] = [
     { value: "none", label: "None", sealId: DEFAULT_UNBADGED_SEAL_ID },
-    { value: "rank", label: "Rank", sealId: rankSealId },
+    ...(hasEarnedRank
+      ? [{ value: "rank" as const, label: "Rank", sealId: rankSealId }]
+      : []),
     ...unlockedPatreon.map((tier) => ({
       value: `patreon:${tier}` as const,
       label: PATREON_TIER_PALETTES[tier].label,
@@ -536,21 +544,33 @@ export function AccountSettingsDialog({
           ? "danger"
           : "overview";
 
-  const effectiveBadge: BadgeChoice =
-    pendingBadge ?? ready?.badge ?? "none";
+  const hasEarnedRank =
+    ready?.badges?.highestRank !== null &&
+    ready?.badges?.highestRank !== undefined &&
+    ready.badges.highestRank.tier !== "unranked";
 
-  const displayPortrait: PortraitData | null =
+  const rawBadge: BadgeChoice = pendingBadge ?? ready?.badge ?? "none";
+  const effectiveBadge: BadgeChoice =
+    rawBadge === "rank" && !hasEarnedRank ? "none" : rawBadge;
+
+  const rawDisplayPortrait: PortraitData | null =
     previewPortrait ?? ready?.portrait ?? null;
+  const defaultPortrait = useDefaultPortraitArt(!rawDisplayPortrait?.artUrl);
+  const displayPortrait: PortraitData | null = rawDisplayPortrait?.artUrl
+    ? rawDisplayPortrait
+    : defaultPortrait;
 
   const displaySealId: PortraitSealId = ready
-    ? pendingBadge !== null
-      ? resolvePortraitSealId({
-          context: "profile",
-          selectedBadge: pendingBadge,
-          activePatreonTier: ready.badges?.activePatreonTier ?? null,
-          highestRank: ready.badges?.highestRank ?? null,
-        })
-      : ready.sealId
+    ? !hasEarnedRank && effectiveBadge === "none"
+      ? DEFAULT_UNBADGED_SEAL_ID
+      : pendingBadge !== null
+        ? resolvePortraitSealId({
+            context: "profile",
+            selectedBadge: effectiveBadge,
+            activePatreonTier: ready.badges?.activePatreonTier ?? null,
+            highestRank: ready.badges?.highestRank ?? null,
+          })
+        : ready.sealId
     : DEFAULT_UNBADGED_SEAL_ID;
 
   const canEditPicture = Boolean(ready?.picture && !isDeleting);
@@ -692,19 +712,7 @@ export function AccountSettingsDialog({
     >
       <div className={s.splitRoot} data-account-settings={activeView}>
         <aside className={s.heroPane} aria-label="Player card">
-          <div className={s.heroBackdrop} aria-hidden="true">
-            {displayPortrait?.artUrl && (
-              <img
-                key={displayPortrait.artUrl}
-                className={s.heroBackdropImage}
-                src={displayPortrait.artUrl}
-                crossOrigin="anonymous"
-                alt=""
-                draggable={false}
-              />
-            )}
-            <span className={s.heroVignette} />
-          </div>
+          <SplitStageBackdrop artUrl={displayPortrait?.artUrl ?? null} />
 
           <div className={s.heroContent}>
             {ready ? (
@@ -746,6 +754,15 @@ export function AccountSettingsDialog({
               />
             )}
           </div>
+          {ready?.tradeRestricted && (
+            <div className={s.restrictionFooter}>
+              <div className={s.restrictionBadge}>
+                <span>Trade Restricted</span>
+                <span className={s.restrictionDot} aria-hidden="true" />
+                <span>New Account</span>
+              </div>
+            </div>
+          )}
         </aside>
 
         <section className={s.rightPane} aria-label="Account settings">

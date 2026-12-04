@@ -27,6 +27,10 @@ pub struct CardId(pub u64);
 pub struct ObjectId(u64);
 impl ObjectId {
     pub(crate) const SENTINEL: Self = Self(u64::MAX);
+    #[cfg(test)]
+    pub(crate) const fn for_test(id: u64) -> Self {
+        Self(id)
+    }
 }
 
 /// Opaque control-history identity within one registry and object incarnation.

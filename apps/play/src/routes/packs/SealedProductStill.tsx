@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  defaultFinishForProductLine,
+  defaultPackThicknessForProductLine,
+  renderSealedProductStill,
+  type SealedProductLine,
+  type SealedProductModelKind,
+  type SealedProductSkin,
+} from "@spellwake/sealed-products";
+import { inferPackTier } from "@spellwake/booster-pack";
+import { paletteFor } from "./pack-palette";
+import { useSetSymbol } from "./pack-assets";
+
+const STILL_SIZE = 240;
+
+function hexToInt(hex: string, fallback: number): number {
+  const clean = hex.trim().replace(/^#/, "").slice(0, 6);
+  if (clean.length !== 6) return fallback;
+  const parsed = Number.parseInt(clean, 16);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export function buildSealedProductSkin(options: {
+  setCode: string;
+  setName: string;
+  title: string;
+  productLine: SealedProductLine;
+  symbolUrl: string | null;
+  artUrl?: string | null;
+  packCount?: number | null;
+}): SealedProductSkin {
+  const { setCode, setName, title, productLine, symbolUrl, artUrl, packCount } =
+    options;
+  const palette = paletteFor(setName);
+  const packTier = inferPackTier(title);
+  return {
+    setCode: setCode.toUpperCase(),
+    title: setName,
+    primaryColor: hexToInt(palette.hue, 0x162442),
+    accentColor: hexToInt(palette.glow, 0xe2c489),
+    trimColor: hexToInt(palette.deep, 0x0b101d),
+    finish: defaultFinishForProductLine(productLine),
+    artUrl: artUrl ?? null,
+    symbolUrl,
+    packTier,
+    ...(productLine.includes("booster")
+      ? { packThickness: defaultPackThicknessForProductLine(productLine) }
+      : {}),
+    ...(packCount ? { packCount } : {}),
+    retailBadgeOverride: productLine.replaceAll("_", " ").toUpperCase(),
+  };
+}
+
+/**
+ * Glitch-free, viewport-lazy 3D still renderer for all 11 sealed Magic product-line
+ * models. Only renders once the card nears the viewport, uses each set's unique
+ * palette + real Scryfall key art, and yields between WebGL jobs so the UI stays 60fps.
+ */
+export function SealedProductStill({
+  setCode,
+  setName,
+  title,
+  productLine,
+  modelKind,
+  artUrl,
+  packCount,
+  soldOut = false,
+  className,
+}: {
+  setCode: string;
+  setName: string;
+  title: string;
+  productLine: SealedProductLine;
+  modelKind: SealedProductModelKind;
+  artUrl?: string | null;
+  packCount?: number | null;
+  soldOut?: boolean;
+  className?: string;
+}): ReactElement {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || inView) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "220px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inView]);
+
+  const symbol = useSetSymbol(setCode, setName);
+  const still = useQuery({
+    queryKey: [
+      "sealed-product-still-v2",
+      modelKind,
+      productLine,
+      setCode.toUpperCase(),
+      setName,
+      title,
+      artUrl ?? null,
+      symbol.url,
+      packCount ?? null,
+      STILL_SIZE,
+    ],
+    enabled: inView && symbol.isSettled,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+    queryFn: () =>
+      renderSealedProductStill(
+        modelKind,
+        buildSealedProductSkin({
+          setCode,
+          setName,
+          title,
+          productLine,
+          symbolUrl: symbol.url,
+          artUrl: artUrl ?? null,
+          packCount: packCount ?? null,
+        }),
+        0,
+        STILL_SIZE,
+      ),
+  });
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const bitmap = still.data ?? null;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || !bitmap) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+  }, [bitmap]);
+
+  return (
+    <span
+      ref={hostRef}
+      className={className}
+      data-ready={bitmap ? "true" : "false"}
+      data-sold-out={soldOut ? "true" : "false"}
+      aria-hidden="true"
+    >
+      {bitmap ? (
+        <canvas
+          ref={canvasRef}
+          width={bitmap.width}
+          height={bitmap.height}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            display: "block",
+            filter: soldOut ? "grayscale(1) contrast(0.92)" : undefined,
+            opacity: soldOut ? 0.56 : 1,
+            transition: "opacity 180ms ease",
+          }}
+        />
+      ) : symbol.url ? (
+        <span
+          style={{
+            width: "54px",
+            height: "54px",
+            display: "block",
+            backgroundColor: soldOut
+              ? "rgba(246, 242, 232, 0.28)"
+              : "rgba(226, 196, 137, 0.24)",
+            maskImage: `url("${symbol.url}")`,
+            WebkitMaskImage: `url("${symbol.url}")`,
+            maskSize: "contain",
+            WebkitMaskSize: "contain",
+            maskRepeat: "no-repeat",
+            WebkitMaskRepeat: "no-repeat",
+            maskPosition: "center",
+            WebkitMaskPosition: "center",
+          }}
+        />
+      ) : null}
+    </span>
+  );
+}

@@ -5,8 +5,37 @@ import { controlTokens as t } from "../controls.css";
  * Frosted smoked-obsidian styling for Sonner toasts, matching Spellwake's
  * Market & obsidian glass aesthetic.
  */
+export const topLayerHost = style({
+  position: "fixed",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  margin: 0,
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  overflow: "visible",
+  pointerEvents: "none",
+  zIndex: 2147483647,
+  selectors: {
+    "&::backdrop": {
+      display: "none",
+    },
+  },
+});
+
 export const toaster = style({
   fontFamily: t.font.face,
+  pointerEvents: "auto",
+});
+
+globalStyle(`${topLayerHost} [data-sonner-toaster]`, {
+  zIndex: 2147483647,
+  pointerEvents: "auto",
+});
+
+globalStyle(`${topLayerHost} [data-sonner-toast]`, {
+  pointerEvents: "auto",
 });
 
 export const toast = style({
@@ -63,7 +92,7 @@ export const closeButton = style({
   borderRadius: "6px",
   border: 0,
   background: "transparent",
-  color: "#9a9488",
+  color: "#cfc9bc",
   cursor: "pointer",
   flexShrink: 0,
   selectors: {
@@ -72,6 +101,23 @@ export const closeButton = style({
       color: "#f6f2e8",
     },
   },
+});
+
+globalStyle(`[data-sonner-toast] [data-close-button]`, {
+  position: "static",
+  transform: "none",
+  border: "none",
+  background: "transparent",
+  color: "#cfc9bc",
+});
+globalStyle(`[data-sonner-toast] [data-close-button]:hover`, {
+  border: "none",
+  background: "rgba(255, 255, 255, 0.1)",
+  color: "#f6f2e8",
+});
+globalStyle(`[data-sonner-toast] [data-close-button] svg`, {
+  color: "currentColor",
+  stroke: "currentColor",
 });
 
 globalStyle(`[data-sonner-toast] [data-icon]`, {

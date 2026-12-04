@@ -16,8 +16,11 @@ import type { EconomyJournal } from "../data/economy-recovery";
 import {
   usePackProducts,
   usePackQuote,
-  usePackQuotes,
 } from "../data/economy-queries";
+import type {
+  SealedProductLine,
+  SealedProductModelKind,
+} from "@spellwake/sealed-products";
 import {
   READ_ATTEMPTS,
   useInventoryGap,
@@ -106,7 +109,7 @@ function unresolvedPurchases(
 }
 
 /** Every published set, read in full so search covers the whole catalogue. */
-function useAllSets() {
+export function useAllSets() {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.state !== "needs_registration"
@@ -175,43 +178,121 @@ export function useConnectedSupply(): SupplySource {
     () => (products.data?.pages ?? []).flatMap((page) => page.items),
     [products.data],
   );
-  const quotes = usePackQuotes(productList.map((item) => item.id));
-  const quoteKey = quotes
-    .map((quote) => `${quote.status}:${quote.dataUpdatedAt}`)
-    .join("|");
+  const supplyShop = useQuery({
+    queryKey: ["set-supply-shop", session?.accountId, session?.sessionId],
+    enabled: Boolean(session && services),
+    staleTime: 60_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!session || !services) throw new Error(LOAD_FAILED);
+      const result = await services.api.supplyShop(
+        await ownerBearer(services, session),
+        undefined,
+        signal,
+      );
+      if (result.status !== "success") throw new Error(LOAD_FAILED);
+      return result.data.pools;
+    },
+  });
+
   const tiles = useMemo((): SupplyTile[] => {
     const setList = (sets.data?.pages ?? []).flatMap((page) => page.items);
-    const offered = new Set(productList.map((item) => item.setId));
-    const productTiles = productList.map((item, index): SupplyTile => {
-      const set = setList.find((entry) => entry.id === item.setId);
-      const read = quotes[index];
-      const terms = read?.data ? termsOf(read.data.quote) : null;
-      return {
-        kind: "product",
-        id: item.id,
-        setId: item.setId,
-        setName: item.setName,
-        setCode: item.setCode?.toUpperCase() ?? set?.code?.toUpperCase() ?? null,
-        keyArtUrl: item.keyArtUrl ?? set?.keyArtUrl ?? null,
-        product: item.name.startsWith(item.setName)
-          ? item.name.slice(item.setName.length).trim() || item.name
-          : item.name,
-        fullName: item.name,
-        quote: terms,
-        quoteState: terms ? "ready" : read?.isError ? "failed" : "checking",
-      };
-    });
+    const setByCode = new Map(
+      setList
+        .filter((entry) => Boolean(entry.code))
+        .map((entry) => [entry.code!.toUpperCase(), entry]),
+    );
+    const recipeBySetCode = new Map<string, string>();
+    for (const item of productList) {
+      const code = item.setCode?.toUpperCase();
+      if (code && !recipeBySetCode.has(code)) {
+        recipeBySetCode.set(code, item.id);
+      }
+    }
+
+    const pools = supplyShop.data ?? [];
+    const offeredCodes = new Set<string>();
+    const productTiles: SupplyTile[] = [];
+
+    for (const pool of pools) {
+      const code = pool.setCode.toUpperCase();
+      offeredCodes.add(code);
+      const set = setByCode.get(code);
+      const setName = pool.setName ?? set?.name ?? code;
+      const setId = set?.id ?? pool.poolId;
+      const keyArtUrl = pool.keyArtUrl ?? set?.keyArtUrl ?? null;
+      const recipeId = recipeBySetCode.get(code) ?? null;
+
+      for (const sku of pool.products) {
+        const productLine = sku.productLine as SealedProductLine;
+        const physicalModelKind =
+          sku.physicalModelKind as SealedProductModelKind;
+        const unitPrice = exact(sku.unitQuoteCoins) ?? exact(sku.basePriceCoins);
+        const packEquiv = Math.max(1, sku.packEquivalentUnits);
+        const totalCap = Math.max(
+          0,
+          Math.floor(pool.startingPackUnits / packEquiv),
+        );
+        const waveCap = Math.max(
+          0,
+          Math.floor(pool.unlockedPackUnits / packEquiv),
+        );
+        const quarterRem = Math.max(
+          0,
+          Math.floor(pool.remainingPackUnits / packEquiv),
+        );
+        const availableNow = Math.max(0, sku.availableQuantity);
+        // For wave-gated sets (unlocked < starting), show current wave capacity so Day-1
+        // untouched supply displays 100% full (e.g. 640 / 640) rather than looking depleted.
+        const displayTotal =
+          pool.unlockedPackUnits < pool.startingPackUnits
+            ? Math.max(availableNow, waveCap)
+            : totalCap;
+        const label = sku.title.startsWith(setName)
+          ? sku.title.slice(setName.length).trim() || sku.title
+          : sku.title;
+        const isSingleBooster =
+          physicalModelKind === "booster_pack" && sku.packEquivalentUnits === 1;
+
+        productTiles.push({
+          kind: "product",
+          id: isSingleBooster && recipeId ? recipeId : sku.id,
+          recipeId: isSingleBooster ? recipeId : null,
+          setId,
+          setName,
+          setCode: code,
+          keyArtUrl,
+          product: label,
+          fullName: sku.title,
+          productLine,
+          physicalModelKind,
+          packEquivalentUnits: sku.packEquivalentUnits,
+          quote: {
+            quantity: 1,
+            remaining: quarterRem,
+            totalCapacity: displayTotal,
+            availableNow,
+            total: unitPrice,
+            policyId: pool.poolId,
+            revision: "0",
+            totalText: sku.unitQuoteCoins ?? sku.basePriceCoins,
+          },
+          quoteState: "ready",
+        });
+      }
+    }
+
     const bare = setList
-      .filter((set) => !offered.has(set.id))
+      .filter((set) => !set.code || !offeredCodes.has(set.code.toUpperCase()))
       .map((set): SupplyTile => ({
         kind: "set",
         id: set.id,
         setName: set.name,
         setCode: set.code?.toUpperCase() ?? null,
+        keyArtUrl: set.keyArtUrl ?? null,
       }));
     return [...productTiles, ...bare];
-    // Quotes are compared by their read state, as the list of queries is rebuilt each render.
-  }, [sets.data, productList, quoteKey]);
+  }, [sets.data, productList, supplyShop.data]);
 
   // The open dialog's quote, for its product and quantity.
   const [target, setTarget] = useState<{
@@ -449,9 +530,9 @@ export function useConnectedSupply(): SupplySource {
   }, [ballotQuery]);
 
   if (gap) return { status: gap };
-  if (sets.isPending && products.isPending) return { status: "loading" };
+  if (sets.isPending && supplyShop.isPending) return { status: "loading" };
   const readFailed =
-    (sets.isError && !sets.data) || (products.isError && !products.data);
+    (sets.isError && !sets.data) || (supplyShop.isError && !supplyShop.data);
   const balance = Number(summary.data?.wallet.available);
   const dialogTerms = dialogQuote.data ? termsOf(dialogQuote.data.quote) : null;
   return {

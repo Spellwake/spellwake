@@ -78,6 +78,8 @@ export type AccountSettingsSource =
       status: "ready";
       /** Fixed when the account was created. */
       username: string;
+      /** True while the account is still within new-account trade restrictions. */
+      tradeRestricted?: boolean;
       portrait: Portrait | null;
       badge: BadgeChoice;
       /** Resolved portrait seal currently displayed on the player's profile. */

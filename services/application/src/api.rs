@@ -34,10 +34,12 @@ mod catalogue_routes;
 mod chat_notification_routes;
 mod command_routes;
 mod commander_admission_routes;
+mod cube_routes;
 mod custom_card_routes;
 mod deck_routes;
 mod deletion_routes;
 mod economy_routes;
+mod event_routes;
 mod feature_routes;
 mod history_routes;
 mod import_routes;
@@ -971,6 +973,47 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/open-play/quick-test",
             post(custom_card_routes::quick_test),
         )
+        // First-Class Cubes
+        .route(
+            "/v1/cubes",
+            get(cube_routes::list).post(cube_routes::create),
+        )
+        .route(
+            "/v1/cubes/import-cubecobra",
+            post(cube_routes::import_cubecobra),
+        )
+        .route(
+            "/v1/cubes/export-cubecobra",
+            post(cube_routes::export_cubecobra),
+        )
+        .route(
+            "/v1/cubes/revisions/{revision}/custom-cards",
+            get(cube_routes::revision_custom_cards),
+        )
+        .route(
+            "/v1/cubes/{cube}",
+            get(cube_routes::detail).delete(cube_routes::archive),
+        )
+        .route(
+            "/v1/cubes/{cube}/revisions",
+            post(cube_routes::save_revision),
+        )
+        // Unified Event & Lobby System
+        .route(
+            "/v1/events",
+            get(event_routes::list).post(event_routes::create),
+        )
+        .route("/v1/events/{event}", get(event_routes::detail))
+        .route("/v1/events/{event}/join", post(event_routes::join))
+        .route("/v1/events/{event}/leave", post(event_routes::leave))
+        .route("/v1/events/{event}/cancel", post(event_routes::cancel))
+        .route("/v1/events/{event}/bots", post(event_routes::add_bot))
+        .route("/v1/events/{event}/start", post(event_routes::start))
+        .route(
+            "/v1/events/{event}/drop",
+            post(event_routes::drop_participant),
+        )
+        .route("/v1/me/active-session", get(event_routes::active_session))
         .route(
             "/v1/billing/portal",
             post(ui_surface_routes::billing_portal),
@@ -1057,6 +1100,7 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/sealed/catalog",
             get(feature_routes::sealed_product_catalog),
         )
+        .route("/v1/supply/shop", get(feature_routes::set_supply_shop))
         .route(
             "/v1/decks/revisions/{revision}/bracket",
             get(feature_routes::deck_bracket_badge),
@@ -1068,10 +1112,6 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/games/{game}/entropy/reveal",
             get(feature_routes::game_entropy_reveal),
-        )
-        .route(
-            "/v1/events/calendar",
-            get(feature_routes::collection_event_calendar),
         )
         .route(
             "/v1/events/limited/{event}/roster",
@@ -1116,6 +1156,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/webhooks/stripe", post(stripe_webhook))
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))
         .route("/v1/internal/reconcile", post(reconcile_routes::reconcile))
+        .route(
+            "/v1/internal/ops-health",
+            post(reconcile_routes::ops_health),
+        )
         .fallback(|| async { fail(StatusCode::NOT_FOUND, "route", "not_found") })
         .method_not_allowed_fallback(|| async {
             fail(StatusCode::METHOD_NOT_ALLOWED, "method", "not_allowed")
@@ -1477,6 +1521,15 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
             };
             if actor.state() == ActorState::DeletionPending {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            if matches!(
+                crate::username_moderation::moderate_username(
+                    &input.username,
+                    config.backend_config().ok(),
+                ),
+                crate::username_moderation::UsernameModerationVerdict::Rejected(_)
+            ) {
+                return fail(StatusCode::BAD_REQUEST, "username", "inappropriate");
             }
             let client = BackendConfig::new(&config.base, &config.secret_key).and_then(|config| {
                 BackendClient::new(config, "spellwake-application-api", Duration::from_secs(60))

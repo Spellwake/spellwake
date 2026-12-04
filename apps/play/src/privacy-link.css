@@ -9,7 +9,7 @@
   color: var(--ink);
   background: var(--ground);
   font:
-    500 12px/1.5 "Figtree",
+    500 12px/1.5 "Plus Jakarta Sans",
     sans-serif;
   text-underline-offset: 0.2em;
 }

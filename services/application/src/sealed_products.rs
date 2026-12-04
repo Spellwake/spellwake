@@ -139,7 +139,7 @@ impl SealedProductLine {
     }
 }
 
-/// Individual card finish aligned with all 11 WebGL2 card foil treatments.
+/// Individual card finish aligned with all 18 WebGL2 card foil treatments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardFinish {
@@ -155,6 +155,13 @@ pub enum CardFinish {
     NeonInk,
     PatternFoil,
     DoubleRainbow,
+    Confetti,
+    OilSlick,
+    Textured,
+    RaisedFoil,
+    Ripple,
+    FirstPlace,
+    SilverScroll,
 }
 
 /// One component inside a sealed product recipe.

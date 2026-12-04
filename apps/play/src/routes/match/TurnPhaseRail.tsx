@@ -1,50 +1,14 @@
 import { useId, type ReactElement } from "react";
 import { motion } from "motion/react";
-import { Moon, Swords } from "@spellwake/ui/icons";
+import { CardsBlank, Moon, Sunrise, Swords } from "@spellwake/ui/icons";
 import { useAllowsControlMotion, type MatchPhase } from "@spellwake/ui";
 import * as s from "./match.css";
 
-function BeginningIcon(): ReactElement {
-  return (
-    <svg
-      aria-hidden="true"
-      width={15}
-      height={15}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.85"
-      strokeLinecap="round"
-    >
-      <circle cx="12" cy="14" r="4" />
-      <path d="M12 4v3M4 14h2M18 14h2M6.3 8.3l1.4 1.4M17.7 8.3l-1.4 1.4M3 19h18" />
-    </svg>
-  );
-}
-
-function MainIcon(): ReactElement {
-  return (
-    <svg
-      aria-hidden="true"
-      width={15}
-      height={15}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.85"
-      strokeLinejoin="round"
-    >
-      <rect x="4" y="4" width="11" height="15" rx="2" />
-      <path d="M15 7h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7" />
-    </svg>
-  );
-}
-
 const PHASES = [
-  { id: "beginning", name: "Beginning", icon: BeginningIcon },
-  { id: "first-main", name: "First main", icon: MainIcon },
+  { id: "beginning", name: "Beginning", icon: Sunrise },
+  { id: "first-main", name: "First main", icon: CardsBlank },
   { id: "combat", name: "Combat", icon: Swords },
-  { id: "second-main", name: "Second main", icon: MainIcon },
+  { id: "second-main", name: "Second main", icon: CardsBlank },
   { id: "end", name: "End", icon: Moon },
 ] as const;
 

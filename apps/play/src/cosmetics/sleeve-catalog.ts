@@ -2,8 +2,6 @@ import type { CosmeticSleeve3DSpec } from "@spellwake/game-scene";
 import { MAGIC_CARD_BACK_ID } from "./card-backs";
 import type { ShopItem } from "./cosmetic-sources";
 
-const BASE = import.meta.env.BASE_URL;
-
 export type ClassicSolidSleeveColor = {
   slug: string;
   name: string;
@@ -50,12 +48,13 @@ export const CLASSIC_SOLID_SPECS: readonly CosmeticSleeve3DSpec[] =
   ]);
 
 /**
- * Canonical 37-item locked 3D sleeve and card back catalog:
+ * Canonical 43-item locked 3D sleeve and card back catalog:
  * - 4 Free Default Sleeves (Spellwake Midnight Matte/Gloss, Obsidian Charcoal Matte/Gloss)
  * - 2 Free Default Card Backs (Spellwake Midnight Back, Classic Magic Back)
- * - 1 Promoted Store Card Back ($1.99 Spellwake Gilded Obsidian Back)
+ * - 1 Promoted Store Card Back ($1.99 Spellwake Gilded Obsidian Back, 2K-baked PBR + fxMode 7)
  * - 24 Classic Solid Color Sleeves ($0.49 each: 12 colors x Matte & Gloss)
- * - 6 Premium Specialty Store Sleeves ($1.49 to $3.49)
+ * - 6 Specialty Store Sleeves ($1.49 to $3.49: 5 upgraded PBR sleeves + Clear Rigid Toploader)
+ * - 6 Premium Collector Store Sleeves ($3.99 to $4.99: museum-grade sculpted PBR + live shaders)
  */
 export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   // ---- 4 FREE DEFAULT SLEEVES + 2 FREE DEFAULT CARD BACKS ----
@@ -130,54 +129,56 @@ export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   // ---- 24 CLASSIC SOLID COLOR SLEEVES ($0.49 EACH) ----
   ...CLASSIC_SOLID_SPECS,
 
-  // ---- 6 PREMIUM SPECIALTY STORE SLEEVES ($1.49 - $3.49) ----
+  // ---- 6 SPECIALTY STORE SLEEVES ($1.49 - $3.49) ----
   {
     id: "store-sleeve-blood-ruby-mirror-gloss",
     name: "Blood Ruby Mirror Gloss",
     category: "Store Sleeve",
     price: "$1.49",
-    finishKind: "ruby-mirror-gloss",
+    finishKind: "premium-pbr",
+    premiumSlug: "ruby_mirror_gloss",
     notes:
-      "Deep faceted liquid pigeon-blood ruby lacquer with wet mirror clearcoat and chamfered ruby-rose hairline borders.",
+      "Deep faceted liquid pigeon-blood ruby lacquer with wet mirror clearcoat, internal gemstone fire, and rose hairline glints.",
   },
   {
     id: "store-sleeve-emerald-dual-matte",
     name: "Emerald Shadow Dual Matte",
     category: "Store Sleeve",
     price: "$1.99",
-    finishKind: "emerald-dual-matte",
-    textureUrl: `${BASE}cosmetics/store/sleeves/emerald-dual-matte/texture.jpg`,
+    finishKind: "premium-pbr",
+    premiumSlug: "emerald_dual_matte",
     notes:
-      "Forest-emerald pebbled matte outer shell with debossed botanical corners and a pitch-black Dual Matte inner liner.",
+      "Forest-emerald pebbled matte outer shell with debossed botanical relief, velvet sheen, and a pitch-black Dual Matte inner liner.",
   },
   {
     id: "store-sleeve-brushed-gunmetal-brass",
     name: "Brushed Gunmetal & Brass",
     category: "Store Sleeve",
     price: "$2.49",
-    finishKind: "gunmetal-brass",
-    textureUrl: `${BASE}cosmetics/store/sleeves/brushed-gunmetal-brass/texture.jpg`,
+    finishKind: "premium-pbr",
+    premiumSlug: "gunmetal_brass",
     notes:
-      "Horizontally brushed anodized gunmetal alloy with live sparkling burnished brass double frame, corner rivets, and central diamond emblem.",
+      "Horizontally brushed anodized gunmetal alloy with anisotropic shimmer and sparkling burnished brass frame and corner rivets.",
   },
   {
     id: "store-sleeve-prismatic-holo-film",
     name: "Prismatic Holo Film",
     category: "Store Sleeve",
     price: "$2.99",
-    finishKind: "prismatic-holo",
+    finishKind: "premium-pbr",
+    premiumSlug: "prismatic_holo",
     notes:
-      "Symmetrical silver-etched astrolabe on dark obsidian with live 3D light-angle prismatic rainbow diffraction.",
+      "Symmetrical silver-etched astrolabe on dark obsidian with live Airy rainbow diffraction and silver micro-glints.",
   },
   {
     id: "store-sleeve-gilded-foil-stamped",
     name: "Gilded Foil-Stamped Obsidian",
     category: "Store Sleeve",
     price: "$3.49",
-    finishKind: "gilded-foil-obsidian",
-    textureUrl: `${BASE}cosmetics/store/sleeves/gilded-foil-stamped/texture.jpg`,
+    finishKind: "premium-pbr",
+    premiumSlug: "gilded_foil_obsidian",
     notes:
-      "Velvet-obsidian pebbled matte sleeve hot-stamped with dynamic sparkling 24k gold sanctuary arch and celestial compass rose.",
+      "Velvet-obsidian pebbled matte sleeve hot-stamped with sparkling 24k gold sanctuary arch and celestial compass rose.",
   },
   {
     id: "store-sleeve-clear-rigid-toploader",
@@ -188,6 +189,68 @@ export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     notes:
       "Seamless beveled crystal-clear polycarbonate rigid 3D toploader with all four outer corners smoothly radiused and an open flat top slot.",
   },
+
+  // ---- 6 PREMIUM COLLECTOR STORE SLEEVES ($3.99 - $4.99) ----
+  {
+    id: "store-sleeve-celestial-astrolabe",
+    name: "Celestial Astrolabe",
+    category: "Store Sleeve",
+    price: "$3.99",
+    finishKind: "premium-pbr",
+    premiumSlug: "celestial_astrolabe",
+    notes:
+      "Velvet midnight-obsidian matte collector sleeve hot-stamped with a 24k gold celestial astrolabe and live metallic micro-glints.",
+  },
+  {
+    id: "store-sleeve-blood-ruby-lacquer",
+    name: "Blood Ruby Art-Deco Lacquer",
+    category: "Store Sleeve",
+    price: "$3.99",
+    finishKind: "premium-pbr",
+    premiumSlug: "blood_ruby_lacquer",
+    notes:
+      "Faceted pigeon-blood ruby piano-lacquer collector sleeve with wet mirror clearcoat, internal gemstone fire, and Art-Deco rose-gold filigree.",
+  },
+  {
+    id: "store-sleeve-obsidian-kintsugi",
+    name: "Obsidian Kintsugi",
+    category: "Store Sleeve",
+    price: "$4.49",
+    finishKind: "premium-pbr",
+    premiumSlug: "obsidian_kintsugi",
+    notes:
+      "Matte volcanic basalt ceramic collector sleeve fractured with molten 24k gold kintsugi seams and satin lacquer glaze.",
+  },
+  {
+    id: "store-sleeve-cathedral-stained",
+    name: "Cathedral Stained Glass",
+    category: "Store Sleeve",
+    price: "$4.49",
+    finishKind: "premium-pbr",
+    premiumSlug: "cathedral_stained",
+    notes:
+      "Leaded gothic rose-window stained glass collector sleeve with deep relief caming and live iridescent thin-film glaze.",
+  },
+  {
+    id: "store-sleeve-verdant-sanctuary",
+    name: "Verdant Sanctuary",
+    category: "Store Sleeve",
+    price: "$3.99",
+    finishKind: "premium-pbr",
+    premiumSlug: "verdant_sanctuary",
+    notes:
+      "Forest-emerald pebbled matte botanical sanctuary collector sleeve accented with burnished bronze filigree and velvet sheen.",
+  },
+  {
+    id: "store-sleeve-opaline-nacre",
+    name: "Opaline Mother-of-Pearl",
+    category: "Store Sleeve",
+    price: "$4.99",
+    finishKind: "premium-pbr",
+    premiumSlug: "opaline_nacre",
+    notes:
+      "Iridescent mother-of-pearl nacre inlay collector sleeve framed in brushed platinum with live shifting pearlescent diffraction.",
+  },
 ];
 
 const SPEC_BY_ID = new Map<string, CosmeticSleeve3DSpec>(
@@ -196,6 +259,10 @@ const SPEC_BY_ID = new Map<string, CosmeticSleeve3DSpec>(
 
 const LEGACY_ID_ALIASES: Readonly<Record<string, string>> = {
   "store-sleeve-blood-red-orig-gloss": "store-solid-blood-red-gloss",
+  "00000000-0000-4000-8000-000000000002": "preview-sleeve-classic",
+  "00000000-0000-4000-8000-000000000012": "default-sleeve-midnight-gloss",
+  "00000000-0000-4000-8000-000000000013": "default-sleeve-midnight-solid-matte",
+  "00000000-0000-4000-8000-000000000014": "default-sleeve-charcoal-gloss",
   [MAGIC_CARD_BACK_ID]: "preview-back-magic",
 };
 
@@ -220,7 +287,7 @@ export function resolveSleeve3DSpec(
   return null;
 }
 
-/** Shop catalog items generated directly from the 37 locked 3D sleeve and card back specs. */
+/** Shop catalog items generated directly from the 43 locked 3D sleeve and card back specs. */
 export const LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS: readonly ShopItem[] =
   LOCKED_SLEEVE_AND_BACK_SPECS.map((spec): ShopItem => {
     const isBack = spec.finishKind === "bare-card";

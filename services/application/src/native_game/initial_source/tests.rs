@@ -292,6 +292,13 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
         life,
         creature_vocabulary: Arc::clone(&source.vocabulary),
         name_rules: Arc::clone(&source.names),
+        table_variant: spellwake_engine::variants::TableVariant::StandardFfa,
+        seat_teams: std::collections::BTreeMap::new(),
+        range_of_influence: None,
+        planechase: None,
+        archenemy: None,
+        emperor: None,
+        kingdoms: None,
     };
     let before_shuffle = GameState::initialize(
         GameId(ids().game_id.as_u128()),

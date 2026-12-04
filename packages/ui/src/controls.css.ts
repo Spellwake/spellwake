@@ -17,7 +17,7 @@ import {
  * Calibrated for Spellwake's design-pixel scale (apps/play maps px -> rem at
  * ~0.77x on 1440px desktop), keeping every button, input, and label generous
  * and crisp rather than cramped. Consolidated to exactly 3 font families:
- * Lora (display), Figtree (UI), and IBM Plex Mono (numeric/keycaps).
+ * Lora (display), Plus Jakarta Sans (UI), and IBM Plex Mono (numeric/keycaps).
  */
 export const controlTokens = createGlobalTheme(":root", {
   color: {
@@ -42,7 +42,7 @@ export const controlTokens = createGlobalTheme(":root", {
     primaryFill: "#efe9d8",
   },
   font: {
-    face: '"Figtree", system-ui, -apple-system, sans-serif',
+    face: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
     display: '"Lora", Georgia, serif',
     mono: '"IBM Plex Mono", ui-monospace, monospace',
     size: "19px",
@@ -100,6 +100,24 @@ export const controlTokens = createGlobalTheme(":root", {
   effect: { backdrop: "blur(18px) saturate(140%)" },
 });
 
+/**
+ * Canonical visual tokens for every Two-Tone Split Stage preview dialog
+ * (Account settings, Market listings, New listing, Place bid, SplitStageDialog).
+ * Left pane: deep charcoal-obsidian chamber (#10131a) with ambient artwork backdrop.
+ * Right pane: lighter smoked-obsidian controls surface (#191d27) for crisp legibility.
+ */
+export const splitStageTokens = {
+  shellBg: "#191d27",
+  shellBorder: "rgba(255, 255, 255, 0.11)",
+  shellRadius: "16px",
+  shellShadow: "0 28px 72px rgba(0, 0, 0, 0.72)",
+  paneDivider: "rgba(255, 255, 255, 0.08)",
+  showcaseBg: "#10131a",
+  showcaseFallbackBg:
+    "radial-gradient(ellipse 85% 68% at 50% 34%, rgba(28, 35, 48, 0.90), #10131a 76%)",
+  controlsBg: "#191d27",
+} as const;
+
 const t = controlTokens;
 const topBevel = "inset 0 1px 0 rgba(255, 255, 255, 0.06)";
 const focus = {
@@ -128,6 +146,8 @@ const base = style({
 export const button = style([
   base,
   {
+    position: "relative",
+    isolation: "isolate",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -141,18 +161,34 @@ export const button = style([
     "@media": {
       [standardMotion]: {
         transition: `transform ${feedbackTransition}, background ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
-        selectors: { "&:enabled:active": { transform: "scale(.98)" } },
+        selectors: {
+          "&:enabled:hover": { transform: "translateY(-1.5px)" },
+          "&:enabled:active": { transform: "scale(.975) translateY(0)" },
+        },
       },
     },
     selectors: {
+      "&::before": {
+        content: '""',
+        position: "absolute",
+        inset: 0,
+        borderRadius: "inherit",
+        pointerEvents: "none",
+        opacity: 0,
+        background:
+          "radial-gradient(150px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(125, 211, 252, 0.24), transparent 72%)",
+        transition: `opacity ${feedbackTransition}`,
+      },
+      "&:enabled:hover::before": { opacity: 1 },
       "&:enabled:hover": {
         background: t.color.hover,
-        borderColor: "rgba(255, 255, 255, 0.22)",
-        boxShadow: `${topBevel}, 0 8px 22px rgba(0, 0, 0, 0.34)`,
+        borderColor: "rgba(186, 230, 253, 0.34)",
+        boxShadow: `${topBevel}, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 18px rgba(125, 211, 252, 0.10)`,
       },
       "&:enabled:active": { background: "rgba(255, 255, 255, 0.14)" },
       "&:focus-visible": focus,
       "&:disabled": { opacity: 0.42, cursor: "default" },
+      '&:disabled[aria-busy="true"]': { opacity: 0.86, cursor: "progress" },
     },
   },
 ]);
@@ -223,9 +259,31 @@ const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 export const spinner = style({
   "@media": {
     "(prefers-reduced-motion: no-preference)": {
-      animation: `${spin} 1s linear infinite`,
+      animation: `${spin} 0.85s linear infinite`,
     },
   },
+});
+
+export const buttonContentHidden = style({
+  visibility: "hidden",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "inherit",
+});
+
+export const buttonCenterSpinner = style({
+  position: "absolute",
+  inset: 0,
+  display: "grid",
+  placeItems: "center",
+  pointerEvents: "none",
+});
+
+globalStyle(`${buttonCenterSpinner} svg`, {
+  width: t.size.icon,
+  height: t.size.icon,
+  strokeWidth: 1.8,
 });
 
 export const field = style({
@@ -434,6 +492,7 @@ export const option = style({
   borderRadius: "8px",
   outline: "none",
   cursor: "pointer",
+  whiteSpace: "nowrap",
   userSelect: "none",
   WebkitUserSelect: "none",
   color: t.color.ink,

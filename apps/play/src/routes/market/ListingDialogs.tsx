@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   Dialog,
+  SplitStageBackdrop,
   type ListingItem as SummaryItem,
 } from "@spellwake/ui";
 import {
@@ -18,8 +19,17 @@ import {
   type ListingItem,
   type Operation,
 } from "../../market/listing-sources";
+import {
+  SealedProduct3D,
+  type SealedProductLine,
+} from "@spellwake/sealed-products";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
-import { PackWrapper } from "../packs/PackWrapper";
+import { useSetSymbol } from "../packs/pack-assets";
+import {
+  buildSealedProductSkin,
+  SealedProductStill,
+} from "../packs/SealedProductStill";
 import * as s from "./market.css";
 
 export const COIN = `${import.meta.env.BASE_URL}coin.svg`;
@@ -32,7 +42,58 @@ export const formatQuantity = (kind: "card" | "pack", qty: number): string =>
     ? `${qty} ${qty === 1 ? "pack" : "packs"}`
     : `${qty} ${qty === 1 ? "copy" : "copies"}`;
 
-/** A listed item's picture: the printed card face (with real foil/3D treatment), or the drawn pack wrapper. */
+function inferBoosterProductLine(productName: string): SealedProductLine {
+  const lower = productName.toLowerCase();
+  if (lower.includes("collector")) return "collector_booster";
+  if (lower.includes("draft")) return "draft_booster";
+  if (lower.includes("set booster")) return "set_booster";
+  if (lower.includes("jumpstart")) return "jumpstart_booster";
+  if (lower.includes("promo")) return "promo_pack";
+  return "play_booster";
+}
+
+function PackListingArt({
+  item,
+  interactiveFoil,
+}: {
+  item: Extract<ListingItem, { kind: "pack" }>;
+  interactiveFoil: boolean;
+}): ReactElement {
+  const symbol = useSetSymbol(item.setCode ?? null, item.setName);
+  const productLine = inferBoosterProductLine(item.product);
+  if (interactiveFoil) {
+    return (
+      <span className={s.packArt}>
+        <SealedProduct3D
+          kind="booster_pack"
+          skin={buildSealedProductSkin({
+            setCode: item.setCode ?? "MTG",
+            setName: item.setName,
+            title: item.product,
+            productLine,
+            symbolUrl: symbol.url,
+            artUrl: item.keyArtUrl ?? null,
+          })}
+          size={240}
+          interactive
+        />
+      </span>
+    );
+  }
+  return (
+    <SealedProductStill
+      className={s.packArt}
+      setCode={item.setCode ?? "MTG"}
+      setName={item.setName}
+      title={item.product}
+      productLine={productLine}
+      modelKind="booster_pack"
+      artUrl={item.keyArtUrl ?? null}
+    />
+  );
+}
+
+/** A listed item's picture: the printed card face (with real foil/3D treatment), or the 3D sealed product. */
 export function ListingArt({
   item,
   interactiveFoil = false,
@@ -51,21 +112,20 @@ export function ListingArt({
       hideFinishTag={hideFinishTag}
     />
   ) : (
-    <span className={s.packArt}>
-      <PackWrapper
-        setName={item.setName}
-        product={item.product}
-        setCode={item.setCode}
-        keyArtUrl={item.keyArtUrl ?? null}
-      />
-    </span>
+    <PackListingArt item={item} interactiveFoil={interactiveFoil} />
   );
 }
 
+function showcaseBackdropUrl(item: ListingItem | null): string | null {
+  if (!item) return null;
+  if (item.kind === "card") return toArtCropUrl(item.artUrl ?? item.faceUrl);
+  return item.keyArtUrl ?? null;
+}
+
 /**
- * Darker left showcase chamber (#07080b) shared by all Two-Tone Split Stage
- * modals. Renders interactive 3D card/pack tilt with a subtle warm glow and
- * pins the warm-gold Foil pill in the top-right corner when applicable.
+ * Darker left showcase chamber shared by all Two-Tone Split Stage modals.
+ * Renders the selected item's blurred artwork backdrop behind an interactive
+ * 3D card/pack tilt, falling back to the deep obsidian chamber when empty.
  */
 export function SplitShowcase({
   item,
@@ -76,6 +136,7 @@ export function SplitShowcase({
 }): ReactElement {
   const artRef = useRef<HTMLDivElement>(null);
   const special = item !== null && item.kind === "card" && isSpecialFinish(item.finish);
+  const backdropUrl = showcaseBackdropUrl(item);
 
   const handlePackMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!item || item.kind !== "pack" || !artRef.current) return;
@@ -99,6 +160,7 @@ export function SplitShowcase({
       onPointerMove={handlePackMove}
       onPointerLeave={handlePackLeave}
     >
+      <SplitStageBackdrop artUrl={backdropUrl} />
       <span className={s.splitShowcaseGlow} aria-hidden="true" />
       {special && item.kind === "card" && (
         <span className={`${s.foilPill} ${s.splitShowcaseFoil}`}>
@@ -177,235 +239,6 @@ function StageLine({
     <p className={s.modalError} role="status">
       {text}
     </p>
-  );
-}
-
-/**
- * Buy now modal: Two-Tone Split Stage confirmation with live 3D showcase,
- * quantity stepper, unit price + total ledger, warm-ivory CTA, and quiet Cancel.
- */
-export function BuyDialog({
-  open,
-  listing,
-  initialQuantity,
-  operation,
-  balance,
-  canTrade,
-  onBuy,
-  onBuyPartial,
-  onCheck,
-  onClose,
-  returnFocusRef,
-}: {
-  open: boolean;
-  listing: Listing | null;
-  initialQuantity?: number;
-  operation: Operation | null;
-  balance: number | null;
-  canTrade: boolean;
-  onBuy: () => void;
-  onBuyPartial?: (quantity: number) => void;
-  onCheck: () => void;
-  onClose: () => void;
-  returnFocusRef: RefObject<HTMLElement | null>;
-}): ReactElement | null {
-  const last = useRef<Listing | null>(null);
-  const current = operation?.kind === "buy" ? operation.listing : listing;
-  if (current) last.current = current;
-  const shown = current ?? last.current;
-  const [chosenQty, setChosenQty] = useState<number>(
-    initialQuantity ?? shown?.quantity ?? 1,
-  );
-  useEffect(() => {
-    if (shown) {
-      const next = initialQuantity ?? shown.quantity;
-      setChosenQty(Math.max(1, Math.min(shown.quantity, next)));
-    }
-  }, [shown?.id, shown?.quantity, initialQuantity, open]);
-  if (!shown) return null;
-
-  const stage = operation?.kind === "buy" ? operation.stage : null;
-  const isUnconfirmed = stage?.kind === "unconfirmed";
-  const isPending =
-    stage?.kind === "pending" || (isUnconfirmed && stage.isChecking);
-  const canPartial =
-    Boolean(onBuyPartial) &&
-    shown.quantity > 1 &&
-    shown.total !== null &&
-    shown.total % shown.quantity === 0 &&
-    stage === null;
-  const activeQty = canPartial
-    ? Math.max(1, Math.min(shown.quantity, chosenQty))
-    : shown.quantity;
-  const unitPrice =
-    shown.total !== null &&
-    shown.quantity > 0 &&
-    shown.total % shown.quantity === 0
-      ? shown.total / shown.quantity
-      : null;
-  const activeTotal =
-    shown.total !== null
-      ? canPartial && unitPrice !== null
-        ? unitPrice * activeQty
-        : shown.total
-      : null;
-  const shortOfCoins =
-    balance !== null && activeTotal !== null && activeTotal > balance;
-  const confirmDisabled =
-    !isUnconfirmed &&
-    (isPending ||
-      shortOfCoins ||
-      !canTrade ||
-      activeTotal === null ||
-      stage?.kind === "rejected");
-
-  const meta =
-    shown.item.kind === "card"
-      ? `${shown.item.setCode ?? shown.item.setName} · ${shown.quantity} listed`
-      : `${shown.item.setName} · ${shown.quantity} listed`;
-
-  return (
-    <Dialog
-      open={open}
-      title={`Buy ${listingName(shown.item)}`}
-      chrome="bare"
-      className={`${s.splitDialog} ${s.splitDialogNoClose}`}
-      busy={isPending || isUnconfirmed}
-      returnFocusRef={returnFocusRef}
-      onClose={() => {
-        if (!isPending && !isUnconfirmed) onClose();
-      }}
-    >
-      <div className={s.splitStageGrid}>
-        <SplitShowcase item={shown.item} />
-
-        <div className={s.splitControls}>
-          <div className={s.splitHeader}>
-            <h3 className={s.splitTitle}>{listingName(shown.item)}</h3>
-            <p className={s.splitSubtitle}>{meta}</p>
-          </div>
-
-          {canPartial && (
-            <div className={s.splitStepperSolo} role="group" aria-label="Quantity">
-              <div className={s.splitStepperPill}>
-                <button
-                  type="button"
-                  className={s.splitStepBtn}
-                  aria-label="Decrease quantity"
-                  disabled={activeQty <= 1}
-                  onClick={() => setChosenQty((q) => Math.max(1, q - 1))}
-                >
-                  −
-                </button>
-                <span className={s.splitStepValue}>{activeQty}</span>
-                <button
-                  type="button"
-                  className={s.splitStepBtn}
-                  aria-label="Increase quantity"
-                  disabled={activeQty >= shown.quantity}
-                  onClick={() =>
-                    setChosenQty((q) => Math.min(shown.quantity, q + 1))
-                  }
-                >
-                  +
-                </button>
-              </div>
-              <button
-                type="button"
-                className={s.splitMaxPill}
-                disabled={activeQty === shown.quantity}
-                onClick={() => setChosenQty(shown.quantity)}
-              >
-                Max
-              </button>
-            </div>
-          )}
-
-          <div className={s.splitLedger}>
-            {unitPrice !== null && (
-              <div className={s.splitLedgerRow}>
-                <span>Unit price</span>
-                <span className={s.splitLedgerVal}>
-                  {unitPrice.toLocaleString("en-US")}
-                  <img className={s.inlineCoin} src={COIN} alt="" />
-                  <span>/ ea</span>
-                </span>
-              </div>
-            )}
-            <div className={s.splitLedgerDivider} aria-hidden="true" />
-            <div className={s.splitTotalRow}>
-              <span>Total</span>
-              <span className={s.splitTotalVal}>
-                {activeTotal !== null ? (
-                  <>
-                    {activeTotal.toLocaleString("en-US")}
-                    <img className={s.inlineCoin} src={COIN} alt="" />
-                  </>
-                ) : (
-                  "—"
-                )}
-              </span>
-            </div>
-          </div>
-
-          <StageLine
-            operation={operation?.kind === "buy" ? operation : null}
-            unconfirmed="Purchase not confirmed."
-            blocked={
-              shortOfCoins
-                ? "Not enough available coins."
-                : !canTrade
-                  ? "Buying is unavailable."
-                  : null
-            }
-          />
-
-          <div className={s.splitFooter}>
-            <button
-              type="button"
-              className={s.splitPrimaryBtn}
-              disabled={confirmDisabled}
-              onClick={
-                isUnconfirmed
-                  ? onCheck
-                  : () => {
-                      if (
-                        canPartial &&
-                        onBuyPartial &&
-                        activeQty < shown.quantity
-                      ) {
-                        onBuyPartial(activeQty);
-                      } else {
-                        onBuy();
-                      }
-                    }
-              }
-            >
-              {isUnconfirmed ? (
-                "Check status"
-              ) : activeTotal !== null ? (
-                <>
-                  {`Buy ${activeQty} for ${activeTotal.toLocaleString("en-US")}`}
-                  <img className={s.inlineCoinBtn} src={COIN} alt="" />
-                </>
-              ) : (
-                "Buy now"
-              )}
-            </button>
-            {!isUnconfirmed && (
-              <button
-                type="button"
-                className={s.splitCancelLink}
-                disabled={isPending}
-                onClick={onClose}
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 

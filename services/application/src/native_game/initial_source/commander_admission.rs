@@ -95,8 +95,7 @@ impl CommanderRelease {
             && format == self.format_id
             && profile.id == self.profile_id
             && profile.qualification_ref.as_str() == self.profile_qualification.as_str()
-            && profile.planar_pool_ref.is_none()
-            && profile.seat_capacity <= crate::amount::Amount::from(3)
+            && profile.seat_capacity <= crate::amount::Amount::from(6)
             && legality == self.legality_revision_id
             && self
                 .pin
@@ -281,6 +280,14 @@ impl CommanderRelease {
     ) -> Option<Value> {
         let terms = observation.terms();
         let room = &terms.room;
+        let team_based =
+            spellwake_engine::variants::TableVariant::from_profile_key(&terms.profile.key)
+                .is_team_based();
+        let distinct_teams: BTreeSet<&str> = terms
+            .slots
+            .iter()
+            .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
+            .collect();
         if !self.binds(
             source,
             &terms.release,
@@ -290,8 +297,11 @@ impl CommanderRelease {
         ) || room.mode != PlayMode::Open
             || room.competitive
             || room.structure != MatchStructure::Bo1
+            || (team_based && distinct_teams.len() < 2)
             || terms.slots.iter().any(|slot| {
-                slot.team_ref.is_some() || slot.controller_kind != ControllerKind::Human
+                (!team_based && slot.team_ref.is_some())
+                    || (team_based && slot.team_ref.is_none())
+                    || slot.controller_kind != ControllerKind::Human
             })
         {
             return None;

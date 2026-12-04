@@ -16,7 +16,7 @@ import {
 import * as s from "./cards.css";
 
 /**
- * Interactive WebGL2 11-treatment foil & border/corner renderer for the Card Inspector.
+ * Interactive WebGL2 18-treatment foil & border/corner renderer for the Card Inspector.
  * Delegates the Three.js GLSL shader to `@spellwake/booster-pack` so `apps/play`
  * keeps Three.js cleanly isolated in dedicated 3D packages.
  */

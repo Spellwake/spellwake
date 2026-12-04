@@ -208,7 +208,6 @@ impl AdmissionManifest {
             || profile.rules_ref.as_str() != bound.profile_rules
             || profile.seat_capacity != bound.seat_capacity
             || profile.minimum_seats != bound.minimum_seats
-            || profile.planar_pool_ref.is_some()
             || repo.constructed_format_key(format)? != bound.format_key
         {
             return Ok(None);
@@ -407,8 +406,19 @@ impl AdmissionManifest {
                 || t.slots
                     .iter()
                     .any(|slot| !table.controllers.contains(&slot.controller_kind))
-        }) || t.slots.iter().any(|slot| slot.team_ref.is_some())
-        {
+        }) || {
+            let team_based =
+                spellwake_engine::variants::TableVariant::from_profile_key(&t.profile.key)
+                    .is_team_based();
+            let distinct_teams: BTreeSet<&str> = t
+                .slots
+                .iter()
+                .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
+                .collect();
+            t.slots.iter().any(|slot| {
+                (!team_based && slot.team_ref.is_some()) || (team_based && slot.team_ref.is_none())
+            }) || (team_based && distinct_teams.len() < 2)
+        } {
             return Ok(None);
         }
         let Some(selected) = slot.selected_revision_id else {

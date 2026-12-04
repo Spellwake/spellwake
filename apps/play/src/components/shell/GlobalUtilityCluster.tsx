@@ -3,10 +3,11 @@ import {
   CircleUserRound,
   Handshake,
   LogOut,
+  MessageSquare,
   Palette,
   Settings,
 } from "@spellwake/ui/icons";
-import { ActionMenu, type MenuCommand } from "@spellwake/ui";
+import { ActionMenu, NotificationDot, type MenuCommand } from "@spellwake/ui";
 import type { OwnIdentity } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 
@@ -25,10 +26,12 @@ export function buildAccountCommands({
   username,
   canSignOut,
   canLeaveTable,
+  commandNotifications,
 }: {
   username: string | null;
   canSignOut?: boolean;
   canLeaveTable?: boolean;
+  commandNotifications?: Partial<Record<string, boolean>> | undefined;
 }): MenuCommand[] {
   return [
     {
@@ -36,19 +39,27 @@ export function buildAccountCommands({
       label: username ?? "View profile",
       ...(username ? { detail: "View profile" } : {}),
       leading: <CircleUserRound />,
+      ...(commandNotifications?.[VIEW_PROFILE] ? { hasNotification: true } : {}),
     },
     {
       id: COSMETICS,
       label: "Cosmetics",
       leading: <Palette />,
       dividerBefore: true,
+      ...(commandNotifications?.[COSMETICS] ? { hasNotification: true } : {}),
     },
-    { id: DEFAULTS, label: "Default settings", leading: <Settings /> },
+    {
+      id: DEFAULTS,
+      label: "Default settings",
+      leading: <Settings />,
+      ...(commandNotifications?.[DEFAULTS] ? { hasNotification: true } : {}),
+    },
     {
       id: POLICY,
       label: "Policy & Commitment",
       leading: <Handshake />,
       dividerBefore: true,
+      ...(commandNotifications?.[POLICY] ? { hasNotification: true } : {}),
     },
     ...(canLeaveTable
       ? [
@@ -84,6 +95,9 @@ export interface GlobalUtilityClusterProps {
   messagesWrapClassName?: string;
   unreadDotClassName: string;
   accountButtonClassName: string;
+  accountDotClassName?: string | undefined;
+  hasAccountNotification?: boolean | undefined;
+  accountCommandNotifications?: Partial<Record<string, boolean>> | undefined;
   isMessagesOpen: boolean;
   newUpdates?: number;
   messagesRef?: RefObject<HTMLButtonElement | null>;
@@ -112,6 +126,9 @@ export function GlobalUtilityCluster({
   messagesWrapClassName,
   unreadDotClassName,
   accountButtonClassName,
+  accountDotClassName,
+  hasAccountNotification = false,
+  accountCommandNotifications,
   isMessagesOpen,
   newUpdates = 0,
   messagesRef,
@@ -132,26 +149,24 @@ export function GlobalUtilityCluster({
       data-messages-trigger="true"
       className={messagesButtonClassName}
       aria-label={
-        newUpdates > 0 ? `Messages, ${newUpdates} new updates` : "Messages"
+        newUpdates > 0
+          ? `Messages and notifications, ${newUpdates} new updates`
+          : "Messages and notifications"
       }
       aria-expanded={isMessagesOpen}
       onClick={onToggleMessages}
     >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 640 640"
-        width={messagesIconSize}
-        height={messagesIconSize}
-        fill="currentColor"
+      <MessageSquare
+        size={messagesIconSize}
+        style={{ transform: "scaleX(-1)" }}
         aria-hidden="true"
-      >
-        <path
-          transform="translate(640 0) scale(-1 1)"
-          d="M64 416L64 192C64 139 107 96 160 96L480 96C533 96 576 139 576 192L576 416C576 469 533 512 480 512L360 512C354.8 512 349.8 513.7 345.6 516.8L230.4 603.2C226.2 606.3 221.2 608 216 608C202.7 608 192 597.3 192 584L192 512L160 512C107 512 64 469 64 416z"
-        />
-      </svg>
+      />
       {!messagesWrapClassName && newUpdates > 0 && (
-        <span className={unreadDotClassName} aria-hidden="true" />
+        <NotificationDot
+          size="md"
+          placement="corner"
+          className={unreadDotClassName}
+        />
       )}
     </button>
   );
@@ -170,7 +185,11 @@ export function GlobalUtilityCluster({
         <span className={messagesWrapClassName}>
           {messagesButton}
           {newUpdates > 0 && (
-            <span className={unreadDotClassName} aria-hidden="true" />
+            <NotificationDot
+              size="md"
+              placement="corner"
+              className={unreadDotClassName}
+            />
           )}
         </span>
       ) : (
@@ -183,6 +202,7 @@ export function GlobalUtilityCluster({
           username,
           canSignOut: onSignOut !== null,
           canLeaveTable: onLeaveTable !== null,
+          commandNotifications: accountCommandNotifications,
         })}
         onCommand={(command) => {
           if (command === SIGN_OUT) onSignOut?.();
@@ -198,12 +218,21 @@ export function GlobalUtilityCluster({
             ref={accountRef}
             type="button"
             className={accountButtonClassName}
-            aria-label="Account"
+            aria-label={
+              hasAccountNotification ? "Account, new updates" : "Account"
+            }
           >
             {portraitWrapClassName ? (
               <span className={portraitWrapClassName}>{portraitNode}</span>
             ) : (
               portraitNode
+            )}
+            {hasAccountNotification && (
+              <NotificationDot
+                size="md"
+                placement="corner"
+                className={accountDotClassName}
+              />
             )}
           </button>
         }

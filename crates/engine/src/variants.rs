@@ -1,0 +1,1364 @@
+//! Multiplayer table variants and modifiers (CR 801, 809, 810, 901, 904, and Kingdoms).
+//!
+//! All state transitions here are pure, deterministic, and owned by the native engine.
+//! No networking, lobby persistence, or wall-clock logic belongs in this module.
+
+use crate::{
+    object_identity::ObjectId, occurrence::RulesOccurrence, priority::SeatId,
+    program::PlanarTriggerEvent,
+};
+use spellwake_contracts::RulesInteger;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+/// Default shared team starting life total in Two-Headed Giant (CR 810.6).
+pub const TWO_HEADED_GIANT_STARTING_LIFE: i64 = 30;
+
+/// Default starting life total for the revealed King in Kingdoms (5–6p).
+pub const KINGDOMS_KING_STARTING_LIFE: i64 = 50;
+
+/// Typed team identifier for team-based multiplayer variants (2HG, Emperor, Archenemy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TeamId(pub u8);
+
+/// Multiplayer table variant governing teams, shared life, seating roles, and win conditions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableVariant {
+    /// Standard 1v1 or free-for-all multiplayer (2–6 seats).
+    #[default]
+    StandardFfa,
+    /// Two-Headed Giant (2v2): shared team life (30 default), shared team turns, simultaneous combat.
+    TwoHeadedGiant,
+    /// Emperor (3v3): 2 teams of 3 (`[Lt, Emperor, Lt]`), default RoI 1, creature deployment passing.
+    Emperor,
+    /// Kingdoms (5–6p): hidden roles (King/Knight/Bandits/Assassin/optional Usurper) with role wins.
+    Kingdoms,
+    /// Archenemy (1v3): one Archenemy with a Scheme deck facing a team of allies.
+    Archenemy,
+}
+
+impl TableVariant {
+    /// Whether seats in this variant are grouped into explicit teams.
+    #[must_use]
+    pub const fn is_team_based(self) -> bool {
+        matches!(self, Self::TwoHeadedGiant | Self::Emperor | Self::Archenemy)
+    }
+
+    /// Default Range of Influence applied when the caller does not override it.
+    #[must_use]
+    pub const fn default_range_of_influence(self) -> Option<u8> {
+        match self {
+            Self::Emperor => Some(1),
+            Self::StandardFfa | Self::TwoHeadedGiant | Self::Kingdoms | Self::Archenemy => None,
+        }
+    }
+
+    /// Default starting life total for this variant when not explicitly overridden.
+    #[must_use]
+    pub const fn default_starting_life(self) -> Option<i64> {
+        match self {
+            Self::TwoHeadedGiant => Some(TWO_HEADED_GIANT_STARTING_LIFE),
+            Self::StandardFfa | Self::Emperor | Self::Kingdoms | Self::Archenemy => None,
+        }
+    }
+
+    /// Map a canonical table profile key to its engine [`TableVariant`].
+    #[must_use]
+    pub fn from_profile_key(key: &str) -> Self {
+        match key {
+            "two_headed_giant" | "two-headed-giant" | "2hg" => Self::TwoHeadedGiant,
+            "emperor" => Self::Emperor,
+            "kingdoms" => Self::Kingdoms,
+            "archenemy" => Self::Archenemy,
+            _ => Self::StandardFfa,
+        }
+    }
+}
+
+/// Typed domain errors for multiplayer variant setup and transitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VariantError {
+    /// Team configuration is incomplete, mismatched, or invalid for the selected variant.
+    InvalidTeamConfiguration,
+    /// Seat count or seat uniqueness does not satisfy variant requirements.
+    InvalidSeatCount,
+    /// Seat does not belong to the active participant roster or expected team.
+    UnknownSeat,
+    /// Planar deck must contain at least one plane card.
+    EmptyPlanarDeck,
+    /// No active plane is currently face up.
+    NoActivePlane,
+    /// Scheme deck must contain at least one scheme card.
+    EmptySchemeDeck,
+    /// Requested ongoing scheme is not currently in the ongoing schemes zone.
+    UnknownOngoingScheme,
+    /// Priority pass was submitted by a seat that does not belong to the current priority team.
+    WrongPriorityTeam,
+    /// Creature deployment requires two distinct adjacent teammates in Emperor.
+    InvalidDeploymentTarget,
+}
+
+/// Compute the shortest circular seat distance between two active seats in seating order (CR 801.2).
+///
+/// Returns `None` if either seat is not present in `participants`.
+#[must_use]
+pub fn circular_seat_distance(
+    participants: &[SeatId],
+    source_seat: SeatId,
+    target_seat: SeatId,
+) -> Option<usize> {
+    let source_idx = participants.iter().position(|&seat| seat == source_seat)?;
+    let target_idx = participants.iter().position(|&seat| seat == target_seat)?;
+    let diff = source_idx.abs_diff(target_idx);
+    let len = participants.len();
+    Some(diff.min(len.saturating_sub(diff)))
+}
+
+/// Check whether `target_seat` is within `source_seat`'s Range of Influence (CR 801).
+///
+/// When `range_of_influence` is `None`, all active participants are within range.
+/// When `Some(limit)`, circular seat distance among active `participants` must be `<= limit`.
+#[must_use]
+pub fn seats_within_range_of_influence(
+    participants: &[SeatId],
+    range_of_influence: Option<u8>,
+    source_seat: SeatId,
+    target_seat: SeatId,
+) -> bool {
+    match range_of_influence {
+        None => participants.contains(&source_seat) && participants.contains(&target_seat),
+        Some(limit) => circular_seat_distance(participants, source_seat, target_seat)
+            .is_some_and(|distance| distance <= usize::from(limit)),
+    }
+}
+
+/// Check whether two seats belong to the same team (or are the same seat).
+#[must_use]
+pub fn are_teammates(teams: &BTreeMap<SeatId, TeamId>, a: SeatId, b: SeatId) -> bool {
+    if a == b {
+        return true;
+    }
+    matches!((teams.get(&a), teams.get(&b)), (Some(ta), Some(tb)) if ta == tb)
+}
+
+/// Expand a set of losing seats so that any team with a losing member loses together (CR 810.8a).
+#[must_use]
+pub fn expand_team_losses(
+    teams: &BTreeMap<SeatId, TeamId>,
+    losses: &BTreeSet<SeatId>,
+) -> BTreeSet<SeatId> {
+    if teams.is_empty() || losses.is_empty() {
+        return losses.clone();
+    }
+    let losing_teams: BTreeSet<TeamId> = losses
+        .iter()
+        .filter_map(|seat| teams.get(seat).copied())
+        .collect();
+    let mut expanded = losses.clone();
+    for (&seat, &team) in teams {
+        if losing_teams.contains(&team) {
+            expanded.insert(seat);
+        }
+    }
+    expanded
+}
+
+/// Outcome of recording a team member's priority pass in a shared-turn team game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeamPriorityStatus {
+    /// Other living teammates still need to pass before this team passes priority.
+    WaitingForTeammate,
+    /// Every member of the current team has passed; priority moves to `next_team`.
+    TeamPassed { next_team: TeamId },
+    /// Every team in the round has passed consecutively; resolve stack top or end step.
+    AllTeamsPassed,
+}
+
+/// Shared-turn, simultaneous combat, and team-priority bookkeeping for Two-Headed Giant (CR 810).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedTeamTurnState {
+    turn_order: Vec<TeamId>,
+    teams: BTreeMap<TeamId, Vec<SeatId>>,
+    seat_to_team: BTreeMap<SeatId, TeamId>,
+    active_team: TeamId,
+    priority_order: Vec<TeamId>,
+    priority_team_index: usize,
+    current_team_passes: BTreeSet<SeatId>,
+    consecutive_team_passes: usize,
+}
+
+impl SharedTeamTurnState {
+    /// Construct validated shared-team turn state from seating order and team assignments.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::InvalidTeamConfiguration`] if fewer than 2 teams exist,
+    /// any seat is unassigned, or `active_team` is not present.
+    pub fn new(
+        seats: &[SeatId],
+        seat_to_team: BTreeMap<SeatId, TeamId>,
+        active_team: TeamId,
+    ) -> Result<Self, VariantError> {
+        let mut turn_order = Vec::new();
+        let mut teams: BTreeMap<TeamId, Vec<SeatId>> = BTreeMap::new();
+        for &seat in seats {
+            let Some(&team) = seat_to_team.get(&seat) else {
+                return Err(VariantError::InvalidTeamConfiguration);
+            };
+            if !teams.contains_key(&team) {
+                turn_order.push(team);
+            }
+            teams.entry(team).or_default().push(seat);
+        }
+        if turn_order.len() < 2 || !teams.contains_key(&active_team) {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        let mut state = Self {
+            turn_order,
+            teams,
+            seat_to_team,
+            active_team,
+            priority_order: Vec::new(),
+            priority_team_index: 0,
+            current_team_passes: BTreeSet::new(),
+            consecutive_team_passes: 0,
+        };
+        state.reset_priority_round(active_team);
+        Ok(state)
+    }
+
+    /// Currently active team taking a shared turn.
+    #[must_use]
+    pub const fn active_team(&self) -> TeamId {
+        self.active_team
+    }
+
+    /// Team that currently holds priority.
+    #[must_use]
+    pub fn priority_team(&self) -> Option<TeamId> {
+        self.priority_order.get(self.priority_team_index).copied()
+    }
+
+    /// Ordered members belonging to `team`.
+    #[must_use]
+    pub fn team_members(&self, team: TeamId) -> &[SeatId] {
+        self.teams.get(&team).map_or(&[], Vec::as_slice)
+    }
+
+    /// Team membership for a specific seat.
+    #[must_use]
+    pub fn team_of(&self, seat: SeatId) -> Option<TeamId> {
+        self.seat_to_team.get(&seat).copied()
+    }
+
+    /// Advance to the next team in circular turn order and reset team priority.
+    pub fn advance_team_turn(&mut self) -> TeamId {
+        let idx = self
+            .turn_order
+            .iter()
+            .position(|&team| team == self.active_team)
+            .unwrap_or(0);
+        let next = self.turn_order[(idx + 1) % self.turn_order.len()];
+        self.active_team = next;
+        self.reset_priority_round(next);
+        next
+    }
+
+    /// All seats on the active team that may declare attackers simultaneously (CR 810.7a).
+    #[must_use]
+    pub fn simultaneous_attackers(&self) -> &[SeatId] {
+        self.team_members(self.active_team)
+    }
+
+    /// All seats on defending teams that may declare blockers against the active team (CR 810.7b).
+    #[must_use]
+    pub fn simultaneous_defenders(&self) -> Vec<SeatId> {
+        self.turn_order
+            .iter()
+            .filter(|&&team| team != self.active_team)
+            .flat_map(|team| self.team_members(*team).iter().copied())
+            .collect()
+    }
+
+    /// Reset priority round starting with `starting_team` in APNAP team order.
+    pub fn reset_priority_round(&mut self, starting_team: TeamId) {
+        let start = self
+            .turn_order
+            .iter()
+            .position(|&team| team == starting_team)
+            .unwrap_or(0);
+        self.priority_order = self
+            .turn_order
+            .iter()
+            .cycle()
+            .skip(start)
+            .take(self.turn_order.len())
+            .copied()
+            .collect();
+        self.priority_team_index = 0;
+        self.current_team_passes.clear();
+        self.consecutive_team_passes = 0;
+    }
+
+    /// Record a priority pass from one seat on the current priority team.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::UnknownSeat`] if the seat is not registered, or
+    /// [`VariantError::WrongPriorityTeam`] if the seat's team does not hold priority.
+    pub fn record_member_pass(&mut self, seat: SeatId) -> Result<TeamPriorityStatus, VariantError> {
+        let team = self.team_of(seat).ok_or(VariantError::UnknownSeat)?;
+        let current = self
+            .priority_team()
+            .ok_or(VariantError::WrongPriorityTeam)?;
+        if team != current {
+            return Err(VariantError::WrongPriorityTeam);
+        }
+        self.current_team_passes.insert(seat);
+        let members = self.team_members(current);
+        if members
+            .iter()
+            .all(|member| self.current_team_passes.contains(member))
+        {
+            self.current_team_passes.clear();
+            self.consecutive_team_passes += 1;
+            if self.consecutive_team_passes >= self.priority_order.len() {
+                return Ok(TeamPriorityStatus::AllTeamsPassed);
+            }
+            self.priority_team_index = (self.priority_team_index + 1) % self.priority_order.len();
+            let next_team = self.priority_order[self.priority_team_index];
+            Ok(TeamPriorityStatus::TeamPassed { next_team })
+        } else {
+            Ok(TeamPriorityStatus::WaitingForTeammate)
+        }
+    }
+}
+
+/// Deterministic 6-sided planar die face (CR 901.9): 1 Planeswalk, 1 Chaos, 4 Blank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanarDieOutcome {
+    /// Blank face (4 of 6 faces): nothing happens.
+    Blank,
+    /// Chaos symbol (1 of 6 faces): triggers the active plane's chaos ability.
+    Chaos,
+    /// Planeswalker symbol (1 of 6 faces): planeswalk to the next card in the planar deck.
+    Planeswalk,
+}
+
+impl PlanarDieOutcome {
+    /// Map a deterministic entropy word to a fair 6-sided planar die outcome.
+    #[must_use]
+    pub const fn from_entropy(word: u64) -> Self {
+        match word % 6 {
+            0 => Self::Planeswalk,
+            1 => Self::Chaos,
+            _ => Self::Blank,
+        }
+    }
+}
+
+/// A Plane or Phenomenon card inside the Planechase planar deck.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaneCard {
+    /// Native object identity used to match planar triggers on this plane.
+    pub object_id: ObjectId,
+    /// Human-readable plane or phenomenon name.
+    pub name: String,
+    /// Whether this card is a Phenomenon rather than an ordinary Plane (CR 704.6e / 901.11).
+    pub is_phenomenon: bool,
+}
+
+/// Result of rolling the planar die once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanarRollResolution {
+    /// Outcome rolled on the planar die.
+    pub outcome: PlanarDieOutcome,
+    /// Generic mana cost required for this roll (0 for first roll of turn, +1 per additional roll).
+    pub generic_mana_cost: u32,
+    /// Rules occurrences emitted by this roll (chaos or planeswalk-away + planeswalk-to/encounter).
+    pub occurrences: Vec<RulesOccurrence>,
+}
+
+/// Engine-owned Planechase state (CR 901).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanechaseState {
+    planar_deck: VecDeque<PlaneCard>,
+    active_plane: Option<PlaneCard>,
+    rolls_this_turn: u32,
+}
+
+impl PlanechaseState {
+    /// Initialize Planechase from an ordered planar deck, turning the top card face up.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::EmptyPlanarDeck`] if `planar_deck` is empty.
+    pub fn new(planar_deck: Vec<PlaneCard>) -> Result<Self, VariantError> {
+        let mut deck: VecDeque<PlaneCard> = planar_deck.into();
+        let active_plane = deck.pop_front().ok_or(VariantError::EmptyPlanarDeck)?;
+        Ok(Self {
+            planar_deck: deck,
+            active_plane: Some(active_plane),
+            rolls_this_turn: 0,
+        })
+    }
+
+    /// Currently face-up plane or phenomenon.
+    #[must_use]
+    pub fn active_plane(&self) -> Option<&PlaneCard> {
+        self.active_plane.as_ref()
+    }
+
+    /// Remaining cards in the planar deck from top to bottom.
+    #[must_use]
+    pub fn planar_deck(&self) -> &VecDeque<PlaneCard> {
+        &self.planar_deck
+    }
+
+    /// Number of planar die rolls already taken this turn.
+    #[must_use]
+    pub const fn rolls_this_turn(&self) -> u32 {
+        self.rolls_this_turn
+    }
+
+    /// Generic mana cost of the next planar die roll this turn (CR 901.9a).
+    #[must_use]
+    pub const fn next_roll_generic_cost(&self) -> u32 {
+        self.rolls_this_turn
+    }
+
+    /// Reset per-turn planar die roll count at the start of a new turn.
+    pub fn begin_new_turn(&mut self) {
+        self.rolls_this_turn = 0;
+    }
+
+    /// Perform a planeswalk transition: move the active plane to the bottom and reveal the next.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::NoActivePlane`] if no plane is currently active, or
+    /// [`VariantError::EmptyPlanarDeck`] if no replacement plane exists.
+    pub fn planeswalk(&mut self, actor: SeatId) -> Result<Vec<RulesOccurrence>, VariantError> {
+        let previous = self
+            .active_plane
+            .take()
+            .ok_or(VariantError::NoActivePlane)?;
+        self.planar_deck.push_back(previous.clone());
+        let next = self
+            .planar_deck
+            .pop_front()
+            .ok_or(VariantError::EmptyPlanarDeck)?;
+        let enter_event = if next.is_phenomenon {
+            PlanarTriggerEvent::EncounterPhenomenon
+        } else {
+            PlanarTriggerEvent::PlaneswalkToSelf
+        };
+        let occurrences = vec![
+            RulesOccurrence::PlanarEvent {
+                event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
+                plane: previous.object_id,
+                player: actor,
+            },
+            RulesOccurrence::PlanarEvent {
+                event: enter_event,
+                plane: next.object_id,
+                player: actor,
+            },
+        ];
+        self.active_plane = Some(next);
+        Ok(occurrences)
+    }
+
+    /// Roll the planar die using deterministic entropy and apply the resulting transition.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::NoActivePlane`] if no plane is active.
+    pub fn roll_planar_die(
+        &mut self,
+        roller: SeatId,
+        entropy_word: u64,
+    ) -> Result<PlanarRollResolution, VariantError> {
+        let active_id = self
+            .active_plane
+            .as_ref()
+            .ok_or(VariantError::NoActivePlane)?
+            .object_id;
+        let generic_mana_cost = self.next_roll_generic_cost();
+        self.rolls_this_turn = self.rolls_this_turn.saturating_add(1);
+        let outcome = PlanarDieOutcome::from_entropy(entropy_word);
+        let occurrences = match outcome {
+            PlanarDieOutcome::Blank => Vec::new(),
+            PlanarDieOutcome::Chaos => vec![RulesOccurrence::PlanarEvent {
+                event: PlanarTriggerEvent::ChaosEnsues,
+                plane: active_id,
+                player: roller,
+            }],
+            PlanarDieOutcome::Planeswalk => self.planeswalk(roller)?,
+        };
+        Ok(PlanarRollResolution {
+            outcome,
+            generic_mana_cost,
+            occurrences,
+        })
+    }
+}
+
+/// A Scheme card in an Archenemy's scheme deck (CR 904).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemeCard {
+    /// Native object identity used to match `TriggerEvent::SchemeSetInMotion`.
+    pub object_id: ObjectId,
+    /// Human-readable scheme name.
+    pub name: String,
+    /// Ongoing schemes remain face up in the command zone until abandoned (CR 904.9).
+    pub ongoing: bool,
+}
+
+/// Engine-owned Archenemy (1v3) state (CR 904).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchenemyState {
+    archenemy: SeatId,
+    allies: Vec<SeatId>,
+    scheme_deck: VecDeque<SchemeCard>,
+    ongoing_schemes: Vec<SchemeCard>,
+    last_set_in_motion: Option<SchemeCard>,
+}
+
+impl ArchenemyState {
+    /// Initialize Archenemy state with an archenemy seat, ally seats, and ordered scheme deck.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::InvalidTeamConfiguration`] if `allies` is empty or contains
+    /// `archenemy`, or [`VariantError::EmptySchemeDeck`] if `scheme_deck` is empty.
+    pub fn new(
+        archenemy: SeatId,
+        allies: Vec<SeatId>,
+        scheme_deck: Vec<SchemeCard>,
+    ) -> Result<Self, VariantError> {
+        let unique_allies: BTreeSet<SeatId> = allies.iter().copied().collect();
+        if allies.is_empty()
+            || unique_allies.len() != allies.len()
+            || unique_allies.contains(&archenemy)
+        {
+            return Err(VariantError::InvalidTeamConfiguration);
+        }
+        if scheme_deck.is_empty() {
+            return Err(VariantError::EmptySchemeDeck);
+        }
+        Ok(Self {
+            archenemy,
+            allies,
+            scheme_deck: scheme_deck.into(),
+            ongoing_schemes: Vec::new(),
+            last_set_in_motion: None,
+        })
+    }
+
+    /// The Archenemy seat.
+    #[must_use]
+    pub const fn archenemy(&self) -> SeatId {
+        self.archenemy
+    }
+
+    /// Ordered ally seats opposing the Archenemy.
+    #[must_use]
+    pub fn allies(&self) -> &[SeatId] {
+        &self.allies
+    }
+
+    /// Remaining scheme cards in the scheme deck, top to bottom.
+    #[must_use]
+    pub fn scheme_deck(&self) -> &VecDeque<SchemeCard> {
+        &self.scheme_deck
+    }
+
+    /// Face-up ongoing schemes currently in the command zone.
+    #[must_use]
+    pub fn ongoing_schemes(&self) -> &[SchemeCard] {
+        &self.ongoing_schemes
+    }
+
+    /// Most recently set-in-motion scheme, if any.
+    #[must_use]
+    pub fn last_set_in_motion(&self) -> Option<&SchemeCard> {
+        self.last_set_in_motion.as_ref()
+    }
+
+    /// Set the top scheme of the scheme deck in motion (CR 701.24 / 904.8).
+    ///
+    /// Ongoing schemes move to `ongoing_schemes`; non-ongoing schemes return to the bottom
+    /// of `scheme_deck`. Emits [`RulesOccurrence::SchemeSetInMotion`].
+    ///
+    /// # Errors
+    /// Returns [`VariantError::EmptySchemeDeck`] if the scheme deck is empty.
+    pub fn set_top_scheme_in_motion(
+        &mut self,
+    ) -> Result<(SchemeCard, RulesOccurrence), VariantError> {
+        let scheme = self
+            .scheme_deck
+            .pop_front()
+            .ok_or(VariantError::EmptySchemeDeck)?;
+        if scheme.ongoing {
+            self.ongoing_schemes.push(scheme.clone());
+        } else {
+            self.scheme_deck.push_back(scheme.clone());
+        }
+        self.last_set_in_motion = Some(scheme.clone());
+        let occurrence = RulesOccurrence::SchemeSetInMotion {
+            scheme: scheme.object_id,
+            archenemy: self.archenemy,
+        };
+        Ok((scheme, occurrence))
+    }
+
+    /// Abandon an active ongoing scheme, putting it on the bottom of the scheme deck (CR 701.25).
+    ///
+    /// # Errors
+    /// Returns [`VariantError::UnknownOngoingScheme`] if `scheme_id` is not in `ongoing_schemes`.
+    pub fn abandon_ongoing_scheme(
+        &mut self,
+        scheme_id: ObjectId,
+    ) -> Result<SchemeCard, VariantError> {
+        let pos = self
+            .ongoing_schemes
+            .iter()
+            .position(|scheme| scheme.object_id == scheme_id)
+            .ok_or(VariantError::UnknownOngoingScheme)?;
+        let scheme = self.ongoing_schemes.remove(pos);
+        self.scheme_deck.push_back(scheme.clone());
+        Ok(scheme)
+    }
+}
+
+/// Role of a seat in an Emperor (3v3) game (CR 809).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmperorRole {
+    /// Team leader seated between their two Lieutenants.
+    Emperor,
+    /// Flank seat adjacent to their Emperor and one opposing Lieutenant.
+    Lieutenant,
+}
+
+/// One 3-player Emperor team consisting of an Emperor flanked by two Lieutenants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmperorTeam {
+    /// Team identifier (`TeamId(0)` or `TeamId(1)`).
+    pub team_id: TeamId,
+    /// Center Emperor seat.
+    pub emperor: SeatId,
+    /// Left and right flanking Lieutenant seats.
+    pub lieutenants: [SeatId; 2],
+}
+
+/// Terminal outcome evaluation for an Emperor (3v3) game (CR 809.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmperorOutcome {
+    /// One Emperor was eliminated; their entire team loses immediately and the other team wins.
+    TeamWins {
+        winning_team: TeamId,
+        losing_team: TeamId,
+    },
+    /// Both Emperors were eliminated simultaneously.
+    Draw,
+}
+
+/// Engine-owned Emperor (3v3) state (CR 809).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmperorState {
+    teams: [EmperorTeam; 2],
+}
+
+impl EmperorState {
+    /// Construct an Emperor (3v3) table from 6 distinct seats in circular seating order:
+    /// `[team0_left_lt, team0_emperor, team0_right_lt, team1_left_lt, team1_emperor, team1_right_lt]`.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::InvalidSeatCount`] if `seats.len() != 6` or seats are not distinct.
+    pub fn new(seats: &[SeatId]) -> Result<Self, VariantError> {
+        let unique: BTreeSet<SeatId> = seats.iter().copied().collect();
+        if seats.len() != 6 || unique.len() != 6 {
+            return Err(VariantError::InvalidSeatCount);
+        }
+        Ok(Self {
+            teams: [
+                EmperorTeam {
+                    team_id: TeamId(0),
+                    emperor: seats[1],
+                    lieutenants: [seats[0], seats[2]],
+                },
+                EmperorTeam {
+                    team_id: TeamId(1),
+                    emperor: seats[4],
+                    lieutenants: [seats[3], seats[5]],
+                },
+            ],
+        })
+    }
+
+    /// Both 3-player Emperor teams.
+    #[must_use]
+    pub const fn teams(&self) -> &[EmperorTeam; 2] {
+        &self.teams
+    }
+
+    /// Build the canonical `SeatId -> TeamId` map for this Emperor table.
+    #[must_use]
+    pub fn seat_teams(&self) -> BTreeMap<SeatId, TeamId> {
+        let mut map = BTreeMap::new();
+        for team in &self.teams {
+            map.insert(team.emperor, team.team_id);
+            map.insert(team.lieutenants[0], team.team_id);
+            map.insert(team.lieutenants[1], team.team_id);
+        }
+        map
+    }
+
+    /// Look up a seat's team and Emperor/Lieutenant role.
+    #[must_use]
+    pub fn role_of(&self, seat: SeatId) -> Option<(TeamId, EmperorRole)> {
+        for team in &self.teams {
+            if team.emperor == seat {
+                return Some((team.team_id, EmperorRole::Emperor));
+            }
+            if team.lieutenants.contains(&seat) {
+                return Some((team.team_id, EmperorRole::Lieutenant));
+            }
+        }
+        None
+    }
+
+    /// Check whether `from` may deploy a creature to `to` (CR 809.5).
+    ///
+    /// Legal iff `from != to`, both belong to the same team, and their circular seat distance
+    /// among active `participants` is exactly `1`.
+    #[must_use]
+    pub fn can_deploy_creature(&self, participants: &[SeatId], from: SeatId, to: SeatId) -> bool {
+        if from == to {
+            return false;
+        }
+        let (Some((from_team, _)), Some((to_team, _))) = (self.role_of(from), self.role_of(to))
+        else {
+            return false;
+        };
+        from_team == to_team && circular_seat_distance(participants, from, to) == Some(1)
+    }
+
+    /// Validate a creature-deployment pass between two seats.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::InvalidDeploymentTarget`] if `to` is not an adjacent teammate.
+    pub fn validate_deploy_creature(
+        &self,
+        participants: &[SeatId],
+        from: SeatId,
+        to: SeatId,
+    ) -> Result<(), VariantError> {
+        if self.can_deploy_creature(participants, from, to) {
+            Ok(())
+        } else {
+            Err(VariantError::InvalidDeploymentTarget)
+        }
+    }
+
+    /// Evaluate Emperor win/loss conditions (CR 809.6).
+    ///
+    /// A team loses the game immediately when its Emperor loses the game.
+    /// Losing a Lieutenant does not end the game.
+    #[must_use]
+    pub fn evaluate_outcome(&self, eliminated: &BTreeSet<SeatId>) -> Option<EmperorOutcome> {
+        let team0_emperor_lost = eliminated.contains(&self.teams[0].emperor);
+        let team1_emperor_lost = eliminated.contains(&self.teams[1].emperor);
+        match (team0_emperor_lost, team1_emperor_lost) {
+            (true, true) => Some(EmperorOutcome::Draw),
+            (true, false) => Some(EmperorOutcome::TeamWins {
+                winning_team: self.teams[1].team_id,
+                losing_team: self.teams[0].team_id,
+            }),
+            (false, true) => Some(EmperorOutcome::TeamWins {
+                winning_team: self.teams[0].team_id,
+                losing_team: self.teams[1].team_id,
+            }),
+            (false, false) => None,
+        }
+    }
+}
+
+/// Hidden role in a Kingdoms (5–6p) multiplayer game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum KingdomsRole {
+    /// Revealed at game start with 50 starting life; wins with the Knight.
+    King,
+    /// Hidden ally of the King; wins with the King when Bandits, Assassin, and Usurper are eliminated.
+    Knight,
+    /// Hidden opponents (2 seats); win when the King is eliminated (unless Assassin is sole survivor).
+    Bandit,
+    /// Hidden solo role; wins as the last surviving player.
+    Assassin,
+    /// Optional 6th-player role; swaps roles with the King on dealing the killing blow to the King.
+    Usurper,
+}
+
+/// Terminal outcome of a Kingdoms (5–6p) game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KingdomsOutcome {
+    /// King and Knight win once all Bandits, Assassin, and Usurper are eliminated.
+    KingAndKnightWin { king: SeatId, knight: SeatId },
+    /// Bandits win when the King is eliminated (and Assassin is not the sole survivor).
+    BanditsWin { bandits: Vec<SeatId> },
+    /// Assassin wins as the last surviving player.
+    AssassinWins { assassin: SeatId },
+    /// All remaining players were eliminated simultaneously.
+    Draw,
+}
+
+/// Engine-owned Kingdoms (5–6p) hidden-role assignment and victory evaluator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KingdomsState {
+    roles: BTreeMap<SeatId, KingdomsRole>,
+    revealed: BTreeSet<SeatId>,
+    usurper_swapped: bool,
+}
+
+impl KingdomsState {
+    /// Deterministically assign Kingdoms roles from game entropy (5p or 6p).
+    ///
+    /// - 5 seats: King, Knight, Bandit ×2, Assassin.
+    /// - 6 seats: King, Knight, Bandit ×2, Assassin, Usurper.
+    ///
+    /// The King is revealed immediately; all other roles remain hidden until elimination or swap.
+    ///
+    /// # Errors
+    /// Returns [`VariantError::InvalidSeatCount`] if `seats.len()` is not 5 or 6, or seats repeat.
+    pub fn assign_deterministic(seats: &[SeatId], entropy_seed: u64) -> Result<Self, VariantError> {
+        let unique: BTreeSet<SeatId> = seats.iter().copied().collect();
+        if !(5..=6).contains(&seats.len()) || unique.len() != seats.len() {
+            return Err(VariantError::InvalidSeatCount);
+        }
+        let mut pool = vec![
+            KingdomsRole::King,
+            KingdomsRole::Knight,
+            KingdomsRole::Bandit,
+            KingdomsRole::Bandit,
+            KingdomsRole::Assassin,
+        ];
+        if seats.len() == 6 {
+            pool.push(KingdomsRole::Usurper);
+        }
+        // Deterministic SplitMix64 Fisher-Yates shuffle.
+        let mut state = entropy_seed;
+        for i in (1..pool.len()).rev() {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            let j = usize::try_from(z % u64::try_from(i + 1).unwrap_or(1)).unwrap_or(0);
+            pool.swap(i, j);
+        }
+        let mut roles = BTreeMap::new();
+        let mut revealed = BTreeSet::new();
+        for (&seat, role) in seats.iter().zip(pool) {
+            if role == KingdomsRole::King {
+                revealed.insert(seat);
+            }
+            roles.insert(seat, role);
+        }
+        Ok(Self {
+            roles,
+            revealed,
+            usurper_swapped: false,
+        })
+    }
+
+    /// Seat currently holding the King role.
+    #[must_use]
+    pub fn king_seat(&self) -> Option<SeatId> {
+        self.roles
+            .iter()
+            .find_map(|(&seat, &role)| (role == KingdomsRole::King).then_some(seat))
+    }
+
+    /// Role assigned to `seat`.
+    #[must_use]
+    pub fn role_of(&self, seat: SeatId) -> Option<KingdomsRole> {
+        self.roles.get(&seat).copied()
+    }
+
+    /// All role assignments in deterministic `SeatId` order.
+    #[must_use]
+    pub fn roles(&self) -> &BTreeMap<SeatId, KingdomsRole> {
+        &self.roles
+    }
+
+    /// Whether `seat`'s role has been publicly revealed.
+    #[must_use]
+    pub fn is_revealed(&self, seat: SeatId) -> bool {
+        self.revealed.contains(&seat)
+    }
+
+    /// Whether the Usurper has already swapped roles with the King.
+    #[must_use]
+    pub const fn usurper_swapped(&self) -> bool {
+        self.usurper_swapped
+    }
+
+    /// Starting life for `seat` (`50` for the King, `base_life` for all other roles).
+    #[must_use]
+    pub fn starting_life_for(&self, seat: SeatId, base_life: RulesInteger) -> RulesInteger {
+        if self.role_of(seat) == Some(KingdomsRole::King) {
+            RulesInteger::from(KINGDOMS_KING_STARTING_LIFE)
+        } else {
+            base_life
+        }
+    }
+
+    /// Record an elimination event and evaluate whether the Kingdoms game ends.
+    ///
+    /// If the Usurper deals the killing blow to the King (and has not swapped yet), the Usurper
+    /// and King swap roles, the new King is revealed, the old King is not eliminated, and the
+    /// game continues (`Ok(None)`).
+    ///
+    /// # Errors
+    /// Returns [`VariantError::UnknownSeat`] if `eliminated_seat` is not in the Kingdoms roster.
+    pub fn record_elimination(
+        &mut self,
+        eliminated_seat: SeatId,
+        killer: Option<SeatId>,
+        all_eliminated: &mut BTreeSet<SeatId>,
+    ) -> Result<Option<KingdomsOutcome>, VariantError> {
+        let Some(victim_role) = self.role_of(eliminated_seat) else {
+            return Err(VariantError::UnknownSeat);
+        };
+        if victim_role == KingdomsRole::King
+            && !self.usurper_swapped
+            && let Some(killer_seat) = killer
+            && self.role_of(killer_seat) == Some(KingdomsRole::Usurper)
+        {
+            self.roles.insert(killer_seat, KingdomsRole::King);
+            self.roles.insert(eliminated_seat, KingdomsRole::Usurper);
+            self.revealed.insert(killer_seat);
+            self.revealed.insert(eliminated_seat);
+            self.usurper_swapped = true;
+            all_eliminated.remove(&eliminated_seat);
+            return Ok(None);
+        }
+        all_eliminated.insert(eliminated_seat);
+        self.revealed.insert(eliminated_seat);
+        Ok(self.evaluate_outcome(all_eliminated))
+    }
+
+    /// Evaluate the current Kingdoms victory condition against `eliminated` seats.
+    #[must_use]
+    pub fn evaluate_outcome(&self, eliminated: &BTreeSet<SeatId>) -> Option<KingdomsOutcome> {
+        let survivors: Vec<SeatId> = self
+            .roles
+            .keys()
+            .copied()
+            .filter(|seat| !eliminated.contains(seat))
+            .collect();
+        if survivors.is_empty() {
+            return Some(KingdomsOutcome::Draw);
+        }
+        if survivors.len() == 1 && self.role_of(survivors[0]) == Some(KingdomsRole::Assassin) {
+            return Some(KingdomsOutcome::AssassinWins {
+                assassin: survivors[0],
+            });
+        }
+        let king = self.king_seat()?;
+        if eliminated.contains(&king) {
+            let bandits = self
+                .roles
+                .iter()
+                .filter_map(|(&seat, &role)| (role == KingdomsRole::Bandit).then_some(seat))
+                .collect();
+            return Some(KingdomsOutcome::BanditsWin { bandits });
+        }
+        let hostiles_remaining = self.roles.iter().any(|(&seat, &role)| {
+            matches!(
+                role,
+                KingdomsRole::Bandit | KingdomsRole::Assassin | KingdomsRole::Usurper
+            ) && !eliminated.contains(&seat)
+        });
+        if !hostiles_remaining {
+            let knight = self
+                .roles
+                .iter()
+                .find_map(|(&seat, &role)| (role == KingdomsRole::Knight).then_some(seat))?;
+            return Some(KingdomsOutcome::KingAndKnightWin { king, knight });
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_of_influence_uses_circular_active_seat_distance() {
+        let seats = [
+            SeatId(0),
+            SeatId(1),
+            SeatId(2),
+            SeatId(3),
+            SeatId(4),
+            SeatId(5),
+        ];
+        // Distance wraps around the 6-player table.
+        assert_eq!(
+            circular_seat_distance(&seats, SeatId(0), SeatId(0)),
+            Some(0)
+        );
+        assert_eq!(
+            circular_seat_distance(&seats, SeatId(0), SeatId(1)),
+            Some(1)
+        );
+        assert_eq!(
+            circular_seat_distance(&seats, SeatId(0), SeatId(5)),
+            Some(1)
+        );
+        assert_eq!(
+            circular_seat_distance(&seats, SeatId(0), SeatId(3)),
+            Some(3)
+        );
+
+        // RoI = 1: seat 0 can reach 0, 1, 5, but not 2, 3, 4.
+        assert!(seats_within_range_of_influence(
+            &seats,
+            Some(1),
+            SeatId(0),
+            SeatId(1)
+        ));
+        assert!(seats_within_range_of_influence(
+            &seats,
+            Some(1),
+            SeatId(0),
+            SeatId(5)
+        ));
+        assert!(!seats_within_range_of_influence(
+            &seats,
+            Some(1),
+            SeatId(0),
+            SeatId(2)
+        ));
+        assert!(!seats_within_range_of_influence(
+            &seats,
+            Some(1),
+            SeatId(0),
+            SeatId(3)
+        ));
+
+        // RoI = None: all active seats are in range.
+        assert!(seats_within_range_of_influence(
+            &seats,
+            None,
+            SeatId(0),
+            SeatId(3)
+        ));
+
+        // Eliminating seat 1 shrinks the active circle so seat 2 becomes distance 1 from seat 0.
+        let after_elimination = [SeatId(0), SeatId(2), SeatId(3), SeatId(4), SeatId(5)];
+        assert!(seats_within_range_of_influence(
+            &after_elimination,
+            Some(1),
+            SeatId(0),
+            SeatId(2)
+        ));
+        assert!(!seats_within_range_of_influence(
+            &after_elimination,
+            Some(1),
+            SeatId(0),
+            SeatId(1)
+        ));
+    }
+
+    #[test]
+    fn two_headed_giant_shared_turns_priority_and_team_loss_expansion() {
+        let seats = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+        let seat_teams = BTreeMap::from([
+            (SeatId(0), TeamId(0)),
+            (SeatId(1), TeamId(0)),
+            (SeatId(2), TeamId(1)),
+            (SeatId(3), TeamId(1)),
+        ]);
+        let mut turn = SharedTeamTurnState::new(&seats, seat_teams.clone(), TeamId(0)).unwrap();
+        assert_eq!(turn.active_team(), TeamId(0));
+        assert_eq!(turn.simultaneous_attackers(), &[SeatId(0), SeatId(1)]);
+        assert_eq!(turn.simultaneous_defenders(), vec![SeatId(2), SeatId(3)]);
+
+        // Team 1 cannot pass while Team 0 holds priority.
+        assert_eq!(
+            turn.record_member_pass(SeatId(2)),
+            Err(VariantError::WrongPriorityTeam)
+        );
+        // Both members of Team 0 must pass before priority moves to Team 1.
+        assert_eq!(
+            turn.record_member_pass(SeatId(0)),
+            Ok(TeamPriorityStatus::WaitingForTeammate)
+        );
+        assert_eq!(
+            turn.record_member_pass(SeatId(1)),
+            Ok(TeamPriorityStatus::TeamPassed {
+                next_team: TeamId(1),
+            })
+        );
+        assert_eq!(
+            turn.record_member_pass(SeatId(2)),
+            Ok(TeamPriorityStatus::WaitingForTeammate)
+        );
+        assert_eq!(
+            turn.record_member_pass(SeatId(3)),
+            Ok(TeamPriorityStatus::AllTeamsPassed)
+        );
+
+        assert_eq!(turn.advance_team_turn(), TeamId(1));
+        assert_eq!(turn.simultaneous_attackers(), &[SeatId(2), SeatId(3)]);
+        assert_eq!(turn.simultaneous_defenders(), vec![SeatId(0), SeatId(1)]);
+
+        // If Seat 1 loses, the entire Team 0 loses simultaneously.
+        let expanded = expand_team_losses(&seat_teams, &BTreeSet::from([SeatId(1)]));
+        assert_eq!(expanded, BTreeSet::from([SeatId(0), SeatId(1)]));
+    }
+
+    #[test]
+    fn planechase_die_cost_escalation_chaos_and_planeswalk() {
+        let plane_a = PlaneCard {
+            object_id: ObjectId::for_test(100),
+            name: "Gavony".into(),
+            is_phenomenon: false,
+        };
+        let plane_b = PlaneCard {
+            object_id: ObjectId::for_test(101),
+            name: "Chaotic Aether".into(),
+            is_phenomenon: true,
+        };
+        let mut pc = PlanechaseState::new(vec![plane_a.clone(), plane_b.clone()]).unwrap();
+        assert_eq!(pc.active_plane(), Some(&plane_a));
+        assert_eq!(pc.next_roll_generic_cost(), 0);
+
+        // Entropy 2 => Blank (2 % 6 == 2), costs 0 generic.
+        let r1 = pc.roll_planar_die(SeatId(0), 2).unwrap();
+        assert_eq!(r1.outcome, PlanarDieOutcome::Blank);
+        assert_eq!(r1.generic_mana_cost, 0);
+        assert!(r1.occurrences.is_empty());
+        assert_eq!(pc.next_roll_generic_cost(), 1);
+
+        // Entropy 1 => Chaos (1 % 6 == 1), costs 1 generic, emits ChaosEnsues.
+        let r2 = pc.roll_planar_die(SeatId(0), 1).unwrap();
+        assert_eq!(r2.outcome, PlanarDieOutcome::Chaos);
+        assert_eq!(r2.generic_mana_cost, 1);
+        assert_eq!(
+            r2.occurrences,
+            vec![RulesOccurrence::PlanarEvent {
+                event: PlanarTriggerEvent::ChaosEnsues,
+                plane: ObjectId::for_test(100),
+                player: SeatId(0),
+            }]
+        );
+        assert_eq!(pc.next_roll_generic_cost(), 2);
+
+        // Entropy 0 => Planeswalk (0 % 6 == 0), costs 2 generic, moves Gavony to bottom, encounters phenomenon.
+        let r3 = pc.roll_planar_die(SeatId(0), 0).unwrap();
+        assert_eq!(r3.outcome, PlanarDieOutcome::Planeswalk);
+        assert_eq!(r3.generic_mana_cost, 2);
+        assert_eq!(pc.active_plane(), Some(&plane_b));
+        assert_eq!(
+            r3.occurrences,
+            vec![
+                RulesOccurrence::PlanarEvent {
+                    event: PlanarTriggerEvent::PlaneswalkAwayFromSelf,
+                    plane: ObjectId::for_test(100),
+                    player: SeatId(0),
+                },
+                RulesOccurrence::PlanarEvent {
+                    event: PlanarTriggerEvent::EncounterPhenomenon,
+                    plane: ObjectId::for_test(101),
+                    player: SeatId(0),
+                },
+            ]
+        );
+
+        // New turn resets roll cost to 0.
+        pc.begin_new_turn();
+        assert_eq!(pc.next_roll_generic_cost(), 0);
+    }
+
+    #[test]
+    fn archenemy_set_in_motion_and_abandon_ongoing_schemes() {
+        let s1 = SchemeCard {
+            object_id: ObjectId::for_test(200),
+            name: "All in Good Time".into(),
+            ongoing: false,
+        };
+        let s2 = SchemeCard {
+            object_id: ObjectId::for_test(201),
+            name: "I Delight in Your Convulsions".into(),
+            ongoing: true,
+        };
+        let mut ae = ArchenemyState::new(
+            SeatId(0),
+            vec![SeatId(1), SeatId(2), SeatId(3)],
+            vec![s1.clone(), s2.clone()],
+        )
+        .unwrap();
+
+        // Non-ongoing scheme returns to bottom of scheme deck.
+        let (card1, occ1) = ae.set_top_scheme_in_motion().unwrap();
+        assert_eq!(card1, s1);
+        assert_eq!(
+            occ1,
+            RulesOccurrence::SchemeSetInMotion {
+                scheme: ObjectId::for_test(200),
+                archenemy: SeatId(0),
+            }
+        );
+        assert!(ae.ongoing_schemes().is_empty());
+        assert_eq!(ae.scheme_deck().len(), 2);
+
+        // Ongoing scheme moves into ongoing_schemes zone.
+        let (card2, occ2) = ae.set_top_scheme_in_motion().unwrap();
+        assert_eq!(card2, s2);
+        assert_eq!(
+            occ2,
+            RulesOccurrence::SchemeSetInMotion {
+                scheme: ObjectId::for_test(201),
+                archenemy: SeatId(0),
+            }
+        );
+        assert_eq!(ae.ongoing_schemes(), &[s2.clone()]);
+        assert_eq!(ae.scheme_deck().len(), 1);
+
+        // Abandoning an ongoing scheme puts it on the bottom of the scheme deck.
+        let abandoned = ae.abandon_ongoing_scheme(ObjectId::for_test(201)).unwrap();
+        assert_eq!(abandoned, s2);
+        assert!(ae.ongoing_schemes().is_empty());
+        assert_eq!(ae.scheme_deck().len(), 2);
+        assert_eq!(
+            ae.abandon_ongoing_scheme(ObjectId::for_test(201)),
+            Err(VariantError::UnknownOngoingScheme)
+        );
+    }
+
+    #[test]
+    fn emperor_deployment_adjacency_and_emperor_win_condition() {
+        let seats = [
+            SeatId(0), // Team 0 Left Lt
+            SeatId(1), // Team 0 Emperor
+            SeatId(2), // Team 0 Right Lt
+            SeatId(3), // Team 1 Left Lt
+            SeatId(4), // Team 1 Emperor
+            SeatId(5), // Team 1 Right Lt
+        ];
+        let emp = EmperorState::new(&seats).unwrap();
+        assert_eq!(
+            emp.role_of(SeatId(1)),
+            Some((TeamId(0), EmperorRole::Emperor))
+        );
+        assert_eq!(
+            emp.role_of(SeatId(4)),
+            Some((TeamId(1), EmperorRole::Emperor))
+        );
+        assert_eq!(TableVariant::Emperor.default_range_of_influence(), Some(1));
+
+        // Lieutenants can deploy to their adjacent Emperor, and Emperor to either Lieutenant.
+        assert!(emp.can_deploy_creature(&seats, SeatId(0), SeatId(1)));
+        assert!(emp.can_deploy_creature(&seats, SeatId(1), SeatId(2)));
+        // Lieutenants on the same team are distance 2 apart, so cannot deploy directly to each other.
+        assert!(!emp.can_deploy_creature(&seats, SeatId(0), SeatId(2)));
+        // Adjacent opponents (seats 2 and 3) cannot deploy to each other.
+        assert!(!emp.can_deploy_creature(&seats, SeatId(2), SeatId(3)));
+
+        // Eliminating a Lieutenant does not end the game.
+        assert_eq!(emp.evaluate_outcome(&BTreeSet::from([SeatId(0)])), None);
+        // Eliminating Team 1's Emperor immediately awards Team 0 the win.
+        assert_eq!(
+            emp.evaluate_outcome(&BTreeSet::from([SeatId(4)])),
+            Some(EmperorOutcome::TeamWins {
+                winning_team: TeamId(0),
+                losing_team: TeamId(1),
+            })
+        );
+        // Eliminating both Emperors simultaneously is a draw.
+        assert_eq!(
+            emp.evaluate_outcome(&BTreeSet::from([SeatId(1), SeatId(4)])),
+            Some(EmperorOutcome::Draw)
+        );
+    }
+
+    #[test]
+    fn kingdoms_deterministic_roles_king_life_and_victory_conditions() {
+        let seats5 = [SeatId(0), SeatId(1), SeatId(2), SeatId(3), SeatId(4)];
+        let k_a = KingdomsState::assign_deterministic(&seats5, 42).unwrap();
+        let k_b = KingdomsState::assign_deterministic(&seats5, 42).unwrap();
+        assert_eq!(k_a, k_b);
+
+        let king = k_a.king_seat().unwrap();
+        assert!(k_a.is_revealed(king));
+        assert_eq!(k_a.starting_life_for(king, 40.into()), 50.into());
+        for &seat in &seats5 {
+            if seat != king {
+                assert!(!k_a.is_revealed(seat));
+                assert_eq!(k_a.starting_life_for(seat, 40.into()), 40.into());
+            }
+        }
+
+        // King + Knight win when all Bandits and Assassin are eliminated.
+        let mut eliminated = BTreeSet::new();
+        for (&seat, &role) in k_a.roles() {
+            if matches!(role, KingdomsRole::Bandit | KingdomsRole::Assassin) {
+                eliminated.insert(seat);
+            }
+        }
+        let knight = k_a
+            .roles()
+            .iter()
+            .find_map(|(&s, &r)| (r == KingdomsRole::Knight).then_some(s))
+            .unwrap();
+        assert_eq!(
+            k_a.evaluate_outcome(&eliminated),
+            Some(KingdomsOutcome::KingAndKnightWin { king, knight })
+        );
+
+        // Bandits win when King is eliminated while others remain.
+        let mut k_bandit = k_a.clone();
+        let mut elim_bandit = BTreeSet::new();
+        let outcome = k_bandit
+            .record_elimination(king, None, &mut elim_bandit)
+            .unwrap();
+        assert!(matches!(outcome, Some(KingdomsOutcome::BanditsWin { .. })));
+
+        // Assassin wins as sole survivor.
+        let assassin = k_a
+            .roles()
+            .iter()
+            .find_map(|(&s, &r)| (r == KingdomsRole::Assassin).then_some(s))
+            .unwrap();
+        let elim_assassin: BTreeSet<SeatId> =
+            seats5.iter().copied().filter(|&s| s != assassin).collect();
+        assert_eq!(
+            k_a.evaluate_outcome(&elim_assassin),
+            Some(KingdomsOutcome::AssassinWins { assassin })
+        );
+
+        // 6-player Usurper swaps role with the King on dealing the killing blow.
+        let seats6 = [
+            SeatId(0),
+            SeatId(1),
+            SeatId(2),
+            SeatId(3),
+            SeatId(4),
+            SeatId(5),
+        ];
+        let mut k6 = KingdomsState::assign_deterministic(&seats6, 99).unwrap();
+        let orig_king = k6.king_seat().unwrap();
+        let orig_usurper = k6
+            .roles()
+            .iter()
+            .find_map(|(&s, &r)| (r == KingdomsRole::Usurper).then_some(s))
+            .unwrap();
+        let mut elim6 = BTreeSet::new();
+        let swap_result = k6
+            .record_elimination(orig_king, Some(orig_usurper), &mut elim6)
+            .unwrap();
+        assert_eq!(swap_result, None);
+        assert!(k6.usurper_swapped());
+        assert_eq!(k6.king_seat(), Some(orig_usurper));
+        assert_eq!(k6.role_of(orig_king), Some(KingdomsRole::Usurper));
+        assert!(!elim6.contains(&orig_king));
+    }
+}

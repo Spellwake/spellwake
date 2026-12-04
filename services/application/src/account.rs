@@ -57,6 +57,8 @@ pub struct AccountSummary {
     pub defaults: AppearanceSelection,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub wallet: Wallet,
+    #[serde(default)]
+    pub trade_restricted: bool,
 }
 fn valid_appearance(selection: &AppearanceSelection) -> bool {
     !selection.back_id.is_nil()

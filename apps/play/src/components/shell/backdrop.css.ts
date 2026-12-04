@@ -62,7 +62,7 @@ export const art = style({
     [standardMotion]: {
       selectors: {
         "&[data-ready=true]": {
-          animation: `${reveal} 0.65s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
+          animation: `${reveal} 0.55s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
         },
         [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
       },
@@ -102,17 +102,17 @@ export const veil = style({
 
 export const credit = style({
   position: "absolute",
-  right: "22PX",
-  bottom: "16PX",
+  right: "16PX",
+  bottom: "10PX",
   display: "inline-flex",
   alignItems: "center",
-  gap: "8PX",
+  gap: "5PX",
   fontFamily: shellTokens.sans,
-  fontSize: "15PX",
+  fontSize: "10.5PX",
   fontWeight: 500,
   lineHeight: 1,
-  color: "rgba(238, 231, 219, 0.78)",
-  textShadow: "0 1px 6px rgba(0, 0, 0, 0.85)",
+  color: "rgba(238, 231, 219, 0.56)",
+  textShadow: "0 1px 5px rgba(0, 0, 0, 0.85)",
   userSelect: "none",
   opacity: 0,
   selectors: { "&[data-ready=true]": { opacity: 1 } },
@@ -129,8 +129,8 @@ export const credit = style({
 });
 
 export const creditIcon = style({
-  width: "16PX",
-  height: "16PX",
+  width: "10.5PX",
+  height: "10.5PX",
   flexShrink: 0,
-  opacity: 0.9,
+  opacity: 0.78,
 });

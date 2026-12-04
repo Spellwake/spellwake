@@ -1,9 +1,16 @@
 //! Explicit trusted native setup, not a deck validator or saved-game format.
 use crate::{
-    combat::CombatRules, effects::SeedCard, mana::FloatingMana, object_identity::CardId,
+    combat::CombatRules,
+    effects::SeedCard,
+    mana::FloatingMana,
+    object_identity::CardId,
     priority::SeatId,
+    variants::{
+        ArchenemyState, EmperorState, KingdomsState, PlanechaseState, TableVariant, TeamId,
+    },
 };
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +36,20 @@ pub struct GameSeed {
     pub creature_vocabulary: Arc<CreatureTypeVocabulary>,
     /// Explicit immutable interchangeable-name relation for this game.
     pub name_rules: Arc<spellwake_contracts::names::NameRules>,
+    /// Multiplayer table variant (Standard FFA, 2HG, Emperor, Kingdoms, or Archenemy).
+    pub table_variant: TableVariant,
+    /// Optional explicit team membership for team-based variants (2HG, Emperor, Archenemy).
+    pub seat_teams: BTreeMap<SeatId, TeamId>,
+    /// Optional Range of Influence seat-distance limit (CR 801); defaults to `None` (or `Some(1)` for Emperor).
+    pub range_of_influence: Option<u8>,
+    /// Optional Planechase planar deck and die state (CR 901).
+    pub planechase: Option<PlanechaseState>,
+    /// Optional Archenemy (1v3) scheme deck and ongoing schemes state (CR 904).
+    pub archenemy: Option<ArchenemyState>,
+    /// Optional Emperor (3v3) seating and deployment state (CR 809).
+    pub emperor: Option<EmperorState>,
+    /// Optional Kingdoms (5–6p) hidden-role assignment state.
+    pub kingdoms: Option<KingdomsState>,
 }
 impl GameSeed {
     /// A supplied fixture/profile policy, never an inferred format or default.
@@ -65,6 +86,13 @@ impl GameSeed {
             life,
             creature_vocabulary,
             name_rules,
+            table_variant: TableVariant::StandardFfa,
+            seat_teams: BTreeMap::new(),
+            range_of_influence: None,
+            planechase: None,
+            archenemy: None,
+            emperor: None,
+            kingdoms: None,
         }
     }
 }

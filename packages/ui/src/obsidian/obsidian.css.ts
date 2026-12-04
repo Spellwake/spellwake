@@ -23,6 +23,7 @@ const focusRing = {
 export const buttonBase = style({
   appearance: "none",
   position: "relative",
+  isolation: "isolate",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -37,7 +38,20 @@ export const buttonBase = style({
   whiteSpace: "nowrap",
   transition: `transform ${v.motion.fast} ${v.motion.ease}, background ${v.motion.fast} ${v.motion.ease}, border-color ${v.motion.fast} ${v.motion.ease}, box-shadow ${v.motion.fast} ${v.motion.ease}, color ${v.motion.fast} ${v.motion.ease}`,
   selectors: {
-    "&:enabled:active": { transform: "scale(0.97)" },
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      pointerEvents: "none",
+      opacity: 0,
+      background:
+        "radial-gradient(150px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(125, 211, 252, 0.24), transparent 72%)",
+      transition: `opacity ${v.motion.fast} ${v.motion.ease}`,
+    },
+    "&:enabled:hover::before": { opacity: 1 },
+    "&:enabled:hover": { transform: "translateY(-1.5px)" },
+    "&:enabled:active": { transform: "scale(0.97) translateY(0)" },
     "&:focus-visible": focusRing,
     "&:disabled": { opacity: 0.44, cursor: "default" },
   },
@@ -67,18 +81,24 @@ export const buttonVariant = styleVariants({
   },
   framedGold: {
     background:
-      "linear-gradient(180deg, rgba(226, 188, 114, 0.16) 0%, rgba(12, 16, 24, 0.58) 100%)",
+      "linear-gradient(180deg, rgba(244, 218, 152, 0.16) 0%, rgba(10, 14, 22, 0.66) 100%)",
     backdropFilter: v.effect.frost,
     WebkitBackdropFilter: v.effect.frost,
-    border: `1.5px solid ${v.edge.brass}`,
-    color: "#fff3d6",
-    boxShadow: `inset 0 1px 0 rgba(255, 246, 218, 0.34), 0 10px 26px rgba(0, 0, 0, 0.44), 0 0 20px rgba(232, 192, 114, 0.18)`,
+    border: "1px solid rgba(244, 218, 152, 0.62)",
+    color: "#fff4d9",
+    boxShadow:
+      "inset 0 1px 0 rgba(255, 248, 224, 0.28), 0 10px 26px rgba(0, 0, 0, 0.42)",
     selectors: {
+      "&::before": {
+        background:
+          "radial-gradient(165px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(248, 224, 156, 0.30), transparent 72%)",
+      },
       "&:enabled:hover": {
         background:
-          "linear-gradient(180deg, rgba(236, 198, 124, 0.28) 0%, rgba(20, 26, 38, 0.68) 100%)",
+          "linear-gradient(180deg, rgba(244, 218, 152, 0.24) 0%, rgba(14, 19, 28, 0.72) 100%)",
         borderColor: "#fae5b2",
-        boxShadow: `inset 0 1px 0 rgba(255, 250, 232, 0.48), 0 12px 30px rgba(0, 0, 0, 0.48), 0 0 26px ${v.accent.brassGlow}`,
+        boxShadow:
+          "inset 0 1px 0 rgba(255, 250, 232, 0.42), 0 12px 30px rgba(0, 0, 0, 0.48), 0 0 22px rgba(244, 218, 152, 0.22)",
       },
     },
   },
@@ -87,8 +107,8 @@ export const buttonVariant = styleVariants({
     selectors: {
       "&:enabled:hover": {
         background: v.surface.glassHover,
-        borderColor: v.edge.hover,
-        boxShadow: `${bevelShadow}, 0 12px 30px rgba(0, 0, 0, 0.46), 0 0 18px rgba(232, 192, 114, 0.12)`,
+        borderColor: "rgba(186, 230, 253, 0.34)",
+        boxShadow: `${bevelShadow}, 0 12px 30px rgba(0, 0, 0, 0.46), 0 0 18px rgba(125, 211, 252, 0.12)`,
       },
     },
   },

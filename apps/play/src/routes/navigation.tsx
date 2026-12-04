@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Calendar, ClipboardList, Scale, Swords, Trophy } from "@spellwake/ui/icons";
+import { Calendar, List, Scale, Swords, Trophy } from "@spellwake/ui/icons";
 import {
   CardsIcon,
   DecksIcon,
@@ -37,10 +37,17 @@ export const destinations: readonly Destination[] = [
     icon: <Swords />,
     sections: [
       { path: "/open-play/decks", label: "Decks", icon: <DecksIcon /> },
+      { path: "/open-play/cubes", label: "Cubes", icon: <PacksIcon /> },
       {
         path: "/open-play/custom-cards",
         label: "Custom Cards",
         icon: <CardsIcon />,
+      },
+      {
+        path: "/open-play/tables",
+        label: "Tables",
+        icon: <Swords />,
+        placement: "bottom",
       },
     ],
   },
@@ -51,8 +58,15 @@ export const destinations: readonly Destination[] = [
     icon: <DecksIcon />,
     sections: [
       { path: "/collection/decks", label: "Decks", icon: <DecksIcon /> },
+      { path: "/collection/cubes", label: "Cubes", icon: <PacksIcon /> },
       { path: "/collection/cards", label: "Cards", icon: <CardsIcon /> },
       { path: "/collection/packs", label: "Packs", icon: <PacksIcon /> },
+      {
+        path: "/collection/tables",
+        label: "Tables",
+        icon: <Swords />,
+        placement: "bottom",
+      },
     ],
   },
   {
@@ -71,7 +85,7 @@ export const destinations: readonly Destination[] = [
       {
         path: "/market/my-market",
         label: "My listings",
-        icon: <ClipboardList />,
+        icon: <List />,
         placement: "bottom",
       },
     ],
@@ -89,7 +103,12 @@ export const destinations: readonly Destination[] = [
         label: "Standings",
         icon: <StandingsIcon />,
       },
-      { path: "/league/history", label: "History", icon: <HistoryIcon /> },
+      {
+        path: "/league/history",
+        label: "History",
+        icon: <HistoryIcon />,
+        placement: "bottom",
+      },
     ],
   },
 ];

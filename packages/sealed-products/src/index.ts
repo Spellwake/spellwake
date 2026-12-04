@@ -29,6 +29,7 @@ export {
   compileMtgjsonSetToSealedProducts,
   generateCatalogSqlSeed,
   inferLegalityScope,
+  isFreeLobbyModeOversizedCard,
   loadLiveMtgjsonSetCatalog,
   resolveMtgjsonCardFinish,
   slugifySkuSegment,
@@ -98,6 +99,66 @@ export {
   type SealedProductSkin,
   type SealedModelMetadata,
 } from "./product-spec";
+export {
+  BAKED_BOX_MODEL_URL,
+  createBakedBoxInstance,
+  loadBakedBoxTemplate,
+  type BakedBoxInstance,
+} from "./baked-box";
+export {
+  BAKED_BUNDLE_MODEL_URL,
+  createBakedBundleInstance,
+  loadBakedBundleTemplate,
+  type BakedBundleInstance,
+} from "./baked-bundle";
+export {
+  BAKED_PRECON_MODEL_URL,
+  createBakedPreconInstance,
+  loadBakedPreconTemplate,
+  type BakedPreconInstance,
+} from "./baked-precon";
+export {
+  BAKED_PRERELEASE_MODEL_URL,
+  createBakedPrereleaseInstance,
+  loadBakedPrereleaseTemplate,
+  type BakedPrereleaseInstance,
+} from "./baked-prerelease";
+export {
+  BAKED_VAULT_MODEL_URL,
+  createBakedVaultInstance,
+  loadBakedVaultTemplate,
+  type BakedVaultInstance,
+} from "./baked-vault";
+export {
+  BAKED_STARTER_KIT_MODEL_URL,
+  createBakedStarterKitInstance,
+  loadBakedStarterKitTemplate,
+  type BakedStarterKitInstance,
+} from "./baked-starter-kit";
+export {
+  BAKED_SECRET_LAIR_MODEL_URL,
+  createBakedSecretLairInstance,
+  loadBakedSecretLairTemplate,
+  type BakedSecretLairInstance,
+} from "./baked-secret-lair";
+export {
+  BAKED_VINTAGE_DECK_MODEL_URL,
+  createBakedVintageDeckInstance,
+  loadBakedVintageDeckTemplate,
+  type BakedVintageDeckInstance,
+} from "./baked-vintage-deck";
+export {
+  BAKED_MULTIPLAYER_BOX_MODEL_URL,
+  createBakedMultiplayerBoxInstance,
+  loadBakedMultiplayerBoxTemplate,
+  type BakedMultiplayerBoxInstance,
+} from "./baked-multiplayer-box";
+export {
+  BAKED_MASTER_CARTON_MODEL_URL,
+  createBakedMasterCartonInstance,
+  loadBakedMasterCartonTemplate,
+  type BakedMasterCartonInstance,
+} from "./baked-master-carton";
 export {
   buildSealedProductModel,
   type DisposableSealedProductModel,

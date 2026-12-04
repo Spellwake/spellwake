@@ -24,6 +24,7 @@ import {
   useOpenPolicy,
 } from "../../account/AccountOverlays";
 import { AppHeader } from "./AppHeader";
+import { ActiveSessionBar } from "./ActiveSessionBar";
 import {
   MessagesOverlay,
   useMessagesParam,
@@ -34,6 +35,7 @@ import { useHeaderAccount } from "./header-account";
 import { Backdrop } from "./Backdrop";
 import { CompactNavigation, CompactSections } from "./CompactNavigation";
 import { SectionRail } from "./SectionRail";
+import { useShellNotifications } from "./use-shell-notifications";
 import * as s from "./shell.css";
 
 /**
@@ -63,6 +65,11 @@ export function AppShell(): ReactElement {
   const [messages, setMessages] = useMessagesParam();
   const updates = useUpdates();
   const newUpdates = useMessagingUnreadCount(updates);
+  const shellNotifications = useShellNotifications(
+    location.pathname,
+    updates,
+    !isEntering && !isRestricted,
+  );
   const destination = destinationFor(location.pathname);
   const previous = useRef(location.pathname);
   const direction = travelDirection(previous.current, location.pathname);
@@ -128,16 +135,36 @@ export function AppShell(): ReactElement {
                 isMessagesOpen={!!messages}
                 newUpdates={newUpdates}
                 messagesRef={messagesButton}
+                destinationNotifications={
+                  shellNotifications.destinationNotifications
+                }
+                hasAccountNotification={
+                  shellNotifications.hasAccountNotification
+                }
+                accountCommandNotifications={
+                  shellNotifications.accountCommandNotifications
+                }
                 onSignOut={onSignOut}
                 hasDestinations={!isCompact}
               >
                 {isCompact && sectionPlacement === "inline" && (
-                  <CompactSections current={destination} placement="inline" />
+                  <CompactSections
+                    current={destination}
+                    placement="inline"
+                    sectionNotifications={
+                      shellNotifications.sectionNotifications
+                    }
+                  />
                 )}
               </AppHeader>
               {isCompact && sectionPlacement === "below" && (
-                <CompactSections current={destination} placement="below" />
+                <CompactSections
+                  current={destination}
+                  placement="below"
+                  sectionNotifications={shellNotifications.sectionNotifications}
+                />
               )}
+              <ActiveSessionBar />
             </motion.div>
           )}
           <div className={s.workspace}>
@@ -165,7 +192,12 @@ export function AppShell(): ReactElement {
                   }}
                 >
                   <div key={destination.id} className={s.railSections}>
-                    <SectionRail destination={destination} />
+                    <SectionRail
+                      destination={destination}
+                      sectionNotifications={
+                        shellNotifications.sectionNotifications
+                      }
+                    />
                   </div>
                 </motion.div>
               )}
@@ -187,7 +219,14 @@ export function AppShell(): ReactElement {
               </motion.div>
             </main>
           </div>
-          {hasDock && <CompactNavigation current={destination} />}
+          {hasDock && (
+            <CompactNavigation
+              current={destination}
+              destinationNotifications={
+                shellNotifications.destinationNotifications
+              }
+            />
+          )}
           {/* Account settings and profiles belong to the signed-in app, not to account entry. */}
           {!isEntering && <AccountOverlays accountButton={accountButton} />}
           {!isEntering && (

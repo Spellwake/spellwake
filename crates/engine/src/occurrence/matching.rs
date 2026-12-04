@@ -14,9 +14,18 @@ pub(super) fn player_matches(
     view: &RulesView<'_>,
 ) -> bool {
     view.window.participants().contains(&player)
+        && crate::variants::seats_within_range_of_influence(
+            view.window.participants(),
+            view.range_of_influence,
+            controller,
+            player,
+        )
         && match relation {
             PlayerRelation::Controller => player == controller,
-            PlayerRelation::Opponent => player != controller,
+            PlayerRelation::Opponent => {
+                player != controller
+                    && !crate::variants::are_teammates(view.teams, controller, player)
+            }
             PlayerRelation::AnyParticipant => true,
         }
 }
@@ -228,12 +237,24 @@ fn matches_evaluated_permanent(
         let controller_ok = match c.controller {
             crate::program::ControllerFilter::Any => true,
             crate::program::ControllerFilter::You => candidate.controller == Some(controller),
-            crate::program::ControllerFilter::Opponent
-            | crate::program::ControllerFilter::NotYou => {
-                candidate.controller.is_some_and(|seat| seat != controller)
+            crate::program::ControllerFilter::Opponent => {
+                candidate.controller.is_some_and(|seat| {
+                    player_matches(PlayerRelation::Opponent, controller, seat, after)
+                })
             }
+            crate::program::ControllerFilter::NotYou => candidate.controller.is_some_and(|seat| {
+                seat != controller
+                    && crate::variants::seats_within_range_of_influence(
+                        after.window.participants(),
+                        after.range_of_influence,
+                        controller,
+                        seat,
+                    )
+            }),
             crate::program::ControllerFilter::OwnerYou => candidate.owner == controller,
-            crate::program::ControllerFilter::OwnerOpponent => candidate.owner != controller,
+            crate::program::ControllerFilter::OwnerOpponent => {
+                player_matches(PlayerRelation::Opponent, controller, candidate.owner, after)
+            }
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
@@ -5001,11 +5022,38 @@ pub(super) fn match_trigger_event(
                 }
             }
         }
-        // Supplemental paper format & tabletop honor-system events (wired when those subsystems emit occurrences).
-        TriggerEvent::Planar(_)
-        | TriggerEvent::SchemeSetInMotion
-        | TriggerEvent::ManualTabletopClaim { .. }
-        | TriggerEvent::AnyOf(_) => {}
+        TriggerEvent::Planar(expected_event) => {
+            if let RulesOccurrence::PlanarEvent {
+                event,
+                plane,
+                player,
+            } = value
+                && event == expected_event
+                && *plane == source.object.id()
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*player),
+                    related: TriggerRelated::Planar {
+                        event: *event,
+                        plane: *plane,
+                    },
+                });
+            }
+        }
+        TriggerEvent::SchemeSetInMotion => {
+            if let RulesOccurrence::SchemeSetInMotion { scheme, archenemy } = value
+                && *scheme == source.object.id()
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*archenemy),
+                    related: TriggerRelated::SchemeSetInMotion { scheme: *scheme },
+                });
+            }
+        }
+        // Tabletop honor-system events and compound disjunctions.
+        TriggerEvent::ManualTabletopClaim { .. } | TriggerEvent::AnyOf(_) => {}
         TriggerEvent::DoorUnlocked {
             subject,
             fully_unlocked_only,

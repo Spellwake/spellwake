@@ -12,7 +12,7 @@ import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
  * Account entry: clean Prebreak-inspired inset panel built with Spellwake's
  * unified smoked-obsidian surface & warm-ivory primary CTA system.
  */
-const sans = '"Figtree", system-ui, -apple-system, sans-serif';
+const sans = '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 const heading = "Lora, Georgia, serif";
 const fontUrl = (file: string): string =>
   `url("${import.meta.env.BASE_URL}fonts/${file}") format("woff2")`;
@@ -195,6 +195,52 @@ globalStyle(`${link}:hover:not(:disabled) svg:first-child`, {
 export const linkAccent = style({
   color: "#ede3cf",
   fontWeight: 500,
+});
+
+/** Quiet legal agreement note inside the sign-in / sign-up card. */
+export const consentNote = style({
+  maxWidth: "320px",
+  margin: "20px auto 0",
+  padding: "14px 4px 2px",
+  borderTop: "1px solid rgba(255, 255, 255, 0.07)",
+  color: "#80899a",
+  font: `12px/1.55 ${sans}`,
+  textAlign: "center",
+  textWrap: "balance",
+});
+
+export const consentLink = style({
+  appearance: "none",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  color: "#c5ccd8",
+  font: "inherit",
+  textDecoration: "underline",
+  textDecorationColor: "rgba(197, 204, 216, 0.35)",
+  textUnderlineOffset: "2px",
+  cursor: "pointer",
+  transition: "color 140ms ease, text-decoration-color 140ms ease",
+  selectors: {
+    "&:hover": {
+      color: "#f4efe4",
+      textDecorationColor: "rgba(244, 239, 228, 0.72)",
+    },
+    "&:focus-visible": {
+      ...focus,
+      borderRadius: "4px",
+    },
+  },
+});
+
+/** Quiet legal affiliation notice centered beneath the Sign-In / Sign-Up title. */
+export const affiliationNotice = style({
+  maxWidth: "340px",
+  margin: "-10px auto 20px",
+  color: "#9aa3b4",
+  font: `14px/1.45 ${sans}`,
+  textAlign: "center",
+  textWrap: "balance",
 });
 
 const spin = keyframes({ to: { rotate: "1turn" } });

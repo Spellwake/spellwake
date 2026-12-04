@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -15,15 +16,16 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Search } from "@spellwake/ui/icons";
+import { ArrowUpDown, ChevronDown } from "@spellwake/ui/icons";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ActionButton,
-  CardsIcon,
   Dialog,
   EmptyState,
   FeedbackMessages,
   FilterChip,
   SelectMenu,
+  SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
 import {
@@ -34,7 +36,6 @@ import {
   matchCards,
   NEUTRAL_QUERY,
   ownedSets,
-  printingLabel,
   RARITIES,
   RARITY_NAMES,
   SORTS,
@@ -46,9 +47,10 @@ import {
   type SortKey,
 } from "../../collection/card-sources";
 import { useArrival } from "../../lib/arrival";
-import { useDeviceClass, useShellLayout } from "../../lib/display-scale";
+import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
-import { flyToDetail } from "./card-flight";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace, type ArtState } from "./CardFace";
 import { CardFilters } from "./CardFilters";
 import { FilterPanel } from "./FilterPanel";
@@ -94,7 +96,6 @@ const queryParsers = {
 export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
-  const isPhone = useDeviceClass() === "phone";
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -126,10 +127,14 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   );
   // The query is rebuilt from the address each render, so it is compared by value.
   const queryKey = JSON.stringify(query);
+  const deferredQueryKey = useDeferredValue(queryKey);
+  useScrollTopOnChange(scrollRegion, queryKey);
   const matches = useMemo(
     () =>
-      ready ? matchCards(ready.cards, JSON.parse(queryKey) as CardQuery) : [],
-    [ready, queryKey],
+      ready
+        ? matchCards(ready.cards, JSON.parse(deferredQueryKey) as CardQuery)
+        : [],
+    [ready, deferredQueryKey],
   );
   const sets = useMemo(() => ownedSets(ready?.cards ?? []), [ready]);
 
@@ -289,8 +294,13 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       />
     ) : null;
 
+  const showDesktopInspector = !isCompact && Boolean(chosen && printing);
+
   return (
-    <section className={s.page} aria-label="Cards">
+    <section
+      className={showDesktopInspector ? s.page : s.pageSolo}
+      aria-label="Cards"
+    >
       <div className={s.main}>
         <div className={s.toolbar}>
           <div className={s.search} ref={searchRegion}>
@@ -318,7 +328,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           </button>
           <SelectMenu
             label="Sort"
-            {...(isPhone ? {} : { valuePrefix: "Sort: " })}
+            leadingIcon={<ArrowUpDown />}
             value={query.sort}
             options={sorts.map(({ key, label }) => ({ value: key, label }))}
             onValueChange={(value) => update({ sort: value as SortKey })}
@@ -365,15 +375,10 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                     {...(isCompact
                       ? {}
                       : { "aria-pressed": card.id === chosen?.card.id })}
-                    aria-label={`${card.name}, ${copiesLabel(card.copies)}, ${printingLabel(shown)}`}
-                    onClick={(event) => {
-                      const choose = () => {
-                        void setParams({ card: card.id, printing: null });
-                        if (isCompact) setIsInspecting(true);
-                      };
-                      // Beside the gallery, the chosen card travels into its details.
-                      if (isCompact || card.id === chosen?.card.id) choose();
-                      else flyToDetail(event.currentTarget, choose);
+                    aria-label={`${card.name}, ${copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
+                    onClick={() => {
+                      void setParams({ card: card.id, printing: null });
+                      if (isCompact) setIsInspecting(true);
                     }}
                   >
                     <span className={s.tileFace}>
@@ -392,65 +397,49 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                     </span>
                     <span className={s.caption} aria-hidden="true">
                       <span className={s.name}>{card.name}</span>
-                      <span className={s.printing}>{printingLabel(shown)}</span>
                     </span>
                   </button>
                 </motion.li>
               ))}
             </ul>
             {ready?.isAppending && (
-              <p className={s.appending} role="status">
-                <span className={s.smallSpinner} aria-hidden="true" />
-                Loading more cards…
-              </p>
+              <EmblemLoader label="Loading more cards" size="sm" />
             )}
           </div>
         ) : (
           <div className={s.center}>
             {source.status === "loading" ||
             (ready?.isAppending && ready.cards.length === 0) ? (
-              <p className={s.loading} role="status">
-                <span className={s.spinner} aria-hidden="true" />
-                Loading cards…
-              </p>
+              <EmblemLoader label="Loading cards" />
             ) : source.status === "signed-out" ||
               source.status === "unregistered" ? (
               <EmptyState {...GAP_COPY[source.status]} />
             ) : source.status === "unavailable" ||
               ready?.isUnread ? null : ready && ready.cards.length > 0 ? (
-              <div className={s.empty}>
-                <Search className={s.emptyIcon} aria-hidden="true" />
-                <EmptyState
-                  title="No matching cards"
-                  description="Try another search or filter."
-                  action={
-                    <ActionButton treatment="compact-form" onClick={clearAll}>
-                      Clear search and filters
-                    </ActionButton>
-                  }
-                />
-              </div>
+              <EmptyState
+                title="No matching cards"
+                action={
+                  <ActionButton treatment="compact-form" onClick={clearAll}>
+                    Clear search and filters
+                  </ActionButton>
+                }
+              />
             ) : (
-              <div className={s.empty}>
-                <CardsIcon className={s.emptyIcon} aria-hidden="true" />
-                <EmptyState
-                  title="No cards yet"
-                  description="Cards you own will appear here."
-                />
-              </div>
+              <EmptyState title="No cards yet" />
             )}
           </div>
         )}
       </div>
 
-      <aside
-        className={s.inspector}
-        aria-label="Card details"
-        // The filter panel covers the inspector, which waits hidden underneath.
-        inert={(isFilterOpen && !isCompact) || undefined}
-        data-covered={(isFilterOpen && !isCompact) || undefined}
-      >
-        {chosen && printing && !isCompact && (
+      {showDesktopInspector && chosen && printing && (
+        <aside
+          className={s.inspector}
+          aria-label="Card details"
+          // The filter panel covers the inspector, which waits hidden underneath.
+          inert={isFilterOpen || undefined}
+          data-covered={isFilterOpen || undefined}
+        >
+          <SplitStageBackdrop artUrl={toArtCropUrl(printing.faceUrl)} />
           <CardInspector
             card={chosen.card}
             printing={printing}
@@ -459,8 +448,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             }
             onArtState={onArtState}
           />
-        )}
-      </aside>
+        </aside>
+      )}
 
       {isFilterOpen && filters && !isCompact && (
         <FilterPanel

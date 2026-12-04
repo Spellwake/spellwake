@@ -1,5 +1,12 @@
-import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
-import { motion } from "motion/react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { Checkbox, MultiSelect, SelectMenu, TextField } from "@spellwake/ui";
 import {
   CARD_COLORS,
@@ -50,6 +57,24 @@ const readBound = (text: string): number | null | "invalid" => {
   return /^\d{1,2}$/.test(trimmed) ? Number(trimmed) : "invalid";
 };
 
+function SetRowBadge({ code }: { code: string }): ReactElement {
+  const [iconFailed, setIconFailed] = useState(false);
+  if (iconFailed) {
+    return <span className={s.setCode}>{code}</span>;
+  }
+  return (
+    <img
+      className={s.setIcon}
+      src={`https://svgs.scryfall.io/sets/${encodeURIComponent(code.toLowerCase())}.svg`}
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+      decoding="async"
+      onError={() => setIconFailed(true)}
+    />
+  );
+}
+
 /**
  * The six facets, applied as they change. Facets the source cannot honour are
  * left out. A mana value range whose maximum is below its minimum says so and
@@ -68,6 +93,8 @@ export function CardFilters({
 }): ReactElement {
   const id = useId();
   const [setSearch, setSetSearch] = useState("");
+  const setListRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(setListRef, setSearch);
   const [min, setMin] = useState(query.manaMin?.toString() ?? "");
   const [max, setMax] = useState(query.manaMax?.toString() ?? "");
   // Reset filters, or a removed chip, clears the typed bounds too.
@@ -186,7 +213,12 @@ export function CardFilters({
           treatment="compact-form"
         />
         {shownSets.length > 0 ? (
-          <div className={s.setList} role="group" aria-label="Sets">
+          <div
+            ref={setListRef}
+            className={s.setList}
+            role="group"
+            aria-label="Sets"
+          >
             {shownSets.map((set) => (
               <span key={set.key} className={s.setOption}>
                 <Checkbox
@@ -197,7 +229,7 @@ export function CardFilters({
                   }
                 />
                 {set.code && set.code !== set.name && (
-                  <span className={s.setCode}>{set.code}</span>
+                  <SetRowBadge code={set.code} />
                 )}
               </span>
             ))}
@@ -229,18 +261,6 @@ export function CardFilters({
                     className={s.segment}
                     onClick={() => onChange({ colorMode: mode })}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId={`${id}-color-mode-pill`}
-                        className={s.segmentThumb}
-                        transition={{
-                          type: "spring",
-                          stiffness: 520,
-                          damping: 38,
-                        }}
-                        aria-hidden="true"
-                      />
-                    )}
                     <span className={s.segmentLabel}>{label}</span>
                   </button>
                 );
@@ -272,9 +292,6 @@ export function CardFilters({
               <img src={manaSymbolUrl("C")} alt="" />
             </button>
           </div>
-          {(query.colors.length > 0 || query.colorless) && (
-            <p className={s.quiet}>Contains any selected color</p>
-          )}
         </section>
       )}
       {facets.type && (

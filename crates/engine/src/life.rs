@@ -72,9 +72,19 @@ pub struct LifeChange {
 pub(crate) struct LifeState {
     current: BTreeMap<SeatId, RulesInteger>,
     starting: BTreeMap<SeatId, RulesInteger>,
+    /// When present (Two-Headed Giant), teammates share one synchronized life total.
+    shared_teams: Option<BTreeMap<SeatId, crate::variants::TeamId>>,
 }
 impl LifeState {
     pub(crate) fn new(players: &[SeatId], supplied: Vec<StartingLife>) -> Option<Self> {
+        Self::new_with_shared_teams(players, supplied, None)
+    }
+
+    pub(crate) fn new_with_shared_teams(
+        players: &[SeatId],
+        supplied: Vec<StartingLife>,
+        shared_teams: Option<BTreeMap<SeatId, crate::variants::TeamId>>,
+    ) -> Option<Self> {
         if supplied.len() != players.len() {
             return None;
         }
@@ -86,9 +96,22 @@ impl LifeState {
                 return None;
             }
         }
+        if let Some(teams) = &shared_teams {
+            let mut team_totals: BTreeMap<crate::variants::TeamId, &RulesInteger> = BTreeMap::new();
+            for &player in players {
+                let team = *teams.get(&player)?;
+                let total = totals.get(&player)?;
+                if let Some(existing) = team_totals.insert(team, total)
+                    && existing != total
+                {
+                    return None;
+                }
+            }
+        }
         Some(Self {
             starting: totals.clone(),
             current: totals,
+            shared_teams,
         })
     }
     pub(crate) fn get(&self, player: SeatId) -> Option<&RulesInteger> {
@@ -257,6 +280,126 @@ mod tests {
         assert_eq!(changes[0].before, negative);
         assert_eq!(changes[0].amount, huge.plus(&7.into()));
     }
+
+    #[test]
+    fn shared_team_life_synchronizes_teammates_in_two_headed_giant() {
+        use crate::variants::TeamId;
+        let (a, b, c, d) = (SeatId(0), SeatId(1), SeatId(2), SeatId(3));
+        let teams = BTreeMap::from([
+            (a, TeamId(0)),
+            (b, TeamId(0)),
+            (c, TeamId(1)),
+            (d, TeamId(1)),
+        ]);
+        let mut state = LifeState::new_with_shared_teams(
+            &[a, b, c, d],
+            vec![
+                StartingLife {
+                    player: a,
+                    total: 30.into(),
+                },
+                StartingLife {
+                    player: b,
+                    total: 30.into(),
+                },
+                StartingLife {
+                    player: c,
+                    total: 30.into(),
+                },
+                StartingLife {
+                    player: d,
+                    total: 30.into(),
+                },
+            ],
+            Some(teams),
+        )
+        .unwrap();
+
+        // Damage to seat A reduces both A and B to 24; C and D remain 30.
+        state
+            .apply_losses(&BTreeMap::from([(a, 6.into())]))
+            .unwrap();
+        assert_eq!(state.get(a), Some(&24.into()));
+        assert_eq!(state.get(b), Some(&24.into()));
+        assert_eq!(state.get(c), Some(&30.into()));
+        assert_eq!(state.get(d), Some(&30.into()));
+
+        // Simultaneous loss to A (-4) and gain by B (+1) nets to -3 (24 -> 21) for both.
+        state
+            .apply_life_components([
+                (a, LifeChangeKind::Loss, None, 4.into()),
+                (b, LifeChangeKind::Gain, None, 1.into()),
+            ])
+            .unwrap();
+        assert_eq!(state.get(a), Some(&21.into()));
+        assert_eq!(state.get(b), Some(&21.into()));
+
+        // Lethal loss to B puts both A and B in nonpositive_players.
+        state
+            .apply_losses(&BTreeMap::from([(b, 21.into())]))
+            .unwrap();
+        assert_eq!(state.nonpositive_players().collect::<Vec<_>>(), vec![a, b]);
+
+        // Simultaneous per-player losses on Team 1 emit individual amounts (2 each, not 4 each)
+        // with common before (30) and after (26) totals.
+        let both_lose = state
+            .apply_adjustments(&BTreeMap::from([
+                (c, LifeAdjustment::Lose(2.into())),
+                (d, LifeAdjustment::Lose(2.into())),
+            ]))
+            .unwrap();
+        assert_eq!(
+            both_lose,
+            vec![
+                LifeChange {
+                    lifelink: None,
+                    player: c,
+                    kind: LifeChangeKind::Loss,
+                    amount: 2.into(),
+                    before: 30.into(),
+                    after: 26.into(),
+                },
+                LifeChange {
+                    lifelink: None,
+                    player: d,
+                    kind: LifeChangeKind::Loss,
+                    amount: 2.into(),
+                    before: 30.into(),
+                    after: 26.into(),
+                },
+            ]
+        );
+
+        // Offsetting gain (+2) and loss (-2) on Team 1 still emits both individual events
+        // even though the net team total stays 26.
+        let offset = state
+            .apply_adjustments(&BTreeMap::from([
+                (c, LifeAdjustment::Gain(2.into())),
+                (d, LifeAdjustment::Lose(2.into())),
+            ]))
+            .unwrap();
+        assert_eq!(
+            offset,
+            vec![
+                LifeChange {
+                    lifelink: None,
+                    player: c,
+                    kind: LifeChangeKind::Gain,
+                    amount: 2.into(),
+                    before: 26.into(),
+                    after: 26.into(),
+                },
+                LifeChange {
+                    lifelink: None,
+                    player: d,
+                    kind: LifeChangeKind::Loss,
+                    amount: 2.into(),
+                    before: 26.into(),
+                    after: 26.into(),
+                },
+            ]
+        );
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,11 +469,29 @@ impl LifeState {
             if !amount.is_positive() {
                 return Err(LifeError::InvalidAdjustment);
             }
-            let total = totals.get_mut(&player).ok_or(LifeError::UnknownPlayer)?;
-            *total = match kind {
-                LifeChangeKind::Gain => total.plus(&amount),
-                LifeChangeKind::Loss => total.minus(&amount),
-            };
+            if !totals.contains_key(&player) {
+                return Err(LifeError::UnknownPlayer);
+            }
+            if let Some(teams) = &self.shared_teams
+                && let Some(&team) = teams.get(&player)
+            {
+                for (&member, &member_team) in teams {
+                    if member_team == team
+                        && let Some(total) = totals.get_mut(&member)
+                    {
+                        *total = match kind {
+                            LifeChangeKind::Gain => total.plus(&amount),
+                            LifeChangeKind::Loss => total.minus(&amount),
+                        };
+                    }
+                }
+            } else {
+                let total = totals.get_mut(&player).ok_or(LifeError::UnknownPlayer)?;
+                *total = match kind {
+                    LifeChangeKind::Gain => total.plus(&amount),
+                    LifeChangeKind::Loss => total.minus(&amount),
+                };
+            }
             changes.push((player, kind, lifelink, amount));
         }
         let records = changes
@@ -354,6 +515,61 @@ impl LifeState {
         &mut self,
         adjustments: &BTreeMap<SeatId, LifeAdjustment>,
     ) -> Result<Vec<LifeChange>, LifeError> {
+        if let Some(teams) = &self.shared_teams {
+            let mut totals = self.current.clone();
+            let mut individual = Vec::with_capacity(adjustments.len());
+            for (&player, adjustment) in adjustments {
+                if !adjustment.valid() {
+                    return Err(LifeError::InvalidAdjustment);
+                }
+                let before = self.current.get(&player).ok_or(LifeError::UnknownPlayer)?;
+                let team = *teams.get(&player).ok_or(LifeError::UnknownPlayer)?;
+                let delta = match adjustment {
+                    LifeAdjustment::Gain(amount) if amount.is_positive() => {
+                        Some((LifeChangeKind::Gain, amount.clone()))
+                    }
+                    LifeAdjustment::Lose(amount) if amount.is_positive() => {
+                        Some((LifeChangeKind::Loss, amount.clone()))
+                    }
+                    LifeAdjustment::Set(target) if target != before => {
+                        if target > before {
+                            Some((LifeChangeKind::Gain, target.minus(before)))
+                        } else {
+                            Some((LifeChangeKind::Loss, before.minus(target)))
+                        }
+                    }
+                    LifeAdjustment::Gain(_) | LifeAdjustment::Lose(_) | LifeAdjustment::Set(_) => {
+                        None
+                    }
+                };
+                if let Some((kind, amount)) = delta {
+                    for (&member, &member_team) in teams {
+                        if member_team == team
+                            && let Some(total) = totals.get_mut(&member)
+                        {
+                            *total = match kind {
+                                LifeChangeKind::Gain => total.plus(&amount),
+                                LifeChangeKind::Loss => total.minus(&amount),
+                            };
+                        }
+                    }
+                    individual.push((player, kind, amount));
+                }
+            }
+            let changes = individual
+                .into_iter()
+                .map(|(player, kind, amount)| LifeChange {
+                    lifelink: None,
+                    player,
+                    kind,
+                    amount,
+                    before: self.current[&player].clone(),
+                    after: totals[&player].clone(),
+                })
+                .collect();
+            self.current = totals;
+            return Ok(changes);
+        }
         let mut changes = Vec::with_capacity(adjustments.len());
         for (&player, adjustment) in adjustments {
             if !adjustment.valid() {

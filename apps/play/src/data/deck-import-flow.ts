@@ -13,7 +13,13 @@ type Entry = z.infer<typeof deckEntrySchema>;
 const LOOKUP_ATTEMPTS = 3;
 
 export type ImportEntries =
-  | { status: "found"; entries: Entry[] }
+  | {
+      status: "found";
+      entries: Entry[];
+      importedCount?: number;
+      totalCount?: number;
+      missingCount?: number;
+    }
   /** The catalogue could not be asked, which is not the same as a card being absent. */
   | { status: "unavailable" }
   /** The list is too long, or its cards together exceed a deck's limits. */
@@ -87,7 +93,20 @@ export async function importEntries(
       : [],
   );
   const merged = mergeDeckEntries(found);
-  return merged.status === "success"
-    ? { status: "found", entries: merged.entries }
-    : { status: "too-large" };
+  if (merged.status !== "success") return { status: "too-large" };
+  const totalCount = lines.reduce(
+    (sum, line) => sum + (Number.parseInt(line.quantity, 10) || 0),
+    0,
+  );
+  const importedCount = merged.entries.reduce(
+    (sum, entry) => sum + (Number.parseInt(entry.quantity, 10) || 0),
+    0,
+  );
+  return {
+    status: "found",
+    entries: merged.entries,
+    importedCount,
+    totalCount,
+    missingCount: Math.max(0, totalCount - importedCount),
+  };
 }

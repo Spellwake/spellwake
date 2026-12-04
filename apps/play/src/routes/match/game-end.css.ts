@@ -157,7 +157,7 @@ export const inspectLink = style({
   borderBottom: "1px solid rgba(189, 181, 167, 0.45)",
   background: "transparent",
   color: "#bdb5a7",
-  font: `400 14px/1.2 "Figtree", system-ui, -apple-system, sans-serif`,
+  font: `400 14px/1.2 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
   letterSpacing: "0.02em",
   cursor: "pointer",
   selectors: {

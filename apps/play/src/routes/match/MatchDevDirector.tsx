@@ -112,7 +112,7 @@ const panelStyle: CSSProperties = {
   borderRadius: 12,
   boxShadow: "0 18px 46px rgba(0, 0, 0, 0.7)",
   color: "#ece4d6",
-  fontFamily: '"Figtree", system-ui, -apple-system, sans-serif',
+  fontFamily: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
   fontSize: 12,
   zIndex: 70,
   overflow: "hidden",

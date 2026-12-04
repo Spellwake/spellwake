@@ -1,7 +1,7 @@
 import { style, globalStyle } from "@vanilla-extract/css";
 const text = {
   color: "#f5efe4",
-  fontFamily: '"Figtree", system-ui, -apple-system, sans-serif',
+  fontFamily: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
   WebkitFontSmoothing: "antialiased",
 } as const;
 export const identity = style({

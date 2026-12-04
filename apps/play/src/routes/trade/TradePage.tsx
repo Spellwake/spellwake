@@ -23,7 +23,7 @@ import {
 import { CroppedArt } from "../../account/Portrait";
 import type { Portrait } from "../../account/account-sources";
 import { CONNECTED_IDENTITY } from "../../account/connected-account";
-import { PackWrapper } from "../packs/PackWrapper";
+import { SealedProductStill } from "../packs/SealedProductStill";
 import {
   shortfalls,
   statusWords,
@@ -70,9 +70,12 @@ function Artwork({ asset }: { asset: TradeAsset }): ReactElement {
   if (asset.kind === "pack")
     return (
       <span className={s.pack}>
-        <PackWrapper
+        <SealedProductStill
+          setCode="MTG"
           setName={asset.setName ?? asset.name}
-          product={asset.name}
+          title={asset.name}
+          productLine="play_booster"
+          modelKind="booster_pack"
         />
       </span>
     );

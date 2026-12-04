@@ -72,6 +72,62 @@ struct ReconcileRequest {
     domains: Option<Vec<String>>,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OpsHealthRequest {
+    #[serde(default)]
+    test: bool,
+}
+
+pub(super) async fn ops_health(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let Some(expected_secret) = state.config.reconcile_secret.as_deref() else {
+        return unavailable();
+    };
+    let mut headers = request.headers().get_all("x-spellwake-reconcile").iter();
+    let provided = headers.next().and_then(|v| v.to_str().ok());
+    if provided.is_none() || headers.next().is_some() {
+        return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
+    }
+    if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
+        return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
+    }
+    let test_email = if is_json_content_type(request.headers()) {
+        match to_bytes(request.into_body(), MAX_RECONCILE_BODY).await {
+            Ok(bytes) if !bytes.is_empty() => match parse_object::<OpsHealthRequest>(&bytes) {
+                Ok(parsed) => parsed.test,
+                Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+            },
+            Ok(_) => false,
+            Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
+        }
+    } else {
+        false
+    };
+
+    state
+        .blocking(move |config| {
+            let Ok(backend_cfg) = config.backend_config() else {
+                return unavailable();
+            };
+            let Ok(backend) =
+                BackendClient::new(backend_cfg, "spellwake-ops-health", Duration::from_secs(20))
+            else {
+                return unavailable();
+            };
+            match crate::ops_health::run_ops_health_sweep(&backend, test_email) {
+                Ok(report) => success(report),
+                Err(err) => {
+                    tracing::error!(error = %err, "ops health sweep failed");
+                    unavailable()
+                }
+            }
+        })
+        .await
+}
+
 pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");

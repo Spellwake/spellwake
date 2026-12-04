@@ -6,8 +6,11 @@ import type { Destination } from "../../routes/navigation";
 /** Desktop side rail for the current destination's sections. */
 export function SectionRail({
   destination,
+  sectionNotifications,
 }: {
   destination: Destination;
+  /** Section paths that currently have pending attention. */
+  sectionNotifications?: Partial<Record<string, boolean>>;
 }): ReactElement {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -18,6 +21,7 @@ export function SectionRail({
     icon: section.icon,
     path: section.path,
     ...(section.placement ? { placement: section.placement } : {}),
+    ...(sectionNotifications?.[section.path] ? { hasNotification: true } : {}),
   }));
   return (
     <SectionNavigation

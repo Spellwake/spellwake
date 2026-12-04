@@ -630,6 +630,15 @@ pub enum TriggerRelated {
         position: TurnPosition,
         active: SeatId,
     },
+    /// A Planechase planar event observed by a planar trigger (CR 901).
+    Planar {
+        event: crate::program::PlanarTriggerEvent,
+        plane: ObjectId,
+    },
+    /// An Archenemy scheme set in motion (CR 904).
+    SchemeSetInMotion {
+        scheme: ObjectId,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlayerLossReason {
@@ -927,6 +936,17 @@ pub enum RulesOccurrence {
         player: SeatId,
         half: crate::program::SplitHalf,
         fully_unlocked: bool,
+    },
+    /// A Planechase planar trigger event occurred (CR 901).
+    PlanarEvent {
+        event: crate::program::PlanarTriggerEvent,
+        plane: ObjectId,
+        player: SeatId,
+    },
+    /// An Archenemy scheme was set in motion (CR 701.24 / 904.8).
+    SchemeSetInMotion {
+        scheme: ObjectId,
+        archenemy: SeatId,
     },
     /// A player rolled a die (CR 706).
     DieRolled {
@@ -1858,6 +1878,8 @@ pub(crate) struct RulesView<'a> {
     pub(crate) combat: Option<&'a CombatState>,
     pub(crate) step: Option<crate::turn::Step>,
     pub(crate) turn: Option<&'a TurnScheduler>,
+    pub(crate) range_of_influence: Option<u8>,
+    pub(crate) teams: &'a BTreeMap<SeatId, crate::variants::TeamId>,
 }
 impl RulesView<'_> {
     pub(crate) fn opponent_lost_life(&self, controller: SeatId, minimum: u8) -> bool {

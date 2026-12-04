@@ -209,6 +209,10 @@ pub struct PreparationRoom {
     pub allow_custom_cards: bool,
     #[serde(default)]
     pub share_host_decks: bool,
+    #[serde(default)]
+    pub planechase_enabled: bool,
+    #[serde(default)]
+    pub range_of_influence: Option<u8>,
 }
 /// Exact222 source terms, shared later by preparation and original execution.
 #[derive(Deserialize)]

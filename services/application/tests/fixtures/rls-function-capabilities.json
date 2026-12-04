@@ -2451,5 +2451,153 @@
     "roles": [
       "service_role"
     ]
+  },
+  {
+    "name": "buy_sealed_product",
+    "arguments": "p_actor uuid, p_pool_id uuid, p_sealed_product_id uuid, p_quantity integer, p_max_total_coins text, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "ensure_sealed_product_asset",
+    "arguments": "p_sealed_product_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_set_supply_pool",
+    "arguments": "p_set_code text, p_starting_pack_units bigint, p_normal_pack_units bigint, p_ratio_bps integer, p_unlocked_pack_units bigint, p_origin text, p_release_ref text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "quote_set_pool_sku_coins",
+    "arguments": "p_base_price_coins numeric, p_pack_equivalent_units integer, p_quantity integer, p_starting_units bigint, p_remaining_units bigint",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_set_supply_shop",
+    "arguments": "p_set_code text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "archive_cube",
+    "arguments": "p_cube_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "create_cube",
+    "arguments": "p_mode text, p_name text, p_description text, p_is_commander_cube boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_sealed_open_cube_custom_cards",
+    "arguments": "p_cube_revision_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_my_cubes",
+    "arguments": "p_mode text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "save_cube_revision",
+    "arguments": "p_cube_id uuid, p_entries jsonb, p_custom_entries jsonb, p_rules jsonb, p_face_definition_id uuid, p_face_custom_card_revision_id uuid, p_name text, p_description text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "add_event_ai_bot_seat",
+    "arguments": "p_event_id uuid, p_ai_tier text, p_team_ref text, p_pool_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "cancel_event_lobby",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "complete_event_payouts",
+    "arguments": "p_event_id uuid, p_rankings jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "create_event_lobby",
+    "arguments": "p_params jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "drop_from_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "is_blind_event_draft",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "is_event_participant",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "join_event_lobby",
+    "arguments": "p_event_id uuid, p_team_ref text, p_deck_revision_id uuid, p_owned_packs_to_use smallint, p_pool_id uuid, p_invite_code text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "leave_event_lobby",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_active_session",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "start_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
   }
 ]

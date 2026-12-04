@@ -123,9 +123,11 @@ export const dockFill = style({
   inset: 0,
   zIndex: -1,
   borderRadius: "999px",
-  background: "linear-gradient(104deg,#5a4526b3,#3a3324a6 50%,#22302f99)",
-  border: `1px solid ${shellTokens.line}80`,
-  boxShadow: `0 0 18px ${shellTokens.glow}2e, inset 0 1px 0 #fff1d61f`,
+  background:
+    "linear-gradient(180deg, rgba(244, 218, 152, 0.20) 0%, rgba(12, 16, 24, 0.72) 100%)",
+  border: `1px solid ${shellTokens.line}88`,
+  boxShadow:
+    "0 0 18px rgba(244, 218, 152, 0.18), inset 0 1px 0 rgba(255, 248, 228, 0.22)",
   "@media": {
     "(forced-colors: active)": { border: "2px solid Highlight" },
   },
@@ -133,7 +135,25 @@ export const dockFill = style({
 export const dockLabel = style({
   selectors: { ':root[data-orientation="landscape"] &': { display: "none" } },
 });
-export const glyph = style({ width: "32px", height: "32px", display: "grid" });
+export const glyph = style({
+  position: "relative",
+  width: "32px",
+  height: "32px",
+  display: "grid",
+});
+export const dockDot = style({
+  top: "-2px",
+  right: "-3px",
+});
+export const stripLabel = style({
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+});
+export const stripDot = style({
+  top: "-2px",
+  right: "-10px",
+});
 globalStyle(`${glyph} > svg`, {
   width: "100%",
   height: "100%",

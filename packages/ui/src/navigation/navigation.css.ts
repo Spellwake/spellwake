@@ -47,13 +47,26 @@ export const rail = style({
   width: "260px",
   maxWidth: "100%",
   flexShrink: 0,
-  padding: "28px 0 18px 0",
+  padding: "28px 0 32px 0",
   font: `500 22px/1.2 ${t.font.display}`,
 });
 export const railBottom = style({
+  position: "relative",
   marginTop: "auto",
-  paddingTop: "12px",
-  borderTop: `1px solid rgba(246, 233, 211, 0.12)`,
+  paddingTop: "16px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: "20px",
+      right: "20px",
+      height: "1px",
+      background:
+        "linear-gradient(90deg, transparent 0%, rgba(248, 234, 204, 0.34) 50%, transparent 100%)",
+      pointerEvents: "none",
+    },
+  },
 });
 /** Lets a host draw its own surface behind the rail, such as glass over artwork. */
 export const clearRail = style({
@@ -127,26 +140,37 @@ globalStyle(`${railIcon} > svg`, {
   height: "100%",
   strokeWidth: 1.45,
 });
-/** Hover highlight mirrors the exact full-bleed fade-out shape of the selected indicator. */
+/** Hover highlight uses a pure astral-blue light wash, distinct from the gold active state. */
 export const railHover = style({
   position: "absolute",
   zIndex: 0,
   inset: 0,
+  opacity: 0,
   background:
-    "linear-gradient(90deg, rgba(232, 194, 118, 0.13) 0%, rgba(232, 194, 118, 0.06) 36%, rgba(232, 194, 118, 0.015) 70%, rgba(232, 194, 118, 0) 100%)",
-  borderInlineStart: "2px solid rgba(244, 218, 152, 0.42)",
+    "linear-gradient(90deg, rgba(125, 211, 252, 0.14) 0%, rgba(125, 211, 252, 0.05) 44%, transparent 88%)",
+  borderInlineStart: "2px solid rgba(186, 230, 253, 0.52)",
   pointerEvents: "none",
+  selectors: {
+    '&[data-visible="true"]': { opacity: 1 },
+  },
+  "@media": {
+    [standardMotion]: {
+      transition: "opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+    },
+  },
 });
 export const railMark = style({
   position: "absolute",
   zIndex: 0,
   inset: 0,
+  opacity: 0,
   background:
     "linear-gradient(90deg, rgba(232, 194, 118, 0.24) 0%, rgba(232, 194, 118, 0.13) 34%, rgba(232, 194, 118, 0.04) 68%, rgba(232, 194, 118, 0) 100%)",
   borderInlineStart: `2.5px solid ${n.line}`,
   boxShadow: "inset 16px 0 24px -14px rgba(232, 192, 114, 0.42)",
   pointerEvents: "none",
   selectors: {
+    '&[data-visible="true"]': { opacity: 1 },
     "&::after": {
       content: '""',
       position: "absolute",
@@ -156,7 +180,23 @@ export const railMark = style({
       height: "10px",
       background: "#fff0c9",
       boxShadow: "0 0 12px rgba(244, 218, 152, 0.92)",
-      transform: "translate(-50%,-50%) rotate(45deg)",
+      transform: "translate(-50%,-50%) rotate(45deg) scale(0.55)",
+      opacity: 0,
+    },
+    '&[data-visible="true"]::after': {
+      transform: "translate(-50%,-50%) rotate(45deg) scale(1)",
+      opacity: 1,
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      transition: "opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+      selectors: {
+        "&::after": {
+          transition:
+            "opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+        },
+      },
     },
   },
 });
@@ -410,4 +450,14 @@ export const pill = style({
   "@media": {
     "(pointer: coarse)": { selectors: { "&&": { height: "max(42px, 44PX)" } } },
   },
+});
+
+export const railDot = style({
+  top: "-3px",
+  right: "-4px",
+});
+
+export const tabDot = style({
+  top: "7px",
+  right: "6px",
 });

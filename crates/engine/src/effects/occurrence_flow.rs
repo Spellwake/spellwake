@@ -33,6 +33,8 @@ pub(super) struct RulesSnapshot {
     step: Option<crate::turn::Step>,
     turn: Option<TurnScheduler>,
     previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
+    range_of_influence: Option<u8>,
+    teams: BTreeMap<SeatId, crate::variants::TeamId>,
 }
 impl RulesSnapshot {
     pub(super) fn view(&self) -> RulesView<'_> {
@@ -79,6 +81,8 @@ impl RulesSnapshot {
             step: self.step,
             turn: self.turn.as_ref(),
             previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: &self.teams,
         }
     }
 }
@@ -1670,6 +1674,8 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn: turn.cloned(),
             previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: self.seat_teams.clone(),
         })
     }
     fn rules_view_with_evaluated<'a>(
@@ -1691,6 +1697,8 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn,
             previous_turn_casts: self.previous_turn_casts,
+            range_of_influence: self.range_of_influence,
+            teams: &self.seat_teams,
         }
     }
     /// Actual operations alone call this seam. Scratch layer/probe changes never

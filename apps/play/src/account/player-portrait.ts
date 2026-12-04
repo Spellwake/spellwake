@@ -104,7 +104,7 @@ export function usePublicPlayerIdentity(playerId: string | null): {
               ?.externalPrintingRef
           : undefined;
       return {
-        portrait: buildPortraitFromRef(art, ref),
+        portrait: buildPortraitFromRef(art, ref ?? art.printingId),
         sealId,
       };
     },

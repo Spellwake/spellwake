@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, splitStageTokens as stage } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -15,7 +15,6 @@ const phone = ':root[data-device="phone"] &';
 const rule = "#a698774c";
 const danger = "#e98a7a";
 const glassSurface = "rgba(12, 13, 18, 0.78)";
-const glassInspector = "rgba(12, 13, 18, 0.82)";
 const glassControl = "rgba(14, 15, 20, 0.74)";
 const glassEdge = "rgba(255, 255, 255, 0.11)";
 const glassEdgeHover = "rgba(255, 255, 255, 0.24)";
@@ -340,6 +339,8 @@ export const foilPill = style({
 export const productScroll = style({
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   overscrollBehavior: "contain",
   padding: "2px 6px 28px 2px",
@@ -451,6 +452,10 @@ export const productArtInner = style({
   height: "100%",
   minHeight: 0,
   minWidth: 0,
+  transform:
+    "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
+  transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+  willChange: "transform",
 });
 globalStyle(`${productArtInner} > *`, {
   height: "100%",
@@ -638,6 +643,8 @@ export const srOnly = style({
 
 /** Right-side frosted Manafold-style hero inspection pane. */
 export const inspectorCard = style({
+  position: "relative",
+  isolation: "isolate",
   alignSelf: "start",
   maxHeight: "100%",
   minWidth: 0,
@@ -646,13 +653,12 @@ export const inspectorCard = style({
   flexDirection: "column",
   borderRadius: "18px",
   border: `1px solid ${glassEdge}`,
-  backgroundColor: glassInspector,
+  background:
+    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.78) 0%, rgba(16, 19, 26, 0.92) 68%, rgba(11, 13, 19, 0.96) 100%)",
   backdropFilter: "blur(20px) saturate(135%)",
   WebkitBackdropFilter: "blur(20px) saturate(135%)",
   boxShadow: "0 22px 58px rgba(0, 0, 0, 0.54)",
-  padding: "24px",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
+  overflow: "hidden",
   selectors: {
     [compact]: { display: "none" },
     '&[data-covered="true"]': { opacity: 0.25, pointerEvents: "none" },
@@ -668,10 +674,15 @@ export const inspectorBody = style({
 });
 
 export const inspectorSettle = style({
+  position: "relative",
+  zIndex: 1,
   minHeight: 0,
   flex: 1,
   display: "flex",
   flexDirection: "column",
+  padding: "24px",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
 });
 
 export const inspectorArtStage = style({
@@ -680,23 +691,9 @@ export const inspectorArtStage = style({
   alignItems: "center",
   justifyContent: "center",
   width: "100%",
-  height: "336px",
-  padding: "18px",
-  borderRadius: "14px",
-  backgroundColor: "rgba(7, 8, 12, 0.62)",
-  border: "1px solid rgba(255, 255, 255, 0.07)",
-  overflow: "hidden",
-});
-
-export const inspectorArtGlow = style({
-  position: "absolute",
-  width: "220px",
-  height: "280px",
-  borderRadius: "24px",
-  background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.18) 0%, rgba(180, 90, 68, 0.09) 48%, transparent 74%)",
-  filter: "blur(22px)",
-  pointerEvents: "none",
+  minHeight: "348px",
+  padding: "8px",
+  overflow: "visible",
 });
 
 export const inspectorArtFrame = style({
@@ -712,7 +709,7 @@ export const inspectorArtFrame = style({
 });
 globalStyle(`${inspectorArtFrame} > *`, {
   height: "100%",
-  width: "auto",
+  width: "100%",
   maxWidth: "100%",
   maxHeight: "100%",
   marginInline: "auto",
@@ -722,8 +719,6 @@ globalStyle(`${inspectorArtFrame} > *`, {
 });
 globalStyle(`${inspectorArtFrame} [data-card-face]`, {
   overflow: "visible",
-  height: "84%",
-  maxHeight: "256px",
 });
 globalStyle(`${inspectorArtFrame} [data-pack-wrapper]`, {
   height: "100%",
@@ -852,9 +847,17 @@ export const inspectorAction = style({
 
 /** A pack's drawn wrapper inside a listing's artwork box. */
 export const packArt = style({
-  display: "block",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
   width: "100%",
+  height: "100%",
   maxWidth: "100%",
+  maxHeight: "100%",
+});
+globalStyle(`${productArtInner} > ${packArt}`, {
+  width: "100%",
+  height: "100%",
 });
 
 export const dialogItem = style({ padding: "8px 0 4px" });
@@ -1169,6 +1172,25 @@ export const bidAskSub = style({
   fontSize: "13px",
   color: mutedInk,
   fontVariantNumeric: "tabular-nums",
+});
+
+export const bidAskSubStack = style({
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+});
+
+export const bidAskMore = style({
+  position: "absolute",
+  top: "calc(100% + 2px)",
+  right: 0,
+  fontSize: "12px",
+  lineHeight: 1.2,
+  color: mutedInk,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
 });
 
 export const bidAskPrice = style({
@@ -1977,11 +1999,11 @@ export const activityStatValue = style({
 export const splitDialog = style({
   width: "min(760px, 90vw)",
   minWidth: "680px",
-  backgroundColor: "#191d27",
-  background: "#191d27",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  borderRadius: "16px",
-  boxShadow: "0 28px 72px rgba(0, 0, 0, 0.72)",
+  backgroundColor: stage.shellBg,
+  background: stage.shellBg,
+  border: `1px solid ${stage.shellBorder}`,
+  borderRadius: stage.shellRadius,
+  boxShadow: stage.shellShadow,
   padding: 0,
   selectors: {
     [compact]: { width: "min(460px, calc(100% - 24px))", minWidth: 0 },
@@ -1993,11 +2015,11 @@ export const splitDialogWide = splitDialog;
 export const intentDialog = style({
   width: "min(560px, 90vw)",
   minWidth: "500px",
-  backgroundColor: "#191d27",
-  background: "#191d27",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  borderRadius: "16px",
-  boxShadow: "0 28px 72px rgba(0, 0, 0, 0.72)",
+  backgroundColor: stage.shellBg,
+  background: stage.shellBg,
+  border: `1px solid ${stage.shellBorder}`,
+  borderRadius: stage.shellRadius,
+  boxShadow: stage.shellShadow,
   padding: 0,
   selectors: {
     [compact]: { width: "min(440px, calc(100% - 24px))", minWidth: 0 },
@@ -2036,21 +2058,23 @@ export const splitStageGrid = style({
 
 export const splitShowcase = style({
   position: "relative",
+  isolation: "isolate",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
   gap: "14px",
   padding: "28px 22px",
-  backgroundColor: "#10131a",
-  borderRight: "1px solid rgba(255, 255, 255, 0.08)",
+  backgroundColor: stage.showcaseBg,
+  background: stage.showcaseFallbackBg,
+  borderRight: `1px solid ${stage.paneDivider}`,
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
   selectors: {
     [compact]: {
       borderRight: 0,
-      borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+      borderBottom: `1px solid ${stage.paneDivider}`,
       padding: "20px",
       minHeight: "220px",
     },
@@ -2059,11 +2083,12 @@ export const splitShowcase = style({
 
 export const splitShowcaseGlow = style({
   position: "absolute",
+  zIndex: 1,
   width: "210px",
   height: "270px",
   borderRadius: "28px",
   background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.22) 0%, rgba(168, 86, 62, 0.10) 48%, transparent 74%)",
+    "radial-gradient(circle, rgba(215, 183, 124, 0.18) 0%, rgba(168, 86, 62, 0.08) 48%, transparent 74%)",
   filter: "blur(24px)",
   pointerEvents: "none",
 });

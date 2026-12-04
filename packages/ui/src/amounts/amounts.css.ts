@@ -81,8 +81,8 @@ export const joinedCell = style({
 });
 export const joinedValue = style({
   width: "76px",
-  textAlign: "left",
-  paddingInline: "10px",
+  textAlign: "center",
+  paddingInline: "6px",
   borderInline: `1px solid ${t.color.edge}`,
   borderRadius: 0,
 });
@@ -114,20 +114,28 @@ export const coin = style({
   display: "inline-flex",
   gap: ".42em",
   alignItems: "center",
-  verticalAlign: "baseline",
+  verticalAlign: "middle",
   whiteSpace: "nowrap",
   fontFamily: t.font.face,
   fontSize: "21px",
   fontWeight: 600,
+  lineHeight: 1,
   letterSpacing: "-0.01em",
   color: t.color.gold,
   fontVariantNumeric: "lining-nums tabular-nums",
+});
+export const coinValue = style({
+  display: "inline-flex",
+  alignItems: "center",
+  lineHeight: 1,
+  transform: "translateY(0.03em)",
 });
 export const icon = style({
   width: "1.55em",
   height: "1.55em",
   objectFit: "contain",
   display: "block",
+  flexShrink: 0,
   filter: "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5))",
 });
 export const srOnly = style({

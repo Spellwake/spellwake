@@ -8,6 +8,7 @@ import type { SealedRevealTree } from "@spellwake/application-contracts";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { usePackOutcome, usePackProducts } from "../data/economy-queries";
+import { useAllSets } from "../market/connected-supply";
 import {
   READ_ATTEMPTS,
   useInventoryGap,
@@ -205,7 +206,26 @@ export function useConnectedPacks(): PacksSource {
   const revealTree = outcome.data?.outcome.revealTree ?? null;
   const opened = useOpeningCards(contents, revealTree);
 
+  const sets = useAllSets();
   const packs = useMemo((): OwnedPack[] => {
+    const setById = new Map<
+      string,
+      { code: string | null; keyArtUrl: string | null }
+    >();
+    const setByName = new Map<
+      string,
+      { code: string | null; keyArtUrl: string | null }
+    >();
+    for (const page of sets.data?.pages ?? []) {
+      for (const entry of page.items) {
+        const meta = {
+          code: entry.code ?? null,
+          keyArtUrl: entry.keyArtUrl ?? null,
+        };
+        setById.set(entry.id, meta);
+        setByName.set(entry.name.toLowerCase(), meta);
+      }
+    }
     const named = new Map(
       (products.data?.pages ?? []).flatMap((page) =>
         page.items.map((product) => [product.id, product] as const),
@@ -215,13 +235,17 @@ export function useConnectedPacks(): PacksSource {
       items.flatMap((item): OwnedPack[] => {
         if (item.asset.kind !== "pack") return [];
         const product = named.get(item.asset.recipeId);
+        const setMeta = product
+          ? (setById.get(product.setId) ??
+            setByName.get(product.setName.toLowerCase()))
+          : undefined;
         return [
           {
             id: item.assetId,
             setName: product?.setName ?? "Sealed pack",
             product: product?.name ?? "Sealed pack",
-            setCode: product?.setCode ?? null,
-            keyArtUrl: product?.keyArtUrl ?? null,
+            setCode: product?.setCode ?? setMeta?.code ?? null,
+            keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
             owned: Number(item.owned),
             held: Number(item.held),
             available: Number(item.available),
@@ -229,7 +253,7 @@ export function useConnectedPacks(): PacksSource {
         ];
       }),
     );
-  }, [inventory.pages, products.data]);
+  }, [inventory.pages, products.data, sets.data]);
 
   const close = useCallback((message: string | null) => {
     setTarget(null);

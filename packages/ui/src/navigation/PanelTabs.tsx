@@ -6,12 +6,15 @@ import {
   type ReactNode,
 } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
+import { NotificationDot } from "../feedback/NotificationDot";
 import * as s from "./navigation.css";
 export interface PanelTab {
   value: string;
   label: string;
   icon?: ReactNode;
   disabled?: boolean;
+  /** Renders a luminous gold notification dot at the top-right corner of the tab. */
+  hasNotification?: boolean;
   content: ReactNode;
 }
 export interface PanelTabsProps {
@@ -114,6 +117,13 @@ export function PanelTabs({
                 </span>
               ) : (
                 tab.label
+              )}
+              {tab.hasNotification && (
+                <NotificationDot
+                  size="sm"
+                  placement="corner"
+                  className={s.tabDot}
+                />
               )}
               {value === tab.value && marked && (
                 <span aria-hidden className={[mark, s.fallback].join(" ")} />

@@ -10,6 +10,7 @@ import { registrationProblem, usernameProblem } from "../../auth/entry-flow";
 import { ownerBearer } from "../../data/account";
 import { useConnectedOnboarding } from "../../play/connected-onboarding";
 import {
+  OnboardingStageShell,
   ReferralStepScreen,
   StarterDeckStepScreen,
   TwoModesStepScreen,
@@ -32,10 +33,17 @@ export function OnboardingRoute(): ReactElement | null {
   const devPreviewStep = import.meta.env.DEV
     ? (searchParams.get("step") as OnboardingStep | null)
     : null;
+  const devPreviewError = import.meta.env.DEV
+    ? searchParams.get("error")
+    : null;
 
   const [step, setStep] = useState<OnboardingStep>(devPreviewStep ?? "username");
-  const [username, setUsername] = useState("");
-  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [username, setUsername] = useState(
+    import.meta.env.DEV ? (searchParams.get("name") ?? "") : "",
+  );
+  const [usernameError, setUsernameError] = useState<string | null>(
+    devPreviewError,
+  );
   const [isCreating, setIsCreating] = useState(false);
   const [focusField, setFocusField] = useState(0);
   const [selectedColors, setSelectedColors] = useState<FoundationsHalfColor[]>(
@@ -45,6 +53,7 @@ export function OnboardingRoute(): ReactElement | null {
     null,
   );
   const [referralDetail, setReferralDetail] = useState("");
+  const [logoFlipOffset, setLogoFlipOffset] = useState(0);
   const inFlight = useRef(false);
 
   const hasAccount =
@@ -68,7 +77,7 @@ export function OnboardingRoute(): ReactElement | null {
 
   useEffect(() => {
     if (onboarding.state.status !== "ready") return;
-    if (onboarding.state.data.completed) {
+    if (onboarding.state.data.completed && step !== "referral") {
       void navigate("/collection/decks", { replace: true });
       return;
     }
@@ -94,8 +103,8 @@ export function OnboardingRoute(): ReactElement | null {
         username,
       );
       if (result.status === "success") {
-        await refresh();
         setStep("modes");
+        void refresh();
         return;
       }
       const reason =
@@ -128,58 +137,61 @@ export function OnboardingRoute(): ReactElement | null {
     });
   }, []);
 
-  const claimStarter = useCallback(async (): Promise<void> => {
+  const hasStarterClaim =
+    onboarding.state.status === "ready" &&
+    Boolean(onboarding.state.data.starterDeckClaim);
+
+  const confirmStarter = useCallback((): void => {
     if (selectedColors.length !== 2) return;
-    const pair: readonly [FoundationsHalfColor, FoundationsHalfColor] = [
-      selectedColors[0]!,
-      selectedColors[1]!,
-    ];
-    try {
-      if (state.status === "unconfigured") {
-        setStep("referral");
-        return;
-      }
-      const claimed = await onboarding.claimStarterDeck(pair);
-      if (claimed) {
-        toast.success(
-          claimed.deckName
-            ? `${claimed.deckName} added to your Collection.`
-            : "Starter deck added to your Collection.",
-        );
-      }
-      setStep("referral");
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Couldn't claim your starter deck.",
-      );
-    }
-  }, [selectedColors, state.status, onboarding]);
+    // Defer the actual deck grant until "Enter Spellwake" so the user can freely go Back and adjust colors.
+    setStep("referral");
+  }, [selectedColors]);
 
   const finishOnboarding = useCallback(
     async (skipped: boolean): Promise<void> => {
-      try {
-        if (state.status !== "unconfigured") {
-          await onboarding.saveReferral(
+      setLogoFlipOffset(1);
+      if (state.status !== "unconfigured") {
+        if (!hasStarterClaim && selectedColors.length === 2) {
+          const pair: readonly [FoundationsHalfColor, FoundationsHalfColor] = [
+            selectedColors[0]!,
+            selectedColors[1]!,
+          ];
+          try {
+            await onboarding.claimStarterDeck(pair);
+          } catch (error: unknown) {
+            setStep("starter");
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Couldn't claim your starter deck.",
+            );
+            return;
+          }
+        }
+        await onboarding
+          .saveReferral(
             skipped
               ? { howHeard: null, detail: null }
               : {
                   howHeard: referral,
                   detail: referral === "other" ? referralDetail : null,
                 },
-          );
-        }
-        void navigate("/collection/decks", { replace: true });
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Couldn't finish onboarding.",
-        );
+          )
+          .catch(() => {
+            // Non-blocking telemetry save; never trap the user in onboarding.
+          });
       }
+      void navigate("/collection/decks", { replace: true });
     },
-    [state.status, onboarding, referral, referralDetail, navigate],
+    [
+      state.status,
+      hasStarterClaim,
+      selectedColors,
+      onboarding,
+      referral,
+      referralDetail,
+      navigate,
+    ],
   );
 
   if (!devPreviewStep && state.status === "signed_out")
@@ -192,58 +204,78 @@ export function OnboardingRoute(): ReactElement | null {
     return <Navigate to="/sign-in" replace />;
   }
 
-  if (step === "username" && state.status !== "unconfigured") {
-    return (
-      <UsernameStepScreen
-        username={username}
-        error={usernameError}
-        isCreating={isCreating}
-        focusField={focusField}
-        onUsernameChange={(value) => {
-          setUsername(value);
-          setUsernameError(null);
-        }}
-        onSubmit={() => void createAccount()}
-      />
-    );
-  }
+  const activeStep: OnboardingStep =
+    step === "username" && state.status === "unconfigured" ? "modes" : step;
 
-  if (step === "modes" || (step === "username" && state.status === "unconfigured")) {
-    return (
-      <TwoModesStepScreen
-        onContinue={() =>
-          setStep(
-            onboarding.state.status === "ready" &&
-              onboarding.state.data.starterDeckClaim
-              ? "referral"
-              : "starter",
-          )
-        }
-      />
-    );
-  }
-
-  if (step === "starter") {
-    return (
-      <StarterDeckStepScreen
-        selected={selectedColors}
-        isClaiming={onboarding.isClaimingStarterDeck}
-        onToggle={toggleColor}
-        onBack={() => setStep("modes")}
-        onConfirm={() => void claimStarter()}
-      />
-    );
-  }
+  const meta: Record<OnboardingStep, { title: string; subtitle?: string }> = {
+    username: {
+      title: "Choose your username",
+      subtitle: "Your public name across Open Play, Collection, and League.",
+    },
+    modes: {
+      title: "Two ways to play. Both free forever.",
+    },
+    starter: {
+      title: "Pick two starter halves",
+      subtitle: "Combine two colors into your 60-card Collection deck.",
+    },
+    referral: {
+      title: "How did you hear about Spellwake?",
+    },
+  };
 
   return (
-    <ReferralStepScreen
-      selected={referral}
-      detail={referralDetail}
-      isSaving={onboarding.isSavingReferral}
-      onSelect={setReferral}
-      onDetailChange={setReferralDetail}
-      onSkip={() => void finishOnboarding(true)}
-      onFinish={() => void finishOnboarding(false)}
-    />
+    <OnboardingStageShell
+      step={activeStep}
+      logoFlipOffset={logoFlipOffset}
+      title={meta[activeStep].title}
+      {...(meta[activeStep].subtitle
+        ? { subtitle: meta[activeStep].subtitle }
+        : {})}
+    >
+      {activeStep === "username" ? (
+        <UsernameStepScreen
+          username={username}
+          error={usernameError}
+          isCreating={isCreating}
+          focusField={focusField}
+          onUsernameChange={(value) => {
+            setUsername(value);
+            setUsernameError(null);
+          }}
+          onSubmit={() => void createAccount()}
+        />
+      ) : activeStep === "modes" ? (
+        <TwoModesStepScreen
+          onContinue={() =>
+            setStep(
+              onboarding.state.status === "ready" &&
+                onboarding.state.data.starterDeckClaim
+                ? "referral"
+                : "starter",
+            )
+          }
+        />
+      ) : activeStep === "starter" ? (
+        <StarterDeckStepScreen
+          selected={selectedColors}
+          isClaiming={false}
+          onToggle={toggleColor}
+          onBack={() => setStep("modes")}
+          onConfirm={confirmStarter}
+        />
+      ) : (
+        <ReferralStepScreen
+          selected={referral}
+          detail={referralDetail}
+          isSaving={onboarding.isSavingReferral || onboarding.isClaimingStarterDeck}
+          onSelect={setReferral}
+          onDetailChange={setReferralDetail}
+          onBack={!hasStarterClaim ? () => setStep("starter") : undefined}
+          onSkip={() => void finishOnboarding(true)}
+          onFinish={() => void finishOnboarding(false)}
+        />
+      )}
+    </OnboardingStageShell>
   );
 }

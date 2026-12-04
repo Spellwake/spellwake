@@ -28,10 +28,14 @@ export const card = style({
   flexDirection: "column",
   gap: "10px",
   padding: "16px 18px",
-  borderRadius: "12px",
-  border: `1px solid ${rule}`,
-  background: "rgba(18, 22, 34, 0.72)",
-  boxShadow: "inset 0 1px 0 rgba(255, 232, 184, 0.08)",
+  borderRadius: "14px",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  background:
+    "linear-gradient(180deg, rgba(25, 29, 39, 0.82), rgba(15, 19, 28, 0.90))",
+  backdropFilter: "blur(22px) saturate(1.14)",
+  WebkitBackdropFilter: "blur(22px) saturate(1.14)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 248, 228, 0.08), 0 14px 32px rgba(0, 0, 0, 0.30)",
 });
 
 export const cardHead = style({
@@ -77,6 +81,8 @@ export const actionGroup = style({
   flexWrap: "wrap",
   gap: "8px",
   alignItems: "center",
+  marginLeft: "auto",
+  flexShrink: 0,
 });
 
 export const rosterList = style({
@@ -136,6 +142,8 @@ export const entrySummary = style({
   display: "flex",
   flexDirection: "column",
   gap: "2px",
+  flex: "1 1 130px",
+  minWidth: 0,
   fontSize: "13px",
   color: shellTokens.ink,
 });

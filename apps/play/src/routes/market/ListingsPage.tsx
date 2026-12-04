@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -15,7 +16,8 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
+import { ArrowUpDown, Plus, SlidersHorizontal } from "@spellwake/ui/icons";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ActionButton,
   CoinAmount,
@@ -24,6 +26,7 @@ import {
   FeedbackMessages,
   FilterChip,
   SelectMenu,
+  SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
 import {
@@ -35,6 +38,7 @@ import {
 import {
   FINISH_LABELS,
   KIND_LABELS,
+  MAX_MARKET_BUY_QTY,
   listingFilterCount,
   listingName,
   listingSets,
@@ -51,14 +55,16 @@ import {
   type ListingsSource,
 } from "../../market/listing-sources";
 import { useArrival } from "../../lib/arrival";
-import { useDeviceClass, useShellLayout } from "../../lib/display-scale";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cards from "../cards/cards.css";
 import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
 import { CreateListingDialog } from "./CreateListingDialog";
 import {
-  BuyDialog,
   CancelDialog,
   COIN,
   ListingArt,
@@ -122,10 +128,8 @@ export function ListingsPage({
 }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
-  const isPhone = useDeviceClass() === "phone";
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
-  const [buying, setBuying] = useState<Listing | null>(null);
   const [cancelling, setCancelling] = useState<Listing | null>(null);
   const [sellingOrder, setSellingOrder] = useState<BuyOrder | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -168,16 +172,42 @@ export function ListingsPage({
     priceMax: params.pmax,
   };
   const queryKey = JSON.stringify(query);
+  const deferredQueryKey = useDeferredValue(queryKey);
+  useScrollTopOnChange(scrollRegion, queryKey);
   const shown = useMemo(
     () =>
       ready
-        ? matchListings(ready.listings, JSON.parse(queryKey) as ListingQuery)
+        ? matchListings(
+            ready.listings,
+            JSON.parse(deferredQueryKey) as ListingQuery,
+          )
         : [],
-    [ready, queryKey],
+    [ready, deferredQueryKey],
   );
   const sets = useMemo(
     () => listingSets(ready?.listings ?? [], query.kind),
     [ready, query.kind],
+  );
+  const listingAssetKey = useCallback((listing: Listing): string => {
+    if (listing.assetId) return `asset:${listing.assetId}`;
+    return listing.item.kind === "card"
+      ? `card:${listing.item.cardId}:${listing.item.setCode ?? ""}:${listing.item.number ?? ""}:${listing.item.finish}`
+      : `pack:${listing.item.setCode ?? ""}:${listing.item.product}`;
+  }, []);
+  const totalListedByAsset = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const listing of ready?.listings ?? []) {
+      const key = listingAssetKey(listing);
+      totals.set(key, (totals.get(key) ?? 0) + listing.quantity);
+    }
+    return totals;
+  }, [ready?.listings, listingAssetKey]);
+  const otherCopiesOf = useCallback(
+    (listing: Listing): number => {
+      const total = totalListedByAsset.get(listingAssetKey(listing)) ?? listing.quantity;
+      return Math.max(0, total - listing.quantity);
+    },
+    [totalListedByAsset, listingAssetKey],
   );
   const selected =
     shown.find((listing) => listing.id === params.listing) ?? shown[0] ?? null;
@@ -249,7 +279,8 @@ export function ListingsPage({
     if (!completed || handled.current === completed) return;
     handled.current = completed;
     if (completed.kind === "bought") {
-      setBuying(null);
+      setBuyQty(1);
+      if (isCompact) setIsInspecting(false);
       const next = nextSelection(lastShown.current, completed.listing.id);
       select(next);
       if (!next) returnTarget.current = listHeading.current;
@@ -402,7 +433,7 @@ export function ListingsPage({
             tone: "success" as const,
             text:
               completed.kind === "bought"
-                ? purchasedMessage(completed.listing)
+                ? purchasedMessage(completed.listing, completed.quantity)
                 : completed.kind === "created"
                   ? "Listing created."
                   : "Listing cancelled.",
@@ -476,6 +507,9 @@ export function ListingsPage({
     listing.total !== null &&
     listing.total % listing.quantity === 0;
 
+  const listingMaxBuyQty = (listing: Listing): number =>
+    Math.max(1, Math.min(listing.quantity, MAX_MARKET_BUY_QTY));
+
   const listingUnitPrice = (listing: Listing): number | null => {
     if (listing.total === null || listing.quantity < 1) return null;
     if (listing.quantity === 1) return listing.total;
@@ -484,9 +518,10 @@ export function ListingsPage({
       : null;
   };
 
+  const selectedMaxBuyQty = selected ? listingMaxBuyQty(selected) : 1;
   const activeListingQty = selected
     ? canSelectListingQty(selected)
-      ? Math.max(1, Math.min(selected.quantity, buyQty))
+      ? Math.max(1, Math.min(selectedMaxBuyQty, buyQty))
       : selected.quantity
     : 1;
 
@@ -497,6 +532,27 @@ export function ListingsPage({
         : selected.total
       : null
     : null;
+
+  const activeBuyOperation =
+    selected && operation?.kind === "buy" && operation.listing.id === selected.id
+      ? operation
+      : null;
+  const isBuyingSelected =
+    activeBuyOperation?.stage.kind === "pending" ||
+    (activeBuyOperation?.stage.kind === "unconfirmed" &&
+      activeBuyOperation.stage.isChecking);
+  const isBuyUnconfirmed = activeBuyOperation?.stage.kind === "unconfirmed";
+  const buyError =
+    activeBuyOperation?.stage.kind === "rejected"
+      ? activeBuyOperation.stage.message
+      : isBuyUnconfirmed
+        ? "Purchase not confirmed."
+        : null;
+  const shortOfCoins =
+    activeListingTotal !== null &&
+    ready?.balance !== null &&
+    ready?.balance !== undefined &&
+    activeListingTotal > ready.balance;
 
   const selectedOrders = useMemo(() => {
     if (!selected?.assetId) return [];
@@ -532,36 +588,17 @@ export function ListingsPage({
     0,
   );
 
-  const [packTilt, setPackTilt] = useState<{ rx: number; ry: number } | null>(
-    null,
-  );
   const selectedUnitPrice = selected ? listingUnitPrice(selected) : null;
-  const selectedShowPerEach =
-    selected !== null && selectedUnitPrice !== null && selected.quantity > 1;
+
+  const selectedArtUrl = selected
+    ? selected.item.kind === "card"
+      ? toArtCropUrl(selected.item.artUrl ?? selected.item.faceUrl)
+      : (selected.item.keyArtUrl ?? null)
+    : null;
 
   const inspector = selected ? (
     <div className={s.inspectorBody}>
-      <div
-        className={s.inspectorArtStage}
-        onPointerMove={
-          selected.item.kind === "pack"
-            ? (event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                const nx =
-                  ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 -
-                  1;
-                const ny =
-                  ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 -
-                  1;
-                setPackTilt({ rx: -ny * 12, ry: nx * 15 });
-              }
-            : undefined
-        }
-        onPointerLeave={
-          selected.item.kind === "pack" ? () => setPackTilt(null) : undefined
-        }
-      >
-        <div className={s.inspectorArtGlow} aria-hidden="true" />
+      <div className={s.inspectorArtStage}>
         <span className={s.cardBadgeRow}>
           <span>
             {selected.isMine && <span className={s.mineBadge}>Yours</span>}
@@ -571,22 +608,18 @@ export function ListingsPage({
               <span className={s.foilPill}>{selected.item.finish}</span>
             )}
         </span>
-        <div
-          className={s.inspectorArtFrame}
-          style={
-            selected.item.kind === "pack"
-              ? {
-                  transform: packTilt
-                    ? `perspective(820px) rotateX(${packTilt.rx.toFixed(2)}deg) rotateY(${packTilt.ry.toFixed(2)}deg) scale(1.03)`
-                    : "perspective(820px) rotateX(0deg) rotateY(0deg) scale(1)",
-                  transition: packTilt
-                    ? "transform 80ms linear"
-                    : "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
-                }
-              : undefined
-          }
-        >
-          <ListingArt item={selected.item} interactiveFoil hideFinishTag />
+        <div className={s.inspectorArtFrame}>
+          {selected.item.kind === "card" ? (
+            <CardPreviewStage
+              url={selected.item.faceUrl}
+              name={selected.item.name}
+              finish={selected.item.finish}
+              hideFinishTag
+              size="compact"
+            />
+          ) : (
+            <ListingArt item={selected.item} interactiveFoil hideFinishTag />
+          )}
         </div>
       </div>
 
@@ -606,21 +639,28 @@ export function ListingsPage({
           <span className={s.bidAskLabel}>
             {selected.isMine ? "Your listing" : "Buy now"}
           </span>
-          <span className={s.bidAskSub}>
-            {`${formatQuantity(selected.item.kind, selected.quantity)} at price`}
+          <span className={s.bidAskSubStack}>
+            <span className={s.bidAskSub}>
+              {`${formatQuantity(selected.item.kind, selected.quantity)} at price`}
+            </span>
+            {otherCopiesOf(selected) > 0 && (
+              <span className={s.bidAskMore}>
+                {`+ ${otherCopiesOf(selected).toLocaleString("en-US")} more`}
+              </span>
+            )}
           </span>
         </div>
         <div className={s.bidAskPrice}>
           <CoinAmount
-            amount={selectedShowPerEach ? selectedUnitPrice : selected.total}
+            amount={selectedUnitPrice ?? selected.total}
             iconSrc={COIN}
           />
-          {selectedShowPerEach && (
+          {selectedUnitPrice !== null && (
             <span className={s.productPriceUnit}>/ ea</span>
           )}
         </div>
 
-        {canSelectListingQty(selected) && (
+        {!selected.isMine && (
           <div
             className={s.qtyStepper}
             role="group"
@@ -632,7 +672,12 @@ export function ListingsPage({
                 type="button"
                 className={s.qtyBtn}
                 aria-label="Decrease quantity"
-                disabled={activeListingQty <= 1}
+                disabled={
+                  !canSelectListingQty(selected) ||
+                  isBuyingSelected ||
+                  isBuyUnconfirmed ||
+                  activeListingQty <= 1
+                }
                 onClick={() => setBuyQty((q) => Math.max(1, q - 1))}
               >
                 −
@@ -642,9 +687,14 @@ export function ListingsPage({
                 type="button"
                 className={s.qtyBtn}
                 aria-label="Increase quantity"
-                disabled={activeListingQty >= selected.quantity}
+                disabled={
+                  !canSelectListingQty(selected) ||
+                  isBuyingSelected ||
+                  isBuyUnconfirmed ||
+                  activeListingQty >= selectedMaxBuyQty
+                }
                 onClick={() =>
-                  setBuyQty((q) => Math.min(selected.quantity, q + 1))
+                  setBuyQty((q) => Math.min(selectedMaxBuyQty, q + 1))
                 }
               >
                 +
@@ -652,13 +702,24 @@ export function ListingsPage({
               <button
                 type="button"
                 className={s.qtyMaxBtn}
-                disabled={activeListingQty === selected.quantity}
-                onClick={() => setBuyQty(selected.quantity)}
+                disabled={
+                  !canSelectListingQty(selected) ||
+                  isBuyingSelected ||
+                  isBuyUnconfirmed ||
+                  activeListingQty === selectedMaxBuyQty
+                }
+                onClick={() => setBuyQty(selectedMaxBuyQty)}
               >
                 Max
               </button>
             </div>
           </div>
+        )}
+
+        {(buyError || shortOfCoins) && !selected.isMine && (
+          <p className={s.bidAskSub} role="alert" style={{ color: "#e98a7a" }}>
+            {buyError ?? "Not enough available coins."}
+          </p>
         )}
 
         {selected.isMine ? (
@@ -681,17 +742,40 @@ export function ListingsPage({
             ref={actionButton}
             type="button"
             className={s.inspectorAction}
-            aria-haspopup="dialog"
+            disabled={
+              isBuyingSelected ||
+              (!isBuyUnconfirmed &&
+                (!ready?.canTrade ||
+                  activeListingTotal === null ||
+                  shortOfCoins))
+            }
             onClick={() => {
-              returnTarget.current = actionButton.current;
-              setBuying(selected);
+              if (!ready) return;
+              if (isBuyUnconfirmed) {
+                ready.checkStatus();
+                return;
+              }
+              if (activeBuyOperation?.stage.kind === "rejected") {
+                ready.dismissOperation();
+              }
+              if (
+                canSelectListingQty(selected) &&
+                ready.buyPartial &&
+                activeListingQty < selected.quantity
+              ) {
+                ready.buyPartial(selected.id, activeListingQty);
+              } else {
+                ready.buy(selected.id);
+              }
             }}
           >
-            {activeListingTotal !== null ? (
+            {isBuyingSelected ? (
+              "Buying…"
+            ) : isBuyUnconfirmed ? (
+              "Check status"
+            ) : activeListingTotal !== null ? (
               <>
-                {canSelectListingQty(selected)
-                  ? `Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`
-                  : `Buy for ${activeListingTotal.toLocaleString("en-US")}`}
+                {`Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`}
                 <img className={s.inlineCoinBtn} src={COIN} alt="" />
               </>
             ) : (
@@ -802,7 +886,7 @@ export function ListingsPage({
           <div className={s.sortWrap}>
             <SelectMenu
               label="Sort listings"
-              {...(isPhone ? {} : { valuePrefix: "Sort: " })}
+              leadingIcon={<ArrowUpDown />}
               value={query.sort}
               options={sorts.map((sort) => ({
                 value: sort,
@@ -872,7 +956,7 @@ export function ListingsPage({
                   listing.item.kind === "card" &&
                   isSpecialFinish(listing.item.finish);
                 const unitPrice = listingUnitPrice(listing);
-                const showPerEach = unitPrice !== null && listing.quantity > 1;
+                const showPerEach = unitPrice !== null;
                 const topBid = listing.assetId
                   ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
                   : null;
@@ -889,6 +973,41 @@ export function ListingsPage({
                       onClick={() => {
                         select(listing.id);
                         if (isCompact) setIsInspecting(true);
+                      }}
+                      onPointerMove={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const nx =
+                          (event.clientX - rect.left) / Math.max(1, rect.width) -
+                          0.5;
+                        const ny =
+                          (event.clientY - rect.top) / Math.max(1, rect.height) -
+                          0.5;
+                        event.currentTarget.style.setProperty(
+                          "--sw-tilt-x",
+                          `${(-ny * 12).toFixed(2)}deg`,
+                        );
+                        event.currentTarget.style.setProperty(
+                          "--sw-tilt-y",
+                          `${(nx * 14).toFixed(2)}deg`,
+                        );
+                        event.currentTarget.style.setProperty(
+                          "--sw-tilt-scale",
+                          "1.035",
+                        );
+                      }}
+                      onPointerLeave={(event) => {
+                        event.currentTarget.style.setProperty(
+                          "--sw-tilt-x",
+                          "0deg",
+                        );
+                        event.currentTarget.style.setProperty(
+                          "--sw-tilt-y",
+                          "0deg",
+                        );
+                        event.currentTarget.style.setProperty(
+                          "--sw-tilt-scale",
+                          "1",
+                        );
                       }}
                     >
                       <span className={s.productArtBox}>
@@ -933,9 +1052,16 @@ export function ListingsPage({
                         </span>
                         <span className={s.productTitle}>{name}</span>
                         <span className={s.productMeta}>
-                          {listing.item.kind === "card"
-                            ? `${listing.item.setCode ?? listing.item.setName} · ${listing.quantity} listed`
-                            : `${formatQuantity("pack", listing.quantity)} listed`}
+                          {(() => {
+                            const others = otherCopiesOf(listing);
+                            const moreSuffix =
+                              others > 0
+                                ? ` + ${others.toLocaleString("en-US")} more`
+                                : "";
+                            return listing.item.kind === "card"
+                              ? `${listing.item.setCode ?? listing.item.setName} · ${listing.quantity} listed${moreSuffix}`
+                              : `${formatQuantity("pack", listing.quantity)} listed${moreSuffix}`;
+                          })()}
                         </span>
                       </span>
                     </button>
@@ -943,20 +1069,14 @@ export function ListingsPage({
                 );
               })}
               {ready?.isAppending && (
-                <p className={cards.appending} role="status">
-                  <span className={cards.smallSpinner} aria-hidden="true" />
-                  Loading more listings…
-                </p>
+                <EmblemLoader label="Loading more listings" size="sm" />
               )}
             </div>
           ) : (
             <div className={`${cards.center} ${s.quiet}`}>
               {source.status === "loading" ||
               (ready?.isAppending && ready.listings.length === 0) ? (
-                <p className={cards.loading} role="status">
-                  <span className={cards.spinner} aria-hidden="true" />
-                  Loading listings…
-                </p>
+                <EmblemLoader label="Loading listings" />
               ) : source.status === "signed-out" ||
                 source.status === "unregistered" ? (
                 <EmptyState {...GAP_COPY[source.status]} />
@@ -965,7 +1085,21 @@ export function ListingsPage({
                 !ready?.listings.some((listing) => listing.isMine) ? (
                 <EmptyState title="No active listings." />
               ) : isEmptyMarket ? (
-                <EmptyState title="No listings yet." />
+                <EmptyState
+                  title="No listings yet"
+                  {...(ready?.canTrade
+                    ? {
+                        action: (
+                          <ActionButton
+                            treatment="compact-form"
+                            onClick={() => setIsCreating(true)}
+                          >
+                            New listing
+                          </ActionButton>
+                        ),
+                      }
+                    : {})}
+                />
               ) : (
                 <EmptyState
                   title="No matching listings."
@@ -994,6 +1128,7 @@ export function ListingsPage({
             inert={isFilterOpen || undefined}
             data-covered={isFilterOpen || undefined}
           >
+            <SplitStageBackdrop artUrl={selectedArtUrl} />
             <motion.div
               key={selected.id}
               className={s.inspectorSettle}
@@ -1034,7 +1169,7 @@ export function ListingsPage({
       )}
       {isCompact && selected && (
         <Dialog
-          open={isInspecting && !buying && !cancelling}
+          open={isInspecting && !cancelling}
           title={listingName(selected.item)}
           onClose={() => setIsInspecting(false)}
         >
@@ -1044,34 +1179,6 @@ export function ListingsPage({
 
       {ready && (
         <>
-          <BuyDialog
-            open={buying !== null || operation?.kind === "buy"}
-            listing={buying}
-            initialQuantity={activeListingQty}
-            operation={operation}
-            balance={ready.balance}
-            canTrade={ready.canTrade}
-            onBuy={() => {
-              const target =
-                operation?.kind === "buy" ? operation.listing : buying;
-              if (target) ready.buy(target.id);
-            }}
-            {...(ready.buyPartial
-              ? {
-                  onBuyPartial: (quantity: number) => {
-                    const target =
-                      operation?.kind === "buy" ? operation.listing : buying;
-                    if (target) ready.buyPartial?.(target.id, quantity);
-                  },
-                }
-              : {})}
-            onCheck={ready.checkStatus}
-            onClose={() => {
-              if (operation?.kind === "buy") ready.dismissOperation();
-              setBuying(null);
-            }}
-            returnFocusRef={returnTarget}
-          />
           <CancelDialog
             open={cancelling !== null || operation?.kind === "cancel"}
             listing={cancelling}

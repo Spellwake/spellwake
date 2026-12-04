@@ -5,7 +5,6 @@ import { useConnectedIdentity } from "../account/connected-account";
 import { lobbyPath } from "../lobby/LobbyRoutes";
 import { useConnectedFindMatch } from "../play/connected-find-match";
 import { useConnectedQuests } from "../play/connected-quests";
-import { useConnectedOnboarding } from "../play/connected-onboarding";
 import { DeckBuilderPage } from "../routes/builder/DeckBuilderPage";
 import {
   DeckShelfPage,
@@ -57,18 +56,12 @@ function AccountPlay({
 
 function AccountCollectionShelf(): ReactElement {
   const collectionQuests = useConnectedQuests();
-  const onboarding = useConnectedOnboarding();
   return (
     <DeckShelfPage
       mode="collection"
       source={useConnectedDeckShelf("collection")}
       play={(props) => <AccountPlay mode="collection" {...props} />}
       quests={collectionQuests}
-      welcomeMilestones={
-        onboarding.state.status === "ready"
-          ? onboarding.state.data.welcomeMilestones
-          : null
-      }
     />
   );
 }

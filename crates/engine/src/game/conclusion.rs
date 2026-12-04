@@ -110,15 +110,200 @@ impl GameState {
         true
     }
 
-    /// A checked loss ends the game once at most one participant survives.
+    /// A checked loss ends the game once at most one participant (or one team / winning role) survives.
     pub(super) fn finalize_checked_losses(&mut self) {
         if self.conclusion.is_some() {
             return;
         }
         let order = self.execution.window().participants();
-        let losses = self.execution.state_based_losses();
-        if !losses.is_empty() && order.iter().filter(|seat| !losses.contains(seat)).count() <= 1 {
-            let winner = order.iter().copied().find(|seat| !losses.contains(seat));
+        let raw_losses = self.execution.state_based_losses();
+        if raw_losses.is_empty() {
+            return;
+        }
+        let all_eliminated = self.execution.all_eliminated_with(raw_losses);
+        match self.execution.table_variant() {
+            crate::variants::TableVariant::Emperor => {
+                if let Some(emperor) = self.execution.emperor()
+                    && let Some(outcome) = emperor.evaluate_outcome(&all_eliminated)
+                {
+                    let (game_outcome, losing_players) = match outcome {
+                        crate::variants::EmperorOutcome::Draw => (
+                            GameOutcome::Draw,
+                            self.execution
+                                .window()
+                                .original_participants()
+                                .iter()
+                                .copied()
+                                .collect(),
+                        ),
+                        crate::variants::EmperorOutcome::TeamWins {
+                            winning_team,
+                            losing_team,
+                        } => {
+                            let winner = emperor
+                                .teams()
+                                .iter()
+                                .find(|t| t.team_id == winning_team)
+                                .map(|t| t.emperor);
+                            let losers = emperor
+                                .seat_teams()
+                                .into_iter()
+                                .filter_map(|(seat, team)| (team == losing_team).then_some(seat))
+                                .collect();
+                            (
+                                winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                                losers,
+                            )
+                        }
+                    };
+                    self.conclusion = Some(GameConclusion {
+                        face_down_reveals: self.terminal_face_down_reveals(),
+                        outcome: game_outcome,
+                        cause: GameConclusionCause::CheckedLosses {
+                            players: losing_players,
+                        },
+                        earlier_departures: BTreeSet::new(),
+                    });
+                }
+                return;
+            }
+            crate::variants::TableVariant::Kingdoms => {
+                if let Some(kingdoms) = self.execution.kingdoms()
+                    && let Some(outcome) = kingdoms.evaluate_outcome(&all_eliminated)
+                {
+                    let (winner, winners_set): (Option<SeatId>, BTreeSet<SeatId>) = match outcome {
+                        crate::variants::KingdomsOutcome::KingAndKnightWin { king, knight } => {
+                            (Some(king), BTreeSet::from([king, knight]))
+                        }
+                        crate::variants::KingdomsOutcome::BanditsWin { bandits } => {
+                            let first = bandits.first().copied();
+                            (first, bandits.into_iter().collect())
+                        }
+                        crate::variants::KingdomsOutcome::AssassinWins { assassin } => {
+                            (Some(assassin), BTreeSet::from([assassin]))
+                        }
+                        crate::variants::KingdomsOutcome::Draw => (None, BTreeSet::new()),
+                    };
+                    let losing_players = self
+                        .execution
+                        .window()
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| !winners_set.contains(seat))
+                        .collect();
+                    self.conclusion = Some(GameConclusion {
+                        face_down_reveals: self.terminal_face_down_reveals(),
+                        outcome: winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                        cause: GameConclusionCause::CheckedLosses {
+                            players: losing_players,
+                        },
+                        earlier_departures: BTreeSet::new(),
+                    });
+                }
+                return;
+            }
+            crate::variants::TableVariant::TwoHeadedGiant
+                if !self.execution.seat_teams().is_empty() =>
+            {
+                let teams = self.execution.seat_teams();
+                let expanded = crate::variants::expand_team_losses(teams, &all_eliminated);
+                let surviving_teams: BTreeSet<crate::variants::TeamId> = self
+                    .execution
+                    .window()
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !expanded.contains(seat))
+                    .filter_map(|seat| teams.get(seat).copied())
+                    .collect();
+                if surviving_teams.len() <= 1 {
+                    let winning_team = surviving_teams.iter().next().copied();
+                    let winner = winning_team.and_then(|team| {
+                        order
+                            .iter()
+                            .copied()
+                            .find(|seat| teams.get(seat) == Some(&team) && !expanded.contains(seat))
+                    });
+                    let losing_players = self
+                        .execution
+                        .window()
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| {
+                            winning_team.is_none_or(|team| teams.get(seat) != Some(&team))
+                        })
+                        .collect();
+                    self.conclusion = Some(GameConclusion {
+                        face_down_reveals: self.terminal_face_down_reveals(),
+                        outcome: winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                        cause: GameConclusionCause::CheckedLosses {
+                            players: losing_players,
+                        },
+                        earlier_departures: BTreeSet::new(),
+                    });
+                }
+                return;
+            }
+            crate::variants::TableVariant::Archenemy if !self.execution.seat_teams().is_empty() => {
+                // CR 904.4b: losing one ally does not eliminate the remaining allies.
+                let teams = self.execution.seat_teams();
+                let surviving_teams: BTreeSet<crate::variants::TeamId> = self
+                    .execution
+                    .window()
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !all_eliminated.contains(seat))
+                    .filter_map(|seat| teams.get(seat).copied())
+                    .collect();
+                if surviving_teams.len() <= 1 {
+                    let winning_team = surviving_teams.iter().next().copied();
+                    let winner = winning_team.and_then(|team| {
+                        order.iter().copied().find(|seat| {
+                            teams.get(seat) == Some(&team) && !all_eliminated.contains(seat)
+                        })
+                    });
+                    let losing_players = self
+                        .execution
+                        .window()
+                        .original_participants()
+                        .iter()
+                        .copied()
+                        .filter(|seat| {
+                            winning_team.is_none_or(|team| teams.get(seat) != Some(&team))
+                        })
+                        .collect();
+                    self.conclusion = Some(GameConclusion {
+                        face_down_reveals: self.terminal_face_down_reveals(),
+                        outcome: winner.map_or(GameOutcome::Draw, GameOutcome::Winner),
+                        cause: GameConclusionCause::CheckedLosses {
+                            players: losing_players,
+                        },
+                        earlier_departures: BTreeSet::new(),
+                    });
+                }
+                return;
+            }
+            crate::variants::TableVariant::StandardFfa
+            | crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::Archenemy => {}
+        }
+        if self
+            .execution
+            .window()
+            .original_participants()
+            .iter()
+            .filter(|seat| !all_eliminated.contains(seat))
+            .count()
+            <= 1
+        {
+            let winner = self
+                .execution
+                .window()
+                .original_participants()
+                .iter()
+                .copied()
+                .find(|seat| !all_eliminated.contains(seat));
             let outcome = winner.map_or(GameOutcome::Draw, GameOutcome::Winner);
             self.conclusion = Some(GameConclusion {
                 face_down_reveals: self.terminal_face_down_reveals(),

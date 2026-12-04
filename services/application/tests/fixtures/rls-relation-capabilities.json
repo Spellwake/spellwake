@@ -593,7 +593,17 @@
         "minimum_seats",
         "seat_capacity",
         "admission_qualification_ref",
-        "matchmaking_config"
+        "matchmaking_config",
+        "entry_unit",
+        "sides_per_match",
+        "min_seats_per_match",
+        "max_seats_per_match",
+        "is_asymmetric_roles",
+        "allows_multi_round",
+        "requires_scheme_pool",
+        "supports_planechase",
+        "supports_roi",
+        "engine_supported"
       ],
       "supabase_auth_admin": []
     }
@@ -731,14 +741,16 @@
         "kind",
         "currency_key",
         "printing_id",
-        "recipe_id"
+        "recipe_id",
+        "sealed_product_id"
       ],
       "service_role": [
         "id",
         "kind",
         "currency_key",
         "printing_id",
-        "recipe_id"
+        "recipe_id",
+        "sealed_product_id"
       ],
       "supabase_auth_admin": []
     }
@@ -1384,7 +1396,9 @@
         "current_game_id",
         "reserved_game_id",
         "availability",
-        "availability_revision"
+        "availability_revision",
+        "event_id",
+        "event_pairing_id"
       ],
       "service_role": [
         "id",
@@ -1409,7 +1423,9 @@
         "terminal_receipt_id",
         "allow_custom_cards",
         "share_host_decks",
-        "host_id"
+        "host_id",
+        "event_id",
+        "event_pairing_id"
       ],
       "supabase_auth_admin": []
     }
@@ -3010,7 +3026,8 @@
         "state",
         "created_by",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "required_product_kind"
       ],
       "service_role": [
         "id",
@@ -3031,7 +3048,8 @@
         "state",
         "created_by",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "required_product_kind"
       ],
       "supabase_auth_admin": []
     }
@@ -3120,7 +3138,8 @@
         "created_by",
         "starts_at",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "commander_bracket"
       ],
       "service_role": [
         "id",
@@ -3139,7 +3158,8 @@
         "created_by",
         "starts_at",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "commander_bracket"
       ],
       "supabase_auth_admin": []
     }
@@ -3348,7 +3368,11 @@
         "min_players",
         "max_players",
         "trophy_title",
-        "enabled"
+        "enabled",
+        "flight_label",
+        "commander_bracket",
+        "rotation_formats",
+        "rotation_titles"
       ],
       "service_role": [
         "id",
@@ -3366,7 +3390,11 @@
         "max_players",
         "trophy_title",
         "enabled",
-        "created_at"
+        "created_at",
+        "flight_label",
+        "commander_bracket",
+        "rotation_formats",
+        "rotation_titles"
       ],
       "supabase_auth_admin": []
     }
@@ -3387,7 +3415,16 @@
         "starts_at",
         "limited_event_id",
         "swiss_tournament_id",
-        "state"
+        "state",
+        "flight_label",
+        "commander_bracket",
+        "entry_coins",
+        "burn_coins",
+        "required_product_kind",
+        "required_product_qty",
+        "min_players",
+        "max_players",
+        "trophy_title"
       ],
       "service_role": [
         "id",
@@ -3401,7 +3438,16 @@
         "limited_event_id",
         "swiss_tournament_id",
         "state",
-        "created_at"
+        "created_at",
+        "flight_label",
+        "commander_bracket",
+        "entry_coins",
+        "burn_coins",
+        "required_product_kind",
+        "required_product_qty",
+        "min_players",
+        "max_players",
+        "trophy_title"
       ],
       "supabase_auth_admin": []
     }
@@ -3643,6 +3689,551 @@
         "details",
         "github_issue_number",
         "resend_email_id",
+        "created_at",
+        "resolved_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_supply_reservation",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "pool_id",
+        "sealed_product_id",
+        "event_ref",
+        "owner_account_id",
+        "purpose",
+        "quantity",
+        "pack_equivalent_units",
+        "quoted_total_coins",
+        "state",
+        "expires_at",
+        "created_at"
+      ],
+      "service_role": [
+        "id",
+        "pool_id",
+        "sealed_product_id",
+        "event_ref",
+        "owner_account_id",
+        "purpose",
+        "quantity",
+        "pack_equivalent_units",
+        "quoted_total_coins",
+        "coin_hold_id",
+        "state",
+        "expires_at",
+        "created_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "set_supply_pool",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "set_code",
+        "origin",
+        "release_ref",
+        "starting_pack_units",
+        "remaining_pack_units",
+        "normal_pack_units",
+        "relative_supply_ratio_bps",
+        "unlocked_pack_units",
+        "state",
+        "created_at",
+        "reserved_pack_units"
+      ],
+      "service_role": [
+        "id",
+        "set_code",
+        "origin",
+        "release_ref",
+        "starting_pack_units",
+        "remaining_pack_units",
+        "normal_pack_units",
+        "relative_supply_ratio_bps",
+        "unlocked_pack_units",
+        "state",
+        "created_at",
+        "updated_at",
+        "reserved_pack_units"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "cube",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "mode",
+        "name",
+        "description",
+        "face_definition_id",
+        "face_custom_card_revision_id",
+        "current_revision_id",
+        "default_draft_method",
+        "default_pack_count",
+        "default_pack_size",
+        "default_picks_per_pass",
+        "default_burns_per_pass",
+        "collation_mode",
+        "collation_slots",
+        "is_commander_cube",
+        "min_deck_size",
+        "starting_life",
+        "unlimited_basic_lands",
+        "created_at",
+        "updated_at",
+        "archived_at"
+      ],
+      "service_role": [
+        "id",
+        "account_id",
+        "mode",
+        "name",
+        "description",
+        "face_definition_id",
+        "face_custom_card_revision_id",
+        "current_revision_id",
+        "default_draft_method",
+        "default_pack_count",
+        "default_pack_size",
+        "default_picks_per_pass",
+        "default_burns_per_pass",
+        "collation_mode",
+        "collation_slots",
+        "is_commander_cube",
+        "min_deck_size",
+        "starting_life",
+        "unlimited_basic_lands",
+        "created_at",
+        "updated_at",
+        "archived_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "cube_revision",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "cube_id",
+        "revision_number",
+        "card_count",
+        "has_custom_cards",
+        "list_sha256",
+        "rules_snapshot",
+        "created_at",
+        "sealed_at"
+      ],
+      "service_role": [
+        "id",
+        "cube_id",
+        "revision_number",
+        "card_count",
+        "has_custom_cards",
+        "list_sha256",
+        "rules_snapshot",
+        "created_at",
+        "sealed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "cube_entry",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "revision_id",
+        "definition_id",
+        "printing_id",
+        "quantity",
+        "tags"
+      ],
+      "service_role": [
+        "id",
+        "revision_id",
+        "definition_id",
+        "printing_id",
+        "quantity",
+        "tags"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "cube_custom_entry",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "revision_id",
+        "custom_card_revision_id",
+        "quantity",
+        "tags"
+      ],
+      "service_role": [
+        "revision_id",
+        "custom_card_revision_id",
+        "quantity",
+        "tags"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "origin",
+        "schedule_occurrence_key",
+        "host_account_id",
+        "host_is_spectator",
+        "play_mode",
+        "visibility",
+        "title",
+        "flight_label",
+        "card_source",
+        "tournament_structure",
+        "table_profile_revision_id",
+        "format_id",
+        "commander_bracket",
+        "cube_revision_id",
+        "limited_ownership",
+        "pack_funding_mode",
+        "required_sealed_product_id",
+        "required_product_qty",
+        "target_seats",
+        "min_seats",
+        "total_rounds",
+        "current_round",
+        "allow_ai_bots",
+        "allow_custom_cards",
+        "share_host_decks",
+        "planechase_enabled",
+        "range_of_influence",
+        "is_two_headed_giant",
+        "is_ranked",
+        "entry_product_unit_coins",
+        "prize_fee_per_player_coins",
+        "host_extra_fee_coins",
+        "system_entry_coins",
+        "system_burn_coins",
+        "spectator_delay_seconds",
+        "organizer_zero_delay",
+        "state",
+        "starts_at",
+        "lobby_expires_at",
+        "trophy_title",
+        "created_at",
+        "started_at",
+        "completed_at"
+      ],
+      "service_role": [
+        "id",
+        "origin",
+        "schedule_occurrence_key",
+        "host_account_id",
+        "host_is_spectator",
+        "play_mode",
+        "visibility",
+        "title",
+        "flight_label",
+        "card_source",
+        "tournament_structure",
+        "table_profile_revision_id",
+        "format_id",
+        "commander_bracket",
+        "cube_revision_id",
+        "limited_ownership",
+        "pack_funding_mode",
+        "required_sealed_product_id",
+        "required_product_qty",
+        "target_seats",
+        "min_seats",
+        "total_rounds",
+        "current_round",
+        "allow_ai_bots",
+        "allow_custom_cards",
+        "share_host_decks",
+        "planechase_enabled",
+        "range_of_influence",
+        "is_two_headed_giant",
+        "is_ranked",
+        "entry_product_unit_coins",
+        "prize_fee_per_player_coins",
+        "host_extra_fee_coins",
+        "system_entry_coins",
+        "system_burn_coins",
+        "spectator_delay_seconds",
+        "organizer_zero_delay",
+        "state",
+        "starts_at",
+        "lobby_expires_at",
+        "invite_code",
+        "host_funding_hold_id",
+        "trophy_title",
+        "created_at",
+        "started_at",
+        "completed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_card_pool",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "participant_id",
+        "card_definition_id",
+        "printing_id",
+        "custom_card_revision_id",
+        "quantity",
+        "source_kind",
+        "created_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "participant_id",
+        "card_definition_id",
+        "printing_id",
+        "custom_card_revision_id",
+        "quantity",
+        "source_kind",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_draft_pick",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "participant_id",
+        "pack_number",
+        "pick_number",
+        "card_definition_id",
+        "printing_id",
+        "custom_card_revision_id",
+        "was_auto_picked",
+        "was_burned",
+        "picked_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "participant_id",
+        "pack_number",
+        "pick_number",
+        "card_definition_id",
+        "printing_id",
+        "custom_card_revision_id",
+        "was_auto_picked",
+        "was_burned",
+        "picked_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_pairing",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "round_number",
+        "table_number",
+        "participant_a_id",
+        "participant_b_id",
+        "team_a_ref",
+        "team_b_ref",
+        "is_bye",
+        "match_id",
+        "checkin_deadline_at",
+        "a_checked_in_at",
+        "b_checked_in_at",
+        "state",
+        "winner_participant_id",
+        "winner_team_ref",
+        "created_at",
+        "completed_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "round_number",
+        "table_number",
+        "participant_a_id",
+        "participant_b_id",
+        "team_a_ref",
+        "team_b_ref",
+        "is_bye",
+        "match_id",
+        "checkin_deadline_at",
+        "a_checked_in_at",
+        "b_checked_in_at",
+        "state",
+        "winner_participant_id",
+        "winner_team_ref",
+        "created_at",
+        "completed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_participant",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "seat_index",
+        "pod_index",
+        "team_ref",
+        "account_id",
+        "controller_kind",
+        "sponsor_account_id",
+        "ai_tier",
+        "deck_revision_id",
+        "owned_packs_used",
+        "match_points",
+        "matches_played",
+        "game_wins",
+        "game_losses",
+        "consecutive_no_shows",
+        "auto_pick_mode",
+        "dropped",
+        "active_commitment",
+        "final_rank",
+        "joined_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "seat_index",
+        "pod_index",
+        "team_ref",
+        "account_id",
+        "controller_kind",
+        "sponsor_account_id",
+        "ai_tier",
+        "deck_revision_id",
+        "owned_packs_used",
+        "entry_hold_id",
+        "match_points",
+        "matches_played",
+        "game_wins",
+        "game_losses",
+        "consecutive_no_shows",
+        "auto_pick_mode",
+        "dropped",
+        "active_commitment",
+        "final_rank",
+        "payout_operation_id",
+        "joined_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_pod_seat",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "round_number",
+        "pod_number",
+        "seat_position",
+        "participant_id",
+        "match_id",
+        "points_awarded",
+        "is_final_pod",
+        "checked_in_at",
+        "created_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "round_number",
+        "pod_number",
+        "seat_position",
+        "participant_id",
+        "match_id",
+        "points_awarded",
+        "is_final_pod",
+        "checked_in_at",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_prize_slot",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "target_rank",
+        "source_kind",
+        "asset_definition_id",
+        "sealed_product_id",
+        "quantity",
+        "awarded_participant_id",
+        "disposition",
+        "created_at",
+        "resolved_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "target_rank",
+        "source_kind",
+        "asset_definition_id",
+        "sealed_product_id",
+        "quantity",
+        "host_hold_id",
+        "supply_reservation_id",
+        "awarded_participant_id",
+        "disposition",
         "created_at",
         "resolved_at"
       ],

@@ -22,10 +22,21 @@ describe("event-calendar", () => {
         endDateIso: "2026-12-03", // Ends when Pre-Prerelease Thursday begins
       },
     );
-    // 28 daily + 4*3 prerelease (Sealed, Draft, 2HG) + 3 phantom preview = 43
-    expect(events.length).toBe(43);
+    // 4 weeks * 23 weekly slots (92) + 4*3 prerelease (12) + 3 phantom preview = 107
+    expect(events.length).toBe(107);
     const uniqueKeys = new Set(events.map((e) => e.idempotencyKey));
-    expect(uniqueKeys.size).toBe(43);
+    expect(uniqueKeys.size).toBe(107);
+
+    // Weekdays (e.g. Wednesday Premodern) run 3 evenly spaced 8h flights: 01:00, 09:00, 17:00 UTC.
+    const wedPremodern = events.filter(
+      (e) =>
+        e.weekday === "wednesday" &&
+        e.formatKey === "premodern" &&
+        e.startsAtIso.startsWith("2026-12-02"),
+    );
+    expect(wedPremodern.map((e) => new Date(e.startsAtIso).getUTCHours())).toEqual([
+      1, 9, 17,
+    ]);
 
     const majors = new Set(
       events
@@ -34,8 +45,26 @@ describe("event-calendar", () => {
     );
     expect(majors.has("legacy")).toBe(true);
     expect(majors.has("pioneer")).toBe(true);
-    expect(majors.has("canadian-highlander")).toBe(true);
+    expect(majors.has("premodern")).toBe(true);
     expect(majors.has("vintage")).toBe(true);
+
+    // Sunday Commander Day has Brackets 3, 4, and 5 (cEDH) + EU-prime Canadian Highlander.
+    const sundayBrackets = new Set(
+      events
+        .filter(
+          (e) =>
+            e.weekday === "sunday" &&
+            e.kind === "commander_bracket_showcase" &&
+            e.commanderBracket !== null,
+        )
+        .map((e) => e.commanderBracket),
+    );
+    expect(Array.from(sundayBrackets).sort()).toEqual([3, 4, 5]);
+    const canlander = events.find(
+      (e) => e.weekday === "sunday" && e.formatKey === "canadian-highlander",
+    );
+    expect(canlander).toBeDefined();
+    expect(new Date(canlander!.startsAtIso).getUTCHours()).toBe(18);
 
     const prerelease = events.find(
       (e) => e.kind === "quarterly_prerelease_sealed",

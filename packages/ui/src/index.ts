@@ -40,6 +40,10 @@ export {
   type SpellwakeToasterProps,
 } from "./feedback/Toaster";
 export {
+  NotificationDot,
+  type NotificationDotProps,
+} from "./feedback/NotificationDot";
+export {
   SectionNavigation,
   type SectionLink,
   type SectionNavigationProps,
@@ -74,7 +78,9 @@ export {
   type OverlayPresentationKind,
 } from "./overlays/Dialog";
 export {
+  SplitStageBackdrop,
   SplitStageDialog,
+  type SplitStageBackdropProps,
   type SplitStageDialogProps,
 } from "./overlays/SplitStageDialog";
 export { PlayerAvatar, type PlayerAvatarProps } from "./identity/PlayerAvatar";

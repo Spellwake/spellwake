@@ -116,13 +116,21 @@ export function deckTextFromFile(
   return text === null ? { status: "unsupported" } : { status: "read", text };
 }
 
+/** Prepends `https://` when a bare Moxfield/Archidekt URL omits the scheme. */
+export function normalizeDeckLink(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 /**
  * Whether an address is a public Moxfield or Archidekt deck. Anything else is
  * refused before anything is fetched.
  */
 export function isDeckLink(value: string): boolean {
   try {
-    const url = new URL(value.trim());
+    const url = new URL(normalizeDeckLink(value));
     if (
       url.protocol !== "https:" ||
       url.username ||

@@ -147,9 +147,13 @@ pub struct WeeklyCalendarSlot {
     pub slot_key: String,
     pub weekday: CalendarWeekday,
     pub utc_hour: u8,
+    pub flight_label: Option<String>,
     pub kind: ScheduledEventKind,
     pub title: String,
     pub format_key: String,
+    pub commander_bracket: Option<u8>,
+    pub rotation_formats: Option<Vec<String>>,
+    pub rotation_titles: Option<Vec<String>>,
     pub entry: ScheduledEventEntry,
     pub min_players: u16,
     pub max_players: u16,
@@ -175,9 +179,11 @@ pub struct ScheduledCollectionOccurrence {
     pub idempotency_key: String,
     pub unix_day: i64,
     pub starts_at_unix_seconds: i64,
+    pub flight_label: Option<String>,
     pub kind: ScheduledEventKind,
     pub title: String,
     pub format_key: String,
+    pub commander_bracket: Option<u8>,
     pub set_code: Option<String>,
     pub entry: ScheduledEventEntry,
     pub min_players: u16,
@@ -185,145 +191,315 @@ pub struct ScheduledCollectionOccurrence {
     pub trophy_title: String,
 }
 
+/// Evenly spaced 8-hour global weekday flights (`01:00`, `09:00`, `17:00` UTC).
+pub const WEEKDAY_FLIGHT_HOURS: &[(&str, u8, &str)] = &[
+    ("na", 1, "Americas Prime"),
+    ("apac", 9, "APAC Prime"),
+    ("eu", 17, "Europe Prime"),
+];
+
 /// Format rotation for Saturday Weekend Major Swiss events (cycles cleanly every 4 weeks).
 pub const SATURDAY_MAJOR_FORMAT_ROTATION: &[(&str, &str)] = &[
     ("legacy", "Saturday Legacy Major"),
     ("pioneer", "Saturday Pioneer Major"),
-    ("canadian-highlander", "Saturday Canadian Highlander Major"),
+    ("premodern", "Saturday Premodern Major"),
     ("vintage", "Saturday Vintage Major"),
 ];
 
+fn push_weekday_flights(
+    slots: &mut Vec<WeeklyCalendarSlot>,
+    prefix: &str,
+    weekday: CalendarWeekday,
+    kind: ScheduledEventKind,
+    title: &str,
+    format_key: &str,
+    entry: &ScheduledEventEntry,
+    min_players: u16,
+    max_players: u16,
+    trophy_title: &str,
+) {
+    for &(suffix, utc_hour, label) in WEEKDAY_FLIGHT_HOURS {
+        slots.push(WeeklyCalendarSlot {
+            slot_key: format!("{prefix}-{suffix}"),
+            weekday,
+            utc_hour,
+            flight_label: Some(label.to_owned()),
+            kind,
+            title: title.to_owned(),
+            format_key: format_key.to_owned(),
+            commander_bracket: None,
+            rotation_formats: None,
+            rotation_titles: None,
+            entry: entry.clone(),
+            min_players,
+            max_players,
+            trophy_title: trophy_title.to_owned(),
+        });
+    }
+}
+
 /// Canonical default Collection Play weekly calendar.
+///
+/// Weekdays run 3 evenly spaced 8-hour global flights (`01:00`, `09:00`, `17:00` UTC).
+/// Weekends run a distinct schedule featuring rotating Saturday Majors + Flashback Draft
+/// and Sunday Commander Day (Brackets 3, 4, 5) + EU-prime Canadian Highlander + Keeper Sealed.
 #[must_use]
 pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
-    vec![
-        WeeklyCalendarSlot {
-            slot_key: "mon-pauper-swiss".to_owned(),
-            weekday: CalendarWeekday::Monday,
-            utc_hour: 23,
-            kind: ScheduledEventKind::WeeklySwiss,
-            title: "Monday Pauper Weekly Swiss".to_owned(),
-            format_key: "pauper".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 500,
-                burn_coins: 75,
-                required_sealed_product_kind: None,
-                required_sealed_product_qty: 0,
-            },
-            min_players: 8,
-            max_players: 64,
-            trophy_title: "Monday Pauper Champion".to_owned(),
-        },
-        WeeklyCalendarSlot {
-            slot_key: "tue-standard-swiss".to_owned(),
-            weekday: CalendarWeekday::Tuesday,
-            utc_hour: 23,
-            kind: ScheduledEventKind::WeeklySwiss,
-            title: "Tuesday Standard Weekly Swiss".to_owned(),
-            format_key: "standard".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 500,
-                burn_coins: 75,
-                required_sealed_product_kind: None,
-                required_sealed_product_qty: 0,
-            },
-            min_players: 8,
-            max_players: 64,
-            trophy_title: "Tuesday Standard Champion".to_owned(),
-        },
-        WeeklyCalendarSlot {
-            slot_key: "wed-flashback-draft".to_owned(),
-            weekday: CalendarWeekday::Wednesday,
-            utc_hour: 23,
-            kind: ScheduledEventKind::SpotlightFlashbackDraft,
-            title: "Wednesday Spotlight Flashback Draft".to_owned(),
-            format_key: "draft".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 600,
-                burn_coins: 200,
-                required_sealed_product_kind: Some("draft_booster".to_owned()),
-                required_sealed_product_qty: 3,
-            },
-            min_players: 8,
-            max_players: 8,
-            trophy_title: "Flashback Draft 3-0 Trophy".to_owned(),
-        },
-        WeeklyCalendarSlot {
-            slot_key: "thu-modern-swiss".to_owned(),
-            weekday: CalendarWeekday::Thursday,
-            utc_hour: 23,
-            kind: ScheduledEventKind::WeeklySwiss,
-            title: "Thursday Modern Weekly Swiss".to_owned(),
-            format_key: "modern".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 500,
-                burn_coins: 75,
-                required_sealed_product_kind: None,
-                required_sealed_product_qty: 0,
-            },
-            min_players: 8,
-            max_players: 64,
-            trophy_title: "Thursday Modern Champion".to_owned(),
-        },
-        WeeklyCalendarSlot {
-            slot_key: "fri-fnm-draft".to_owned(),
-            weekday: CalendarWeekday::Friday,
-            utc_hour: 23,
-            kind: ScheduledEventKind::FridayNightDraft,
-            title: "Friday Night Keeper Draft".to_owned(),
-            format_key: "draft".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 600,
-                burn_coins: 200,
-                required_sealed_product_kind: Some("play_booster".to_owned()),
-                required_sealed_product_qty: 3,
-            },
-            min_players: 8,
-            max_players: 8,
-            trophy_title: "FNM Draft 3-0 Trophy".to_owned(),
-        },
-        WeeklyCalendarSlot {
-            slot_key: "sat-weekend-major".to_owned(),
-            weekday: CalendarWeekday::Saturday,
-            utc_hour: 18,
-            kind: ScheduledEventKind::WeekendMajorSwiss,
-            title: "Saturday Weekend Major Swiss".to_owned(),
-            format_key: "legacy".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 500,
-                burn_coins: 75,
-                required_sealed_product_kind: None,
-                required_sealed_product_qty: 0,
-            },
-            min_players: 8,
-            max_players: 128,
-            trophy_title: "Weekend Major Champion".to_owned(),
-        },
-        WeeklyCalendarSlot {
-            slot_key: "sun-sealed-challenge".to_owned(),
-            weekday: CalendarWeekday::Sunday,
-            utc_hour: 18,
-            kind: ScheduledEventKind::SealedChallenge,
-            title: "Sunday Keeper Sealed Challenge".to_owned(),
-            format_key: "sealed".to_owned(),
-            entry: ScheduledEventEntry {
-                entry_coins: 600,
-                burn_coins: 200,
-                required_sealed_product_kind: Some("play_booster".to_owned()),
-                required_sealed_product_qty: 6,
-            },
-            min_players: 8,
-            max_players: 64,
-            trophy_title: "Sunday Sealed Champion".to_owned(),
-        },
-    ]
+    let swiss_entry = ScheduledEventEntry {
+        entry_coins: 500,
+        burn_coins: 75,
+        required_sealed_product_kind: None,
+        required_sealed_product_qty: 0,
+    };
+    let keeper_draft_entry = ScheduledEventEntry {
+        entry_coins: 600,
+        burn_coins: 200,
+        required_sealed_product_kind: Some("play_booster".to_owned()),
+        required_sealed_product_qty: 3,
+    };
+    let flashback_draft_entry = ScheduledEventEntry {
+        entry_coins: 600,
+        burn_coins: 200,
+        required_sealed_product_kind: Some("draft_booster".to_owned()),
+        required_sealed_product_qty: 3,
+    };
+    let sealed_entry = ScheduledEventEntry {
+        entry_coins: 600,
+        burn_coins: 200,
+        required_sealed_product_kind: Some("play_booster".to_owned()),
+        required_sealed_product_qty: 6,
+    };
+    let major_formats: Vec<String> = SATURDAY_MAJOR_FORMAT_ROTATION
+        .iter()
+        .map(|(fmt, _)| (*fmt).to_owned())
+        .collect();
+    let major_titles: Vec<String> = SATURDAY_MAJOR_FORMAT_ROTATION
+        .iter()
+        .map(|(_, title)| (*title).to_owned())
+        .collect();
+
+    let mut slots = Vec::with_capacity(23);
+    push_weekday_flights(
+        &mut slots,
+        "mon-pauper",
+        CalendarWeekday::Monday,
+        ScheduledEventKind::WeeklySwiss,
+        "Monday Pauper Weekly Swiss",
+        "pauper",
+        &swiss_entry,
+        8,
+        64,
+        "Monday Pauper Champion",
+    );
+    push_weekday_flights(
+        &mut slots,
+        "tue-standard",
+        CalendarWeekday::Tuesday,
+        ScheduledEventKind::WeeklySwiss,
+        "Tuesday Standard Weekly Swiss",
+        "standard",
+        &swiss_entry,
+        8,
+        64,
+        "Tuesday Standard Champion",
+    );
+    push_weekday_flights(
+        &mut slots,
+        "wed-premodern",
+        CalendarWeekday::Wednesday,
+        ScheduledEventKind::WeeklySwiss,
+        "Wednesday Premodern Weekly Swiss",
+        "premodern",
+        &swiss_entry,
+        8,
+        64,
+        "Wednesday Premodern Champion",
+    );
+    push_weekday_flights(
+        &mut slots,
+        "thu-modern",
+        CalendarWeekday::Thursday,
+        ScheduledEventKind::WeeklySwiss,
+        "Thursday Modern Weekly Swiss",
+        "modern",
+        &swiss_entry,
+        8,
+        64,
+        "Thursday Modern Champion",
+    );
+    push_weekday_flights(
+        &mut slots,
+        "fri-draft",
+        CalendarWeekday::Friday,
+        ScheduledEventKind::FridayNightDraft,
+        "Friday Night Keeper Draft",
+        "draft",
+        &keeper_draft_entry,
+        8,
+        64,
+        "FNM Draft 3-0 Trophy",
+    );
+
+    // Saturday: Weekend Majors (2 flights) + Spotlight Flashback Draft
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sat-major-early".to_owned(),
+        weekday: CalendarWeekday::Saturday,
+        utc_hour: 16,
+        flight_label: Some("Weekend Early".to_owned()),
+        kind: ScheduledEventKind::WeekendMajorSwiss,
+        title: "Saturday Weekend Major Swiss".to_owned(),
+        format_key: "legacy".to_owned(),
+        commander_bracket: None,
+        rotation_formats: Some(major_formats.clone()),
+        rotation_titles: Some(major_titles.clone()),
+        entry: swiss_entry.clone(),
+        min_players: 8,
+        max_players: 128,
+        trophy_title: "Weekend Major Champion".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sat-flashback-draft".to_owned(),
+        weekday: CalendarWeekday::Saturday,
+        utc_hour: 18,
+        flight_label: Some("Weekend Prime".to_owned()),
+        kind: ScheduledEventKind::SpotlightFlashbackDraft,
+        title: "Saturday Spotlight Flashback Draft".to_owned(),
+        format_key: "draft".to_owned(),
+        commander_bracket: None,
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: flashback_draft_entry,
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "Flashback Draft 3-0 Trophy".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sat-major-late".to_owned(),
+        weekday: CalendarWeekday::Saturday,
+        utc_hour: 21,
+        flight_label: Some("Weekend Americas".to_owned()),
+        kind: ScheduledEventKind::WeekendMajorSwiss,
+        title: "Saturday Weekend Major Swiss".to_owned(),
+        format_key: "legacy".to_owned(),
+        commander_bracket: None,
+        rotation_formats: Some(major_formats),
+        rotation_titles: Some(major_titles),
+        entry: swiss_entry.clone(),
+        min_players: 8,
+        max_players: 128,
+        trophy_title: "Weekend Major Champion".to_owned(),
+    });
+
+    // Sunday: Commander Day (Brackets 3, 4, 5) + EU-prime Canadian Highlander + Keeper Sealed
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sun-commander-b3".to_owned(),
+        weekday: CalendarWeekday::Sunday,
+        utc_hour: 16,
+        flight_label: Some("Bracket 3".to_owned()),
+        kind: ScheduledEventKind::CommanderBracketShowcase,
+        title: "Sunday Commander Bracket 3 Tournament".to_owned(),
+        format_key: "commander".to_owned(),
+        commander_bracket: Some(3),
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: swiss_entry.clone(),
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "Commander Bracket 3 Champion".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sun-sealed-challenge".to_owned(),
+        weekday: CalendarWeekday::Sunday,
+        utc_hour: 17,
+        flight_label: Some("Weekend Prime".to_owned()),
+        kind: ScheduledEventKind::SealedChallenge,
+        title: "Sunday Keeper Sealed Challenge".to_owned(),
+        format_key: "sealed".to_owned(),
+        commander_bracket: None,
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: sealed_entry,
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "Sunday Sealed Champion".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sun-canlander-eu".to_owned(),
+        weekday: CalendarWeekday::Sunday,
+        utc_hour: 18,
+        flight_label: Some("Europe Prime".to_owned()),
+        kind: ScheduledEventKind::WeeklySwiss,
+        title: "Sunday Canadian Highlander Weekly".to_owned(),
+        format_key: "canadian-highlander".to_owned(),
+        commander_bracket: None,
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: swiss_entry.clone(),
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "Canadian Highlander Champion".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sun-commander-b4".to_owned(),
+        weekday: CalendarWeekday::Sunday,
+        utc_hour: 19,
+        flight_label: Some("Bracket 4".to_owned()),
+        kind: ScheduledEventKind::CommanderBracketShowcase,
+        title: "Sunday Commander Bracket 4 Tournament".to_owned(),
+        format_key: "commander".to_owned(),
+        commander_bracket: Some(4),
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: swiss_entry.clone(),
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "Commander Bracket 4 Champion".to_owned(),
+    });
+    slots.push(WeeklyCalendarSlot {
+        slot_key: "sun-commander-b5".to_owned(),
+        weekday: CalendarWeekday::Sunday,
+        utc_hour: 22,
+        flight_label: Some("Bracket 5 · cEDH".to_owned()),
+        kind: ScheduledEventKind::CommanderBracketShowcase,
+        title: "Sunday cEDH (Bracket 5) Tournament".to_owned(),
+        format_key: "commander".to_owned(),
+        commander_bracket: Some(5),
+        rotation_formats: None,
+        rotation_titles: None,
+        entry: swiss_entry,
+        min_players: 8,
+        max_players: 64,
+        trophy_title: "cEDH Bracket 5 Champion".to_owned(),
+    });
+
+    slots
+}
+
+/// Format a UTC `unix_day` (`unix_seconds / 86_400`) as canonical `YYYY-MM-DD`
+/// using Howard Hinnant's civil-from-days formula so Rust, TypeScript, and Postgres
+/// produce identical `idempotency_key` values.
+#[must_use]
+pub fn format_unix_day_iso(unix_day: i64) -> String {
+    let z = unix_day + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// Materialize deterministic, idempotent Collection Play occurrences for `[start_unix_day, start_unix_day + day_count)`.
 ///
-/// Automatically rotates Saturday Majors every week and injects Quarterly Supply Drop
-/// Prerelease Sealed + 2HG Prerelease events (requiring an authentic Prerelease Pack product)
-/// on every day inside `active_prerelease`.
+/// Automatically evaluates data-driven slot rotations and injects Quarterly Supply Drop
+/// Prerelease Sealed, Draft, and Two-Headed Giant Prerelease events on every day inside
+/// `active_prerelease`, matching `app.materialize_collection_calendar_horizon`.
 #[must_use]
 pub fn materialize_collection_calendar_window(
     start_unix_day: i64,
@@ -335,32 +511,39 @@ pub fn materialize_collection_calendar_window(
 
     for offset in 0..i64::from(day_count) {
         let unix_day = start_unix_day + offset;
+        let date_iso = format_unix_day_iso(unix_day);
         let weekday = CalendarWeekday::from_unix_day(unix_day);
-        let week_index = usize::try_from(
-            (unix_day + 3)
-                .div_euclid(7)
-                .rem_euclid(i64::try_from(SATURDAY_MAJOR_FORMAT_ROTATION.len()).unwrap_or(1)),
-        )
-        .unwrap_or(0);
+        let raw_week_index = (unix_day + 3).div_euclid(7);
 
         for slot in &slots {
             if slot.weekday != weekday {
                 continue;
             }
-            let (format_key, title) = if slot.kind == ScheduledEventKind::WeekendMajorSwiss {
-                let (rot_fmt, rot_title) = SATURDAY_MAJOR_FORMAT_ROTATION[week_index];
-                (rot_fmt.to_owned(), rot_title.to_owned())
-            } else {
-                (slot.format_key.clone(), slot.title.clone())
+            let (format_key, title) = match &slot.rotation_formats {
+                Some(formats) if !formats.is_empty() => {
+                    let rot_len = i64::try_from(formats.len()).unwrap_or(1);
+                    let rot_idx = usize::try_from(raw_week_index.rem_euclid(rot_len)).unwrap_or(0);
+                    let rot_fmt = formats[rot_idx].clone();
+                    let rot_title = slot
+                        .rotation_titles
+                        .as_ref()
+                        .and_then(|titles| titles.get(rot_idx))
+                        .cloned()
+                        .unwrap_or_else(|| slot.title.clone());
+                    (rot_fmt, rot_title)
+                }
+                _ => (slot.format_key.clone(), slot.title.clone()),
             };
             let starts_at_unix_seconds = unix_day * 86_400 + i64::from(slot.utc_hour) * 3_600;
             out.push(ScheduledCollectionOccurrence {
-                idempotency_key: format!("calendar:{}:{unix_day}:{format_key}", slot.slot_key),
+                idempotency_key: format!("{}:{date_iso}", slot.slot_key),
                 unix_day,
                 starts_at_unix_seconds,
+                flight_label: slot.flight_label.clone(),
                 kind: slot.kind,
                 title,
                 format_key,
+                commander_bracket: slot.commander_bracket,
                 set_code: None,
                 entry: slot.entry.clone(),
                 min_players: slot.min_players,
@@ -376,12 +559,14 @@ pub fn materialize_collection_calendar_window(
                 let set_lower = pre.set_code.trim().to_ascii_lowercase();
                 // Solo Prerelease Sealed (uses 1 authentic Prerelease Pack + 600 coins / 200 burn).
                 out.push(ScheduledCollectionOccurrence {
-                    idempotency_key: format!("calendar:prerelease-sealed:{unix_day}:{set_lower}"),
+                    idempotency_key: format!("prerelease-sealed:{set_lower}:{date_iso}"),
                     unix_day,
-                    starts_at_unix_seconds: unix_day * 86_400 + 19 * 3_600,
+                    starts_at_unix_seconds: unix_day * 86_400 + 18 * 3_600,
+                    flight_label: Some("Prerelease".to_owned()),
                     kind: ScheduledEventKind::QuarterlyPrereleaseSealed,
-                    title: format!("{} Prerelease Sealed", pre.set_name),
+                    title: format!("{} Pre-Prerelease Sealed", pre.set_name),
                     format_key: "sealed".to_owned(),
+                    commander_bracket: None,
                     set_code: Some(set_upper.clone()),
                     entry: ScheduledEventEntry {
                         entry_coins: 600,
@@ -393,14 +578,37 @@ pub fn materialize_collection_calendar_window(
                     max_players: 64,
                     trophy_title: format!("{set_upper} Prerelease Champion"),
                 });
+                // Pre-Prerelease Draft (3 Play Boosters + 600 coins / 200 burn).
+                out.push(ScheduledCollectionOccurrence {
+                    idempotency_key: format!("prerelease-draft:{set_lower}:{date_iso}"),
+                    unix_day,
+                    starts_at_unix_seconds: unix_day * 86_400 + 21 * 3_600,
+                    flight_label: Some("Prerelease".to_owned()),
+                    kind: ScheduledEventKind::QuarterlyPrereleaseDraft,
+                    title: format!("{} Pre-Prerelease Draft", pre.set_name),
+                    format_key: "draft".to_owned(),
+                    commander_bracket: None,
+                    set_code: Some(set_upper.clone()),
+                    entry: ScheduledEventEntry {
+                        entry_coins: 600,
+                        burn_coins: 200,
+                        required_sealed_product_kind: Some("play_booster".to_owned()),
+                        required_sealed_product_qty: 3,
+                    },
+                    min_players: 8,
+                    max_players: 64,
+                    trophy_title: format!("{set_upper} Pre-Prerelease Draft Trophy"),
+                });
                 // Two-Headed Giant Prerelease Sealed (1 Prerelease Pack per player).
                 out.push(ScheduledCollectionOccurrence {
-                    idempotency_key: format!("calendar:prerelease-2hg:{unix_day}:{set_lower}"),
+                    idempotency_key: format!("prerelease-2hg:{set_lower}:{date_iso}"),
                     unix_day,
-                    starts_at_unix_seconds: unix_day * 86_400 + 22 * 3_600,
+                    starts_at_unix_seconds: unix_day * 86_400 + 20 * 3_600,
+                    flight_label: Some("Prerelease 2HG".to_owned()),
                     kind: ScheduledEventKind::QuarterlyPrereleaseTwoHeadedGiant,
-                    title: format!("{} Two-Headed Giant Prerelease", pre.set_name),
+                    title: format!("{} Pre-Prerelease 2HG", pre.set_name),
                     format_key: "sealed".to_owned(),
+                    commander_bracket: None,
                     set_code: Some(set_upper.clone()),
                     entry: ScheduledEventEntry {
                         entry_coins: 600,
@@ -430,7 +638,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn calendar_materializes_all_7_days_rotates_majors_and_injects_prerelease_weekend() {
+    fn calendar_materializes_three_daily_flights_commander_brackets_premodern_and_prerelease() {
         // 2026-11-30 is a Monday (unix_day = 20787).
         let monday_day = 20_787;
         assert_eq!(
@@ -446,22 +654,53 @@ mod tests {
         };
 
         let events = materialize_collection_calendar_window(monday_day, 28, Some(&pre));
-        // 28 regular daily events + 3 days * 2 prerelease events = 34 occurrences.
-        assert_eq!(events.len(), 34);
+        // 4 weeks * 23 weekly slots (92) + 3 days * 3 prerelease events (9) = 101 occurrences.
+        assert_eq!(events.len(), 101);
+        assert_eq!(format_unix_day_iso(monday_day), "2026-11-30");
 
         // Every idempotency key is globally unique.
         let unique_keys: BTreeSet<&str> =
             events.iter().map(|e| e.idempotency_key.as_str()).collect();
         assert_eq!(unique_keys.len(), events.len());
 
-        // Over 4 Saturdays, all 4 Major formats appear once.
+        // Weekdays (e.g. Wednesday Premodern) have 3 evenly spaced 8h flights: 01:00, 09:00, 17:00 UTC.
+        let wed_premodern_hours: Vec<i64> = events
+            .iter()
+            .filter(|e| e.unix_day == monday_day + 2 && e.format_key == "premodern")
+            .map(|e| (e.starts_at_unix_seconds - e.unix_day * 86_400) / 3_600)
+            .collect();
+        assert_eq!(wed_premodern_hours, vec![1, 9, 17]);
+
+        // Over 4 Saturdays, all 4 Major formats appear cleanly.
         let major_formats: BTreeSet<&str> = events
             .iter()
             .filter(|e| e.kind == ScheduledEventKind::WeekendMajorSwiss)
             .map(|e| e.format_key.as_str())
             .collect();
         assert_eq!(major_formats.len(), 4);
-        assert!(major_formats.contains("canadian-highlander"));
+        assert!(major_formats.contains("legacy"));
+        assert!(major_formats.contains("pioneer"));
+        assert!(major_formats.contains("premodern"));
+        assert!(major_formats.contains("vintage"));
+
+        // Sunday Commander Day includes Brackets 3, 4, and 5 (cEDH) plus EU-prime Canadian Highlander.
+        let sunday_day = monday_day + 6;
+        let commander_brackets: BTreeSet<u8> = events
+            .iter()
+            .filter(|e| {
+                e.unix_day == sunday_day && e.kind == ScheduledEventKind::CommanderBracketShowcase
+            })
+            .filter_map(|e| e.commander_bracket)
+            .collect();
+        assert_eq!(commander_brackets, BTreeSet::from([3, 4, 5]));
+
+        let canlander_eu = events
+            .iter()
+            .find(|e| e.unix_day == sunday_day && e.format_key == "canadian-highlander");
+        assert!(canlander_eu.is_some());
+        let canlander_hour =
+            (canlander_eu.unwrap().starts_at_unix_seconds - sunday_day * 86_400) / 3_600;
+        assert_eq!(canlander_hour, 18);
 
         // Prerelease events require 1 authentic prerelease_pack product + 600 coins / 200 burn.
         let prereleases: Vec<_> = events

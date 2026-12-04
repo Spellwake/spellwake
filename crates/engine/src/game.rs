@@ -769,6 +769,65 @@ impl GameState {
         self.next_decision
     }
 
+    /// Configured multiplayer table variant for this game.
+    #[must_use]
+    pub fn table_variant(&self) -> crate::variants::TableVariant {
+        self.execution.table_variant()
+    }
+
+    /// Seat-to-team mapping for team-based variants.
+    #[must_use]
+    pub fn seat_teams(&self) -> &BTreeMap<SeatId, crate::variants::TeamId> {
+        self.execution.seat_teams()
+    }
+
+    /// Active Range of Influence limit, if any (CR 801).
+    #[must_use]
+    pub fn range_of_influence(&self) -> Option<u8> {
+        self.execution.range_of_influence()
+    }
+
+    /// Check whether `target_seat` is within `source_seat`'s Range of Influence (CR 801).
+    #[must_use]
+    pub fn seats_within_range_of_influence(
+        &self,
+        source_seat: SeatId,
+        target_seat: SeatId,
+    ) -> bool {
+        self.execution
+            .seats_within_range_of_influence(source_seat, target_seat)
+    }
+
+    /// Planechase state, if enabled for this game (CR 901).
+    #[must_use]
+    pub fn planechase(&self) -> Option<&crate::variants::PlanechaseState> {
+        self.execution.planechase()
+    }
+
+    /// Archenemy state, if enabled for this game (CR 904).
+    #[must_use]
+    pub fn archenemy(&self) -> Option<&crate::variants::ArchenemyState> {
+        self.execution.archenemy()
+    }
+
+    /// Emperor (3v3) state, if enabled for this game (CR 809).
+    #[must_use]
+    pub fn emperor(&self) -> Option<&crate::variants::EmperorState> {
+        self.execution.emperor()
+    }
+
+    /// Kingdoms (5–6p) state, if enabled for this game.
+    #[must_use]
+    pub fn kingdoms(&self) -> Option<&crate::variants::KingdomsState> {
+        self.execution.kingdoms()
+    }
+
+    /// Shared-team turn and priority state for Two-Headed Giant, if enabled (CR 810).
+    #[must_use]
+    pub fn shared_team_turn(&self) -> Option<&crate::variants::SharedTeamTurnState> {
+        self.execution.shared_team_turn()
+    }
+
     pub fn initialize(
         game: GameId,
         context: GameContext,

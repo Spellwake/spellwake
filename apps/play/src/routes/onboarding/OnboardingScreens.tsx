@@ -2,29 +2,26 @@ import {
   useEffect,
   useRef,
   type FormEvent,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Check,
-  Layers,
-  MagicCard,
-  ShieldCheck,
-  Sparkles,
-  Trophy,
+  Globe,
+  LoaderCircle,
+  Toolbox,
 } from "@spellwake/ui/icons";
+import { TextField, useAllowsControlMotion } from "@spellwake/ui";
 import {
-  ActionButton,
-  TextField,
-  useAllowsControlMotion,
-} from "@spellwake/ui";
-import type {
-  FoundationsHalfColor,
-  OnboardingReferralSource,
+  foundationsStarterDeckName,
+  type FoundationsHalfColor,
+  type OnboardingReferralSource,
 } from "@spellwake/application-contracts";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { motionLanguage as m } from "../../lib/motion";
 import {
@@ -35,49 +32,110 @@ import * as s from "./onboarding.css";
 
 export type OnboardingStep = "username" | "modes" | "starter" | "referral";
 
-const STEPS: readonly { id: OnboardingStep; label: string }[] = [
-  { id: "username", label: "Username" },
-  { id: "modes", label: "Modes" },
-  { id: "starter", label: "Starter deck" },
-  { id: "referral", label: "Discovery" },
+const STEPS: readonly OnboardingStep[] = [
+  "username",
+  "modes",
+  "starter",
+  "referral",
 ];
 
-const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
+/** Tracks pointer coordinates for the radial gold sheen on primary buttons. */
+function trackButtonLight(event: PointerEvent<HTMLElement>): void {
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const x = ((event.clientX - rect.left) / rect.width) * 100;
+  const y = ((event.clientY - rect.top) / rect.height) * 100;
+  el.style.setProperty("--spot-x", `${x.toFixed(1)}%`);
+  el.style.setProperty("--spot-y", `${y.toFixed(1)}%`);
+}
 
-function OnboardingFrame({
+function GoldContinueButton({
+  label,
+  type = "button",
+  disabled = false,
+  pending = false,
+  onClick,
+}: {
+  label: string;
+  type?: "button" | "submit";
+  disabled?: boolean;
+  pending?: boolean;
+  onClick?: () => void;
+}): ReactElement {
+  return (
+    <button
+      type={type}
+      className={s.goldPill}
+      disabled={disabled || pending}
+      aria-busy={pending || undefined}
+      onPointerMove={trackButtonLight}
+      onClick={onClick}
+    >
+      {pending ? (
+        <LoaderCircle className={s.spinner} aria-label="Loading" />
+      ) : (
+        <>
+          <span>{label}</span>
+          <span className={s.arrowNudge} aria-hidden="true">
+            <ArrowRight size={15} />
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
+
+let lastRenderedStepIndex = 0;
+
+const STEP_TRANSITION_VARIANTS = {
+  enter: (dir: number) => ({ opacity: 0, x: dir * 22 }),
+  center: {
+    opacity: 1,
+    x: 0,
+    transition: { duration: 0.22, ease: m.ease.arrive },
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    x: dir * -18,
+    transition: { duration: 0.14, ease: m.ease.arrive },
+  }),
+};
+
+export function OnboardingStageShell({
   step,
+  logoFlipOffset = 0,
   title,
   subtitle,
   children,
-  footerHint,
-  footerActions,
 }: {
   step: OnboardingStep;
+  logoFlipOffset?: number;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: ReactNode;
-  footerHint?: ReactNode;
-  footerActions: ReactNode;
 }): ReactElement {
   const animate = useAllowsControlMotion();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const currentIdx = STEPS.findIndex((item) => item.id === step);
+  const currentIdx = STEPS.indexOf(step);
+  const direction = currentIdx >= lastRenderedStepIndex ? 1 : -1;
 
   useEffect(() => {
+    lastRenderedStepIndex = currentIdx;
     if (step !== "username") headingRef.current?.focus();
-  }, [step]);
+  }, [step, currentIdx]);
 
   return (
     <section className={s.scene} aria-label="Spellwake onboarding">
       <div className={s.stage}>
-        <header className={s.header}>
-          <div className={s.brand}>
-            <img className={s.mark} src={asset("logo.svg")} alt="" />
-            <span className={s.brandTitle}>Spellwake</span>
-          </div>
-
-          <ol className={s.stepRail} aria-label="Setup steps">
-            {STEPS.map((item, idx) => {
+        <div className={s.topChrome}>
+          <SpellwakeLogo
+            className={s.mark}
+            mode="loader"
+            halfCycleStep={currentIdx + logoFlipOffset}
+          />
+          <ol className={s.progressRail} aria-label="Setup progress">
+            {STEPS.map((id, idx) => {
               const state =
                 idx < currentIdx
                   ? "done"
@@ -86,46 +144,47 @@ function OnboardingFrame({
                     : "upcoming";
               return (
                 <li
-                  key={item.id}
-                  className={s.stepPill}
+                  key={id}
+                  className={s.progressSegment}
                   data-state={state}
                   aria-current={state === "active" ? "step" : undefined}
                 >
-                  {state === "done" ? (
-                    <Check aria-hidden="true" />
-                  ) : (
-                    <span className={s.stepIndex}>{idx + 1}</span>
+                  {state === "active" && (
+                    <motion.span
+                      layoutId="onboarding-progress-active"
+                      className={s.progressActiveGlow}
+                      transition={
+                        animate
+                          ? { type: "spring", stiffness: 360, damping: 32 }
+                          : { duration: 0 }
+                      }
+                    />
                   )}
-                  <span>{item.label}</span>
                 </li>
               );
             })}
           </ol>
-        </header>
+        </div>
 
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence mode="wait" initial={false} custom={direction}>
           <motion.div
             key={step}
-            className={s.body}
-            initial={animate ? { opacity: 0, y: 8 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            {...(animate ? { exit: { opacity: 0, y: -6 } } : {})}
-            transition={{ duration: 0.2, ease: m.ease.arrive }}
+            custom={direction}
+            className={s.stepBody}
+            variants={STEP_TRANSITION_VARIANTS}
+            initial={animate ? "enter" : false}
+            animate="center"
+            {...(animate ? { exit: "exit" } : {})}
           >
             <div className={s.titleBlock}>
               <h1 ref={headingRef} tabIndex={-1} className={s.title}>
                 {title}
               </h1>
-              <p className={s.subtitle}>{subtitle}</p>
+              {subtitle && <p className={s.subtitle}>{subtitle}</p>}
             </div>
             {children}
           </motion.div>
         </AnimatePresence>
-
-        <footer className={s.footer}>
-          <div className={s.kbdHint}>{footerHint}</div>
-          <div className={s.footerActions}>{footerActions}</div>
-        </footer>
       </div>
     </section>
   );
@@ -146,59 +205,53 @@ export function UsernameStepScreen({
   onUsernameChange: (value: string) => void;
   onSubmit: () => void;
 }): ReactElement {
-  const inputWrap = useRef<HTMLFormElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
-    inputWrap.current?.querySelector("input")?.focus();
+    formRef.current?.querySelector("input")?.focus();
   }, [focusField]);
+
+  const canSubmit = username.trim().length >= 3 && !isCreating;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    onSubmit();
+    if (canSubmit) onSubmit();
   };
 
   return (
-    <OnboardingFrame
-      step="username"
-      title="Choose your username"
-      subtitle="Shown to opponents across Open Play, Collection Play, and League."
-      footerHint={
-        <>
-          <span className={s.keyCap}>Enter</span>
-          <span>Continue</span>
-        </>
-      }
-      footerActions={
-        <ActionButton
-          type="submit"
-          form="onboarding-username-form"
-          treatment="compact-form"
-          pending={isCreating}
-          disabled={isCreating}
-          icon={<ArrowRight />}
-        >
-          Continue
-        </ActionButton>
-      }
-    >
       <form
-        id="onboarding-username-form"
-        ref={inputWrap}
-        className={s.formRow}
+        ref={formRef}
+        className={s.usernameForm}
         onSubmit={handleSubmit}
         noValidate
       >
-        <TextField
-          label="Username"
-          value={username}
-          onValueChange={onUsernameChange}
-          {...(error ? { error } : {})}
-          placeholder="planeswalker"
-          autoComplete="username"
-          disabled={isCreating}
-        />
+        <div className={s.usernameField}>
+          <TextField
+            label="Username"
+            hideLabel
+            autoFocus
+            value={username}
+            onValueChange={onUsernameChange}
+            {...(error ? { error } : {})}
+            placeholder="Planeswalker"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={24}
+            disabled={isCreating}
+          />
+        </div>
+
+        <div className={s.actionColumn}>
+          <GoldContinueButton
+            type="submit"
+            label="Continue"
+            disabled={!canSubmit}
+            pending={isCreating}
+          />
+        </div>
       </form>
-    </OnboardingFrame>
   );
 }
 
@@ -218,81 +271,62 @@ export function TwoModesStepScreen({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onContinue]);
 
+  const patreonMaskUrl = `url("${import.meta.env.BASE_URL}account/patreon.svg")`;
+
   return (
-    <OnboardingFrame
-      step="modes"
-      title="Two ways to play Spellwake"
-      subtitle="Switch freely anytime. Neither mode costs a dime."
-      footerHint={
-        <>
-          <span className={s.keyCap}>Enter</span>
-          <span>Choose your starter deck</span>
-        </>
-      }
-      footerActions={
-        <ActionButton
-          treatment="compact-form"
-          icon={<ArrowRight />}
-          onClick={onContinue}
-        >
-          Pick starter deck
-        </ActionButton>
-      }
-    >
+    <>
       <div className={s.modeGrid}>
-        <article className={s.modeCard}>
-          <div className={s.modeHeader}>
-            <div className={s.modeTitleWrap}>
-              <span className={s.modeIcon} aria-hidden="true">
-                <Sparkles />
-              </span>
-              <h2 className={s.modeTitle}>Open Play</h2>
-            </div>
-            <span className={s.freeBadge}>Free</span>
-          </div>
-          <ul className={s.modeBullets}>
-            <li className={s.modeBullet}>
-              <MagicCard className={s.bulletIcon} aria-hidden="true" />
-              <span>Play with every supported card in Magic right away.</span>
-            </li>
-            <li className={s.modeBullet}>
-              <Layers className={s.bulletIcon} aria-hidden="true" />
-              <span>Design and test your own custom cards in the studio.</span>
-            </li>
-            <li className={s.modeBullet}>
-              <Check className={s.bulletIcon} aria-hidden="true" />
-              <span>Host friend lobbies, cubes, or bot tables freely.</span>
-            </li>
-          </ul>
+        <article className={s.modeTile} data-accent="gold">
+          <Globe className={s.modeGlyph} aria-hidden="true" />
+          <h2 className={s.modeTitle}>Open Play</h2>
+          <p className={s.modeCopy}>
+            Play against your friends and bots with any card (both real and
+            custom ones).
+          </p>
         </article>
 
-        <article className={s.modeCard} data-accent="gold">
-          <div className={s.modeHeader}>
-            <div className={s.modeTitleWrap}>
-              <span className={s.modeIcon} aria-hidden="true">
-                <Trophy />
-              </span>
-              <h2 className={s.modeTitle}>Collection Play</h2>
-            </div>
-            <span className={s.freeBadge}>100% Free</span>
-          </div>
-          <ul className={s.modeBullets}>
-            <li className={s.modeBullet}>
-              <ShieldCheck className={s.bulletIcon} aria-hidden="true" />
-              <span>Zero pay-to-win. Coins and cards are never sold for cash.</span>
-            </li>
-            <li className={s.modeBullet}>
-              <Sparkles className={s.bulletIcon} aria-hidden="true" />
-              <span>Earn coins through games, daily quests, and milestones.</span>
-            </li>
-            <li className={s.modeBullet}>
-              <Layers className={s.bulletIcon} aria-hidden="true" />
-              <span>Crack packs, trade on the market, and climb ranked.</span>
-            </li>
-          </ul>
+        <article className={s.modeTile} data-accent="gold">
+          <Toolbox className={s.modeGlyph} aria-hidden="true" />
+          <h2 className={s.modeTitle}>Collection Play</h2>
+          <p className={s.modeCopy}>
+            Use coins and trade to build your collection, competing against
+            others along the way.
+          </p>
         </article>
+
+        <a
+          className={s.modeBottomTile}
+          href="https://www.patreon.com/spellwake"
+          target="_blank"
+          rel="noopener noreferrer"
+          onPointerMove={trackButtonLight}
+        >
+          <span
+            className={s.patreonGlyph}
+            aria-hidden="true"
+            style={{
+              maskImage: patreonMaskUrl,
+              WebkitMaskImage: patreonMaskUrl,
+            }}
+          />
+          <div className={s.modeBottomBody}>
+            <h2 className={s.modeBottomTitle}>Support on Patreon</h2>
+            <p className={s.modeBottomCopy}>
+              Keep Spellwake running 100% completely free forever by supporting
+              us on Patreon. Unlocking tiered cosmetics and additional advanced
+              bot games.
+            </p>
+          </div>
+          <span className={s.patreonExternal} aria-hidden="true">
+            <ArrowUpRight size={18} />
+          </span>
+        </a>
       </div>
-    </OnboardingFrame>
+
+      <div className={s.actionColumn}>
+        <GoldContinueButton label="Continue" onClick={onContinue} />
+      </div>
+    </>
   );
 }
 
@@ -332,49 +366,20 @@ export function StarterDeckStepScreen({
   const selectedHalves = FOUNDATIONS_HALVES.filter((h) =>
     selected.includes(h.color),
   );
-  const deckPreviewName =
+  const summaryText =
     selectedHalves.length === 2
-      ? `${selectedHalves[0]!.label} & ${selectedHalves[1]!.label} Foundations`
+      ? `${foundationsStarterDeckName(selectedHalves[0]!.color, selectedHalves[1]!.color)} · 4,500 coins · Welcome milestones`
       : selectedHalves.length === 1
-        ? `${selectedHalves[0]!.label} + pick 1 more half`
-        : "Select 2 monocolor halves";
+        ? `${selectedHalves[0]!.label} selected · pick your other half`
+        : "60-card Standard deck · 4,500 coins · Welcome milestones";
 
   return (
-    <OnboardingFrame
-      step="starter"
-      title="Build your Foundations starter deck"
-      subtitle="Pick two 30-card halves for Collection Play. Cards enter your real collection."
-      footerHint={
-        <>
-          <span className={s.keyCap}>1–5</span>
-          <span>Toggle halves</span>
-          <span className={s.keyCap}>Enter</span>
-          <span>Claim deck</span>
-        </>
-      }
-      footerActions={
-        <>
-          <ActionButton
-            treatment="toolbar"
-            icon={<ArrowLeft />}
-            disabled={isClaiming}
-            onClick={onBack}
-          >
-            Back
-          </ActionButton>
-          <ActionButton
-            treatment="compact-form"
-            pending={isClaiming}
-            disabled={!canConfirm}
-            icon={<ArrowRight />}
-            onClick={onConfirm}
-          >
-            Claim starter deck
-          </ActionButton>
-        </>
-      }
-    >
-      <div className={s.halfGrid} role="group" aria-label="Foundations half-decks">
+    <>
+      <div
+        className={s.halfRow}
+        role="group"
+        aria-label="Foundations starter halves"
+      >
         {FOUNDATIONS_HALVES.map((half) => {
           const isSelected = selected.includes(half.color);
           const isDimmed = selected.length === 2 && !isSelected;
@@ -382,59 +387,51 @@ export function StarterDeckStepScreen({
             <button
               key={half.color}
               type="button"
-              className={s.halfCard}
+              className={s.halfTile}
               data-selected={isSelected}
               data-dimmed={isDimmed}
               aria-pressed={isSelected}
               disabled={isClaiming}
               onClick={() => onToggle(half.color)}
             >
-              <div className={s.halfTop}>
-                <span className={s.manaOrb}>
-                  <img
-                    className={s.manaIcon}
-                    src={manaSymbolUrl(half.manaSymbol)}
-                    alt=""
-                  />
+              {isSelected && (
+                <span className={s.checkDot} aria-hidden="true">
+                  <Check size={11} />
                 </span>
-                {isSelected ? (
-                  <span className={s.selectedBadge} aria-hidden="true">
-                    <Check />
-                  </span>
-                ) : (
-                  <span className={s.keyCap} aria-hidden="true">
-                    {half.keyHint}
-                  </span>
-                )}
-              </div>
-
-              <div>
+              )}
+              <img
+                className={s.manaIcon}
+                src={manaSymbolUrl(half.manaSymbol)}
+                alt=""
+              />
+              <div className={s.halfMeta}>
                 <div className={s.halfName}>{half.label}</div>
-                <div className={s.halfArchetype}>{half.archetype}</div>
+                <div className={s.halfTheme}>{half.archetype}</div>
               </div>
-
-              <ul className={s.cardPreviewList}>
-                {half.signatureCards.map((cardName) => (
-                  <li key={cardName} className={s.cardPreviewItem} title={cardName}>
-                    {cardName}
-                  </li>
-                ))}
-              </ul>
             </button>
           );
         })}
       </div>
 
-      <div className={s.deckSummaryBar}>
-        <div className={s.summaryLeft}>
-          <Layers aria-hidden="true" />
-          <span>{deckPreviewName}</span>
-        </div>
-        <span className={s.summaryMeta}>
-          60-card Standard · 34 FDN cards + 26 basic lands · +4,500 coins · 3 starter quests
-        </span>
+      <p className={s.summaryLine}>{summaryText}</p>
+
+      <div className={s.actionColumn}>
+        <GoldContinueButton
+          label="Continue"
+          disabled={!canConfirm}
+          pending={isClaiming}
+          onClick={onConfirm}
+        />
+        <button
+          type="button"
+          className={s.subtleLink}
+          disabled={isClaiming}
+          onClick={onBack}
+        >
+          Back
+        </button>
       </div>
-    </OnboardingFrame>
+    </>
   );
 }
 
@@ -444,6 +441,7 @@ export function ReferralStepScreen({
   isSaving,
   onSelect,
   onDetailChange,
+  onBack,
   onSkip,
   onFinish,
 }: {
@@ -452,9 +450,20 @@ export function ReferralStepScreen({
   isSaving: boolean;
   onSelect: (source: OnboardingReferralSource) => void;
   onDetailChange: (value: string) => void;
+  onBack?: (() => void) | undefined;
   onSkip: () => void;
   onFinish: () => void;
 }): ReactElement {
+  const detailWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (selected !== "other") return;
+    const raf = requestAnimationFrame(() => {
+      detailWrapRef.current?.querySelector("input")?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selected]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (isSaving) return;
@@ -490,40 +499,12 @@ export function ReferralStepScreen({
   }, [isSaving, onSelect, onSkip, onFinish, selected]);
 
   return (
-    <OnboardingFrame
-      step="referral"
-      title="How did you hear about Spellwake?"
-      subtitle="Optional. Helps us know where players find the table."
-      footerHint={
-        <>
-          <span className={s.keyCap}>1–7</span>
-          <span>Pick</span>
-          <span className={s.keyCap}>Esc</span>
-          <span>Skip</span>
-        </>
-      }
-      footerActions={
-        <>
-          <ActionButton
-            treatment="toolbar"
-            disabled={isSaving}
-            onClick={onSkip}
-          >
-            Skip
-          </ActionButton>
-          <ActionButton
-            treatment="compact-form"
-            pending={isSaving}
-            disabled={isSaving}
-            icon={<ArrowRight />}
-            onClick={selected ? onFinish : onSkip}
-          >
-            Enter Spellwake
-          </ActionButton>
-        </>
-      }
-    >
-      <div className={s.referralGrid} role="radiogroup" aria-label="Discovery source">
+    <>
+      <div
+        className={s.referralWrap}
+        role="radiogroup"
+        aria-label="Discovery source"
+      >
         {REFERRAL_OPTIONS.map((option) => {
           const isSelected = selected === option.id;
           return (
@@ -537,26 +518,53 @@ export function ReferralStepScreen({
               disabled={isSaving}
               onClick={() => onSelect(option.id)}
             >
-              <span>{option.label}</span>
-              <span className={s.keyCap} aria-hidden="true">
-                {option.keyHint}
-              </span>
+              {option.label}
             </button>
           );
         })}
       </div>
 
-      {selected === "other" && (
-        <div className={s.detailRow}>
-          <TextField
-            label="Where did you find us? (optional)"
-            value={detail}
-            onValueChange={onDetailChange}
-            placeholder="Podcast, local game store, blog..."
+      <AnimatePresence initial={false}>
+        {selected === "other" && (
+          <motion.div
+            key="referral-other-detail"
+            className={s.detailWrap}
+            initial={{ opacity: 0, height: 0, y: -6 }}
+            animate={{ opacity: 1, height: "auto", y: 0 }}
+            exit={{ opacity: 0, height: 0, y: -6 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div ref={detailWrapRef} className={s.detailInner}>
+              <TextField
+                label="Other source"
+                hideLabel
+                value={detail}
+                onValueChange={onDetailChange}
+                placeholder="Podcast, local game store..."
+                disabled={isSaving}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className={s.actionColumn}>
+        <GoldContinueButton
+          label="Enter Spellwake"
+          pending={isSaving}
+          onClick={selected ? onFinish : onSkip}
+        />
+        {onBack && (
+          <button
+            type="button"
+            className={s.subtleLink}
             disabled={isSaving}
-          />
-        </div>
-      )}
-    </OnboardingFrame>
+            onClick={onBack}
+          >
+            Back
+          </button>
+        )}
+      </div>
+    </>
   );
 }

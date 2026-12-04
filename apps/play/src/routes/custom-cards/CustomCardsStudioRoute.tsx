@@ -7,6 +7,13 @@ import {
   type CustomCardsStudioSource,
 } from "./CustomCardsStudioPage";
 
+const CUSTOM_CARD_TIERS = new Set(["adept", "mage", "archmage", "benefactor"]);
+
+function hasCustomCardsTier(supporterTier: string | null | undefined): boolean {
+  if (!supporterTier) return false;
+  return CUSTOM_CARD_TIERS.has(supporterTier.trim().toLowerCase());
+}
+
 export function CustomCardsStudioRoute(): ReactElement {
   const { state, services } = useAccount();
   const queries = useQueryClient();
@@ -63,7 +70,7 @@ export function CustomCardsStudioRoute(): ReactElement {
       mode: "connected",
       apiOrigin: services?.api.origin ?? "",
       bearer,
-      isPatron: profile.data?.supporter ?? false,
+      isPatron: hasCustomCardsTier(profile.data?.supporterTier),
       cards: vaultQuery.data?.items ?? [],
       activeCount: vaultQuery.data?.activeCount ?? 0,
       activeLimit: vaultQuery.data?.activeLimit ?? 250,
@@ -191,7 +198,7 @@ export function CustomCardsStudioRoute(): ReactElement {
     [
       services,
       bearer,
-      profile.data?.supporter,
+      profile.data?.supporterTier,
       vaultQuery.data,
       vaultQuery.isLoading,
       getToken,

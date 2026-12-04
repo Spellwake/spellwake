@@ -117,6 +117,7 @@ export {
 } from "./harness";
 
 export {
+  PREMIUM_SLEEVE_CONFIGS,
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
   type CardBack3DStyle,
@@ -124,6 +125,7 @@ export {
   type CosmeticSleeve3DSpec,
   type MountCosmeticSleeve3DOptions,
   type PaintCosmeticSleeve2DOptions,
+  type PremiumSleeveSlug,
   type Sleeve3DCameraPreset,
   type Sleeve3DFinishKind,
 } from "./cosmetic-sleeve-3d";

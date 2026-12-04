@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useNavigate } from "react-router-dom";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
 import { motion } from "motion/react";
@@ -8,11 +9,15 @@ import {
   EmptyState,
   FeedbackMessages,
   ObsidianButton,
-  SelectMenu,
   TextField,
   obsidianBrassTheme,
+  toast,
 } from "@spellwake/ui";
 import { DeckBox, preloadDeckBoxAssets } from "@spellwake/deck-box";
+import {
+  ALL_FORMATS_LABEL,
+  FormatSelector,
+} from "../../components/FormatSelector";
 import {
   failed,
   succeeded,
@@ -24,12 +29,10 @@ import {
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
-import type { WelcomeMilestones } from "@spellwake/application-contracts";
 import { QuestStrip } from "./QuestStrip";
-import { WelcomeMilestoneBar } from "./WelcomeMilestoneBar";
 import * as s from "./deck-shelf.css";
 
-const ALL_FORMATS = "All formats";
+const ALL_FORMATS = ALL_FORMATS_LABEL;
 /** What the shelf says when its source has no decks to give. Loading shows nothing. */
 const GAP_COPY: Record<
   Exclude<SourceGap, "loading">,
@@ -69,7 +72,6 @@ export function DeckShelfPage({
   source,
   play,
   quests,
-  welcomeMilestones,
 }: {
   mode: PlayMode;
   source: DeckShelfSource;
@@ -77,13 +79,13 @@ export function DeckShelfPage({
   play: (props: PlayProps) => ReactElement;
   /** Today's quests, shown along the bottom edge. Absent where there are none to read. */
   quests?: QuestsSource;
-  /** Progressive Welcome Milestone tracker for new Collection Play accounts. */
-  welcomeMilestones?: WelcomeMilestones | null;
 }): ReactElement {
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   // The address carries the format's name, which reads the same from either source.
   const [formatName, setFormatName] = useQueryState("format", parseAsString);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(scrollRef, `${query}|${formatName ?? ""}`);
   const [createFailure, setCreateFailure] = useState<string | null>(null);
   const [playing, setPlaying] = useState<{
     id: string;
@@ -91,7 +93,6 @@ export function DeckShelfPage({
     format: string;
   } | null>(null);
   const [isImporting, setIsImporting] = useQueryState("import", parseAsBoolean);
-  const isCreating = useRef(false);
   const searchRegion = useRef<HTMLDivElement>(null);
 
   // Start downloading the shared 3D leather deck box model and PBR maps immediately.
@@ -112,19 +113,13 @@ export function DeckShelfPage({
   );
   const isFiltered = needle !== "" || format !== null;
 
-  async function create(): Promise<void> {
+  function create(): void {
     const formatId = newDeckFormat();
-    // The original command wins. A second press cannot make a second deck.
-    if (!shelf || formatId === undefined || isCreating.current) return;
-    isCreating.current = true;
-    const result = await shelf.createDeck(formatId);
-    if (result.status !== "success") {
-      isCreating.current = false;
-      setCreateFailure(result.message);
-      return;
-    }
+    if (!shelf || formatId === undefined) return;
     shelf.rememberFormat(formatId);
-    void navigate(`/decks/${result.value.deckId}`);
+    void navigate(
+      `/decks/new?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(formatId)}`,
+    );
   }
   /** The format a new deck starts in: the shelf's filter, then the last used, then the first. */
   const newDeckFormat = (): string | undefined =>
@@ -136,7 +131,24 @@ export function DeckShelfPage({
     const result = await shelf.importDeck(formatId, text, name);
     if (result.status !== "success") return result;
     shelf.rememberFormat(formatId);
-    void navigate(`/decks/${result.value.deckId}`);
+    // Clear `?import=true` in-place before pushing the builder route so Back
+    // never reopens the Import Deck modal.
+    await setIsImporting(null, { history: "replace" });
+    const { deckId, importedCount, totalCount, missingCount } = result.value;
+    if (
+      missingCount !== undefined &&
+      missingCount > 0 &&
+      importedCount !== undefined &&
+      totalCount !== undefined
+    ) {
+      toast.warning(
+        `Imported ${importedCount} of ${totalCount} cards (${missingCount} missing)`,
+        { duration: 15000, closeButton: true },
+      );
+    } else {
+      toast.success("Imported deck", { duration: 2500 });
+    }
+    void navigate(`/decks/${deckId}`);
     return succeeded(undefined);
   }
   async function resolveDeckLink(
@@ -169,12 +181,11 @@ export function DeckShelfPage({
           />
         </div>
         <div className={`${s.format} ${s.formatWide}`}>
-          <SelectMenu
-            label="Format"
+          <FormatSelector
+            formats={formats}
+            valueMode="name"
+            includeAll
             value={format?.name ?? ALL_FORMATS}
-            options={[ALL_FORMATS, ...formats.map(({ name }) => name)].map(
-              (value) => ({ value, label: value }),
-            )}
             onValueChange={(value) => {
               const chosen = formats.find((choice) => choice.name === value);
               void setFormatName(chosen?.name ?? null);
@@ -201,6 +212,7 @@ export function DeckShelfPage({
 
       {visible.length > 0 ? (
         <div
+          ref={scrollRef}
           className={s.scroll}
           role="region"
           aria-label="Deck library"
@@ -256,10 +268,7 @@ export function DeckShelfPage({
               </motion.article>
             ))}
           </div>
-          {/* Where the dock floats over the page, milestones & quests end the list. */}
-          {welcomeMilestones && (
-            <WelcomeMilestoneBar milestones={welcomeMilestones} place="list" />
-          )}
+          {/* Where the dock floats over the page, the quests end the list. */}
           {quests && <QuestStrip source={quests} place="list" />}
         </div>
       ) : (
@@ -279,7 +288,6 @@ export function DeckShelfPage({
           ) : (
             <EmptyState
               title="No decks yet"
-              description="Create or import a deck."
               action={
                 <ActionButton
                   treatment="compact-form"
@@ -308,10 +316,7 @@ export function DeckShelfPage({
               ]
         }
       />
-      {/* On a wide screen milestones & quests stay along the bottom edge, under the decks. */}
-      {welcomeMilestones && (
-        <WelcomeMilestoneBar milestones={welcomeMilestones} place="edge" />
-      )}
+      {/* On a wide screen the quests stay along the bottom edge, under the decks. */}
       {quests && <QuestStrip source={quests} place="edge" />}
       {playing &&
         play({

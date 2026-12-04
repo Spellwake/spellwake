@@ -1,12 +1,13 @@
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
-import { motion } from "motion/react";
-import { useAllowsControlMotion } from "../useAllowsControlMotion";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { NotificationDot } from "../feedback/NotificationDot";
 import * as s from "./navigation.css";
 export interface SectionLink {
   href: string;
   label: string;
   icon: ReactNode;
   placement?: "top" | "bottom";
+  /** Renders a luminous gold notification dot at the top-right corner of the section icon. */
+  hasNotification?: boolean;
 }
 export interface SectionNavigationProps {
   label: string;
@@ -27,8 +28,6 @@ export function SectionNavigation({
   surface = "panel",
   onNavigate,
 }: SectionNavigationProps) {
-  const id = useId(),
-    animate = useAllowsControlMotion();
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
   return (
     <nav
@@ -71,37 +70,25 @@ export function SectionNavigation({
                 onNavigate?.(event, link);
               }}
             >
-              {isHovered && (
-                <motion.span
-                  aria-hidden
-                  className={s.railHover}
-                  initial={animate ? { opacity: 0 } : false}
-                  animate={{ opacity: 1 }}
-                  {...(animate
-                    ? { exit: { opacity: 0 }, layoutId: `${id}-hover` }
-                    : {})}
-                  transition={
-                    animate
-                      ? { type: "spring", stiffness: 480, damping: 38, mass: 0.7 }
-                      : { duration: 0 }
-                  }
-                />
-              )}
-              {isCurrent && (
-                <motion.span
-                  aria-hidden
-                  className={s.railMark}
-                  initial={false}
-                  {...(animate ? { layoutId: `${id}-active` } : {})}
-                  transition={
-                    animate
-                      ? { type: "spring", stiffness: 420, damping: 34, mass: 0.8 }
-                      : { duration: 0 }
-                  }
-                />
-              )}
+              <span
+                aria-hidden
+                className={s.railHover}
+                data-visible={isHovered ? "true" : "false"}
+              />
+              <span
+                aria-hidden
+                className={s.railMark}
+                data-visible={isCurrent ? "true" : "false"}
+              />
               <span aria-hidden className={s.railIcon}>
                 {link.icon}
+                {link.hasNotification && (
+                  <NotificationDot
+                    size="sm"
+                    placement="corner"
+                    className={s.railDot}
+                  />
+                )}
               </span>
               <span className={s.railLabel}>{link.label}</span>
             </a>

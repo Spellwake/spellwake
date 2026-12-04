@@ -326,7 +326,7 @@ BEGIN
       AND seller_id <> p_actor
       AND mod(total_price_coins, quantity) = 0
       AND (total_price_coins / quantity) <= unit_price
-    ORDER BY (total_price_coins / quantity) ASC, created_at ASC, id ASC
+    ORDER BY (total_price_coins / quantity) ASC, id ASC
     FOR UPDATE SKIP LOCKED
   LOOP
     EXIT WHEN remaining_to_bid <= 0;

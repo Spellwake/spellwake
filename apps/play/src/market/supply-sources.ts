@@ -6,18 +6,118 @@
  * unknown, never as sold out or closed.
  */
 
-export type Availability = "all" | "available" | "sold-out" | "unavailable";
+import type {
+  SealedProductLine,
+  SealedProductModelKind,
+} from "@spellwake/sealed-products";
+
+export type Availability = "all" | "available" | "sold-out";
 export const AVAILABILITY_LABELS: Record<Availability, string> = {
   all: "All",
   available: "Available",
   "sold-out": "Sold out",
-  unavailable: "Unavailable",
 };
+
+export type ProductCategory =
+  | "all"
+  | "boosters"
+  | "boxes"
+  | "bundles"
+  | "precons"
+  | "special";
+export const PRODUCT_CATEGORY_LABELS: Record<ProductCategory, string> = {
+  all: "All products",
+  boosters: "Boosters",
+  boxes: "Booster Boxes",
+  bundles: "Bundles & Prerelease",
+  precons: "Commander & Precons",
+  special: "Box Sets & Secret Lairs",
+};
+
+export type SupplySort =
+  | "default"
+  | "price-low"
+  | "price-high"
+  | "name"
+  | "stock-high";
+export const SUPPLY_SORT_LABELS: Record<SupplySort, string> = {
+  default: "Featured",
+  "price-low": "Price: Low to High",
+  "price-high": "Price: High to Low",
+  name: "Name: A–Z",
+  "stock-high": "Most Available",
+};
+
+export function categoryOfProductLine(
+  line: SealedProductLine,
+  modelKind: SealedProductModelKind,
+): Exclude<ProductCategory, "all"> {
+  if (modelKind === "booster_pack") return "boosters";
+  if (
+    modelKind === "booster_box" ||
+    modelKind === "master_carton" ||
+    modelKind === "multiplayer_board_box"
+  ) {
+    return "boxes";
+  }
+  if (
+    line === "secret_lair" ||
+    line === "box_set" ||
+    line === "anthology_box" ||
+    modelKind === "secret_lair_sleeve"
+  ) {
+    return "special";
+  }
+  if (
+    modelKind === "bundle_box" ||
+    modelKind === "prerelease_pack" ||
+    modelKind === "collector_vault_box" ||
+    line === "bundle" ||
+    line === "gift_bundle" ||
+    line === "prerelease_pack"
+  ) {
+    return "bundles";
+  }
+  return "precons";
+}
+
+export function sortTiles(
+  tiles: readonly SupplyTile[],
+  sort: SupplySort,
+): SupplyTile[] {
+  if (sort === "default") return [...tiles];
+  return [...tiles].sort((a, b) => {
+    if (sort === "name") {
+      return a.setName.localeCompare(b.setName);
+    }
+    const priceA = a.kind === "product" ? (a.quote?.total ?? Infinity) : Infinity;
+    const priceB = b.kind === "product" ? (b.quote?.total ?? Infinity) : Infinity;
+    if (sort === "price-low") {
+      return priceA - priceB || a.setName.localeCompare(b.setName);
+    }
+    if (sort === "price-high") {
+      const hiA = a.kind === "product" ? (a.quote?.total ?? -1) : -1;
+      const hiB = b.kind === "product" ? (b.quote?.total ?? -1) : -1;
+      return hiB - hiA || a.setName.localeCompare(b.setName);
+    }
+    const stockA =
+      a.kind === "product"
+        ? (a.quote?.availableNow ?? a.quote?.remaining ?? 0)
+        : 0;
+    const stockB =
+      b.kind === "product"
+        ? (b.quote?.availableNow ?? b.quote?.remaining ?? 0)
+        : 0;
+    return stockB - stockA || a.setName.localeCompare(b.setName);
+  });
+}
 
 /** The terms one quote gives for a quantity. */
 export type QuoteTerms = {
   quantity: number;
   remaining: number;
+  /** Starting/total units for this window (used to display `remaining / total`). */
+  totalCapacity?: number;
   /** Wave-gated units currently unlocked for purchase (when lower than quarter `remaining`). */
   availableNow?: number;
   /** The exact total for the quantity, or null when not enough remain. */
@@ -28,20 +128,25 @@ export type QuoteTerms = {
   totalText: string | null;
 };
 
-/** One gallery tile: a qualified pack product, or a set with none. */
+/** One gallery tile: a sealed product backed by a per-set supply pool, or a sold-out set. */
 export type SupplyTile =
   | {
       kind: "product";
-      /** The recipe a quote and a purchase name. */
+      /** Unique tile key (recipe id for single boosters, or sealed SKU id). */
       id: string;
+      /** Recipe id when directly purchasable via `pack_buy`. */
+      recipeId?: string | null;
       setId: string;
       setName: string;
       setCode: string | null;
       keyArtUrl?: string | null;
-      /** "Play Booster": the product's name without its set. */
+      /** "Play Booster", "Booster Box", "Commander Deck", etc. */
       product: string;
       /** "Foundations Play Booster". */
       fullName: string;
+      productLine?: SealedProductLine;
+      physicalModelKind?: SealedProductModelKind;
+      packEquivalentUnits?: number;
       /** Null while the quantity-one quote is being read, or failed. */
       quote: QuoteTerms | null;
       quoteState: "checking" | "ready" | "failed";
@@ -51,23 +156,25 @@ export type SupplyTile =
       id: string;
       setName: string;
       setCode: string | null;
+      keyArtUrl?: string | null;
     };
 
-/** A tile's availability as the filter and the tile say it. Unknown quotes are not Sold out. */
+/** A tile's availability: unstocked sets and depleted products share one unified `sold-out` status. */
 export function tileAvailability(
   tile: SupplyTile,
-): "checking" | "available" | "sold-out" | "unavailable" {
-  if (tile.kind === "set") return "unavailable";
+): "checking" | "available" | "sold-out" {
+  if (tile.kind === "set") return "sold-out";
   if (tile.quoteState !== "ready" || !tile.quote) return "checking";
   const unlocked = tile.quote.availableNow ?? tile.quote.remaining;
   return unlocked > 0 ? "available" : "sold-out";
 }
 
-/** Search matches set names, set codes and product names; Availability applies as chosen. */
+/** Search matches set names, set codes and product names; Category and Availability apply as chosen. */
 export function matchTiles(
   tiles: readonly SupplyTile[],
   query: string,
   availability: Availability,
+  category: ProductCategory = "all",
 ): SupplyTile[] {
   const needle = query.trim().toLowerCase();
   return tiles.filter((tile) => {
@@ -79,25 +186,30 @@ export function matchTiles(
       .join(" ")
       .toLowerCase();
     if (needle && !text.includes(needle)) return false;
+    if (category !== "all") {
+      if (tile.kind !== "product") return false;
+      const line = tile.productLine ?? "play_booster";
+      const model = tile.physicalModelKind ?? "booster_pack";
+      if (categoryOfProductLine(line, model) !== category) return false;
+    }
     if (availability === "all") return true;
     return tileAvailability(tile) === availability;
   });
 }
 
-export const MAX_QUANTITY = 1000;
+export const MAX_QUANTITY = 20;
 /** What is wrong with a typed quantity, or null when it can be quoted. */
 export function quantityProblem(text: string): string | null {
   const trimmed = text.trim();
-  if (!/^\d{1,4}$/.test(trimmed)) return "Enter a whole number from 1 to 1000.";
+  const msg = `Enter a whole number from 1 to ${MAX_QUANTITY}.`;
+  if (!/^\d{1,4}$/.test(trimmed)) return msg;
   const value = Number(trimmed);
-  return value < 1 || value > MAX_QUANTITY
-    ? "Enter a whole number from 1 to 1000."
-    : null;
+  return value < 1 || value > MAX_QUANTITY ? msg : null;
 }
 
-/** "Bought 1 Foundations pack." */
+/** "Purchased 3x Foundations packs." */
 export const boughtMessage = (setName: string, quantity: number): string =>
-  `Bought ${quantity} ${setName} ${quantity === 1 ? "pack" : "packs"}.`;
+  `Purchased ${quantity}x ${setName} ${quantity === 1 ? "pack" : "packs"}.`;
 
 export type PurchaseStage =
   | { kind: "pending" }

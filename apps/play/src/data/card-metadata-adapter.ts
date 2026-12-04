@@ -1,7 +1,7 @@
 import type { CardMetadata } from "@spellwake/application-contracts";
 import type { CardColor } from "../collection/card-sources";
 import type { BuilderCard } from "./builder-catalogue";
-import { scryfallImage } from "./scryfall-images";
+import { scryfallImage, toArtCropUrl } from "./scryfall-images";
 
 const COLOR_SET = new Set<string>(["W", "U", "B", "R", "G"]);
 
@@ -170,7 +170,9 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
   const faceUrl =
     meta.imageUrl ?? scryfallImage(meta.externalPrintingRef, "normal") ?? "";
   const artUrl =
-    scryfallImage(meta.externalPrintingRef, "art_crop") ?? faceUrl;
+    scryfallImage(meta.externalPrintingRef, "art_crop") ??
+    toArtCropUrl(faceUrl) ??
+    faceUrl;
 
   const legalities: Record<string, string> = {};
   for (const [formatKey, value] of Object.entries(meta.legalities)) {

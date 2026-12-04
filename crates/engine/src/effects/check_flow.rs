@@ -2882,7 +2882,7 @@ impl EffectWindow {
                         &mut append,
                     )?;
                     if !self.state_based_losses.is_empty() {
-                        if self.window.participants().len() - self.state_based_losses.len() <= 1 {
+                        if self.checked_losses_conclude_game(&self.state_based_losses) {
                             return self.complete_checks(process.boundary, true, journal, append);
                         }
                         let departed = std::mem::take(&mut self.state_based_losses);

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  DEFAULT_CATALOG_FILTER,
+  resolveReleasedSetCodes,
+} from "../data/scryfall-default-order";
 import type { BuyOrderTarget } from "../routes/market/BuyOrderDialog";
 
 const DEBOUNCE_MS = 250;
-const HOT_CATALOG_QUERY = "game:paper -is:digital -t:basic";
 
 type ScryfallCardFace = {
   readonly name?: string;
@@ -36,9 +39,13 @@ type ScryfallSearchPayload = {
   readonly next_page?: string;
 };
 
+type CatalogPageParam =
+  | { readonly kind: "set"; readonly setIndex: number; readonly nextUrl?: string }
+  | { readonly kind: "search"; readonly nextUrl?: string };
+
 type CatalogPage = {
   readonly items: readonly BuyOrderTarget[];
-  readonly nextUrl: string | null;
+  readonly nextParam: CatalogPageParam | null;
 };
 
 function toBuyOrderTargets(cards: readonly ScryfallCard[]): BuyOrderTarget[] {
@@ -82,33 +89,83 @@ function toBuyOrderTargets(cards: readonly ScryfallCard[]): BuyOrderTarget[] {
 
 async function fetchCatalogPage(
   query: string,
-  nextUrl: string | null,
+  pageParam: CatalogPageParam,
   signal: AbortSignal,
 ): Promise<CatalogPage> {
-  const q = query.length > 0 ? `${query} game:paper -is:digital` : HOT_CATALOG_QUERY;
+  if (query.length > 0 || pageParam.kind === "search") {
+    const q =
+      query.length > 0
+        ? `${query} game:paper -is:digital`
+        : DEFAULT_CATALOG_FILTER;
+    const url =
+      pageParam.nextUrl ??
+      `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=${query.length > 0 ? "edhrec" : "released&dir=desc"}`;
+    const response = await fetch(url, {
+      signal,
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 404) return { items: [], nextParam: null };
+    if (!response.ok) {
+      throw new Error(`Scryfall catalog search failed (${response.status})`);
+    }
+    const payload = (await response.json()) as ScryfallSearchPayload;
+    return {
+      items: toBuyOrderTargets(payload.data ?? []),
+      nextParam:
+        payload.has_more && payload.next_page
+          ? { kind: "search", nextUrl: payload.next_page }
+          : null,
+    };
+  }
+
+  // Default browse: newest released paper sets first, sorted by price descending within each set.
+  const sets = await resolveReleasedSetCodes();
+  if (sets.length === 0) {
+    return fetchCatalogPage("", { kind: "search" }, signal);
+  }
+
+  const { setIndex, nextUrl } = pageParam;
+  const setCode = sets[setIndex];
+  if (!setCode) return { items: [], nextParam: null };
+
   const url =
     nextUrl ??
-    `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=edhrec`;
+    `https://api.scryfall.com/cards/search?q=${encodeURIComponent(`set:${setCode} ${DEFAULT_CATALOG_FILTER}`)}&order=usd&dir=desc`;
+
   const response = await fetch(url, {
     signal,
     headers: { Accept: "application/json" },
   });
-  if (response.status === 404) return { items: [], nextUrl: null };
+
+  if (response.status === 404) {
+    const nextIndex = setIndex + 1;
+    return {
+      items: [],
+      nextParam:
+        nextIndex < sets.length ? { kind: "set", setIndex: nextIndex } : null,
+    };
+  }
   if (!response.ok) {
     throw new Error(`Scryfall catalog search failed (${response.status})`);
   }
+
   const payload = (await response.json()) as ScryfallSearchPayload;
-  return {
-    items: toBuyOrderTargets(payload.data ?? []),
-    nextUrl: payload.has_more && payload.next_page ? payload.next_page : null,
-  };
+  const items = toBuyOrderTargets(payload.data ?? []);
+
+  let nextParam: CatalogPageParam | null = null;
+  if (payload.has_more && payload.next_page) {
+    nextParam = { kind: "set", setIndex, nextUrl: payload.next_page };
+  } else if (setIndex + 1 < sets.length) {
+    nextParam = { kind: "set", setIndex: setIndex + 1 };
+  }
+
+  return { items, nextParam };
 }
 
 /**
- * Infinite-scroll Magic: The Gathering catalog search ordered by EDHREC
- * popularity ("What's Hot"), matching the profile picture artwork picker so
- * players can place a buy order on any card in Magic — even ones with 0 active
- * market listings.
+ * Infinite-scroll Magic: The Gathering catalog search walking chronologically
+ * through released paper sets (newest first, price descending within each set),
+ * and sorting typed queries by EDHREC popularity.
  */
 export function useScryfallCatalogSearch(
   query: string,
@@ -127,13 +184,18 @@ export function useScryfallCatalogSearch(
     return () => window.clearTimeout(timer);
   }, [trimmed]);
 
+  const initialPageParam: CatalogPageParam =
+    debounced.length > 0
+      ? { kind: "search" }
+      : { kind: "set", setIndex: 0 };
+
   const search = useInfiniteQuery({
-    queryKey: ["scryfall-market-catalog-hot-edhrec", debounced],
+    queryKey: ["scryfall-market-catalog-by-set-price", debounced],
     enabled,
-    initialPageParam: null as string | null,
+    initialPageParam,
     queryFn: ({ pageParam, signal }) =>
       fetchCatalogPage(debounced, pageParam, signal),
-    getNextPageParam: (lastPage) => lastPage.nextUrl,
+    getNextPageParam: (lastPage) => lastPage.nextParam,
     staleTime: 1000 * 60 * 30,
     retry: false,
   });
@@ -160,13 +222,28 @@ export function useScryfallCatalogSearch(
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   if (!enabled) {
-    return { state: "idle", results: [], loadMore: null, isLoadingMore: false };
+    return {
+      state: "idle",
+      results: [],
+      loadMore: null,
+      isLoadingMore: false,
+    };
   }
   if (search.isError && results.length === 0) {
-    return { state: "failed", results: [], loadMore: null, isLoadingMore: false };
+    return {
+      state: "failed",
+      results: [],
+      loadMore: null,
+      isLoadingMore: false,
+    };
   }
   if (search.isPending) {
-    return { state: "loading", results: [], loadMore: null, isLoadingMore: false };
+    return {
+      state: "loading",
+      results: [],
+      loadMore: null,
+      isLoadingMore: false,
+    };
   }
   return {
     state: "ready",

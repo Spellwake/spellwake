@@ -49,7 +49,7 @@ export function CardFace({
 }: {
   url: string | null;
   name: string;
-  /** Optional card finish label covering all 11 WebGL2 foil treatments. */
+  /** Optional card finish label covering all 18 WebGL2 foil treatments. */
   finish?: string | null | undefined;
   /** Optional Scryfall/MTGJSON promoTypes (neonink*, stepandcompleat, manafoil, serialized, etc.). */
   promoTypes?: readonly string[] | null | undefined;
@@ -117,6 +117,9 @@ export function CardFace({
       data-foil={foilId}
       data-border={borderColor ?? undefined}
       data-square-corners={squareCorners ? "true" : undefined}
+      data-interactive-stage={
+        stageReady && wantsInteractiveStage ? "true" : undefined
+      }
     >
       {source && state !== "failed" && (
         <img

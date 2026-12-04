@@ -2,10 +2,12 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type RefObject,
 } from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import {
   ActionButton,
   Dialog,
@@ -69,6 +71,8 @@ export function CosmeticsDialog({
     ready?.categories[0] ?? "sleeve",
   );
   const [query, setQuery] = useState("");
+  const galleryRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(galleryRef, `${view}|${kind}|${query}`);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const inView = (ready?.items ?? []).filter((item) =>
     view === "owned" ? item.isOwned : item.isSold,
@@ -140,6 +144,7 @@ export function CosmeticsDialog({
           />
           <span className={s.divider} />
           <div
+            ref={galleryRef}
             id={panelId}
             role="tabpanel"
             aria-label={KIND_NOUN[kind]}

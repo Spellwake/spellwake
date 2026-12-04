@@ -37,6 +37,11 @@ import {
 import type { FrameHandle } from "./frame-mode";
 import { PatreonReturnRoute } from "./patreon/PatreonReturnRoute";
 import { CustomCardsStudioRoute } from "./custom-cards/CustomCardsStudioRoute";
+import { CubeBuilderRoute } from "./cubes/CubeBuilderRoute";
+import { UnifiedEventLobbyRoute } from "./events/UnifiedEventLobbyRoute";
+import { EventDraftPage } from "./events/EventDraftPage";
+import { EventDeckbuildPage } from "./events/EventDeckbuildPage";
+import { TournamentHubPage } from "./events/TournamentHubPage";
 import { OnboardingRoute } from "./onboarding/OnboardingRoute";
 
 /** A screen of the signed-in app. In a configured build it waits behind account entry. */
@@ -92,8 +97,59 @@ const router = createBrowserRouter(
           element: gated(<DeckShelfRoute mode="open" />),
         },
         {
+          path: "open-play/cubes",
+          element: gated(<CubeBuilderRoute defaultMode="open" />),
+        },
+        {
           path: "open-play/custom-cards",
           element: gated(<CustomCardsStudioRoute />),
+        },
+        {
+          path: "open-play/tables",
+          element: gated(<UnifiedEventLobbyRoute mode="open" />),
+        },
+        {
+          path: "collection/cubes",
+          element: gated(<CubeBuilderRoute defaultMode="collection" />),
+        },
+        {
+          path: "collection/tables",
+          element: gated(<UnifiedEventLobbyRoute mode="collection" />),
+        },
+        {
+          path: "cubes",
+          handle: entry,
+          element: gated(<CubeBuilderRoute />),
+        },
+        {
+          path: "cubes/:cubeId",
+          handle: entry,
+          element: gated(<CubeBuilderRoute />),
+        },
+        {
+          path: "events/create",
+          handle: entry,
+          element: gated(<UnifiedEventLobbyRoute />),
+        },
+        {
+          path: "events/:eventId",
+          handle: entry,
+          element: gated(<UnifiedEventLobbyRoute />),
+        },
+        {
+          path: "events/:eventId/draft",
+          handle: entry,
+          element: gated(<EventDraftPage />),
+        },
+        {
+          path: "events/:eventId/deckbuild",
+          handle: entry,
+          element: gated(<EventDeckbuildPage />),
+        },
+        {
+          path: "events/:eventId/hub",
+          handle: entry,
+          element: gated(<TournamentHubPage />),
         },
         { path: "open-play/lobby", element: gated(<LobbyRoute mode="open" />) },
         {

@@ -9,6 +9,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   CoinAmount,
+  NotificationDot,
   designPixels,
   useAllowsControlMotion,
 } from "@spellwake/ui";
@@ -23,14 +24,17 @@ const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
 /** Desktop destinations with one gold marker that glides smoothly on a spring. */
 function DestinationNav({
   current,
+  notifications,
 }: {
   current: Destination | undefined;
+  notifications?: Partial<Record<Destination["id"], boolean>> | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
   return (
     <nav className={s.destinationNav} aria-label="Application">
       {destinations.map((destination) => {
         const isCurrent = destination.id === current?.id;
+        const hasNotification = Boolean(notifications?.[destination.id]);
         return (
           <Link
             key={destination.id}
@@ -38,7 +42,16 @@ function DestinationNav({
             className={s.destinationLink}
             aria-current={isCurrent ? "page" : undefined}
           >
-            <span>{destination.label}</span>
+            <span className={s.destinationLabel}>
+              {destination.label}
+              {hasNotification && (
+                <NotificationDot
+                  size="md"
+                  placement="corner"
+                  className={s.destinationDot}
+                />
+              )}
+            </span>
             {isCurrent && (
               <motion.span
                 aria-hidden="true"
@@ -79,6 +92,9 @@ export function AppHeader({
   isMessagesOpen,
   newUpdates = 0,
   messagesRef,
+  destinationNotifications,
+  hasAccountNotification = false,
+  accountCommandNotifications,
   onSignOut,
   hasDestinations,
   children,
@@ -100,6 +116,12 @@ export function AppHeader({
   /** Updates not yet seen; the Messages button carries a dot while there are any. */
   newUpdates?: number;
   messagesRef: RefObject<HTMLButtonElement | null>;
+  /** Top-level destinations that currently have pending attention. */
+  destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
+  /** Shows a gold notification dot on the player portrait account trigger. */
+  hasAccountNotification?: boolean;
+  /** Account dropdown menu command IDs that currently have pending attention. */
+  accountCommandNotifications?: Partial<Record<string, boolean>>;
   /** Null where there is no account to leave, which keeps Sign out off the menu. */
   onSignOut: (() => void) | null;
   /** False on compact layouts, where the dock carries the destinations. */
@@ -111,6 +133,19 @@ export function AppHeader({
   const [logoHovered, setLogoHovered] = useState(false);
   return (
     <header className={s.header} data-frame="header">
+      <div className={s.headerBackdrop} aria-hidden="true" />
+      <svg
+        className={s.logoDip}
+        viewBox="0 0 136 15"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          className={s.logoDipStroke}
+          d="M 0,0.5 C 32,0.5 40,14 68,14 C 96,14 104,0.5 136,0.5"
+          fill="none"
+        />
+      </svg>
       <Link
         to="/"
         className={s.logo}
@@ -121,24 +156,13 @@ export function AppHeader({
         onBlur={() => setLogoHovered(false)}
       >
         <SpellwakeLogo active={logoHovered} className={s.logoMark} />
-        <svg
-          className={s.logoDip}
-          viewBox="0 0 76 12"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path
-            className={s.logoDipFill}
-            d="M 0,0 L 76,0 C 60,0 54,10.5 38,10.5 C 22,10.5 16,0 0,0 Z"
-          />
-          <path
-            className={s.logoDipStroke}
-            d="M 0,0.5 C 16,0.5 22,10.5 38,10.5 C 54,10.5 60,0.5 76,0.5"
-            fill="none"
-          />
-        </svg>
       </Link>
-      {hasDestinations && <DestinationNav current={current} />}
+      {hasDestinations && (
+        <DestinationNav
+          current={current}
+          notifications={destinationNotifications}
+        />
+      )}
       {children}
       <div className={s.headerActions}>
         <span className={s.balance}>
@@ -154,6 +178,9 @@ export function AppHeader({
           messagesButtonClassName={s.iconAction}
           unreadDotClassName={s.newDot}
           accountButtonClassName={s.account}
+          accountDotClassName={s.accountDot}
+          hasAccountNotification={hasAccountNotification}
+          accountCommandNotifications={accountCommandNotifications}
           isMessagesOpen={isMessagesOpen}
           newUpdates={newUpdates}
           messagesRef={messagesRef}

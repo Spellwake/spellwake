@@ -1,0 +1,446 @@
+import type { CubeMode, CubeRules } from "@spellwake/application-contracts";
+
+export interface CubeBuilderCard {
+  id: string;
+  definitionId: string | null;
+  customCardRevisionId: string | null;
+  name: string;
+  cost: readonly string[];
+  colorGroup: "White" | "Blue" | "Black" | "Red" | "Green" | "Multicolor" | "Colorless" | "Land";
+  typeLine: string;
+  oracleText: string;
+  quantity: number;
+  tags: string[];
+  isCustom?: boolean;
+  ownedQty?: number;
+}
+
+export interface CubeWorkspaceItem {
+  id: string;
+  mode: CubeMode;
+  name: string;
+  description: string | null;
+  faceCardId: string | null;
+  rules: CubeRules;
+  entries: CubeBuilderCard[];
+  updatedAt: string;
+}
+
+export const DEFAULT_STANDARD_RULES: CubeRules = {
+  draftMethod: "booster_draft",
+  packCount: 3,
+  packSize: 15,
+  picksPerPass: 1,
+  burnsPerPass: 0,
+  collationMode: "random",
+  collationSlots: null,
+  isCommanderCube: false,
+  minDeckSize: 40,
+  startingLife: 20,
+  unlimitedBasicLands: true,
+};
+
+export const DEFAULT_COMMANDER_RULES: CubeRules = {
+  draftMethod: "booster_draft",
+  packCount: 3,
+  packSize: 20,
+  picksPerPass: 2,
+  burnsPerPass: 0,
+  collationMode: "tagged_slots",
+  collationSlots: [
+    { tag: "commander", count: 3 },
+    { tag: "land", count: 1 },
+    { tag: null, count: 16 },
+  ],
+  isCommanderCube: true,
+  minDeckSize: 60,
+  startingLife: 40,
+  unlimitedBasicLands: true,
+};
+
+export const DEMO_SEARCH_CATALOG: readonly Omit<CubeBuilderCard, "id" | "quantity" | "tags">[] = [
+  {
+    definitionId: "11111111-1111-4111-8111-111111111101",
+    customCardRevisionId: null,
+    name: "Swords to Plowshares",
+    cost: ["W"],
+    colorGroup: "White",
+    typeLine: "Instant",
+    oracleText: "Exile target creature. Its controller gains life equal to its power.",
+    ownedQty: 4,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111102",
+    customCardRevisionId: null,
+    name: "Solitude",
+    cost: ["3", "W", "W"],
+    colorGroup: "White",
+    typeLine: "Creature — Elemental Incarnation",
+    oracleText: "Flash, lifelink. When Solitude enters, exile up to one other target creature and that creature's controller gains life equal to its power. Evoke—Exile a white card from your hand.",
+    ownedQty: 2,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111103",
+    customCardRevisionId: null,
+    name: "Snapcaster Mage",
+    cost: ["1", "U"],
+    colorGroup: "Blue",
+    typeLine: "Creature — Human Wizard",
+    oracleText: "Flash. When Snapcaster Mage enters, target instant or sorcery card in your graveyard gains flashback until end of turn.",
+    ownedQty: 3,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111104",
+    customCardRevisionId: null,
+    name: "Force of Will",
+    cost: ["3", "U", "U"],
+    colorGroup: "Blue",
+    typeLine: "Instant",
+    oracleText: "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost. Counter target spell.",
+    ownedQty: 2,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111105",
+    customCardRevisionId: null,
+    name: "Thoughtseize",
+    cost: ["B"],
+    colorGroup: "Black",
+    typeLine: "Sorcery",
+    oracleText: "Target player reveals their hand. You choose a nonland card from it. That player discards that card. You lose 2 life.",
+    ownedQty: 4,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111106",
+    customCardRevisionId: null,
+    name: "Sheoldred, the Apocalypse",
+    cost: ["2", "B", "B"],
+    colorGroup: "Black",
+    typeLine: "Legendary Creature — Phyrexian Praetor",
+    oracleText: "Deathtouch. Whenever you draw a card, you gain 2 life. Whenever an opponent draws a card, they lose 2 life.",
+    ownedQty: 1,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111107",
+    customCardRevisionId: null,
+    name: "Lightning Bolt",
+    cost: ["R"],
+    colorGroup: "Red",
+    typeLine: "Instant",
+    oracleText: "Lightning Bolt deals 3 damage to any target.",
+    ownedQty: 4,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111108",
+    customCardRevisionId: null,
+    name: "Ragavan, Nimble Pilferer",
+    cost: ["R"],
+    colorGroup: "Red",
+    typeLine: "Legendary Creature — Monkey Pirate",
+    oracleText: "Whenever Ragavan deals combat damage to a player, create a Treasure token and exile the top card of that player's library.",
+    ownedQty: 2,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111109",
+    customCardRevisionId: null,
+    name: "Birds of Paradise",
+    cost: ["G"],
+    colorGroup: "Green",
+    typeLine: "Creature — Bird",
+    oracleText: "Flying. {T}: Add one mana of any color.",
+    ownedQty: 4,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111110",
+    customCardRevisionId: null,
+    name: "Atraxa, Grand Unifier",
+    cost: ["3", "G", "W", "U", "B"],
+    colorGroup: "Multicolor",
+    typeLine: "Legendary Creature — Phyrexian Angel",
+    oracleText: "Flying, vigilance, deathtouch, lifelink. When Atraxa enters, reveal the top ten cards of your library.",
+    ownedQty: 1,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111111",
+    customCardRevisionId: null,
+    name: "Scalding Tarn",
+    cost: [],
+    colorGroup: "Land",
+    typeLine: "Land",
+    oracleText: "{T}, Pay 1 life, Sacrifice Scalding Tarn: Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle.",
+    ownedQty: 2,
+  },
+  {
+    definitionId: "11111111-1111-4111-8111-111111111112",
+    customCardRevisionId: null,
+    name: "Urza's Saga",
+    cost: [],
+    colorGroup: "Land",
+    typeLine: "Enchantment Land — Urza's Saga",
+    oracleText: "I: Urza's Saga gains '{T}: Add {C}'. II: Create a Construct token. III: Search your library for an artifact card with mana cost {0} or {1}.",
+    ownedQty: 2,
+  },
+];
+
+export const DEMO_CUSTOM_CARDS: readonly Omit<CubeBuilderCard, "id" | "quantity" | "tags">[] = [
+  {
+    definitionId: null,
+    customCardRevisionId: "22222222-2222-4222-8222-222222222201",
+    name: "Vesper, Archivist of Ash",
+    cost: ["1", "W", "B"],
+    colorGroup: "Multicolor",
+    typeLine: "Legendary Creature — Human Warlock",
+    oracleText: "Lifelink. Whenever you sacrifice another permanent, surveil 1 and draw a card if it was your first sacrifice this turn.",
+    isCustom: true,
+  },
+  {
+    definitionId: null,
+    customCardRevisionId: "22222222-2222-4222-8222-222222222202",
+    name: "Astral Conduit",
+    cost: ["2"],
+    colorGroup: "Colorless",
+    typeLine: "Artifact",
+    oracleText: "{T}: Add one mana of any color. Spend this mana only to cast spells from exile or your command zone.",
+    isCustom: true,
+  },
+];
+
+function buildDemoCommanderCubeEntries(): CubeBuilderCard[] {
+  const curated: CubeBuilderCard[] = [
+    {
+      id: "c-1",
+      definitionId: "11111111-1111-4111-8111-111111111110",
+      customCardRevisionId: null,
+      name: "Atraxa, Grand Unifier",
+      cost: ["3", "G", "W", "U", "B"],
+      colorGroup: "Multicolor",
+      typeLine: "Legendary Creature — Phyrexian Angel",
+      oracleText: "Flying, vigilance, deathtouch, lifelink. When Atraxa enters, reveal the top ten cards of your library and put one of each card type into your hand.",
+      quantity: 1,
+      tags: ["commander", "reanimator"],
+    },
+    {
+      id: "c-2",
+      definitionId: "11111111-1111-4111-8111-111111111106",
+      customCardRevisionId: null,
+      name: "Sheoldred, the Apocalypse",
+      cost: ["2", "B", "B"],
+      colorGroup: "Black",
+      typeLine: "Legendary Creature — Phyrexian Praetor",
+      oracleText: "Deathtouch. Whenever you draw a card, you gain 2 life. Whenever an opponent draws a card, they lose 2 life.",
+      quantity: 1,
+      tags: ["commander", "midrange"],
+    },
+    {
+      id: "c-3",
+      definitionId: "11111111-1111-4111-8111-111111111108",
+      customCardRevisionId: null,
+      name: "Ragavan, Nimble Pilferer",
+      cost: ["R"],
+      colorGroup: "Red",
+      typeLine: "Legendary Creature — Monkey Pirate",
+      oracleText: "Whenever Ragavan deals combat damage to a player, create a Treasure token and exile the top card of that player's library.",
+      quantity: 1,
+      tags: ["commander", "aggro"],
+    },
+    {
+      id: "c-4",
+      definitionId: null,
+      customCardRevisionId: "22222222-2222-4222-8222-222222222201",
+      name: "Vesper, Archivist of Ash",
+      cost: ["1", "W", "B"],
+      colorGroup: "Multicolor",
+      typeLine: "Legendary Creature — Human Warlock",
+      oracleText: "Lifelink. Whenever you sacrifice another permanent, surveil 1 and draw a card if it was your first sacrifice this turn.",
+      quantity: 1,
+      tags: ["commander", "aristocrats", "custom"],
+      isCustom: true,
+    },
+    {
+      id: "c-5",
+      definitionId: "11111111-1111-4111-8111-111111111101",
+      customCardRevisionId: null,
+      name: "Swords to Plowshares",
+      cost: ["W"],
+      colorGroup: "White",
+      typeLine: "Instant",
+      oracleText: "Exile target creature. Its controller gains life equal to its power.",
+      quantity: 1,
+      tags: ["removal"],
+    },
+    {
+      id: "c-6",
+      definitionId: "11111111-1111-4111-8111-111111111102",
+      customCardRevisionId: null,
+      name: "Solitude",
+      cost: ["3", "W", "W"],
+      colorGroup: "White",
+      typeLine: "Creature — Elemental Incarnation",
+      oracleText: "Flash, lifelink. Evoke—Exile a white card from your hand.",
+      quantity: 1,
+      tags: ["blink", "removal"],
+    },
+    {
+      id: "c-7",
+      definitionId: "11111111-1111-4111-8111-111111111103",
+      customCardRevisionId: null,
+      name: "Snapcaster Mage",
+      cost: ["1", "U"],
+      colorGroup: "Blue",
+      typeLine: "Creature — Human Wizard",
+      oracleText: "Flash. Target instant or sorcery card in your graveyard gains flashback until end of turn.",
+      quantity: 1,
+      tags: ["spellslinger"],
+    },
+    {
+      id: "c-8",
+      definitionId: "11111111-1111-4111-8111-111111111104",
+      customCardRevisionId: null,
+      name: "Force of Will",
+      cost: ["3", "U", "U"],
+      colorGroup: "Blue",
+      typeLine: "Instant",
+      oracleText: "Counter target spell.",
+      quantity: 1,
+      tags: ["control"],
+    },
+    {
+      id: "c-9",
+      definitionId: "11111111-1111-4111-8111-111111111105",
+      customCardRevisionId: null,
+      name: "Thoughtseize",
+      cost: ["B"],
+      colorGroup: "Black",
+      typeLine: "Sorcery",
+      oracleText: "Target player reveals their hand. Choose a nonland card from it. That player discards that card. You lose 2 life.",
+      quantity: 1,
+      tags: ["midrange"],
+    },
+    {
+      id: "c-10",
+      definitionId: "11111111-1111-4111-8111-111111111107",
+      customCardRevisionId: null,
+      name: "Lightning Bolt",
+      cost: ["R"],
+      colorGroup: "Red",
+      typeLine: "Instant",
+      oracleText: "Lightning Bolt deals 3 damage to any target.",
+      quantity: 1,
+      tags: ["aggro", "removal"],
+    },
+    {
+      id: "c-11",
+      definitionId: "11111111-1111-4111-8111-111111111109",
+      customCardRevisionId: null,
+      name: "Birds of Paradise",
+      cost: ["G"],
+      colorGroup: "Green",
+      typeLine: "Creature — Bird",
+      oracleText: "Flying. {T}: Add one mana of any color.",
+      quantity: 1,
+      tags: ["ramp"],
+    },
+    {
+      id: "c-12",
+      definitionId: "11111111-1111-4111-8111-111111111111",
+      customCardRevisionId: null,
+      name: "Scalding Tarn",
+      cost: [],
+      colorGroup: "Land",
+      typeLine: "Land",
+      oracleText: "Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle.",
+      quantity: 1,
+      tags: ["land", "fixing"],
+    },
+    {
+      id: "c-13",
+      definitionId: "11111111-1111-4111-8111-111111111112",
+      customCardRevisionId: null,
+      name: "Urza's Saga",
+      cost: [],
+      colorGroup: "Land",
+      typeLine: "Enchantment Land — Urza's Saga",
+      oracleText: "Creates Construct tokens and tutors 0- or 1-mana artifacts.",
+      quantity: 1,
+      tags: ["land", "artifacts"],
+    },
+    // Representative bulk pool entries so the cube accurately totals 360 playable cards with tagged-slot coverage
+    {
+      id: "c-14",
+      definitionId: "11111111-1111-4111-8111-111111111120",
+      customCardRevisionId: null,
+      name: "Legendary Commanders Pool",
+      cost: ["2", "W", "U"],
+      colorGroup: "Multicolor",
+      typeLine: "Legendary Creature — Curated Slot",
+      oracleText: "Curated legendary creatures tagged for the 3x commander pack collation slot.",
+      quantity: 56,
+      tags: ["commander"],
+    },
+    {
+      id: "c-15",
+      definitionId: "11111111-1111-4111-8111-111111111121",
+      customCardRevisionId: null,
+      name: "Dual & Fetch Mana Base",
+      cost: [],
+      colorGroup: "Land",
+      typeLine: "Land — Fixing Cycle",
+      oracleText: "Shocklands, fetchlands, and triomes tagged for guaranteed land collation.",
+      quantity: 38,
+      tags: ["land", "fixing"],
+    },
+    {
+      id: "c-16",
+      definitionId: "11111111-1111-4111-8111-111111111122",
+      customCardRevisionId: null,
+      name: "Core Archetype Staples",
+      cost: ["2", "U"],
+      colorGroup: "Colorless",
+      typeLine: "Mixed — Cube Core",
+      oracleText: "Balanced monocolor and artifact staples completing the 360-card pod pool.",
+      quantity: 253,
+      tags: ["archetype"],
+    },
+  ];
+  return curated;
+}
+
+export const DEMO_CUBES: CubeWorkspaceItem[] = [
+  {
+    id: "cube-commander-open",
+    mode: "open",
+    name: "Moonlit Commander Cube",
+    description: "360-card Commander Cube with tagged commander & land collation.",
+    faceCardId: "c-1",
+    rules: DEFAULT_COMMANDER_RULES,
+    entries: buildDemoCommanderCubeEntries(),
+    updatedAt: "2026-12-03T19:00:00Z",
+  },
+  {
+    id: "cube-collection-modern",
+    mode: "collection",
+    name: "Collection Synergy Cube",
+    description: "Owned Collection cards only — zero proxies, ready for keeper or host-keeps-all events.",
+    faceCardId: "c-7",
+    rules: DEFAULT_STANDARD_RULES,
+    entries: buildDemoCommanderCubeEntries()
+      .filter((c) => !c.isCustom)
+      .map((c) => ({ ...c, quantity: c.id === "c-16" ? 130 : Math.min(c.quantity, 40) })),
+    updatedAt: "2026-12-02T14:20:00Z",
+  },
+  {
+    id: "cube-wip-desert",
+    mode: "open",
+    name: "Desert Cube (WIP)",
+    description: "Draft all your lands — basic lands disabled.",
+    faceCardId: "c-12",
+    rules: {
+      ...DEFAULT_STANDARD_RULES,
+      unlimitedBasicLands: false,
+      packSize: 18,
+    },
+    entries: buildDemoCommanderCubeEntries()
+      .slice(0, 12)
+      .map((c, i) => ({ ...c, quantity: i === 11 ? 131 : 1 })),
+    updatedAt: "2026-12-01T09:15:00Z",
+  },
+];

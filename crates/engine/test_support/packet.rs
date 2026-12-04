@@ -527,6 +527,13 @@ impl Seed {
             initial_world_cohorts,
             mana,
             life,
+            table_variant: crate::variants::TableVariant::StandardFfa,
+            seat_teams: BTreeMap::new(),
+            range_of_influence: None,
+            planechase: None,
+            archenemy: None,
+            emperor: None,
+            kingdoms: None,
         };
         let [release, rules, catalogue, programs, profile] = raw.context.clone();
         let context = GameContext::new(

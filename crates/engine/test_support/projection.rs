@@ -1990,6 +1990,12 @@ fn related(value: &TriggerRelated) -> Value {
         }
         TriggerRelated::CardDrawn { player } => json!({"tag":"CardDrawn","player":player.0}),
         TriggerRelated::PlayerLost(player) => json!({"tag":"PlayerLost","player":player.0}),
+        TriggerRelated::Planar { event, plane } => {
+            json!({"tag":"Planar","event":format!("{event:?}"),"plane":opaque(plane)})
+        }
+        TriggerRelated::SchemeSetInMotion { scheme } => {
+            json!({"tag":"SchemeSetInMotion","scheme":opaque(scheme)})
+        }
         TriggerRelated::LeftGame(object) => json!({"tag":"LeftGame","object":opaque(object)}),
         TriggerRelated::FinalSagaChapter { saga, mana_value } => {
             json!({"tag":"FinalSagaChapter","saga":opaque(saga),"mana_value":mana_value})
@@ -4485,6 +4491,16 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             fully_unlocked,
         } => {
             json!({"tag":"DoorUnlocked","object":opaque(object),"player":player.0,"half":format!("{half:?}"),"fully_unlocked":fully_unlocked})
+        }
+        RulesOccurrence::PlanarEvent {
+            event,
+            plane,
+            player,
+        } => {
+            json!({"tag":"PlanarEvent","event":format!("{event:?}"),"plane":opaque(plane),"player":player.0})
+        }
+        RulesOccurrence::SchemeSetInMotion { scheme, archenemy } => {
+            json!({"tag":"SchemeSetInMotion","scheme":opaque(scheme),"archenemy":archenemy.0})
         }
         RulesOccurrence::DieRolled {
             player,

@@ -32,6 +32,7 @@ pub mod targets;
 pub mod token;
 pub mod toolbox;
 pub mod turn;
+pub mod variants;
 
 use spellwake_contracts::RulesInteger;
 use std::collections::BTreeSet;

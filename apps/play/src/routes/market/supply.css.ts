@@ -9,12 +9,12 @@ import { shellTokens } from "../../components/shell/shell.css";
  * packs and Supply vote dialogs. Lengths are in the approved references'
  * pixel scale. The gallery narrows to two across, then one, by its own width.
  */
-const TWO = "supply (inline-size < 64rem)";
-const ONE = "supply (inline-size < 40rem)";
+const TWO = "supply (inline-size < 52rem)";
+const ONE = "supply (inline-size < 34rem)";
 const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
 const champagne = "#e2c489";
-const edge = "rgba(255, 255, 255, 0.12)";
+const edge = "rgba(255, 255, 255, 0.11)";
 const rule = "rgba(255, 255, 255, 0.08)";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -26,14 +26,26 @@ export const page = style({
   containerType: "inline-size",
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "20px",
+  overflow: "hidden",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 0`,
+  selectors: {
+    [phone]: { padding: "18px 18px 0", gap: "14px" },
+  },
+});
+export const galleryScroll = style({
+  flex: 1,
+  minHeight: 0,
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 40px`,
+  padding: "2px 4px 32px 2px",
   selectors: {
     [compact]: { paddingBottom: "130px" },
-    [phone]: { padding: "16px 16px 150px" },
+    [phone]: { paddingBottom: "140px" },
   },
 });
 
@@ -87,128 +99,258 @@ export const bannerAction = style({
 });
 
 export const toolbar = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0,458px) minmax(0,260px) auto",
+  display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
-  gap: "30px",
-  margin: "24px 0 28px",
+  gap: "12px 14px",
+  margin: 0,
+});
+export const search = style({
+  flex: "1 1 260px",
+  maxWidth: "400px",
+  minWidth: 0,
   "@container": {
-    [ONE]: {
-      gridTemplateColumns: "minmax(0,1fr)",
-      gap: "12px",
-      margin: "18px 0 20px",
-    },
+    [ONE]: { flex: "1 1 100%", maxWidth: "none" },
   },
 });
-export const search = style({ minWidth: 0 });
+export const filterControls = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "12px",
+  marginLeft: "auto",
+  "@container": {
+    [TWO]: { marginLeft: 0 },
+    [ONE]: { width: "100%" },
+  },
+});
+export const filterSelect = style({
+  minWidth: "216px",
+  "@container": {
+    [ONE]: { flex: "1 1 100%", minWidth: 0 },
+  },
+});
+export const productTypeSelect = style({
+  minWidth: "260px",
+  "@container": {
+    [ONE]: { flex: "1 1 100%", minWidth: 0 },
+  },
+});
 
 export const gallery = style({
   listStyle: "none",
   margin: 0,
   padding: 0,
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0,1fr))",
-  gap: "20px",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "16px",
   "@container": {
-    [TWO]: { gridTemplateColumns: "repeat(2, minmax(0,1fr))" },
-    [ONE]: { gridTemplateColumns: "minmax(0,1fr)", gap: "16px" },
+    [TWO]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
+    [ONE]: { gridTemplateColumns: "minmax(0, 1fr)", gap: "14px" },
   },
 });
 export const tile = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0,136px) minmax(0,1fr)",
-  alignItems: "center",
-  gap: "20px",
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
   minWidth: 0,
-  padding: "18px 20px",
+  padding: "14px",
   borderRadius: "16px",
   border: `1px solid ${edge}`,
-  background: "rgba(17, 21, 29, 0.78)",
+  background: "rgba(17, 21, 29, 0.80)",
   backdropFilter: "blur(18px) saturate(135%)",
   WebkitBackdropFilter: "blur(18px) saturate(135%)",
   boxShadow: "0 16px 40px rgba(0, 0, 0, 0.40)",
+  cursor: "pointer",
+  textAlign: "left",
   transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
   selectors: {
-    '&[data-kind="set"]': { gridTemplateColumns: "minmax(0,1fr)" },
     "&:hover": {
-      borderColor: "rgba(255, 255, 255, 0.22)",
+      borderColor: "rgba(226, 196, 137, 0.30)",
       boxShadow: "0 20px 48px rgba(0, 0, 0, 0.52)",
       transform: "translateY(-1px)",
     },
+    '&[data-selected="true"]': {
+      borderColor: "rgba(226, 196, 137, 0.65)",
+      boxShadow:
+        "0 0 0 1px rgba(226, 196, 137, 0.32), 0 20px 48px rgba(0, 0, 0, 0.56)",
+    },
+    '&[data-sold-out="true"]': {
+      background: "rgba(14, 17, 24, 0.72)",
+      borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    '&[data-sold-out="true"]:hover': {
+      transform: "none",
+      borderColor: "rgba(255, 255, 255, 0.14)",
+    },
   },
 });
-export const art = style({
+export const stockBarTrack = style({
+  width: "100%",
+  height: "6px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(255, 255, 255, 0.08)",
+  overflow: "hidden",
+});
+export const stockBarFill = style({
+  height: "100%",
+  borderRadius: "999px",
+  background: "linear-gradient(90deg, #c9a25c 0%, #f0d7a0 100%)",
+  transition: "width 220ms ease",
+});
+export const stockMetaRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  fontSize: "12.5px",
+  color: "#c2b8a3",
+});
+export const stageButton = style({
+  appearance: "none",
+  position: "relative",
+  width: "100%",
+  aspectRatio: "4 / 3.05",
+  padding: "14px",
+  borderRadius: "12px",
+  backgroundColor: "#0b0e15",
+  border: "1px solid rgba(255, 255, 255, 0.06)",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  minWidth: 0,
-  padding: "12px",
-  borderRadius: "12px",
-  backgroundColor: "#10131a",
-  border: "1px solid rgba(255, 255, 255, 0.06)",
+  overflow: "hidden",
+  cursor: "pointer",
+  perspective: "720px",
+  transition: "border-color 150ms ease, background-color 150ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(226, 196, 137, 0.28)",
+      backgroundColor: "#0e121b",
+    },
+    "&:disabled": {
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
+});
+export const stageMedia = style({
+  width: "100%",
+  height: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  transform:
+    "rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
+  transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+  willChange: "transform",
 });
 export const copy = style({
-  display: "grid",
-  alignContent: "center",
+  display: "flex",
+  flexDirection: "column",
   gap: "8px",
   minWidth: 0,
+  flex: 1,
 });
 export const name = style({
   margin: 0,
-  display: "grid",
-  gap: "6px",
-  font: `28px/1.15 ${shellTokens.serif}`,
-  fontWeight: 400,
+  font: `24px/1.18 ${shellTokens.serif}`,
+  fontWeight: 500,
   color: shellTokens.ink,
-  overflowWrap: "break-word",
-  hyphens: "manual",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  selectors: {
+    '[data-sold-out="true"] &': {
+      color: "rgba(246, 242, 232, 0.48)",
+    },
+  },
 });
-export const product = style({ fontSize: "21px", color: "#e3dccb" });
+export const metaRow = style({
+  display: "flex",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "12px",
+  minWidth: 0,
+});
+export const product = style({
+  fontFamily: t.font.face,
+  fontSize: "17px",
+  lineHeight: 1.25,
+  color: t.color.muted,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  selectors: {
+    '[data-sold-out="true"] &': {
+      color: "rgba(172, 166, 154, 0.54)",
+    },
+  },
+});
 export const remaining = style({
-  margin: "6px 0 0",
-  font: `21px/1.2 ${shellTokens.serif}`,
-  color: "#e3dccb",
+  margin: 0,
+  flexShrink: 0,
+  fontFamily: t.font.mono,
+  fontSize: "17px",
+  fontWeight: 500,
+  lineHeight: 1.2,
+  fontVariantNumeric: "tabular-nums",
+  color: "#d4cdbe",
+  selectors: {
+    '[data-sold-out="true"] &': {
+      color: "rgba(172, 166, 154, 0.48)",
+    },
+  },
 });
-export const checking = style({
-  margin: "6px 0 0",
-  font: `italic 21px/1.2 ${shellTokens.serif}`,
-  color: "#e3dccb",
+export const footerRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  marginTop: "6px",
+  paddingTop: "12px",
+  borderTop: `1px solid ${rule}`,
 });
 export const price = style({
   margin: 0,
-  fontSize: "30px",
+  fontFamily: t.font.mono,
+  fontSize: "22px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
-});
-export const tileAction = style({
-  justifySelf: "start",
-  selectors: { "&&": { minWidth: "152px", fontSize: "23px" } },
-  "@media": {
-    "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
+  selectors: {
+    '[data-sold-out="true"] &': {
+      color: "rgba(172, 166, 154, 0.42)",
+    },
   },
 });
-/** A set with no qualified product: its code and name, quietly, with Unavailable. */
-export const bare = style({
-  display: "grid",
-  justifyItems: "center",
-  alignContent: "center",
-  gap: "14px",
-  minHeight: "250px",
-  textAlign: "center",
+export const tileAction = style({
+  flexShrink: 0,
+  selectors: {
+    "&&": {
+      minWidth: "112px",
+      height: "44px",
+      paddingInline: "20px",
+      fontSize: "16px",
+      borderRadius: "999px",
+    },
+  },
 });
-export const bareCode = style({
-  font: `48px/1 ${shellTokens.serif}`,
-  color: "#c9bfae",
-  letterSpacing: "0.02em",
+export const setFallbackSymbol = style({
+  width: "56px",
+  height: "56px",
+  display: "block",
+  backgroundColor: "rgba(246, 242, 232, 0.34)",
+  maskSize: "contain",
+  WebkitMaskSize: "contain",
+  maskRepeat: "no-repeat",
+  WebkitMaskRepeat: "no-repeat",
+  maskPosition: "center",
+  WebkitMaskPosition: "center",
 });
-export const bareName = style({
-  margin: 0,
-  font: `25px/1.2 ${shellTokens.serif}`,
-  fontWeight: 400,
-  color: shellTokens.ink,
-});
-globalStyle(`${bare} ${tileAction}`, {
-  justifySelf: "center",
-  minWidth: "220px",
+export const setFallbackCode = style({
+  font: `32px/1 ${shellTokens.serif}`,
+  color: "rgba(246, 242, 232, 0.30)",
+  letterSpacing: "0.04em",
 });
 
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });

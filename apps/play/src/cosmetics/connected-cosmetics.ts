@@ -226,17 +226,23 @@ export const sameAppearance = (
 /** What an account deck's appearance may be chosen from: the cosmetics it owns. */
 export function useConnectedAppearanceOptions(): AppearanceOptions {
   const catalogue = useCatalogue();
-  return useMemo(
-    () => ({
-      categories: CATEGORIES,
+  return useMemo(() => {
+    const owned = ownedAppearances(catalogue.items);
+    const hasEffects = owned.some(
+      (item) =>
+        item.kind === "card_effect" ||
+        item.kind === "sleeve_effect" ||
+        item.kind === "playmat_effect",
+    );
+    return {
+      categories: hasEffects ? CATEGORIES_WITH_EFFECTS : CATEGORIES,
       optional: ["playmat"],
       items: {
         state: catalogue.state,
-        items: ownedAppearances(catalogue.items),
+        items: owned,
       },
-    }),
-    [catalogue.state, catalogue.items],
-  );
+    };
+  }, [catalogue.state, catalogue.items]);
 }
 
 export function useConnectedDefaultSettings(): DefaultSettingsSource {

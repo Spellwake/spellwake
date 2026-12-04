@@ -1,7 +1,10 @@
 import { appearanceSchema } from "./appearance.ts";
 export * from "./qualified-intents.ts";
 export * from "./custom-cards.ts";
+export * from "./cubes.ts";
+export * from "./events.ts";
 export * from "./unlimited-basic-lands.ts";
+export * from "./magic-colors.ts";
 export * from "./onboarding.ts";
 import { customDeckEntriesSchema, deckFaceCardSchema } from "./custom-cards.ts";
 export { appearanceSchema, type AppearanceSelection } from "./appearance.ts";
@@ -385,6 +388,7 @@ export const accountSummarySchema = z.strictObject({
   appearanceRevision: amountSchema,
   defaults: appearanceSchema,
   wallet: walletSchema,
+  tradeRestricted: z.boolean().optional(),
 });
 export type AccountSummary = z.infer<typeof accountSummarySchema>;
 export const deckFormatSchema = z.strictObject({

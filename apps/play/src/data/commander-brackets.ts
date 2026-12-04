@@ -10,6 +10,7 @@ export type BracketLayer2Source = "llm_verified" | "floor_only";
 export interface CommanderBracketMeta {
   readonly bracket: CommanderBracket;
   readonly name: string;
+  readonly color: string;
   readonly summary: string;
   readonly maxGameChangers: number | null;
 }
@@ -18,31 +19,36 @@ export const COMMANDER_BRACKETS: readonly CommanderBracketMeta[] = [
   {
     bracket: 1,
     name: "Exhibition",
-    summary: "Theme-first casual decks; zero Game Changers, zero MLD, zero 2-card combos.",
+    color: "#0e9488",
+    summary: "Theme and fun over raw power",
     maxGameChangers: 0,
   },
   {
     bracket: 2,
     name: "Core",
-    summary: "Precon-level Commander experience; zero Game Changers, zero MLD, zero chained extra turns.",
+    color: "#2563eb",
+    summary: "The classic casual Commander experience",
     maxGameChangers: 0,
   },
   {
     bracket: 3,
     name: "Upgraded",
-    summary: "Tuned synergy decks; up to 3 Game Changers, late-game combos only, zero MLD.",
+    color: "#7c3aed",
+    summary: "Tuned decks, beefed up beyond the precon level",
     maxGameChangers: 3,
   },
   {
     bracket: 4,
     name: "Optimized",
-    summary: "High-power Commander; unrestricted Game Changers, fast mana, MLD, and early combos.",
+    color: "#ea580c",
+    summary: "The strongest deck you can build, no holds barred",
     maxGameChangers: null,
   },
   {
     bracket: 5,
     name: "cEDH",
-    summary: "Competitive EDH metagame decks built for maximum efficiency and early wins.",
+    color: "#dc2626",
+    summary: "Competitive Commander, where winning is the point",
     maxGameChangers: null,
   },
 ] as const;

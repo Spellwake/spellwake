@@ -40,6 +40,7 @@ import {
   TitleTrail,
 } from "./PredictionParts";
 import { useArrival } from "../../lib/arrival";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as s from "./predictions.css";
 
 const TABS = ["explore", "mine"] as const;
@@ -524,6 +525,7 @@ export function PredictionsPage({
   const ready = source.status === "ready" ? source : null;
   const tab: Tab = params.tab;
   const query = tab === "explore" ? params.q : params.mq;
+  useScrollTopOnChange(body, `${tab}|${query}`);
 
   const everything = useMemo(() => {
     if (!ready) return [];

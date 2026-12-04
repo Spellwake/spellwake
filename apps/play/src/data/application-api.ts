@@ -55,6 +55,21 @@ import {
   validRoomDetail,
   type ConfigureRoom,
   type RoomCommand,
+  cubeListResponseSchema,
+  cubeModeSchema,
+  cubeRulesSchema,
+  cubeEntryInputSchema,
+  cubeCustomEntryInputSchema,
+  type CubeMode,
+  type CubeRules,
+  type CubeEntryInput,
+  type CubeCustomEntryInput,
+  eventSummarySchema,
+  eventParticipantSchema,
+  eventPrizeSlotSchema,
+  activeSessionResponseSchema,
+  type EventPlayMode,
+  type EventState,
 } from "@spellwake/application-contracts";
 import {
   accountSessionSchema,
@@ -3496,6 +3511,46 @@ export class ApplicationApi {
     );
   }
 
+  /** Read active per-set Supply pools with all sealed products, pool quantities, and live quotes. */
+  supplyShop(bearer: string, setCode?: string, signal?: AbortSignal) {
+    const qs = setCode ? `?setCode=${encodeURIComponent(setCode)}` : "";
+    return this.request(
+      `/v1/supply/shop${qs}`,
+      bearer,
+      z.object({
+        pools: z.array(
+          z.object({
+            poolId: z.string(),
+            setCode: z.string(),
+            setName: z.string().nullable().optional(),
+            keyArtUrl: z.string().nullable().optional(),
+            origin: z.string(),
+            startingPackUnits: z.number(),
+            remainingPackUnits: z.number(),
+            unlockedPackUnits: z.number(),
+            relativeSupplyRatioBps: z.number(),
+            products: z.array(
+              z.object({
+                id: z.string(),
+                skuKey: z.string(),
+                title: z.string(),
+                productLine: z.string(),
+                physicalModelKind: z.string(),
+                msrpUsdCents: z.number(),
+                basePriceCoins: z.string(),
+                packEquivalentUnits: z.number(),
+                availableQuantity: z.number(),
+                unitQuoteCoins: z.string().nullable(),
+              }),
+            ),
+          }),
+        ),
+      }),
+      undefined,
+      signal,
+    );
+  }
+
   /** Read spoiler-free Commander Bracket badge for a deck revision. */
   deckBracketBadge(
     bearer: string,
@@ -3786,6 +3841,418 @@ export class ApplicationApi {
       bearer,
       marketFillAckSchema,
       parsed.data,
+      signal,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // First-Class Cubes
+  // -------------------------------------------------------------------------
+
+  /** List the authenticated user's cubes, optionally filtered by play mode. */
+  listCubes(bearer: string, mode?: CubeMode, signal?: AbortSignal) {
+    if (mode !== undefined && !cubeModeSchema.safeParse(mode).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof cubeListResponseSchema>>
+      >({ status: "fail", data: { mode: "invalid" } });
+    }
+    const qs = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+    return this.request(
+      `/v1/cubes${qs}`,
+      bearer,
+      cubeListResponseSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Create a new Open Play or Collection Play Cube. */
+  createCube(
+    bearer: string,
+    input: {
+      mode: CubeMode;
+      name: string;
+      description?: string | null;
+      isCommanderCube?: boolean;
+    },
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      cubeId: identifierSchema,
+      revisionId: identifierSchema,
+    });
+    return this.request("/v1/cubes", bearer, ackSchema, input, signal);
+  }
+
+  /** Read one owned Cube together with its current revision, entries, and custom entries. */
+  readCubeDetail(bearer: string, cubeId: string, signal?: AbortSignal) {
+    const detailSchema = z.strictObject({
+      cube: z.record(z.string(), z.unknown()),
+      revision: z.record(z.string(), z.unknown()).nullable(),
+      entries: z.array(z.record(z.string(), z.unknown())),
+      customEntries: z.array(z.record(z.string(), z.unknown())),
+    });
+    if (!identifierSchema.safeParse(cubeId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof detailSchema>>>({
+        status: "fail",
+        data: { cube: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/cubes/${encodeURIComponent(cubeId)}`,
+      bearer,
+      detailSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Seal a new immutable Cube revision with entries, rules, and showcase card. */
+  saveCubeRevision(
+    bearer: string,
+    cubeId: string,
+    input: {
+      entries: CubeEntryInput[];
+      customEntries?: CubeCustomEntryInput[];
+      rules?: CubeRules;
+      faceDefinitionId?: string | null;
+      faceCustomCardRevisionId?: string | null;
+      name?: string;
+      description?: string | null;
+    },
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      cubeId: identifierSchema,
+      revisionId: identifierSchema,
+      revisionNumber: z.number().int().positive(),
+      cardCount: z.number().int().nonnegative(),
+      hasCustomCards: z.boolean(),
+      playable: z.boolean(),
+    });
+    const entriesOk = z.array(cubeEntryInputSchema).safeParse(input.entries).success;
+    const customOk =
+      input.customEntries === undefined ||
+      z.array(cubeCustomEntryInputSchema).safeParse(input.customEntries).success;
+    const rulesOk =
+      input.rules === undefined || cubeRulesSchema.safeParse(input.rules).success;
+    if (
+      !identifierSchema.safeParse(cubeId).success ||
+      !entriesOk ||
+      !customOk ||
+      !rulesOk
+    ) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { cube: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/cubes/${encodeURIComponent(cubeId)}/revisions`,
+      bearer,
+      ackSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Soft-archive an owned Cube. */
+  archiveCube(bearer: string, cubeId: string, signal?: AbortSignal) {
+    const ackSchema = z.strictObject({ cubeId: identifierSchema });
+    if (!identifierSchema.safeParse(cubeId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { cube: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/cubes/${encodeURIComponent(cubeId)}`,
+      bearer,
+      ackSchema,
+      undefined,
+      signal,
+      "DELETE",
+    );
+  }
+
+  /** Parse a CubeCobra plain-text or CSV payload and optionally validate pack collation. */
+  importCubeCobra(
+    bearer: string,
+    input: { text: string; validateRules?: CubeRules; seatCount?: number },
+    signal?: AbortSignal,
+  ) {
+    const resSchema = z.strictObject({
+      entries: z.array(
+        z.strictObject({
+          cardId: z.string(),
+          name: z.string(),
+          quantity: z.number().int().min(1),
+          tags: z.array(z.string()),
+        }),
+      ),
+      totalCards: z.number().int().nonnegative(),
+      playable: z.boolean(),
+      validationError: z.string().nullable(),
+    });
+    return this.request(
+      "/v1/cubes/import-cubecobra",
+      bearer,
+      resSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Export Cube entries into clean CubeCobra plain-text format. */
+  exportCubeCobra(
+    bearer: string,
+    entries: Array<{
+      cardId: string;
+      name: string;
+      quantity: number;
+      tags: string[];
+    }>,
+    signal?: AbortSignal,
+  ) {
+    const resSchema = z.strictObject({ text: z.string() });
+    return this.request(
+      "/v1/cubes/export-cubecobra",
+      bearer,
+      resSchema,
+      { entries },
+      signal,
+    );
+  }
+
+  /** Read custom cards inside a sealed Open Play Cube revision (owner or seated event drafter). */
+  readCubeRevisionCustomCards(
+    bearer: string,
+    revisionId: string,
+    eventId?: string,
+    signal?: AbortSignal,
+  ) {
+    const resSchema = z.strictObject({
+      customCards: z.array(z.record(z.string(), z.unknown())),
+    });
+    if (!identifierSchema.safeParse(revisionId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof resSchema>>>({
+        status: "fail",
+        data: { revision: "invalid" },
+      });
+    }
+    const qs = eventId ? `?eventId=${encodeURIComponent(eventId)}` : "";
+    return this.request(
+      `/v1/cubes/revisions/${encodeURIComponent(revisionId)}/custom-cards${qs}`,
+      bearer,
+      resSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Unified Events & Lobby
+  // -------------------------------------------------------------------------
+
+  /** List visible public/joinable lobbies and scheduled events. */
+  listEvents(
+    bearer: string,
+    filter?: { playMode?: EventPlayMode; state?: EventState; limit?: number },
+    signal?: AbortSignal,
+  ) {
+    const listSchema = z.strictObject({
+      events: z.array(z.record(z.string(), z.unknown())),
+    });
+    const params = new URLSearchParams();
+    if (filter?.playMode) params.set("playMode", filter.playMode);
+    if (filter?.state) params.set("state", filter.state);
+    if (filter?.limit) params.set("limit", String(filter.limit));
+    const qs = params.toString();
+    return this.request(
+      `/v1/events${qs ? `?${qs}` : ""}`,
+      bearer,
+      listSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Create a new unified player-hosted event lobby. */
+  createEventLobby(
+    bearer: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      eventId: identifierSchema,
+      hostParticipantId: identifierSchema.nullable().optional(),
+      inviteCode: z.string().nullable().optional(),
+      lobbyExpiresAt: z.string().nullable().optional(),
+    });
+    return this.request("/v1/events", bearer, ackSchema, params, signal);
+  }
+
+  /** Read one unified event with participants and placement-assigned prize slots. */
+  readEventDetail(bearer: string, eventId: string, signal?: AbortSignal) {
+    const detailSchema = z.strictObject({
+      event: eventSummarySchema.or(z.record(z.string(), z.unknown())),
+      participants: z.array(
+        eventParticipantSchema.or(z.record(z.string(), z.unknown())),
+      ),
+      prizeSlots: z.array(
+        eventPrizeSlotSchema.or(z.record(z.string(), z.unknown())),
+      ),
+    });
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof detailSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}`,
+      bearer,
+      detailSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Join a player-hosted event lobby (with optional pack subsidization, team, or invite code). */
+  joinEventLobby(
+    bearer: string,
+    eventId: string,
+    input: {
+      teamRef?: string | null;
+      deckRevisionId?: string | null;
+      ownedPacksToUse?: number;
+      poolId?: string | null;
+      inviteCode?: string | null;
+    } = {},
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.record(z.string(), z.unknown());
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/join`,
+      bearer,
+      ackSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Leave a lobby pre-start and release holds. */
+  leaveEventLobby(bearer: string, eventId: string, signal?: AbortSignal) {
+    const ackSchema = z.record(z.string(), z.unknown());
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/leave`,
+      bearer,
+      ackSchema,
+      {},
+      signal,
+    );
+  }
+
+  /** Host cancels a lobby pre-start and releases all holds. */
+  cancelEventLobby(bearer: string, eventId: string, signal?: AbortSignal) {
+    const ackSchema = z.record(z.string(), z.unknown());
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/cancel`,
+      bearer,
+      ackSchema,
+      {},
+      signal,
+    );
+  }
+
+  /** Host adds an AI bot seat to a lobby. */
+  addEventAiBotSeat(
+    bearer: string,
+    eventId: string,
+    input: {
+      aiTier?: "normal" | "advanced";
+      teamRef?: string | null;
+      poolId?: string | null;
+    } = {},
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.record(z.string(), z.unknown());
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/bots`,
+      bearer,
+      ackSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Host starts a filled event lobby atomically. */
+  startEventLobby(bearer: string, eventId: string, signal?: AbortSignal) {
+    const ackSchema = z.record(z.string(), z.unknown());
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/start`,
+      bearer,
+      ackSchema,
+      {},
+      signal,
+    );
+  }
+
+  /** Drop from a running event. */
+  dropFromEvent(bearer: string, eventId: string, signal?: AbortSignal) {
+    const ackSchema = z.record(z.string(), z.unknown());
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
+        status: "fail",
+        data: { event: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/drop`,
+      bearer,
+      ackSchema,
+      {},
+      signal,
+    );
+  }
+
+  /** Read the authenticated account's active match and/or active synchronous event. */
+  readMyActiveSession(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/me/active-session",
+      bearer,
+      activeSessionResponseSchema,
+      undefined,
       signal,
     );
   }

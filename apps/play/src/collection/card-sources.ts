@@ -191,7 +191,7 @@ export const printingLabel = (printing: OwnedPrinting): string =>
   [printing.setCode ?? printing.setName, printing.number]
     .filter(Boolean)
     .join(" · ");
-/** A catalogue finish as written for people across all 11 WebGL2 foil treatments. */
+/** A catalogue finish as written for people across all 18 WebGL2 foil treatments. */
 export const finishLabel = (finish: string): string => {
   const norm = finish.trim().toLowerCase();
   if (!norm) return "Nonfoil";

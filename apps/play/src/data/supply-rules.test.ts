@@ -49,15 +49,14 @@ const tiles: SupplyTile[] = [
 const ids = (list: readonly SupplyTile[]) => list.map((tile) => tile.id);
 
 describe("the supply gallery", () => {
-  test("an unknown quote is checking, never sold out or unavailable", () => {
+  test("an unknown quote is checking, and unstocked sets share the unified sold-out status", () => {
     expect(tiles.map(tileAvailability)).toEqual([
       "available",
       "sold-out",
       "checking",
-      "unavailable",
+      "sold-out",
     ]);
-    expect(ids(matchTiles(tiles, "", "sold-out"))).toEqual(["dsk"]);
-    expect(ids(matchTiles(tiles, "", "unavailable"))).toEqual(["p15a"]);
+    expect(ids(matchTiles(tiles, "", "sold-out"))).toEqual(["dsk", "p15a"]);
   });
 
   test("search matches set names, codes and product names", () => {
@@ -70,18 +69,18 @@ describe("the supply gallery", () => {
 });
 
 describe("buying packs", () => {
-  test("a quantity is a whole number from 1 to 1000", () => {
+  test("a quantity is a whole number from 1 to 20", () => {
     expect(quantityProblem("1")).toBeNull();
-    expect(quantityProblem("1000")).toBeNull();
-    for (const text of ["0", "1001", "1.5", "", "-2"])
+    expect(quantityProblem("20")).toBeNull();
+    for (const text of ["0", "21", "1.5", "", "-2"])
       expect(quantityProblem(text)).toBe(
-        "Enter a whole number from 1 to 1000.",
+        "Enter a whole number from 1 to 20.",
       );
   });
 
   test("the toast names the packs bought", () => {
-    expect(boughtMessage("Foundations", 1)).toBe("Bought 1 Foundations pack.");
-    expect(boughtMessage("Bloomburrow", 3)).toBe("Bought 3 Bloomburrow packs.");
+    expect(boughtMessage("Foundations", 1)).toBe("Purchased 1x Foundations pack.");
+    expect(boughtMessage("Bloomburrow", 3)).toBe("Purchased 3x Bloomburrow packs.");
   });
 });
 

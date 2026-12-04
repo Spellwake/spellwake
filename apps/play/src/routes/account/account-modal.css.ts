@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, splitStageTokens as stage } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -25,9 +25,11 @@ export const modalShell = style({
     "&&": {
       width: "1020px",
       height: "min(700px, calc(100dvh - 36PX))",
-      borderRadius: "16px",
-      borderColor: "rgba(248, 234, 204, 0.22)",
-      background: "rgba(11, 15, 22, 0.88)",
+      borderRadius: stage.shellRadius,
+      border: `1px solid ${stage.shellBorder}`,
+      backgroundColor: stage.shellBg,
+      background: stage.shellBg,
+      boxShadow: stage.shellShadow,
     },
     '&&[data-presentation="drawer"]': {
       width: "100%",
@@ -89,54 +91,17 @@ export const heroPane = style({
   gap: "16px",
   padding: "24px 16px 28px",
   overflow: "hidden",
-  borderInlineEnd: `1px solid ${hairline}`,
-  background:
-    "radial-gradient(ellipse 85% 68% at 50% 34%, rgba(30, 39, 54, 0.92), rgba(8, 11, 18, 0.98) 76%)",
-  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.12)",
+  borderInlineEnd: `1px solid ${stage.paneDivider}`,
+  backgroundColor: stage.showcaseBg,
+  background: stage.showcaseFallbackBg,
   "@container": {
     [STACKED]: {
       gap: "12px",
       padding: "24px 20px 22px",
       borderInlineEnd: 0,
-      borderBottom: `1px solid ${hairline}`,
+      borderBottom: `1px solid ${stage.paneDivider}`,
     },
   },
-});
-
-export const heroBackdrop = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 0,
-  overflow: "hidden",
-  pointerEvents: "none",
-});
-
-export const heroBackdropImage = style({
-  position: "absolute",
-  inset: "-8%",
-  width: "116%",
-  height: "116%",
-  objectFit: "cover",
-  objectPosition: "50% 36%",
-  opacity: 0.52,
-  filter: "blur(3px) saturate(0.92) brightness(0.68)",
-  transform: "scale(1.04)",
-  userSelect: "none",
-  "@media": {
-    [standardMotion]: {
-      transition: `opacity ${m.duration.scene}s ${arrive}`,
-    },
-  },
-});
-
-export const heroVignette = style({
-  position: "absolute",
-  inset: 0,
-  background: [
-    "radial-gradient(circle at 50% 38%, rgba(10, 14, 22, 0.12) 0%, rgba(7, 10, 16, 0.72) 66%, rgba(6, 9, 14, 0.94) 100%)",
-    "linear-gradient(180deg, rgba(8, 12, 18, 0.44) 0%, rgba(8, 12, 18, 0.18) 38%, rgba(7, 10, 16, 0.86) 80%, rgba(6, 9, 14, 0.96) 100%)",
-  ].join(", "),
-  boxShadow: "inset 0 0 0 1px rgba(248, 234, 204, 0.06)",
 });
 
 export const heroContent = style({
@@ -185,6 +150,48 @@ export const heroActionSlot = style({
   justifyContent: "center",
 });
 
+export const restrictionFooter = style({
+  position: "absolute",
+  left: "20px",
+  right: "20px",
+  bottom: "22px",
+  zIndex: 1,
+  display: "flex",
+  justifyContent: "center",
+  "@container": {
+    [STACKED]: {
+      position: "static",
+      marginTop: "6px",
+    },
+  },
+});
+
+export const restrictionBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  maxWidth: "100%",
+  padding: "6px 13px",
+  borderRadius: "999px",
+  border: "1px solid rgba(232, 196, 122, 0.28)",
+  background: "rgba(212, 165, 92, 0.12)",
+  backdropFilter: "blur(8px)",
+  color: "rgba(244, 218, 164, 0.94)",
+  font: `500 13px/1.15 ${t.font.face}`,
+  letterSpacing: "0.01em",
+  whiteSpace: "nowrap",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.12)",
+});
+
+export const restrictionDot = style({
+  width: "5px",
+  height: "5px",
+  borderRadius: "50%",
+  background: "#dfa84f",
+  boxShadow: "0 0 8px rgba(223, 168, 79, 0.55)",
+  flexShrink: 0,
+});
+
 export const heroAction = style({
   selectors: {
     "&&": {
@@ -223,9 +230,9 @@ export const rightPane = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "28px 36px 26px",
-  background:
-    "linear-gradient(180deg, rgba(13, 17, 24, 0.74) 0%, rgba(9, 13, 19, 0.84) 100%)",
+  padding: "24px 36px 20px",
+  backgroundColor: stage.controlsBg,
+  background: stage.controlsBg,
   "@container": {
     [STACKED]: {
       padding: "22px 22px 24px",
@@ -332,10 +339,10 @@ export const overviewScroll = style({
 });
 
 export const frameSection = style({
-  marginTop: "20px",
+  marginTop: "12px",
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
+  gap: "8px",
 });
 
 export const sectionLabel = style({
@@ -364,7 +371,7 @@ export const frameCarousel = style({
   gap: "10px",
   overflowX: "auto",
   scrollSnapType: "x proximity",
-  padding: "4px 4px 8px",
+  padding: "2px 4px 4px",
   scrollbarWidth: "none",
   selectors: {
     "&::-webkit-scrollbar": {
@@ -504,7 +511,7 @@ export const frameLabel = style({
 /* Overview: Hairline-divided settings rows -------------------------------- */
 
 export const rowList = style({
-  marginTop: "22px",
+  marginTop: "12px",
   display: "flex",
   flexDirection: "column",
   borderTop: `1px solid ${hairline}`,
@@ -515,8 +522,8 @@ const baseRow = {
   alignItems: "center",
   justifyContent: "space-between",
   gap: "16px",
-  minHeight: "66px",
-  padding: "12px 6px",
+  minHeight: "56px",
+  padding: "8px 6px",
   borderBottom: `1px solid ${hairline}`,
 } as const;
 

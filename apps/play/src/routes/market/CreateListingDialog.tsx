@@ -1,10 +1,12 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type RefObject,
 } from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
 import { Dialog, EmptyState, TextField } from "@spellwake/ui";
 import {
@@ -72,6 +74,8 @@ export function CreateListingDialog({
   const [mode, setMode] = useState<"sell" | "buy">("sell");
   const [stage, setStage] = useState<"intent" | "pick" | "terms">("intent");
   const [query, setQuery] = useState("");
+  const pickerListRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(pickerListRef, `${mode}|${query}`);
   const [visibleBuyCount, setVisibleBuyCount] = useState(32);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -446,6 +450,7 @@ export function CreateListingDialog({
             </div>
 
             <div
+              ref={pickerListRef}
               className={s.splitPickerList}
               role="listbox"
               aria-label={

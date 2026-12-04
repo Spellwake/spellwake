@@ -1,8 +1,8 @@
 import * as THREE from "three";
+import { createBakedPackInstance } from "./baked-pack";
 import {
   CARD,
   PACK,
-  PackSheet,
   cardGeometry,
   restShape,
   tearLine,
@@ -10,8 +10,8 @@ import {
   type Deform,
   type Side,
 } from "./pack-geometry";
-import { colour, foilMaterial, light } from "./pack-model";
-import { printPack, raySprite, softSprite, type PackPrint } from "./pack-print";
+import { colour, light } from "./pack-model";
+import { raySprite, softSprite, type PackPrint } from "./pack-print";
 import {
   bezier,
   clamp01,
@@ -165,51 +165,35 @@ export async function mountPackStage(
     return value;
   };
 
-  // ─── The wrapper ──────────────────────────────────────────────────────────
-  const printed = await printPack(options.print, {
+  // ─── The wrapper (baked booster_openable.glb + dynamic 2K Scryfall atlas) ─
+  const bakedPack = await createBakedPackInstance(options.print, {
     anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-    detail,
+    resolution: detail === "full" ? 2048 : 1024,
     ...(options.signal ? { signal: options.signal } : {}),
   });
   if (options.signal?.aborted) {
-    printed.dispose();
+    bakedPack.dispose();
     renderer.dispose();
     canvas.remove();
     options.signal.throwIfAborted();
   }
+  track(bakedPack);
   const palette = {
     hue: colour(options.print.palette.hue).color,
     glow: colour(options.print.palette.glow).color,
   };
 
-  const foil = (side: "front" | "back"): THREE.MeshPhysicalMaterial =>
-    track(foilMaterial(printed[side], printed.tier, side === "front"));
-  const frontFoil = foil("front");
-  const backFoil = foil("back");
-
   const root = new THREE.Group();
   const rig = new THREE.Group();
   root.add(rig);
   scene.add(root);
-  const sheets = {
-    body: [new PackSheet(1, "body"), new PackSheet(-1, "body")] as const,
-    strip: [new PackSheet(1, "strip"), new PackSheet(-1, "strip")] as const,
-  };
   const strip = new THREE.Group();
   // The strip pivots about the tear line, so its flight starts where it broke.
-  strip.position.y = PACK.tearY;
+  strip.position.y = bakedPack.tearY;
+  rig.add(bakedPack.bodyMesh);
+  bakedPack.capGroup.position.set(0, 0, 0);
+  strip.add(bakedPack.capGroup);
   rig.add(strip);
-  for (const sheet of [...sheets.body, ...sheets.strip]) {
-    track(sheet);
-    const mesh = new THREE.Mesh(
-      sheet.geometry,
-      sheet.side === 1 ? frontFoil : backFoil,
-    );
-    if (sheet.region === "strip") {
-      mesh.position.y = -PACK.tearY;
-      strip.add(mesh);
-    } else rig.add(mesh);
-  }
 
   // Light behind the pack, in the set's glow.
   const haloTexture = track(
@@ -642,22 +626,15 @@ export async function mountPackStage(
     }
   };
 
-  /** Where the mouth's gape stops reaching down the body, with room to spare. */
-  const gapeFloor = PACK.tearY - 0.4;
-  let bodyPosed = { mouth: 0, progress: 0 };
   const updateWrapper = (): void => {
     if (tearDirty) {
       tearDirty = false;
       rimDirty = true;
-      for (const sheet of sheets.strip) sheet.update(stripShape);
-      // The body only moves where the mouth gapes, and only once it does.
-      if (
-        tear.mouth !== bodyPosed.mouth ||
-        (tear.mouth > 0 && tear.progress !== bodyPosed.progress)
-      ) {
-        bodyPosed = { mouth: tear.mouth, progress: tear.progress };
-        for (const sheet of sheets.body) sheet.update(bodyShape, gapeFloor);
-      }
+      // Progressive left-to-right foil peel on the baked TearCap and mouth flare on Body.
+      const peel = clamp01(tear.progress);
+      bakedPack.capGroup.position.set(peel * 0.14, peel * 0.08, peel * 0.05);
+      bakedPack.capGroup.rotation.set(-peel * 0.18, peel * 0.12, -peel * 0.24);
+      bakedPack.bodyMesh.scale.z = 1 + clamp01(tear.mouth) * 0.34;
     }
     if (rimDirty) {
       rimDirty = false;
@@ -1081,7 +1058,6 @@ export async function mountPackStage(
     document.removeEventListener("visibilitychange", visibility);
     canvas.removeEventListener("webglcontextlost", contextLost);
     for (const value of disposables) value.dispose();
-    printed.dispose();
     fleckMesh.dispose();
     environment.dispose();
     renderer.dispose();

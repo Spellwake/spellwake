@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { PACK, PackSheet } from "./pack-geometry";
-import { foilMaterial, light } from "./pack-model";
-import { printPack, type PackPrint } from "./pack-print";
+import { createBakedPackInstance } from "./baked-pack";
+import { PACK } from "./pack-geometry";
+import { light } from "./pack-model";
+import type { PackPrint } from "./pack-print";
 
 /**
  * Still images of sealed packs for the library, rendered from the same
@@ -63,28 +64,18 @@ async function draw(print: PackPrint, width: number): Promise<ImageBitmap> {
   const { renderer, scene, camera } = open();
   const height = Math.round((width * PACK.height) / PACK.width);
   renderer.setSize(width, height, false);
-  const printed = await printPack(print, {
+  const baked = await createBakedPackInstance(print, {
     anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-    detail: "reduced",
-    back: false,
+    resolution: 1024,
   });
-  const material = foilMaterial(printed.front, printed.tier, true);
-  const sheets = (["body", "strip"] as const).flatMap((region) =>
-    ([1, -1] as const).map((side) => new PackSheet(side, region)),
-  );
-  const pack = new THREE.Group();
-  for (const sheet of sheets)
-    pack.add(new THREE.Mesh(sheet.geometry, material));
-  scene.add(pack);
+  scene.add(baked.group);
   try {
     renderer.render(scene, camera);
     // Pixels straight from the render, never encoded as an image file.
     return await createImageBitmap(renderer.domElement);
   } finally {
-    scene.remove(pack);
-    for (const sheet of sheets) sheet.dispose();
-    material.dispose();
-    printed.dispose();
+    scene.remove(baked.group);
+    baked.dispose();
   }
 }
 

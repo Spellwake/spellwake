@@ -28,7 +28,17 @@ export const glow = createVar();
 export const page = style({
   containerName: "packs",
   containerType: "inline-size",
+  position: "relative",
   flex: 1,
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "row",
+  alignItems: "stretch",
+  overflow: "hidden",
+});
+export const main = style({
+  flex: 1,
+  minWidth: 0,
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
@@ -98,22 +108,90 @@ export const grid = style({
 export const tile = style({
   display: "flex",
   flexDirection: "column",
+});
+export const tileButton = style({
+  appearance: "none",
+  width: "100%",
+  display: "flex",
+  flexDirection: "column",
   alignItems: "center",
   textAlign: "center",
+  padding: "18px 16px 20px",
+  borderRadius: "16px",
+  border: "1px solid rgba(255, 244, 214, 0.08)",
+  background: "rgba(11, 14, 22, 0.54)",
+  color: shellTokens.ink,
+  cursor: "pointer",
+  transition: "border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(232, 196, 122, 0.34)",
+      background: "rgba(16, 20, 31, 0.72)",
+    },
+    '&[aria-pressed="true"]': {
+      borderColor: "rgba(232, 196, 122, 0.72)",
+      background: "rgba(18, 23, 36, 0.82)",
+      boxShadow: "0 0 0 1px rgba(232, 196, 122, 0.24), 0 14px 32px rgba(0, 0, 0, 0.45)",
+    },
+    "&:focus-visible": focus,
+  },
 });
 export const wrapperSlot = style({
   position: "relative",
-  width: "238px",
-  maxWidth: "86%",
-  selectors: { [phone]: { maxWidth: "92%" } },
+  width: "212px",
+  height: "240px",
+  maxWidth: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  transform:
+    "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
+  transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+  willChange: "transform",
+  selectors: { [phone]: { height: "200px" } },
 });
 export const setName = style({
-  margin: "24px 0 0",
-  font: `29px/1.15 ${shellTokens.serif}`,
-  fontWeight: 400,
+  margin: "14px 0 0",
+  font: `22px/1.2 ${shellTokens.serif}`,
+  fontWeight: 500,
   color: shellTokens.ink,
-  selectors: { [phone]: { fontSize: "25px", marginTop: "16px" } },
+  selectors: { [phone]: { fontSize: "19px", marginTop: "12px" } },
 });
+export const packProductSub = style({
+  margin: "4px 0 0",
+  font: `14px/1.3 ${t.font.face}`,
+  color: "#c6bca8",
+});
+export const inspectorStage = style({
+  position: "relative",
+  zIndex: 1,
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "20px 12px 12px",
+});
+export const inspectorTitle = style({
+  position: "relative",
+  zIndex: 1,
+  margin: "8px 0 0",
+  font: `500 28px/1.18 ${shellTokens.serif}`,
+  color: shellTokens.ink,
+});
+export const inspectorMeta = style({
+  position: "relative",
+  zIndex: 1,
+  margin: "6px 0 0",
+  font: `15px/1.35 ${t.font.face}`,
+  color: "#cfc4b1",
+});
+export const inspectorAction = style({
+  position: "relative",
+  zIndex: 1,
+  marginTop: "22px",
+  width: "100%",
+});
+globalStyle(`${inspectorAction} > button`, { width: "100%" });
 export const owned = style({
   margin: "6px 0 0",
   font: `24px/1.2 ${shellTokens.serif}`,
@@ -314,9 +392,14 @@ export const blank = style({
 
 export const center = style({
   flex: 1,
+  minHeight: 0,
   display: "grid",
-  placeItems: "center",
-  paddingBottom: "8%",
+  gridTemplateRows: "2fr auto 3fr",
+  justifyItems: "center",
+  selectors: {
+    "&::before": { content: '""' },
+    "&::after": { content: '""' },
+  },
 });
 export const quietTitle = style({
   margin: 0,

@@ -11,7 +11,7 @@ import {
  *
  * Typography is consolidated to exactly 3 families:
  * - display: Lora (titles, navigation, deck & card headings)
- * - ui: Figtree (controls, labels, body copy)
+ * - ui: Plus Jakarta Sans (controls, labels, body copy)
  * - mono: IBM Plex Mono (tabular numbers, mana counts, ratings, keycaps)
  *
  * Surfaces use saturated, luminous smoked-obsidian frosted glass over artwork
@@ -155,7 +155,7 @@ createGlobalTheme(":root", obsidianVars, {
     tealFocus: "0 0 0 2px #5ec7c4, 0 0 24px rgba(94, 199, 196, 0.52)",
   },
   font: {
-    ui: '"Figtree", system-ui, -apple-system, sans-serif',
+    ui: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
     display: '"Lora", Georgia, serif',
     mono: '"IBM Plex Mono", ui-monospace, monospace',
   },

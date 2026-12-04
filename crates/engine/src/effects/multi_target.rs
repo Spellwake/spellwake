@@ -586,6 +586,9 @@ impl EffectWindow {
         trigger_entry: Option<StackEntryId>,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
+        if !self.target_within_range_of_influence(actor, target, evaluated) {
+            return false;
+        }
         if let SingleTargetKind::PlayerFiltered(filter) = kind {
             let TargetRef::Player(seat) = target else {
                 return false;
@@ -595,10 +598,13 @@ impl EffectWindow {
             }
             return match filter {
                 PlayerTargetFilter::ExcludeTriggerController => seat != actor,
-                PlayerTargetFilter::OpponentsOnly => self
-                    .combat_rules
-                    .opponents(self.window.participants(), actor)
-                    .is_ok_and(|ops| ops.contains(&seat)),
+                PlayerTargetFilter::OpponentsOnly => {
+                    !crate::variants::are_teammates(&self.seat_teams, actor, seat)
+                        && self
+                            .combat_rules
+                            .opponents(self.window.participants(), actor)
+                            .is_ok_and(|ops| ops.contains(&seat))
+                }
                 PlayerTargetFilter::DealtCombatDamageBySourceThisTurn => {
                     source_ctx.id.is_some_and(|src| {
                         self.combat_damaged_players_by_source

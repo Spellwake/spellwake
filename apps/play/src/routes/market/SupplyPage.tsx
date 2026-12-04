@@ -1,6 +1,5 @@
 import {
-  lazy,
-  Suspense,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -8,162 +7,575 @@ import {
   type ReactElement,
 } from "react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { Box } from "@spellwake/ui/icons";
+import { motion } from "motion/react";
+import { SealedProduct3D } from "@spellwake/sealed-products";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ActionButton,
   CoinAmount,
+  Dialog,
   EmptyState,
   FeedbackMessages,
   SelectMenu,
+  SplitStageBackdrop,
   SupplyIcon,
   TextField,
 } from "@spellwake/ui";
 import {
   AVAILABILITY_LABELS,
+  MAX_QUANTITY,
+  PRODUCT_CATEGORY_LABELS,
+  SUPPLY_SORT_LABELS,
   boughtMessage,
   matchTiles,
+  sortTiles,
   tileAvailability,
   type Availability,
+  type ProductCategory,
+  type QuoteTerms,
+  type ReadySupply,
+  type SupplySort,
   type SupplySource,
   type SupplyTile,
 } from "../../market/supply-sources";
-import { PackWrapper } from "../packs/PackWrapper";
+import { useShellLayout } from "../../lib/display-scale";
+import { motionLanguage as motionLang } from "../../lib/motion";
+import {
+  buildSealedProductSkin,
+  SealedProductStill,
+} from "../packs/SealedProductStill";
+import { useSetSymbol } from "../packs/pack-assets";
 import { COIN } from "./ListingDialogs";
-import { BuyPacksDialog } from "./BuyPacksDialog";
 import { VoteDialog } from "./VoteDialog";
 import { useArrival } from "../../lib/arrival";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import * as m from "./market.css";
 import * as s from "./supply.css";
 
-const SealedVaultModal = lazy(() =>
-  import("../packs/SealedVaultModal").then((mod) => ({
-    default: mod.SealedVaultModal,
-  })),
-);
+type ProductTile = Extract<SupplyTile, { kind: "product" }>;
 
 const AVAILABILITIES = Object.keys(AVAILABILITY_LABELS) as Availability[];
+const CATEGORIES = Object.keys(PRODUCT_CATEGORY_LABELS) as ProductCategory[];
+const SORTS = Object.keys(SUPPLY_SORT_LABELS) as SupplySort[];
+
 const GAP_COPY = {
   "signed-out": {
     title: "Sign in to buy packs",
-    description: "Packs you buy belong to your account.",
+    description: "Sealed products you buy belong to your account.",
   },
   unregistered: {
     title: "Finish creating your account",
     description: "Choose a username to start collecting.",
   },
 } as const;
+
+const PRODUCT_FIRST_LINES = new Set([
+  "commander_deck",
+  "precon_deck",
+  "starter_kit",
+  "duel_deck",
+  "box_set",
+  "anthology_box",
+  "secret_lair",
+]);
+
+function displayTitles(tile: ProductTile): {
+  primary: string;
+  secondary: string;
+} {
+  if (tile.productLine && PRODUCT_FIRST_LINES.has(tile.productLine)) {
+    const specific = tile.product
+      .replace(/^Commander\s+Deck\s*[-–:]\s*/i, "")
+      .replace(/^Deck\s*[-–:]\s*/i, "")
+      .trim();
+    return {
+      primary: specific || tile.fullName,
+      secondary: tile.setName,
+    };
+  }
+  return {
+    primary: tile.setName,
+    secondary: tile.product,
+  };
+}
+
 const queryParsers = {
   q: parseAsString.withDefault(""),
   availability: parseAsStringLiteral(AVAILABILITIES).withDefault("all"),
+  category: parseAsStringLiteral(CATEGORIES).withDefault("all"),
+  sort: parseAsStringLiteral(SORTS).withDefault("default"),
+  product: parseAsString,
 };
+
+function SoldOutSetStage({
+  setCode,
+  setName,
+}: {
+  setCode: string | null;
+  setName: string;
+}): ReactElement {
+  const symbol = useSetSymbol(setCode, setName);
+  return (
+    <div className={s.stageButton} aria-hidden="true">
+      {symbol.url ? (
+        <span
+          className={s.setFallbackSymbol}
+          style={{
+            maskImage: `url("${symbol.url}")`,
+            WebkitMaskImage: `url("${symbol.url}")`,
+          }}
+        />
+      ) : (
+        <span className={s.setFallbackCode}>
+          {setCode ?? setName.slice(0, 3).toUpperCase()}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function Tile({
   tile,
-  onBuy,
+  selected,
+  onSelect,
 }: {
   tile: SupplyTile;
-  onBuy: (button: HTMLButtonElement) => void;
+  selected: boolean;
+  onSelect: () => void;
 }): ReactElement {
   const availability = tileAvailability(tile);
-  if (tile.kind === "set")
+  const isSoldOut = availability === "sold-out";
+
+  if (tile.kind === "set") {
     return (
-      <li className={s.tile} data-kind="set">
-        <div className={s.bare}>
-          <span className={s.bareCode} aria-hidden="true">
-            {tile.setCode ?? tile.setName}
-          </span>
-          <h3 className={s.bareName}>{tile.setName}</h3>
-          <ActionButton className={s.tileAction} disabled>
-            Unavailable
-          </ActionButton>
+      <li className={s.tile} data-kind="set" data-sold-out="true">
+        <SoldOutSetStage setCode={tile.setCode} setName={tile.setName} />
+        <div className={s.copy}>
+          <h3 className={s.name} title={tile.setName}>
+            {tile.setName}
+          </h3>
+          <div className={s.metaRow}>
+            <span className={s.product}>Archive Set</span>
+            <span className={s.remaining}>0 / 0</span>
+          </div>
+          <div className={s.footerRow}>
+            <span className={s.price}>—</span>
+            <span className={s.remaining}>Sold out</span>
+          </div>
         </div>
       </li>
     );
+  }
+
+  const unlocked = tile.quote?.availableNow ?? tile.quote?.remaining ?? 0;
+  const totalCap =
+    tile.quote?.totalCapacity ?? tile.quote?.remaining ?? unlocked;
+  const countText =
+    availability === "checking"
+      ? "—"
+      : `${unlocked.toLocaleString()} / ${totalCap.toLocaleString()}`;
+  const priceValue = tile.quote?.total ?? null;
+  const { primary, secondary } = displayTitles(tile);
+
   return (
-    <li className={s.tile} data-kind="product">
-      <span className={s.art} aria-hidden="true">
-        <PackWrapper
+    <li
+      className={s.tile}
+      data-kind="product"
+      data-sold-out={isSoldOut ? "true" : "false"}
+      data-selected={selected ? "true" : undefined}
+      onClick={onSelect}
+    >
+      <button
+        type="button"
+        className={s.stageButton}
+        aria-pressed={selected}
+        aria-label={`Select ${tile.fullName}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onSelect();
+        }}
+        onPointerMove={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const nx = (event.clientX - rect.left) / rect.width - 0.5;
+          const ny = (event.clientY - rect.top) / rect.height - 0.5;
+          event.currentTarget.style.setProperty(
+            "--sw-tilt-x",
+            `${(-ny * 14).toFixed(2)}deg`,
+          );
+          event.currentTarget.style.setProperty(
+            "--sw-tilt-y",
+            `${(nx * 16).toFixed(2)}deg`,
+          );
+          event.currentTarget.style.setProperty("--sw-tilt-scale", "1.04");
+        }}
+        onPointerLeave={(event) => {
+          event.currentTarget.style.setProperty("--sw-tilt-x", "0deg");
+          event.currentTarget.style.setProperty("--sw-tilt-y", "0deg");
+          event.currentTarget.style.setProperty("--sw-tilt-scale", "1");
+        }}
+      >
+        <SealedProductStill
+          className={s.stageMedia}
+          setCode={tile.setCode ?? "MTG"}
           setName={tile.setName}
-          product={tile.fullName}
-          setCode={tile.setCode}
-          keyArtUrl={tile.keyArtUrl ?? null}
+          title={tile.fullName}
+          productLine={tile.productLine ?? "play_booster"}
+          modelKind={tile.physicalModelKind ?? "booster_pack"}
+          artUrl={tile.keyArtUrl ?? null}
+          soldOut={isSoldOut}
         />
-      </span>
+      </button>
       <div className={s.copy}>
-        <h3 className={s.name}>
-          {tile.setName}
-          <span className={s.product}>{tile.product}</span>
+        <h3 className={s.name} title={primary}>
+          {primary}
         </h3>
-        {availability === "checking" ? (
-          <p className={s.checking}>
-            {tile.quoteState === "failed"
-              ? "Price unavailable"
-              : "Checking availability…"}
+        <div className={s.metaRow}>
+          <span className={s.product} title={secondary}>
+            {secondary}
+          </span>
+          <span className={s.remaining}>{countText}</span>
+        </div>
+        <div className={s.footerRow}>
+          <p className={s.price}>
+            {!isSoldOut && priceValue !== null ? (
+              <CoinAmount amount={priceValue} iconSrc={COIN} />
+            ) : (
+              "—"
+            )}
           </p>
-        ) : availability === "available" && tile.quote ? (
-          <>
-            <p className={s.remaining}>
-              {tile.quote.availableNow !== undefined &&
-              tile.quote.availableNow < tile.quote.remaining
-                ? `${tile.quote.availableNow} in wave · ${tile.quote.remaining} quarter total`
-                : `${tile.quote.remaining} remaining`}
-            </p>
-            <p className={s.price}>
-              <CoinAmount amount={tile.quote.total} iconSrc={COIN} />
-            </p>
-          </>
-        ) : tile.quote &&
-          tile.quote.availableNow === 0 &&
-          tile.quote.remaining > 0 ? (
-          <p className={s.checking}>
-            Next monthly wave soon ({tile.quote.remaining} remaining)
-          </p>
-        ) : null}
-        <ActionButton
-          className={s.tileAction}
-          disabled={availability !== "available"}
-          aria-haspopup="dialog"
-          aria-label={
-            availability === "available" ? `Buy ${tile.fullName}` : undefined
-          }
-          onClick={(event) => onBuy(event.currentTarget)}
-        >
-          {availability === "sold-out"
-            ? tile.quote &&
-              tile.quote.availableNow === 0 &&
-              tile.quote.remaining > 0
-              ? "Wave sold out"
-              : "Sold out"
-            : "Buy"}
-        </ActionButton>
+          {isSoldOut && <span className={s.remaining}>Sold out</span>}
+        </div>
       </div>
     </li>
   );
 }
 
 /**
- * Market Supply, as approved (market-supply-approval-v1): the vote banner,
- * search and Availability, then every set as pack-product tiles; a set with
- * no qualified product stays a quiet name with Unavailable. Buy packs asks
- * for a quantity against a fresh quote; the vote chooses up to ten sets.
- * Both hold open until their outcome is known.
+ * Unified right-side (desktop) / Vaul drawer (mobile) Supply inspector.
+ * Matches Market's inspector layout: 3D product stage over full-panel art backdrop,
+ * live stock bar & percentage, inline quantity stepper (capped at 20), and direct Buy.
+ */
+function SupplyInspector({
+  product,
+  source,
+}: {
+  product: ProductTile;
+  source: ReadySupply;
+}): ReactElement {
+  const purchase =
+    source.purchase && source.purchase.tileId === product.id
+      ? source.purchase
+      : null;
+  const [qty, setQty] = useState(1);
+
+  useEffect(() => {
+    setQty(purchase?.quantity ?? 1);
+  }, [product.id, purchase?.quantity]);
+
+  const symbol = useSetSymbol(product.setCode ?? null, product.setName);
+  const canDirectPackBuy = Boolean(product.recipeId);
+  const { quoteFor } = source;
+
+  useEffect(() => {
+    quoteFor(canDirectPackBuy ? product.id : null, qty);
+  }, [product.id, qty, quoteFor, canDirectPackBuy]);
+
+  const quote =
+    canDirectPackBuy && source.quote && source.quote.tileId === product.id
+      ? source.quote
+      : null;
+  const fallbackPoolTerms: QuoteTerms | null =
+    !canDirectPackBuy && product.quote
+      ? {
+          ...product.quote,
+          quantity: qty,
+          total:
+            product.quote.total !== null ? product.quote.total * qty : null,
+          totalText:
+            product.quote.total !== null
+              ? String(product.quote.total * qty)
+              : null,
+        }
+      : null;
+  const terms: QuoteTerms | null = purchase
+    ? purchase.terms
+    : quote?.state === "ready" && quote.quantity === qty
+      ? quote.terms
+      : fallbackPoolTerms;
+
+  const quarterRemaining = terms?.remaining ?? product.quote?.remaining ?? null;
+  const remaining =
+    terms?.availableNow ??
+    product.quote?.availableNow ??
+    quarterRemaining;
+  const totalCapacity =
+    terms?.totalCapacity ??
+    product.quote?.totalCapacity ??
+    quarterRemaining ??
+    remaining;
+  const isWaveGated =
+    remaining !== null &&
+    quarterRemaining !== null &&
+    remaining < quarterRemaining;
+  const ceiling = Math.max(
+    1,
+    Math.min(MAX_QUANTITY, remaining ?? MAX_QUANTITY),
+  );
+  const activeQty = Math.max(1, Math.min(ceiling, qty));
+  const stage = purchase?.stage ?? null;
+  const isUnconfirmed = stage?.kind === "unconfirmed";
+  const isPending =
+    stage?.kind === "pending" || (isUnconfirmed && stage.isChecking);
+  const isFrozen = stage?.kind === "pending" || isUnconfirmed;
+  const soldOut = remaining === 0;
+  const isLoading = !purchase && quote?.state === "loading";
+  const failed = !purchase && quote?.state === "failed";
+  const shortOfCoins =
+    terms?.total != null &&
+    source.balance !== null &&
+    terms.total > source.balance;
+  const unitPrice =
+    terms?.total != null && activeQty > 0
+      ? Math.round(terms.total / activeQty)
+      : (product.quote?.total ?? null);
+
+  const stockPct =
+    remaining !== null && totalCapacity && totalCapacity > 0
+      ? Math.max(0, Math.min(100, Math.round((remaining / totalCapacity) * 100)))
+      : null;
+
+  const availabilityLabel =
+    remaining === null
+      ? "Checking availability…"
+      : totalCapacity !== null && totalCapacity > 0
+        ? `${remaining.toLocaleString("en-US")} / ${totalCapacity.toLocaleString("en-US")}`
+        : `${remaining.toLocaleString("en-US")} available`;
+
+  const reason = isUnconfirmed
+    ? "Purchase not confirmed."
+    : stage?.kind === "rejected"
+      ? stage.message
+      : failed
+        ? "Couldn’t load price."
+        : soldOut && isWaveGated
+          ? "This monthly wave is sold out; next wave unlocks soon."
+          : shortOfCoins
+            ? "Not enough available coins."
+            : !source.canBuy
+              ? "Buying is unavailable."
+              : null;
+
+  const buyDisabled =
+    !isUnconfirmed &&
+    (soldOut ||
+      isLoading ||
+      failed ||
+      !terms ||
+      terms.total === null ||
+      shortOfCoins ||
+      !source.canBuy ||
+      isPending);
+
+  return (
+    <div className={m.inspectorBody}>
+      <div className={m.inspectorArtStage}>
+        <div className={m.inspectorArtFrame}>
+          <SealedProduct3D
+            kind={product.physicalModelKind ?? "booster_pack"}
+            skin={buildSealedProductSkin({
+              setCode: product.setCode ?? "MTG",
+              setName: product.setName,
+              title: product.fullName,
+              productLine: product.productLine ?? "play_booster",
+              symbolUrl: symbol.url,
+              artUrl: product.keyArtUrl ?? null,
+            })}
+            size={240}
+            interactive
+          />
+        </div>
+      </div>
+
+      <div className={m.inspectorHeader}>
+        <p className={m.inspectorEyebrow}>
+          {product.setCode
+            ? `${product.setCode} · ${product.setName}`
+            : product.setName}
+        </p>
+        <h2 className={m.inspectorTitle}>{product.fullName}</h2>
+      </div>
+
+      <div className={m.bidAskCard}>
+        <div className={m.bidAskHead}>
+          <span className={m.bidAskLabel}>Supply pool</span>
+          <span className={m.bidAskSubStack}>
+            <span className={m.bidAskSub}>{availabilityLabel}</span>
+          </span>
+        </div>
+
+        {stockPct !== null && (
+          <>
+            <div className={s.stockBarTrack} aria-hidden="true">
+              <div
+                className={s.stockBarFill}
+                style={{ width: `${stockPct}%` }}
+              />
+            </div>
+            <div className={s.stockMetaRow}>
+              <span>{isWaveGated ? "Monthly wave stock" : "Available stock"}</span>
+              <span>{`${stockPct}%`}</span>
+            </div>
+          </>
+        )}
+
+        <div className={m.bidAskPrice}>
+          {unitPrice !== null ? (
+            <>
+              <CoinAmount amount={unitPrice} iconSrc={COIN} />
+              <span className={m.productPriceUnit}>/ ea</span>
+            </>
+          ) : (
+            <span>—</span>
+          )}
+        </div>
+
+        {!soldOut && (
+          <div
+            className={m.qtyStepper}
+            role="group"
+            aria-label="Select quantity"
+          >
+            <span className={m.specLabel}>Quantity</span>
+            <div className={m.qtyControls}>
+              <button
+                type="button"
+                className={m.qtyBtn}
+                aria-label="Decrease quantity"
+                disabled={isFrozen || activeQty <= 1}
+                onClick={() => setQty((q) => Math.max(1, q - 1))}
+              >
+                −
+              </button>
+              <span className={m.qtyValue}>{activeQty}</span>
+              <button
+                type="button"
+                className={m.qtyBtn}
+                aria-label="Increase quantity"
+                disabled={isFrozen || activeQty >= ceiling}
+                onClick={() => setQty((q) => Math.min(ceiling, q + 1))}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className={m.qtyMaxBtn}
+                disabled={isFrozen || activeQty === ceiling}
+                onClick={() => setQty(ceiling)}
+              >
+                Max
+              </button>
+            </div>
+          </div>
+        )}
+
+        {reason && (
+          <p className={m.bidAskSub} role="alert" style={{ color: "#e98a7a" }}>
+            {reason}
+          </p>
+        )}
+
+        <button
+          type="button"
+          className={m.inspectorAction}
+          disabled={buyDisabled}
+          onClick={() => {
+            if (isUnconfirmed) {
+              source.checkPurchase();
+              return;
+            }
+            if (stage?.kind === "rejected") {
+              source.dismissPurchase();
+            }
+            if (terms && terms.total !== null) {
+              source.buy(product.id, activeQty, terms);
+            }
+          }}
+        >
+          {isPending ? (
+            "Buying…"
+          ) : isUnconfirmed ? (
+            "Check status"
+          ) : soldOut ? (
+            "Sold out"
+          ) : terms?.total != null ? (
+            <>
+              {`Buy ${activeQty} for ${terms.total.toLocaleString("en-US")}`}
+              <img className={m.inlineCoinBtn} src={COIN} alt="" />
+            </>
+          ) : (
+            "Buy"
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Market Supply: consolidated split-pane product gallery + full-backdrop right
+ * inspector (desktop) and Vaul bottom drawer (tablet/mobile), matching Market.
  */
 export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
-  const [buyingId, setBuyingId] = useState<string | null>(null);
+  const isCompact = useShellLayout() === "compact";
+  const [isInspecting, setIsInspecting] = useState(false);
   const [isVoting, setIsVoting] = useState(false);
-  const [vaultOpen, setVaultOpen] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(60);
-  const vaultTriggerRef = useRef<HTMLButtonElement>(null);
-  const buyTrigger = useRef<HTMLElement | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(32);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const galleryScrollRef = useRef<HTMLDivElement>(null);
+  useScrollTopOnChange(
+    galleryScrollRef,
+    `${params.q}|${params.category}|${params.sort}|${params.availability}`,
+  );
   const voteButton = useRef<HTMLButtonElement>(null);
   const ready = source.status === "ready" ? source : null;
+
+  const deferredSearch = useDeferredValue(params.q);
   const shown = useMemo(
-    () => (ready ? matchTiles(ready.tiles, params.q, params.availability) : []),
-    [ready, params.q, params.availability],
+    () =>
+      ready
+        ? sortTiles(
+            matchTiles(
+              ready.tiles,
+              deferredSearch,
+              params.availability,
+              params.category,
+            ),
+            params.sort,
+          )
+        : [],
+    [ready, deferredSearch, params.availability, params.category, params.sort],
   );
   useEffect(() => {
-    setVisibleLimit(60);
-  }, [params.q, params.availability]);
+    setVisibleLimit(24);
+  }, [params.q, params.availability, params.category, params.sort]);
+
+  const hasMoreTiles = shown.length > visibleLimit;
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !hasMoreTiles) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((limit) => Math.min(shown.length, limit + 32));
+        }
+      },
+      { rootMargin: "420px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreTiles, shown.length]);
+
   const pagedShown = useMemo(
     () => shown.slice(0, visibleLimit),
     [shown, visibleLimit],
@@ -171,18 +583,27 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
 
   const arrival = useArrival(shown.length > 0);
 
-  // A purchase in flight or unconfirmed keeps its dialog, even after a reload.
-  const purchaseTile = ready?.purchase?.tileId ?? null;
-  const openTileId = purchaseTile ?? buyingId;
-  const openTile =
-    ready?.tiles.find(
-      (tile) => tile.id === openTileId && tile.kind === "product",
-    ) ?? null;
+  const selectedProduct: ProductTile | null = useMemo(() => {
+    const purchaseTileId = ready?.purchase?.tileId ?? null;
+    const targetId = purchaseTileId ?? params.product;
+    if (targetId) {
+      const exact = shown.find(
+        (tile): tile is ProductTile =>
+          tile.kind === "product" && tile.id === targetId,
+      );
+      if (exact) return exact;
+    }
+    return (
+      shown.find((tile): tile is ProductTile => tile.kind === "product") ?? null
+    );
+  }, [ready?.purchase?.tileId, params.product, shown]);
+
   const completed = ready?.completed ?? null;
   useEffect(() => {
-    if (completed?.kind === "bought") setBuyingId(null);
+    if (completed?.kind === "bought" && isCompact) setIsInspecting(false);
     if (completed?.kind === "voted") setIsVoting(false);
-  }, [completed]);
+  }, [completed, isCompact]);
+
   const ballot = ready?.ballot ?? null;
   const isBallotHeld =
     ballot?.status === "ready" &&
@@ -209,6 +630,8 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   ];
   const hasVote =
     ballot?.status === "ready" && ballot.saved.length > 0 && ballot.isOpen;
+  const showDesktopInspector =
+    !isCompact && ready !== null && selectedProduct !== null;
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
@@ -246,149 +669,195 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           </ActionButton>
         </div>
       )}
+
       <div className={s.toolbar}>
         <div className={s.search}>
           <TextField
             type="search"
-            label="Search all sets"
-            placeholder="Search all sets…"
+            label="Search sets and products"
+            placeholder="Search sets and products…"
             value={params.q}
             onValueChange={(value) => void setParams({ q: value || null })}
             hideLabel
             treatment="compact-form"
           />
         </div>
-        <SelectMenu
-          label="Availability"
-          valuePrefix="Availability: "
-          value={params.availability}
-          options={AVAILABILITIES.map((value) => ({
-            value,
-            label: AVAILABILITY_LABELS[value],
-          }))}
-          onValueChange={(value) =>
-            void setParams({
-              availability: value === "all" ? null : (value as Availability),
-            })
-          }
-          disabled={!ready}
-        />
-        <ActionButton
-          ref={vaultTriggerRef}
-          treatment="compact-form"
-          icon={<Box />}
-          aria-haspopup="dialog"
-          onClick={() => setVaultOpen(true)}
-        >
-          3D Sealed Vault
-        </ActionButton>
+        <div className={s.filterControls}>
+          <div className={s.productTypeSelect}>
+            <SelectMenu
+              label="Product type"
+              value={params.category}
+              options={CATEGORIES.map((value) => ({
+                value,
+                label: PRODUCT_CATEGORY_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                void setParams({
+                  category:
+                    value === "all" ? null : (value as ProductCategory),
+                })
+              }
+              disabled={!ready}
+            />
+          </div>
+          <div className={s.filterSelect}>
+            <SelectMenu
+              label="Sort"
+              valuePrefix="Sort: "
+              value={params.sort}
+              options={SORTS.map((value) => ({
+                value,
+                label: SUPPLY_SORT_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                void setParams({
+                  sort: value === "default" ? null : (value as SupplySort),
+                })
+              }
+              disabled={!ready}
+            />
+          </div>
+          <div className={s.filterSelect}>
+            <SelectMenu
+              label="Availability"
+              valuePrefix="Availability: "
+              value={params.availability}
+              options={AVAILABILITIES.map((value) => ({
+                value,
+                label: AVAILABILITY_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                void setParams({
+                  availability:
+                    value === "all" ? null : (value as Availability),
+                })
+              }
+              disabled={!ready}
+            />
+          </div>
+        </div>
       </div>
 
-      {shown.length > 0 ? (
-        <>
-          <ul className={s.gallery} aria-label="Sets" {...arrival.group}>
-            {pagedShown.map((tile) => (
-              <Tile
-                key={tile.id}
-                tile={tile}
-                onBuy={(button) => {
-                  buyTrigger.current = button;
-                  setBuyingId(tile.id);
-                }}
-              />
-            ))}
-          </ul>
-          {shown.length > pagedShown.length && (
-            <p className={s.appending}>
-              <ActionButton
-                treatment="compact-form"
-                onClick={() => setVisibleLimit((limit) => limit + 60)}
+      <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
+        <div ref={galleryScrollRef} className={s.galleryScroll}>
+          {shown.length > 0 ? (
+            <>
+              <ul
+                className={s.gallery}
+                aria-label="Supply products"
+                {...arrival.group}
               >
-                Show more ({pagedShown.length.toLocaleString()} of{" "}
-                {shown.length.toLocaleString()} products)
-              </ActionButton>
-            </p>
-          )}
-          {ready?.isAppending && (
-            <p className={s.appending} role="status">
-              <span className={s.spinner} aria-hidden="true" />
-              Loading more sets…
-            </p>
-          )}
-        </>
-      ) : (
-        <div className={s.quiet}>
-          {source.status === "loading" ||
-          (ready?.isAppending && ready.tiles.length === 0) ? (
-            <p className={s.loading} role="status">
-              <span className={s.spinner} aria-hidden="true" />
-              Loading sets…
-            </p>
-          ) : source.status === "signed-out" ||
-            source.status === "unregistered" ? (
-            <EmptyState {...GAP_COPY[source.status]} />
-          ) : source.status === "unavailable" ||
-            ready?.isUnread ? null : ready && ready.tiles.length === 0 ? (
-            <EmptyState title="No sets available" />
+                {pagedShown.map((tile) => (
+                  <Tile
+                    key={tile.id}
+                    tile={tile}
+                    selected={
+                      !isCompact &&
+                      tile.kind === "product" &&
+                      tile.id === selectedProduct?.id
+                    }
+                    onSelect={() => {
+                      if (tile.kind !== "product") return;
+                      void setParams(
+                        { product: tile.id },
+                        { history: "replace" },
+                      );
+                      if (isCompact) setIsInspecting(true);
+                    }}
+                  />
+                ))}
+              </ul>
+              {(hasMoreTiles || ready?.isAppending) && (
+                <div ref={sentinelRef} className={s.appending}>
+                  <EmblemLoader label="Loading more products" size="sm" />
+                </div>
+              )}
+            </>
           ) : (
-            <EmptyState
-              title="No matching sets"
-              action={
-                <ActionButton
-                  treatment="compact-form"
-                  onClick={() =>
-                    void setParams({ q: null, availability: null })
+            <div className={s.quiet}>
+              {source.status === "loading" ||
+              (ready?.isAppending && ready.tiles.length === 0) ? (
+                <EmblemLoader label="Loading supply" />
+              ) : source.status === "signed-out" ||
+                source.status === "unregistered" ? (
+                <EmptyState {...GAP_COPY[source.status]} />
+              ) : source.status === "unavailable" ||
+                ready?.isUnread ? null : ready && ready.tiles.length === 0 ? (
+                <EmptyState title="No products available" />
+              ) : (
+                <EmptyState
+                  title="No matching products"
+                  action={
+                    <ActionButton
+                      treatment="compact-form"
+                      onClick={() =>
+                        void setParams({
+                          q: null,
+                          availability: null,
+                          category: null,
+                        })
+                      }
+                    >
+                      Clear filters
+                    </ActionButton>
                   }
-                >
-                  Clear filters
-                </ActionButton>
-              }
-            />
+                />
+              )}
+            </div>
           )}
         </div>
+
+        {showDesktopInspector && selectedProduct && ready && (
+          <aside className={m.inspectorCard} aria-label="Selected product">
+            <SplitStageBackdrop artUrl={selectedProduct.keyArtUrl ?? null} />
+            <motion.div
+              key={selectedProduct.id}
+              className={m.inspectorSettle}
+              initial={{ opacity: 0, y: motionLang.travel / 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                duration: motionLang.duration.marker,
+                ease: motionLang.ease.arrive,
+              }}
+            >
+              <SupplyInspector product={selectedProduct} source={ready} />
+            </motion.div>
+          </aside>
+        )}
+      </div>
+
+      {isCompact && ready && selectedProduct && (
+        <Dialog
+          open={isInspecting || ready.purchase !== null}
+          title={selectedProduct.fullName}
+          onClose={() => {
+            ready.dismissPurchase();
+            setIsInspecting(false);
+          }}
+        >
+          <SupplyInspector product={selectedProduct} source={ready} />
+        </Dialog>
       )}
 
-      {ready && (
-        <>
-          <BuyPacksDialog
-            open={openTile !== null}
-            tile={openTile}
-            source={ready}
-            returnFocusRef={buyTrigger}
-            onClose={() => {
-              ready.dismissPurchase();
-              setBuyingId(null);
-            }}
-          />
-          {ready.ballot && (
-            <VoteDialog
-              open={isVoting || isBallotHeld}
-              ballot={ready.ballot}
-              onSave={ready.saveBallot}
-              onCheck={ready.checkBallot}
-              onClose={() => {
-                ready.dismissBallot();
-                setIsVoting(false);
-              }}
-              returnFocusRef={voteButton}
-            />
-          )}
-        </>
+      {ready?.ballot && (
+        <VoteDialog
+          open={isVoting || isBallotHeld}
+          ballot={ready.ballot}
+          onSave={ready.saveBallot}
+          onCheck={ready.checkBallot}
+          onClose={() => {
+            ready.dismissBallot();
+            setIsVoting(false);
+          }}
+          returnFocusRef={voteButton}
+        />
       )}
+
       <FeedbackMessages
         label="Supply messages"
         presentation="toast"
         items={messages}
       />
-      {vaultOpen && (
-        <Suspense fallback={null}>
-          <SealedVaultModal
-            open={vaultOpen}
-            onClose={() => setVaultOpen(false)}
-            returnFocusRef={vaultTriggerRef}
-          />
-        </Suspense>
-      )}
     </section>
   );
 }

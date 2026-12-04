@@ -10,6 +10,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@number-flow/react": "^0.6.2",
     "@spellwake/application-contracts": "workspace:*",
     "@spellwake/booster-pack": "workspace:*",
     "@spellwake/deck-box": "workspace:*",

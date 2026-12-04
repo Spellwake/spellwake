@@ -13,15 +13,16 @@ export function CoinAmount({
   unavailableLabel = "Coin amount unavailable",
 }: CoinAmountProps) {
   const known = amount !== null && Number.isSafeInteger(amount) && amount >= 0;
+  const formatted = known ? amount.toLocaleString() : "–";
   return (
     <span className={s.coin}>
       {known && <img src={iconSrc} alt="" className={s.icon} />}
-      <span aria-hidden="true">
-        <AmountDigits value={known ? amount : "–"} />
+      <span className={s.coinValue} aria-hidden="true">
+        <AmountDigits value={formatted} />
       </span>
       <span className={s.srOnly}>
         {known
-          ? `${amount} Spellwake ${amount === 1 ? "coin" : "coins"}`
+          ? `${formatted} Spellwake ${amount === 1 ? "coin" : "coins"}`
           : unavailableLabel}
       </span>
     </span>

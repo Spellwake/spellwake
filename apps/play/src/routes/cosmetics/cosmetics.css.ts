@@ -13,7 +13,7 @@ import { cssEase, motionLanguage as m } from "../../lib/motion";
  */
 const STACKED = "picker (inline-size < 46rem)";
 const arrive = cssEase(m.ease.arrive);
-const rule = "#a698774c";
+const rule = "rgba(255, 255, 255, 0.08)";
 const selectedEdge = "#f2deb0";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -23,9 +23,183 @@ const focus = {
 /** How an item is painted. Set per element, so one class draws every item. */
 export const look = createVar();
 
-/** The dialog, at the approved width. */
+/** The dialog, unified onto the smoked-obsidian Split Stage shell. */
 export const shell = style({
+  background: "#191d27",
+  borderColor: "rgba(255, 255, 255, 0.11)",
   selectors: { '&&:not([data-presentation="drawer"])': { width: "1180px" } },
+});
+
+/* Split Stage Appearance Dialog -------------------------------------------- */
+
+export const splitShell = style({
+  selectors: {
+    '&&:not([data-presentation="drawer"])': {
+      width: "min(980px, 92vw)",
+      minWidth: "720px",
+    },
+  },
+});
+globalStyle(`${splitShell} [data-dialog-body] > div`, {
+  gridTemplateColumns: "minmax(0, 41%) minmax(0, 59%)",
+  height: "600px",
+  minHeight: "600px",
+  "@media": {
+    "(max-width: 820px)": {
+      gridTemplateColumns: "minmax(0, 1fr)",
+      height: "auto",
+      minHeight: "auto",
+    },
+  },
+});
+export const splitShowcase = style({
+  position: "relative",
+  zIndex: 1,
+  width: "100%",
+  height: "100%",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "12px",
+});
+export const splitPreviewFrame = style({
+  position: "relative",
+  width: "100%",
+  maxWidth: "350px",
+  height: "390px",
+  display: "grid",
+  placeItems: "center",
+  overflow: "hidden",
+  borderRadius: "14px",
+});
+globalStyle(`${splitPreviewFrame} > span`, {
+  height: "100%",
+});
+export const splitCaption = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "6px",
+  maxWidth: "320px",
+  textAlign: "center",
+});
+export const splitItemName = style({
+  margin: 0,
+  font: `500 22px/1.2 ${shellTokens.serif}`,
+  color: "#fff3d2",
+});
+export const splitItemSub = style({
+  margin: 0,
+  font: `400 13.5px/1.4 ${shellTokens.sans}`,
+  color: "rgba(210, 206, 196, 0.68)",
+});
+export const splitBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "4px 10px",
+  borderRadius: "999px",
+  background: "rgba(16, 20, 29, 0.76)",
+  border: "1px solid rgba(242, 222, 176, 0.36)",
+  backdropFilter: "blur(8px)",
+  color: "#f2deb0",
+  font: `500 12px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.02em",
+});
+export const splitPane = style({
+  position: "relative",
+  height: "100%",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "16px",
+  padding: "24px 28px 20px",
+  boxSizing: "border-box",
+});
+export const splitHeader = style({
+  flexShrink: 0,
+  paddingRight: "42px",
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+});
+export const splitHeading = style({
+  margin: 0,
+  font: `500 24px/1.15 ${shellTokens.serif}`,
+  color: "#f4eee2",
+});
+export const splitSubheading = style({
+  margin: 0,
+  font: `400 14px/1.3 ${shellTokens.sans}`,
+  color: "rgba(210, 206, 196, 0.62)",
+});
+export const splitTabs = style({
+  flexShrink: 0,
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "6px",
+  paddingBottom: "14px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+});
+export const splitTab = style({
+  position: "relative",
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  minHeight: "34px",
+  padding: "0 12px",
+  border: 0,
+  borderRadius: "8px",
+  background: "rgba(255, 255, 255, 0.035)",
+  color: "rgba(226, 224, 214, 0.72)",
+  font: `500 14px/1 ${shellTokens.sans}`,
+  cursor: "pointer",
+  transition: "color 160ms ease, background-color 160ms ease",
+  selectors: {
+    "&:hover:not([aria-selected='true'])": {
+      color: "#f2deb0",
+      background: "rgba(242, 200, 117, 0.08)",
+    },
+    '&[aria-selected="true"]': {
+      color: "#fff3d2",
+    },
+    "&:focus-visible": focus,
+  },
+});
+export const splitTabPlate = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: "8px",
+  background:
+    "linear-gradient(180deg, rgba(246, 233, 211, 0.16), rgba(214, 184, 124, 0.09))",
+  boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.48)",
+  pointerEvents: "none",
+});
+export const splitTabInner = style({
+  position: "relative",
+  zIndex: 1,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "7px",
+});
+globalStyle(`${splitTabInner} svg`, {
+  width: "15px",
+  height: "15px",
+  flexShrink: 0,
+});
+export const splitGallery = style({
+  flex: "1 1 0",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  overflow: "hidden",
+});
+export const splitFooter = style({
+  flexShrink: 0,
+  display: "flex",
+  justifyContent: "flex-end",
+  paddingTop: "12px",
+  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
 });
 export const layout = style({
   containerName: "picker",
@@ -37,34 +211,38 @@ export const layout = style({
   "@container": { [STACKED]: { minHeight: 0 } },
 });
 export const tabs = style({
-  margin: "-8px 0 16px",
+  margin: "-8px 0 18px",
   borderBottom: `1px solid ${rule}`,
 });
-/** Your cosmetics and Shop: two compact boxed tabs standing on the rule. */
-export const viewTabs = style({ display: "flex", gap: "12px" });
+/** Your cosmetics and Shop: sliced bottom-lined tabs matching Import Deck and Deck Builder. */
+export const viewTabs = style({ display: "flex", gap: "8px" });
 export const viewTab = style({
+  position: "relative",
   appearance: "none",
-  minHeight: "46px",
+  minHeight: "44px",
   marginBottom: "-1px",
-  padding: "0 30px",
-  border: "1px solid #5b5a55",
-  borderBottomColor: rule,
-  borderRadius: "10px 10px 0 0",
-  background: "#0e141a",
-  color: "#d8cdb9",
-  font: `24px/1 ${shellTokens.serif}`,
+  padding: "0 20px 10px",
+  border: 0,
+  borderBottom: "2px solid transparent",
+  borderRadius: "8px 8px 0 0",
+  background: "transparent",
+  color: "rgba(226, 224, 214, 0.68)",
+  font: `500 20px/1 ${shellTokens.serif}`,
   cursor: "pointer",
+  transition: "color 180ms ease, background-color 180ms ease, border-color 180ms ease",
   selectors: {
-    "&:hover": { color: shellTokens.ink },
+    "&:hover:not([aria-selected='true'])": {
+      color: "#f2deb0",
+      background: "rgba(242, 200, 117, 0.06)",
+    },
     "&:focus-visible": focus,
     '&[aria-selected="true"]': {
-      color: shellTokens.active,
-      borderColor: selectedEdge,
-      background: "linear-gradient(180deg,#2e2a22,#1d1b18)",
+      color: "#fff3d2",
+      borderBottomColor: "#f2deb0",
     },
   },
-  "@media": { [touch]: { minHeight: `max(46px, ${TOUCH_TARGET})` } },
-  "@container": { [STACKED]: { flex: 1, padding: "0 12px", fontSize: "21px" } },
+  "@media": { [touch]: { minHeight: `max(44px, ${TOUCH_TARGET})` } },
+  "@container": { [STACKED]: { flex: 1, padding: "0 12px 10px", fontSize: "19px" } },
 });
 export const columns = style({
   flex: 1,
@@ -119,9 +297,12 @@ export const category = style({
   whiteSpace: "nowrap",
   cursor: "pointer",
   selectors: {
-    "&:hover": { background: "#ffffff0a" },
+    "&:hover:not([aria-selected='true'])": {
+      color: "#f2deb0",
+      background: "rgba(242, 200, 117, 0.06)",
+    },
     "&:focus-visible": focus,
-    '&[aria-selected="true"]': { color: shellTokens.active },
+    '&[aria-selected="true"]': { color: "#fff3d2" },
   },
   "@media": { [touch]: { minHeight: `max(57px, ${TOUCH_TARGET})` } },
   "@container": {
@@ -144,10 +325,11 @@ export const categoryPlate = style({
   position: "absolute",
   inset: -1,
   zIndex: 0,
-  border: "1px solid #b9a67d",
+  border: "1px solid rgba(242, 222, 176, 0.42)",
   borderRadius: "8px",
-  background: "linear-gradient(100deg,#37322a,#2a2722)",
-  boxShadow: "inset 0 1px 0 #ffffff12",
+  background:
+    "linear-gradient(104deg, rgba(242, 200, 117, 0.16), rgba(28, 32, 42, 0.62))",
+  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.12)",
 });
 export const categoryLabel = style({ position: "relative", zIndex: 1 });
 
@@ -190,12 +372,13 @@ export const tile = style({
   appearance: "none",
   display: "grid",
   justifyItems: "center",
+  alignContent: "start",
   gap: "8px",
   padding: 0,
   border: 0,
   background: "transparent",
   color: shellTokens.ink,
-  font: `21px/1.2 ${shellTokens.serif}`,
+  font: `500 15px/1.25 ${shellTokens.serif}`,
   textAlign: "center",
   cursor: "pointer",
   selectors: { "&:focus-visible": { outline: "none" } },
@@ -209,7 +392,9 @@ export const tileArt = style({
   outline: "2px solid transparent",
   outlineOffset: "2px",
   selectors: {
-    [`${tile}:hover &`]: { outlineColor: "#f2deb066" },
+    [`${tile}:hover:not([aria-pressed="true"]) &`]: {
+      outlineColor: "rgba(242, 222, 176, 0.45)",
+    },
     [`${tile}:focus-visible &`]: { outlineColor: t.color.focus },
     [`${tile}[aria-pressed="true"] &`]: { outlineColor: selectedEdge },
   },
@@ -221,9 +406,12 @@ export const tileArt = style({
 });
 export const tileName = style({
   maxWidth: "100%",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
   overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  whiteSpace: "normal",
+  overflowWrap: "break-word",
 });
 export const tilePrice = style({ marginTop: "-4px", color: "#e9dcc0" });
 /** The tick on the chosen default. */
@@ -442,27 +630,38 @@ globalStyle(
 
 /* Preview */
 export const preview = style({
+  position: "relative",
+  overflow: "hidden",
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
-  gap: "10px",
-  padding: "8px 0 8px 26px",
+  gap: "12px",
+  marginLeft: "20px",
+  padding: "20px 18px",
+  borderRadius: "14px",
+  border: "1px solid rgba(255, 255, 255, 0.09)",
+  background:
+    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.78) 0%, rgba(16, 19, 26, 0.94) 68%, rgba(11, 13, 19, 0.98) 100%)",
+  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.06)",
   textAlign: "center",
   "@container": {
     [STACKED]: {
       gridArea: "preview",
+      marginLeft: 0,
       flexDirection: "row",
       justifyContent: "flex-start",
       gap: "20px",
       padding: "14px 16px",
-      border: `1px solid ${rule}`,
-      borderRadius: "12px",
-      background: "#0a1016",
       textAlign: "start",
     },
   },
+});
+// Keep preview foreground content above SplitStageBackdrop.
+globalStyle(`${preview} > :not([aria-hidden="true"]), ${preview} > span`, {
+  position: "relative",
+  zIndex: 1,
 });
 // With no caption beside it, as in Default settings, the preview centres its item.
 globalStyle(`${preview}:not(:has(> div))`, {

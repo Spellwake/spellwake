@@ -10,6 +10,7 @@ import type {
   PredictionPosition,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
+import { useDebouncedValue } from "../lib/use-debounced-value";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { usePredictionCommand } from "../data/prediction-commands";
 import type { PredictionJournal } from "../data/prediction-commands";
@@ -400,7 +401,8 @@ export function useConnectedPredictions(): PredictionsSource {
 
   // Card search and the chosen printing's price source.
   const [cardQuery, setCardQuery] = useState<string | null>(null);
-  const search = useCardSearch(cardQuery);
+  const debouncedCardQuery = useDebouncedValue(cardQuery, 220);
+  const search = useCardSearch(debouncedCardQuery);
   const [pricePrinting, setPricePrinting] = useState<string | null>(null);
   const priceRead = usePriceCheck(pricePrinting);
   const searchCards = useCallback(

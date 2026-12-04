@@ -8,6 +8,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import {
   CalendarDays,
   Check,
@@ -207,6 +208,7 @@ function Picker({
   useEffect(() => () => searchCards(null), [searchCards]);
   const { cards } = source;
   const list = useRef<HTMLUListElement>(null);
+  useScrollTopOnChange(list, query);
   return (
     <div className={s.createBody}>
       <div className={s.pickerHead}>

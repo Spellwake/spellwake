@@ -7,6 +7,7 @@ import {
   TextField,
 } from "@spellwake/ui";
 import { Portrait } from "../../account/Portrait";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import type { Outcome } from "../../decks/deck-sources";
 import {
   RANDOM_DECK,
@@ -134,10 +135,7 @@ export function ChooseDeckDialog({
         aria-busy={decks.state === "loading" || undefined}
       >
         {decks.state === "loading" ? (
-          <p className={s.listState} role="status">
-            <span className={s.spinner} aria-hidden="true" />
-            Loading decks…
-          </p>
+          <EmblemLoader label="Loading decks" size="sm" />
         ) : decks.state === "failed" ? (
           <div className={s.listState}>
             Couldn’t load your decks.

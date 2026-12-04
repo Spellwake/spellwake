@@ -107,7 +107,7 @@ export const onCardAbilityBand = style({
   backdropFilter: "blur(6px)",
   boxShadow: "0 0 14px rgba(215, 183, 124, 0.28)",
   color: "#fff4d8",
-  font: `500 13px/1.3 "Figtree", system-ui, -apple-system, sans-serif`,
+  font: `500 13px/1.3 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
   cursor: "pointer",
   transition: "border-color 140ms ease, background 140ms ease, box-shadow 140ms ease",
   selectors: {
@@ -176,7 +176,7 @@ export const inspectPillButton = style({
 
 export const inspectHint = style({
   margin: 0,
-  font: `400 13px/1.2 "Figtree", system-ui, -apple-system, sans-serif`,
+  font: `400 13px/1.2 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
   color: "#bdb5a7",
   textShadow: "0 1px 4px rgba(0, 0, 0, 0.9)",
 });
@@ -287,7 +287,7 @@ export const fanEmpty = style({
   border: "1px solid rgba(215, 183, 124, 0.28)",
   background: smokedGlass,
   color: "#bdb5a7",
-  font: `400 15px/1.3 "Figtree", system-ui, -apple-system, sans-serif`,
+  font: `400 15px/1.3 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
 });
 
 /* Return to your board pill — clears the top seat bar and "Viewing" caption cleanly */

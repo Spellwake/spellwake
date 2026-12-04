@@ -48,14 +48,27 @@ const ALL_MTGJSON_FOIL_PROMO_TYPES = [
   "vault",
 ] as const;
 
-describe("11-shader card foil treatment mapper", () => {
-  test("defines all 11 WebGL2 shader finishes with contiguous indices 0..10", () => {
+describe("18-shader card foil treatment mapper", () => {
+  test("defines all 18 WebGL2 shader finishes with contiguous indices 0..17", () => {
     const entries = Object.values(FOIL_FINISH_SPECS);
-    expect(entries).toHaveLength(11);
-    expect(FOIL_ONLY_FINISHES).toHaveLength(10);
+    expect(entries).toHaveLength(18);
+    expect(FOIL_ONLY_FINISHES).toHaveLength(17);
     expect(entries.map((entry) => entry.shaderIndex).sort((a, b) => a - b)).toEqual([
-      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
     ]);
+  });
+
+  test("routes all 7 newly dedicated finishes directly to their own shaders", () => {
+    expect(parseCardTreatment("Foil", ["confettifoil"])).toEqual({ finish: "confetti" });
+    expect(parseCardTreatment("Foil", ["oilslick"])).toEqual({ finish: "oil_slick" });
+    expect(parseCardTreatment("Oil Slick Raised Foil")).toEqual({ finish: "oil_slick" });
+    expect(parseCardTreatment("Foil", ["textured"])).toEqual({ finish: "textured" });
+    expect(parseCardTreatment("Foil", ["raisedfoil"])).toEqual({ finish: "raised_foil" });
+    expect(parseCardTreatment("Foil", ["ripplefoil"])).toEqual({ finish: "ripple" });
+    expect(parseCardTreatment("Foil", ["firstplacefoil"])).toEqual({ finish: "first_place" });
+    expect(parseCardTreatment("Foil", ["gleaminggold"])).toEqual({ finish: "first_place" });
+    expect(parseCardTreatment("Foil", ["silverscroll"])).toEqual({ finish: "silver_scroll" });
+    expect(parseCardTreatment("Foil", ["silverfoil"])).toEqual({ finish: "silver_scroll" });
   });
 
   test("maps every real MTGJSON foil promoType to a non-baseline foil shader", () => {

@@ -116,9 +116,18 @@ export function renderSealedProductStill(
     clearTimeout(releaseTimer);
     releaseTimer = null;
   }
-  const run = queue.then(() =>
-    drawProductStill(kind, skin, openProgress, sizePx),
-  );
+  const run = queue.then(async () => {
+    // Yield one animation frame between queued offscreen WebGL renders so
+    // scrolling and pointer interactions stay 60fps with zero main-thread stutter.
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => resolve());
+      } else {
+        setTimeout(resolve, 16);
+      }
+    });
+    return drawProductStill(kind, skin, openProgress, sizePx);
+  });
   queue = run.then(
     () => undefined,
     () => undefined,

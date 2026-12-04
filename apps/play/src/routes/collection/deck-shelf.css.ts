@@ -33,7 +33,7 @@ export const toolbar = style({
   minHeight: "54px",
   display: "grid",
   gridTemplateColumns:
-    "minmax(0, 440fr) minmax(0, 260fr) minmax(max-content, 200fr) minmax(max-content, 220fr)",
+    "minmax(0, 420fr) minmax(max-content, 290fr) minmax(max-content, 200fr) minmax(max-content, 220fr)",
   alignItems: "center",
   gap: "18px",
   "@container": {
@@ -242,7 +242,13 @@ globalStyle(`:root[data-device="phone"] ${play} > button svg`, {
 
 export const center = style({
   flex: 1,
+  minHeight: 0,
   display: "grid",
-  placeItems: "center",
-  padding: "45px 0",
+  gridTemplateRows: "2fr auto 3fr",
+  justifyItems: "center",
+  padding: "0 0 24px",
+  selectors: {
+    "&::before": { content: '""' },
+    "&::after": { content: '""' },
+  },
 });

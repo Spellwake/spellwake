@@ -477,6 +477,9 @@ export function PortraitSeal3D({
 
     let rotY = 0;
     let rotX = REST_ROT_X;
+    let hoverTargetY = 0;
+    let hoverTargetX = REST_ROT_X;
+    let hovering = false;
     let dragging = false;
     let prevX = 0;
     let prevY = 0;
@@ -492,11 +495,23 @@ export function PortraitSeal3D({
       canvas.setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      rotY = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + (e.clientX - prevX) * 0.01));
-      rotX = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, rotX + (e.clientY - prevY) * 0.008));
-      prevX = e.clientX;
-      prevY = e.clientY;
+      if (!interactive) return;
+      if (dragging) {
+        rotY = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + (e.clientX - prevX) * 0.01));
+        rotX = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, rotX + (e.clientY - prevY) * 0.008));
+        prevX = e.clientX;
+        prevY = e.clientY;
+        dirtyRef.current = true;
+        return;
+      }
+      if (reducedMotion) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+      hovering = true;
+      hoverTargetY = Math.max(-0.24, Math.min(0.24, nx * 0.24));
+      hoverTargetX = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, REST_ROT_X + ny * 0.16));
       dirtyRef.current = true;
     };
     const onUp = () => {
@@ -504,12 +519,19 @@ export function PortraitSeal3D({
       dirtyRef.current = true;
       if (interactive) canvas.style.cursor = "grab";
     };
+    const onLeave = () => {
+      hovering = false;
+      hoverTargetY = 0;
+      hoverTargetX = REST_ROT_X;
+      dirtyRef.current = true;
+    };
 
     if (interactive) {
       canvas.addEventListener("pointerdown", onDown);
       canvas.addEventListener("pointermove", onMove);
       canvas.addEventListener("pointerup", onUp);
       canvas.addEventListener("pointercancel", onUp);
+      canvas.addEventListener("pointerleave", onLeave);
     }
 
     const entry: SharedRenderEntry = {
@@ -528,9 +550,10 @@ export function PortraitSeal3D({
         }
         return (
           sway ||
+          hovering ||
           gemRef.current !== null ||
-          Math.abs(rotY) > 0.001 ||
-          Math.abs(rotX - REST_ROT_X) > 0.001
+          Math.abs(rotY - hoverTargetY) > 0.001 ||
+          Math.abs(rotX - hoverTargetX) > 0.001
         );
       },
       consumeDirty: () => {
@@ -541,11 +564,11 @@ export function PortraitSeal3D({
       tick: (dt: number) => {
         elapsed += dt;
         if (!dragging) {
-          const ease = 1 - Math.exp(-dt * 6);
-          rotY += (0 - rotY) * ease;
-          rotX += (REST_ROT_X - rotX) * ease;
+          const ease = 1 - Math.exp(-dt * (hovering ? 10 : 6));
+          rotY += (hoverTargetY - rotY) * ease;
+          rotX += (hoverTargetX - rotX) * ease;
         }
-        const allowSway = sway && !reducedMotion && !dragging;
+        const allowSway = sway && !reducedMotion && !dragging && !hovering;
         const swayY = allowSway ? Math.sin(elapsed * 0.72) * 0.2 : 0;
         const swayX = allowSway ? Math.sin(elapsed * 0.45) * 0.04 : 0;
         pivot.rotation.y = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + swayY));
@@ -575,6 +598,7 @@ export function PortraitSeal3D({
         canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerup", onUp);
         canvas.removeEventListener("pointercancel", onUp);
+        canvas.removeEventListener("pointerleave", onLeave);
       }
       gemRef.current?.dispose();
       gemRef.current = null;

@@ -226,6 +226,13 @@ pub(super) fn prepare(
                     })
                 })
                 .collect::<Result<_, String>>()?,
+            table_variant: crate::variants::TableVariant::StandardFfa,
+            seat_teams: BTreeMap::new(),
+            range_of_influence: None,
+            planechase: None,
+            archenemy: None,
+            emperor: None,
+            kingdoms: None,
         },
         context,
         ids,

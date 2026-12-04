@@ -268,6 +268,43 @@ export function packProductsQueryOptions(
       ),
   );
 }
+let activeQuoteReads = 0;
+const MAX_CONCURRENT_QUOTE_READS = 8;
+const quoteWaiters: Array<() => void> = [];
+
+async function withQuoteSlot<T>(
+  signal: AbortSignal,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (activeQuoteReads >= MAX_CONCURRENT_QUOTE_READS) {
+    await new Promise<void>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException("Aborted", "AbortError"));
+        return;
+      }
+      const onAbort = () => {
+        const idx = quoteWaiters.indexOf(wake);
+        if (idx >= 0) quoteWaiters.splice(idx, 1);
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+      const wake = () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      quoteWaiters.push(wake);
+    });
+  }
+  activeQuoteReads += 1;
+  try {
+    return await run();
+  } finally {
+    activeQuoteReads -= 1;
+    const next = quoteWaiters.shift();
+    if (next) next();
+  }
+}
+
 /** A changed quantity gets its own cache entry; purchase still uses explicit observed terms. */
 export function packQuoteQueryOptions(
   scope: EconomyReadScope | null,
@@ -281,16 +318,19 @@ export function packQuoteQueryOptions(
     recipeId,
     enabled && packQuantitySchema.safeParse(quantity).success,
     (source, bearer, target, signal) =>
-      source.services.api.packQuote(
-        bearer,
-        source.owner.accountId,
-        target,
-        quantity,
-        signal,
+      withQuoteSlot(signal, () =>
+        source.services.api.packQuote(
+          bearer,
+          source.owner.accountId,
+          target,
+          quantity,
+          signal,
+        ),
       ),
   );
   return queryOptions({
     ...options,
+    staleTime: 60_000,
     queryKey: [...options.queryKey, quantity],
   });
 }

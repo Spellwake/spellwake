@@ -30,7 +30,6 @@ import { useSocialStatus } from "../data/social";
 import { failed, succeeded } from "../decks/deck-sources";
 import type {
   AccountSettingsSource,
-  ArtChoice,
   BadgeChoice,
   OwnIdentity,
   Portrait,
@@ -40,11 +39,10 @@ import type {
 import { usePatreonLink } from "./connected-patreon";
 import { CENTRED } from "./portrait-crop";
 import { purchaseRows } from "./purchase-rows";
+import { useScryfallArtSearch } from "./scryfall-art-search";
 import { seal2dUrl } from "./seal-assets";
 
 export type RegisteredSession = AccountSession & { accountId: string };
-
-const SEARCH_PAUSE_MS = 250;
 
 function parseCardArt(raw: unknown): CardArtProfile | null {
   const parsed = cardArtProfileSchema.safeParse(raw);
@@ -84,10 +82,15 @@ function useResolvedPortrait(
         { printingIds: [printingId] },
         signal,
       );
-      if (res.status !== "success") return null;
-      const hit = res.data.printings.find((p) => p.printingId === printingId);
-      if (!hit) return null;
-      return scryfallImage(hit.externalPrintingRef, "art_crop") ?? hit.imageUrl;
+      if (res.status === "success") {
+        const hit = res.data.printings.find((p) => p.printingId === printingId);
+        if (hit) {
+          return (
+            scryfallImage(hit.externalPrintingRef, "art_crop") ?? hit.imageUrl
+          );
+        }
+      }
+      return scryfallImage(printingId, "art_crop");
     },
   });
   if (!artProfile || !meta.data) return null;
@@ -229,43 +232,9 @@ export function useConnectedAccountSettings(
   );
   const activePortrait = savedPortrait ?? resolvedPortrait;
 
-  // Card artwork search for the portrait editor.
+  // Card artwork search for the portrait editor (Scryfall infinite scroll).
   const [artQuery, setArtQuery] = useState("");
-  const [sentArtQuery, setSentArtQuery] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setSentArtQuery(artQuery.trim()),
-      SEARCH_PAUSE_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [artQuery]);
-  const artSearch = useQuery({
-    queryKey: ["portrait-art-search", owner.accountId, sentArtQuery],
-    enabled: sentArtQuery.length > 0,
-    queryFn: async ({ signal }) => {
-      const res = await services.api.searchCardsRich(
-        await ownerBearer(services, owner),
-        { query: sentArtQuery, limit: 30 },
-        signal,
-      );
-      if (res.status !== "success") throw new Error("Art search unavailable.");
-      const seen = new Set<string>();
-      const choices: ArtChoice[] = [];
-      for (const item of res.data.items) {
-        const artUrl =
-          scryfallImage(item.externalPrintingRef, "art_crop") ?? item.imageUrl;
-        if (!artUrl || seen.has(item.printingId)) continue;
-        seen.add(item.printingId);
-        choices.push({
-          id: item.printingId,
-          name: item.name,
-          artist: item.setName || null,
-          artUrl,
-        });
-      }
-      return choices;
-    },
-  });
+  const scryfallArt = useScryfallArtSearch(artQuery);
 
   // Purchases are named from the cosmetic catalogue, which is read in full.
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = catalogue;
@@ -300,6 +269,7 @@ export function useConnectedAccountSettings(
   return {
     status: "ready",
     username: summary.data.username,
+    tradeRestricted: summary.data.tradeRestricted === true,
     portrait: activePortrait,
     badge: activeBadge,
     sealId: activeSealId,
@@ -307,15 +277,10 @@ export function useConnectedAccountSettings(
       search: {
         query: artQuery,
         setQuery: setArtQuery,
-        state:
-          sentArtQuery.length === 0
-            ? "ready"
-            : artSearch.isError
-              ? "failed"
-              : artSearch.isPending
-                ? "loading"
-                : "ready",
-        results: sentArtQuery.length === 0 ? [] : (artSearch.data ?? []),
+        state: scryfallArt.state,
+        results: scryfallArt.results,
+        loadMore: scryfallArt.loadMore,
+        isLoadingMore: scryfallArt.isLoadingMore,
       },
       save: async (art, crop) => {
         try {

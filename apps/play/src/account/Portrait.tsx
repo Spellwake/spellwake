@@ -13,6 +13,7 @@ import {
 } from "@spellwake/rank-emblem/spec";
 import { designPixels } from "@spellwake/ui";
 import type { Portrait as PortraitData } from "./account-sources";
+import { useDefaultPortraitArt } from "./default-portrait";
 import { coveringCrop, type PortraitCrop } from "./portrait-crop";
 import { seal2dUrl } from "./seal-assets";
 import * as s from "./portrait.css";
@@ -94,14 +95,16 @@ export function Portrait({
   interactive3D?: boolean | "preview" | undefined;
   label?: string | undefined;
 }): ReactElement {
+  const defaultPortrait = useDefaultPortraitArt(!portrait?.artUrl);
+  const resolvedPortrait = portrait?.artUrl ? portrait : defaultPortrait;
   const isCompact = diameter < 52;
   const is3D = interactive3D === true || interactive3D === "preview";
   const allowDrag = interactive3D === true;
   const fallback2D = (
     <>
       <span className={s.clip} data-compact={isCompact || undefined}>
-        {portrait && portrait.artUrl ? (
-          <CroppedArt {...portrait} />
+        {resolvedPortrait && resolvedPortrait.artUrl ? (
+          <CroppedArt {...resolvedPortrait} />
         ) : (
           <CircleUserRound className={s.blank} strokeWidth={1.1} />
         )}
@@ -132,7 +135,7 @@ export function Portrait({
           <span className={s.stage3D}>
             <LazyPortraitSeal3D
               sealId={sealId}
-              portrait={portrait}
+              portrait={resolvedPortrait}
               size={Math.round(diameter)}
               interactive={allowDrag}
               label={label}

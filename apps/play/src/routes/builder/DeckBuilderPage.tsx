@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { useBlocker, useLocation, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowUpDown,
   ChevronDown,
+  Circle,
   Copy,
+  ImageJelly,
+  LayerGroup,
   LayoutList,
+  MagicCard,
+  Minus,
   MoreVertical,
   Palette,
   Plus,
@@ -19,16 +26,24 @@ import {
   Dialog,
   EmptyState,
   FeedbackMessages,
-  PanelTabs,
   QuantityControl,
   SelectMenu,
+  SplitStageBackdrop,
   TextField,
   Tooltip,
+  toast,
 } from "@spellwake/ui";
+import { ColorSelector } from "../../components/ColorSelector";
+import { FormatSelector } from "../../components/FormatSelector";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import type { DefaultSelection } from "../../cosmetics/cosmetic-sources";
 import { AppearanceDialog } from "../cosmetics/DefaultSettingsDialog";
 import { saveTextFile, textFileName } from "../../lib/save-text-file";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { manaSymbolUrl, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
@@ -56,7 +71,6 @@ import {
   exportDeckText,
   groupSection,
   moveAll,
-  roleFor,
   sectionCount,
   setCopies,
   type BuilderSection,
@@ -65,6 +79,10 @@ import {
   type DeckGroup,
   type DeckRole,
 } from "../../data/deck-draft";
+import {
+  copyLimitBlockReason,
+  evaluateRoleAssignment,
+} from "../../data/deck-rules";
 import * as s from "./builder.css";
 
 const SECTION_LABEL: Record<BuilderSection, string> = {
@@ -72,8 +90,17 @@ const SECTION_LABEL: Record<BuilderSection, string> = {
   sideboard: "Sideboard",
   considering: "Considering",
 };
-const isBuilderSection = (value: string): value is BuilderSection =>
-  BUILDER_SECTIONS.some((section) => section === value);
+const EMPTY_APPEARANCE: DefaultSelection = {
+  sleeve: null,
+  back: null,
+  dice: null,
+  playmat: null,
+  card_effect: null,
+  sleeve_effect: null,
+  playmat_effect: null,
+  pet: null,
+};
+
 const ROLE_LABEL: Record<DeckRole, string> = {
   commander: "Commander",
   companion: "Companion",
@@ -83,7 +110,6 @@ const isRole = (section: string): section is DeckRole =>
 const newId = (): string => crypto.randomUUID();
 const options = (values: readonly string[]) =>
   values.map((value) => ({ value, label: value }));
-const COLORS = ["All", "White", "Blue", "Black", "Red", "Green", "Colorless"];
 const TYPES = [
   "All",
   "Creature",
@@ -162,6 +188,14 @@ export function DeckBuilderPage({
   source: DeckBuilderSource;
 }): ReactElement {
   const navigate = useNavigate();
+  if (source.status === "loading")
+    return (
+      <section className={s.page} aria-label="Deck builder">
+        <div className={s.quiet}>
+          <EmblemLoader label="Loading deck" />
+        </div>
+      </section>
+    );
   if (source.status !== "ready")
     return (
       <section className={s.page} aria-label="Deck builder">
@@ -170,12 +204,10 @@ export function DeckBuilderPage({
             label: "Decks",
             onActivate: () => void navigate("/collection/decks"),
           }}
-          title="Deck builder"
+          title="Decks"
         />
         <div className={s.quiet}>
-          {source.status !== "loading" && (
-            <EmptyState {...GAP_COPY[source.status]} />
-          )}
+          <EmptyState {...GAP_COPY[source.status]} />
         </div>
       </section>
     );
@@ -202,7 +234,31 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [groupBy, setGroupBy] = useState<"type" | "mana">("type");
   const [sortBy, setSortBy] = useState<"name" | "mana">("name");
   const [collapsed, setCollapsed] = useState<readonly string[]>([]);
-  const [selection, setSelection] = useState<Selection>(null);
+  const hasExplicitSelectionRef = useRef(false);
+  const [selection, setSelectionState] = useState<Selection>(() => {
+    const commander = deck.lines.find((line) => line.section === "commander");
+    if (commander) return { origin: "deck", entryId: commander.id };
+    const companion = deck.lines.find((line) => line.section === "companion");
+    if (companion) return { origin: "deck", entryId: companion.id };
+    const initialGroups = groupSection(
+      deck.lines,
+      "main",
+      { groupBy: "type", sortBy: "name" },
+      (name) => {
+        const card = source.facts(name);
+        return card && { type: card.type, manaValue: card.manaValue };
+      },
+    );
+    const initial =
+      initialGroups.find((g) => g.entries.length > 0)?.entries[0] ??
+      deck.lines.find((line) => line.section === "main") ??
+      deck.lines[0];
+    return initial ? { origin: "deck", entryId: initial.id } : null;
+  });
+  const setSelection = (next: Selection): void => {
+    hasExplicitSelectionRef.current = true;
+    setSelectionState(next);
+  };
   const [pane, setPane] = useState<Pane>("deck");
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
@@ -228,6 +284,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
   ) ?? { id: draft.formatId, name: "Unknown format" };
+  const setSearchFormat = source.search.setFormat;
+  useEffect(() => {
+    setSearchFormat?.(format.name);
+  }, [setSearchFormat, format.name]);
   const canlanderManifest = useSyncedCanlanderManifest();
   const canlander = useMemo(
     () =>
@@ -270,6 +330,42 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     const timer = window.setTimeout(() => setNotice(null), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const deckScrollRef = useRef<HTMLDivElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [source.search.query, source.search.results.length]);
+  useScrollTopOnChange(
+    searchListRef,
+    `${source.search.query}|${source.search.filters?.color ?? ""}|${source.search.filters?.type ?? ""}`,
+  );
+  useEffect(() => {
+    const onGlobalKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setPane("search");
+      const input =
+        searchWrapRef.current?.querySelector<HTMLInputElement>("input");
+      input?.focus();
+      input?.select();
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
 
   const find = source.facts;
   const editEntries = (
@@ -285,13 +381,26 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       (selection?.origin === "search" ? selection.name : ""),
   );
   /** Why a card cannot be added in this format, or null when it can. */
-  const addBlock = (name: string): string | null => {
+  const addBlock = (
+    name: string,
+    targetSection: BuilderSection = section,
+    additionalCopies = 1n,
+  ): string | null => {
     // A source that cannot check legality leaves the decision to the server at play time.
     const legality = source.legality?.(name, format) ?? "legal";
-    if (legality === "legal") return null;
-    return legality === "unknown"
-      ? "Can’t verify format eligibility."
-      : `Not legal in ${format.name}.`;
+    if (legality !== "legal") {
+      return legality === "unknown"
+        ? "Can’t verify format eligibility."
+        : `Not legal in ${format.name}.`;
+    }
+    if (targetSection === "considering") return null;
+    return copyLimitBlockReason(
+      draft.lines,
+      name,
+      find(name),
+      format.name,
+      additionalCopies,
+    );
   };
   const add = (
     name: string,
@@ -322,6 +431,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   }
   const shelfPath = deck.mode === "open" ? "/open-play/decks" : "/collection/decks";
   const leave = (): void => {
+    // Never keep an empty saved deck around when navigating back to the shelf.
+    if (deck.id !== "new" && draft.lines.length === 0 && source.remove) {
+      void source.remove();
+      void navigate(shelfPath, { replace: true });
+      return;
+    }
     if (location.key === "default") void navigate(shelfPath);
     else void navigate(-1);
   };
@@ -334,7 +449,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       return;
     }
     const next = BigInt(text);
-    const block = next > copiesOf(entry) ? addBlock(entry.name) : null;
+    const delta = next - copiesOf(entry);
+    const targetSection: BuilderSection =
+      entry.section === "considering" ? "considering" : "main";
+    const block = delta > 0n ? addBlock(entry.name, targetSection, delta) : null;
     if (block) {
       setQuantityError(block);
       return;
@@ -349,28 +467,33 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     card: BuilderCard | undefined,
     source: { entryId: string } | { name: string; card?: CardRef },
   ): ReactElement | null => {
-    const role = roleFor(card, format.name);
-    if (!role) return null;
-    const label = `Set as ${ROLE_LABEL[role]}`;
-    const block = draft.lines.some((entry) => entry.section === role)
-      ? `Remove the current ${role} first.`
-      : "name" in source
-        ? addBlock(source.name)
-        : null;
+    const decision = evaluateRoleAssignment(
+      card,
+      format.name,
+      draft.lines,
+      find,
+    );
+    if (!decision) return null;
+    const block =
+      decision.block ??
+      ("name" in source ? addBlock(source.name, "main") : null);
     return block ? (
       <Tooltip text={block} aria-disabled="true" className={s.pendingAction}>
-        {label}
+        {decision.label}
       </Tooltip>
     ) : (
       <ActionButton
         treatment="compact-form"
         emphasis="primary"
         onClick={() => {
-          editEntries((entries) => assignRole(entries, source, role, newId));
-          setSelection(null);
+          const roleEntryId = newId();
+          editEntries((entries) =>
+            assignRole(entries, source, decision.role, () => roleEntryId),
+          );
+          setSelection({ origin: "deck", entryId: roleEntryId });
         }}
       >
-        {label}
+        {decision.label}
       </ActionButton>
     );
   };
@@ -385,28 +508,37 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       .map((line) => line.name)
       .filter((name) => source.showsOnBox(name)),
   );
-  const faceCardAction = (name: string): ReactElement | null => {
+  const faceCardBadge = (name: string): ReactElement | null => {
     if (!source.canChooseFaceCard || !source.showsOnBox(name)) return null;
-    return (
-      <div className={s.moves}>
-        {faceCard === name ? (
-          <p className={s.faceCard}>
-            <Check aria-hidden="true" /> Face card
-          </p>
-        ) : (
-          <ActionButton
-            treatment="compact-form"
-            onClick={() =>
-              setDraft((current) => ({ ...current, faceCard: name }))
-            }
-          >
-            Set as face card
-          </ActionButton>
-        )}
-      </div>
+    const isCurrent = faceCard === name;
+    return isCurrent ? (
+      <span
+        className={s.faceBadge}
+        data-active="true"
+        title="Deck face card"
+        aria-label="Deck face card"
+      >
+        <Check aria-hidden="true" />
+      </span>
+    ) : (
+      <button
+        type="button"
+        className={s.faceBadge}
+        title="Use as deck face card"
+        aria-label={`Set ${name} as deck face card`}
+        onClick={() =>
+          setDraft((current) => ({ ...current, faceCard: name }))
+        }
+      >
+        <ImageJelly aria-hidden="true" />
+      </button>
     );
   };
-  const exportText = exportDeckText(draft.lines, source.printingOf);
+  const exportText = useMemo(
+    () =>
+      dialog === "export" ? exportDeckText(draft.lines, source.printingOf) : "",
+    [dialog, draft.lines, source.printingOf],
+  );
 
   const groups = useMemo(
     () =>
@@ -416,29 +548,307 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       }),
     [draft.lines, section, groupBy, sortBy, find],
   );
-  const shownGroups: DeckGroup[] =
-    section === "main"
-      ? [
-          ...(["commander", "companion"] as const).flatMap((role) => {
-            const entries = draft.lines.filter(
-              (entry) => entry.section === role,
+  const shownGroups: DeckGroup[] = useMemo(
+    () =>
+      section === "main"
+        ? [
+            ...(["commander", "companion"] as const).flatMap((role) => {
+              const entries = draft.lines.filter(
+                (entry) => entry.section === role,
+              );
+              return entries.length > 0
+                ? [
+                    {
+                      label: ROLE_LABEL[role],
+                      count: entries.reduce(
+                        (sum, entry) => sum + copiesOf(entry),
+                        0n,
+                      ),
+                      entries,
+                    },
+                  ]
+                : [];
+            }),
+            ...groups,
+          ]
+        : groups,
+    [section, draft.lines, groups],
+  );
+  useEffect(() => {
+    if (hasExplicitSelectionRef.current) return;
+    const first = shownGroups.find((g) => g.entries.length > 0)?.entries[0];
+    if (!first) return;
+    setSelectionState((current) =>
+      current?.origin === "deck" && current.entryId === first.id
+        ? current
+        : { origin: "deck", entryId: first.id },
+    );
+  }, [shownGroups]);
+  const selectAfterRemoving = (removedId: string, focusRow = false): void => {
+    const nonEmpty = shownGroups.filter((g) => g.entries.length > 0);
+    const groupIdx = nonEmpty.findIndex((g) =>
+      g.entries.some((e) => e.id === removedId),
+    );
+    if (groupIdx < 0) return;
+    const group = nonEmpty[groupIdx];
+    if (!group) return;
+    const cardIdx = group.entries.findIndex((e) => e.id === removedId);
+
+    // 1. Next card down in same group -> 2. Card above in same group
+    // -> 3. First card in next group -> 4. Last card in previous group.
+    const nextTarget: { entryId: string; groupLabel: string } | null =
+      group.entries[cardIdx + 1]
+        ? { entryId: group.entries[cardIdx + 1]!.id, groupLabel: group.label }
+        : cardIdx > 0 && group.entries[cardIdx - 1]
+          ? { entryId: group.entries[cardIdx - 1]!.id, groupLabel: group.label }
+          : nonEmpty[groupIdx + 1]?.entries[0]
+            ? {
+                entryId: nonEmpty[groupIdx + 1]!.entries[0]!.id,
+                groupLabel: nonEmpty[groupIdx + 1]!.label,
+              }
+            : groupIdx > 0 && nonEmpty[groupIdx - 1]?.entries.length
+              ? {
+                  entryId:
+                    nonEmpty[groupIdx - 1]!.entries[
+                      nonEmpty[groupIdx - 1]!.entries.length - 1
+                    ]!.id,
+                  groupLabel: nonEmpty[groupIdx - 1]!.label,
+                }
+              : null;
+
+    if (!nextTarget) {
+      setSelection(null);
+      return;
+    }
+    setCollapsed((current) =>
+      current.includes(nextTarget.groupLabel)
+        ? current.filter((l) => l !== nextTarget.groupLabel)
+        : current,
+    );
+    setSelection({ origin: "deck", entryId: nextTarget.entryId });
+    if (focusRow) {
+      window.requestAnimationFrame(() => {
+        const el = deckScrollRef.current?.querySelector<HTMLElement>(
+          `[data-entry-id="${CSS.escape(nextTarget.entryId)}"]`,
+        );
+        el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const btn = el?.querySelector<HTMLButtonElement>("button[aria-pressed]");
+        btn?.focus({ preventScroll: true });
+      });
+    }
+  };
+
+  const handleDeckKeyDown = (event: globalThis.KeyboardEvent): void => {
+    if (event.defaultPrevented) return;
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight"
+    ) {
+      return;
+    }
+    if (dialog !== null) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable ||
+        target.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tablist"], [role="radiogroup"]',
+        ) ||
+        searchWrapRef.current?.contains(target) ||
+        searchListRef.current?.contains(target))
+    ) {
+      return;
+    }
+    if (
+      document.querySelector(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      )
+    ) {
+      return;
+    }
+
+    const nonEmptyGroups = shownGroups.filter((g) => g.entries.length > 0);
+    if (nonEmptyGroups.length === 0) return;
+
+    const flatEntries: { groupLabel: string; entry: DeckLine }[] =
+      nonEmptyGroups.flatMap((g) =>
+        g.entries.map((entry) => ({ groupLabel: g.label, entry })),
+      );
+    const selectedId =
+      selection?.origin === "deck" ? selection.entryId : null;
+
+    const focusEntry = (entryId: string, groupLabel: string) => {
+      setCollapsed((current) =>
+        current.includes(groupLabel)
+          ? current.filter((l) => l !== groupLabel)
+          : current,
+      );
+      setSelection({ origin: "deck", entryId });
+      window.requestAnimationFrame(() => {
+        const el = deckScrollRef.current?.querySelector<HTMLElement>(
+          `[data-entry-id="${CSS.escape(entryId)}"]`,
+        );
+        el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const btn = el?.querySelector<HTMLButtonElement>("button[aria-pressed]");
+        btn?.focus({ preventScroll: true });
+      });
+    };
+
+    if (view === "list") {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const curIdx = flatEntries.findIndex(
+          (item) => item.entry.id === selectedId,
+        );
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const nextIdx =
+          curIdx < 0
+            ? event.key === "ArrowDown"
+              ? 0
+              : flatEntries.length - 1
+            : (curIdx + delta + flatEntries.length) % flatEntries.length;
+        const next = flatEntries[nextIdx];
+        if (next) focusEntry(next.entry.id, next.groupLabel);
+        return;
+      }
+      if (
+        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+        selectedId
+      ) {
+        const current = flatEntries.find(
+          (item) => item.entry.id === selectedId,
+        )?.entry;
+        if (!current || isRole(current.section)) return;
+        event.preventDefault();
+        if (event.key === "ArrowRight") {
+          if (event.shiftKey || event.ctrlKey || event.metaKey) {
+            const sourceSection: BuilderSection =
+              event.ctrlKey || event.metaKey
+                ? current.section === "considering"
+                  ? "main"
+                  : "considering"
+                : current.section === "sideboard"
+                  ? "main"
+                  : "sideboard";
+            const donor = draft.lines.find(
+              (line) =>
+                line.section === sourceSection &&
+                line.name.toLowerCase() === current.name.toLowerCase(),
             );
-            return entries.length > 0
-              ? [
-                  {
-                    label: ROLE_LABEL[role],
-                    count: entries.reduce(
-                      (sum, entry) => sum + copiesOf(entry),
-                      0n,
-                    ),
-                    entries,
-                  },
-                ]
-              : [];
-          }),
-          ...groups,
-        ]
-      : groups;
+            if (!donor || copiesOf(donor) <= 0n) return;
+            setQuantityDraft(null);
+            editEntries((entries) => {
+              const pulled = setCopies(entries, donor.id, copiesOf(donor) - 1n);
+              return setCopies(pulled, current.id, copiesOf(current) + 1n);
+            });
+            return;
+          }
+          if (addBlock(current.name) !== null) return;
+          setQuantityDraft(null);
+          editEntries((entries) =>
+            setCopies(entries, current.id, copiesOf(current) + 1n),
+          );
+        } else if (event.shiftKey || event.ctrlKey || event.metaKey) {
+          const targetSection: BuilderSection =
+            event.ctrlKey || event.metaKey
+              ? current.section === "considering"
+                ? "main"
+                : "considering"
+              : current.section === "sideboard"
+                ? "main"
+                : "sideboard";
+          const removingLast = copiesOf(current) === 1n;
+          setQuantityDraft(null);
+          editEntries((entries) => {
+            const decreased = setCopies(
+              entries,
+              current.id,
+              copiesOf(current) - 1n,
+            );
+            return addCopy(
+              decreased,
+              current.name,
+              targetSection,
+              newId,
+              current.card,
+              current.customCardRevisionId,
+            );
+          });
+          if (removingLast) {
+            selectAfterRemoving(current.id, true);
+          }
+        } else {
+          const removingLast = copiesOf(current) === 1n;
+          setQuantityDraft(null);
+          editEntries((entries) =>
+            setCopies(entries, current.id, copiesOf(current) - 1n),
+          );
+          if (removingLast) {
+            selectAfterRemoving(current.id, true);
+          }
+        }
+        return;
+      }
+      return;
+    }
+
+    // Cards view: Up/Down cycles within the current group stack; Left/Right jumps between groups.
+    event.preventDefault();
+    const groupIdx = nonEmptyGroups.findIndex((g) =>
+      g.entries.some((e) => e.id === selectedId),
+    );
+    const cardIdx =
+      groupIdx >= 0
+        ? (nonEmptyGroups[groupIdx]?.entries.findIndex(
+            (e) => e.id === selectedId,
+          ) ?? 0)
+        : -1;
+
+    if (groupIdx < 0) {
+      const firstGroup = nonEmptyGroups[0];
+      const firstEntry = firstGroup?.entries[0];
+      if (firstGroup && firstEntry) {
+        focusEntry(firstEntry.id, firstGroup.label);
+      }
+      return;
+    }
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const group = nonEmptyGroups[groupIdx];
+      if (!group) return;
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const nextCardIdx =
+        (cardIdx + delta + group.entries.length) % group.entries.length;
+      const nextEntry = group.entries[nextCardIdx];
+      if (nextEntry) focusEntry(nextEntry.id, group.label);
+    } else {
+      const delta = event.key === "ArrowRight" ? 1 : -1;
+      const nextGroupIdx =
+        (groupIdx + delta + nonEmptyGroups.length) % nonEmptyGroups.length;
+      const nextGroup = nonEmptyGroups[nextGroupIdx];
+      if (!nextGroup) return;
+      const clampedCardIdx = Math.min(
+        Math.max(cardIdx, 0),
+        nextGroup.entries.length - 1,
+      );
+      const nextEntry = nextGroup.entries[clampedCardIdx];
+      if (nextEntry) focusEntry(nextEntry.id, nextGroup.label);
+    }
+  };
+  const deckKeyHandlerRef = useRef(handleDeckKeyDown);
+  deckKeyHandlerRef.current = handleDeckKeyDown;
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) =>
+      deckKeyHandlerRef.current(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const invalidMark = (entry: DeckLine): ReactElement | null =>
     source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
@@ -457,40 +867,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         title={draft.name}
         onRename={(name) => setDraft((current) => ({ ...current, name }))}
       >
-        <span className={s.wideOnly}>
-          <span className={s.formatBox}>
-            <SelectMenu
-              label="Format"
-              value={format.id}
-              options={source.formats.map(({ id, name }) => ({
-                value: id,
-                label: name,
-              }))}
-              onValueChange={(formatId) =>
-                // Cards stay. Entries that are no longer legal are marked, not removed.
-                setDraft((current) => ({ ...current, formatId }))
-              }
-            />
-          </span>
-          {source.appearanceOptions ? (
-            <ActionButton
-              treatment="compact-form"
-              icon={<Palette />}
-              onClick={() => setDialog("appearance")}
-            >
-              Appearance
-            </ActionButton>
-          ) : (
-            <Tooltip
-              text="This deck’s appearance can’t be changed here"
-              placement="bottom"
-              aria-disabled="true"
-              className={s.pendingAction}
-            >
-              <Palette aria-hidden="true" /> Appearance
-            </Tooltip>
-          )}
-        </span>
         {canlander && (
           <Tooltip
             text={[
@@ -531,24 +907,59 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   | 5,
               )
             : commanderBracket.meta;
-          const tooltipText = verified
-            ? `Server-verified Bracket ${level} (${badgeMeta.name}). ${badgeMeta.summary}${verified.publicTags.length > 0 ? ` Tags: ${verified.publicTags.join(", ")}.` : ""}`
-            : `${commanderBracket.meta.summary} ${commanderBracket.assessment.ownerExplanation}`;
           return (
             <Tooltip
-              text={tooltipText}
+              text={badgeMeta.summary}
               placement="bottom"
-              aria-label={`Commander Bracket ${level}: ${badgeMeta.name}`}
+              aria-label={`Bracket ${level}: ${badgeMeta.name} — ${badgeMeta.summary}`}
               className={s.pointsPill}
-              data-over={level >= 4 ? "true" : "false"}
+              data-over="false"
             >
-              Bracket {level} · {badgeMeta.name}
+              <span>Bracket {level}</span>
+              <Circle
+                size={6}
+                style={{ color: badgeMeta.color, flexShrink: 0 }}
+                aria-hidden="true"
+              />
+              <span>{badgeMeta.name}</span>
             </Tooltip>
           );
         })()}
+        <span className={s.wideOnly}>
+          <span className={s.formatBox}>
+            <FormatSelector
+              formats={source.formats}
+              value={format.id}
+              onValueChange={(formatId) =>
+                // Cards stay. Entries that are no longer legal are marked, not removed.
+                setDraft((current) => ({ ...current, formatId }))
+              }
+            />
+          </span>
+          {source.appearanceOptions ? (
+            <ActionButton
+              treatment="compact-form"
+              icon={<Palette />}
+              onClick={() => setDialog("appearance")}
+            >
+              Appearance
+            </ActionButton>
+          ) : (
+            <Tooltip
+              text="This deck’s appearance can’t be changed here"
+              placement="bottom"
+              aria-disabled="true"
+              className={s.pendingAction}
+            >
+              <Palette aria-hidden="true" /> Appearance
+            </Tooltip>
+          )}
+        </span>
         <ActionButton
           treatment="compact-form"
           emphasis="primary"
+          pending={isSaving}
+          pendingPlacement="center"
           disabled={!isDirty || isSaving}
           onClick={() => void save()}
         >
@@ -624,172 +1035,325 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             className={`${s.pane} ${s.inspectorPane}`}
             aria-label="Selected card"
           >
+            <SplitStageBackdrop
+              artUrl={toArtCropUrl(
+                selectedCard?.artUrl ?? selectedCard?.faceUrl,
+              )}
+            />
+            {selectedEntry && faceCardBadge(selectedEntry.name)}
             <div className={s.inspector}>
               {!selection || (selection.origin === "deck" && !selectedEntry) ? (
-                <EmptyState treatment="quiet" title="Select a card" />
-              ) : (
-                <>
-                  {selectedCard ? (
-                    <img
-                      className={s.face}
-                      src={selectedCard.faceUrl}
-                      alt={selectedCard.name}
-                    />
-                  ) : (
-                    <EmptyState
-                      treatment="quiet"
-                      title={
-                        selectedEntry?.name ??
-                        (selection.origin === "search" ? selection.name : "")
-                      }
-                    />
-                  )}
-                  {selectedEntry ? (
-                    isRole(selectedEntry.section) ? (
-                      <div className={s.moves}>
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={() => {
-                            editEntries((entries) =>
-                              clearRole(entries, selectedEntry.id, newId),
-                            );
-                            setSelection(null);
-                          }}
-                        >
-                          Remove {selectedEntry.section}
-                        </ActionButton>
-                      </div>
-                    ) : (
-                      <>
-                        <QuantityControl
-                          label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
-                          treatment="joined"
-                          value={selectedEntry.quantity}
-                          canDecrease
-                          canIncrease={addBlock(selectedEntry.name) === null}
-                          removeOnDecrease={copiesOf(selectedEntry) === 1n}
-                          edit={{
-                            draft: quantityDraft ?? selectedEntry.quantity,
-                            onChange: (text) => {
-                              setQuantityDraft(text);
-                              setQuantityError(null);
-                            },
-                            onCommit: () => commitQuantity(selectedEntry),
-                            onCancel: () => {
-                              setQuantityDraft(null);
-                              setQuantityError(null);
-                            },
-                            ...(quantityError ? { error: quantityError } : {}),
-                          }}
-                          onDecrease={() => {
-                            setQuantityDraft(null);
-                            editEntries((entries) =>
-                              setCopies(
-                                entries,
-                                selectedEntry.id,
-                                copiesOf(selectedEntry) - 1n,
-                              ),
-                            );
-                          }}
-                          onIncrease={() => {
-                            setQuantityDraft(null);
-                            editEntries((entries) =>
-                              setCopies(
-                                entries,
-                                selectedEntry.id,
-                                copiesOf(selectedEntry) + 1n,
-                              ),
-                            );
-                          }}
+                <div className={s.inspectorEmpty}>
+                  <div className={s.inspectorEmptyContent}>
+                    <div className={s.inspectorCardGhost} aria-hidden="true">
+                      <span className={s.inspectorGhostTitleBar} />
+                      <span className={s.inspectorGhostArt} />
+                      <span className={s.inspectorGhostTypeBar} />
+                      <span className={s.inspectorGhostRules}>
+                        <span
+                          className={s.inspectorGhostLine}
+                          style={{ width: "86%" }}
                         />
-                        {quantityError && (
-                          <p className={s.fieldError} role="alert">
-                            {quantityError}
-                          </p>
-                        )}
+                        <span
+                          className={s.inspectorGhostLine}
+                          style={{ width: "72%" }}
+                        />
+                        <span
+                          className={s.inspectorGhostLine}
+                          style={{ width: "54%" }}
+                        />
+                      </span>
+                    </div>
+                    <p className={s.inspectorEmptyLabel}>Select a card</p>
+                  </div>
+                </div>
+              ) : (
+                <motion.div
+                  key={
+                    selection.origin === "deck"
+                      ? `deck:${selection.entryId}`
+                      : `search:${selection.name}`
+                  }
+                  className={s.inspectorCardMotion}
+                  initial={{ opacity: 0.35, y: 4, scale: 0.992 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.11, ease: [0.22, 1, 0.36, 1] }}
+                >
+                    {selectedCard ? (
+                      <CardPreviewStage
+                        url={selectedCard.faceUrl}
+                        name={selectedCard.name}
+                        hideFinishTag
+                      />
+                    ) : (
+                      <EmptyState
+                        treatment="quiet"
+                        title={
+                          selectedEntry?.name ??
+                          (selection.origin === "search" ? selection.name : "")
+                        }
+                      />
+                    )}
+                    {selectedEntry ? (
+                      isRole(selectedEntry.section) ? (
                         <div className={s.moves}>
-                          <div className={s.movePair}>
-                            {BUILDER_SECTIONS.filter(
-                              (other) => other !== selectedEntry.section,
-                            ).map((other) => (
-                              <ActionButton
-                                key={other}
-                                treatment="compact-form"
-                                aria-label={`Move every copy to ${SECTION_LABEL[other]}`}
-                                onClick={() => {
-                                  editEntries((entries) =>
-                                    moveAll(entries, selectedEntry.id, other),
-                                  );
-                                  // The row left this section, so nothing here is selected any more.
-                                  setSelection(null);
-                                }}
-                              >
-                                {SECTION_LABEL[other]}
-                              </ActionButton>
-                            ))}
-                          </div>
-                          {roleAction(selectedCard, {
-                            entryId: selectedEntry.id,
-                          })}
-                        </div>
-                      </>
-                    )
-                  ) : (
-                    selection.origin === "search" && (
-                      <div className={s.moves}>
-                        {BUILDER_SECTIONS.map((target) => {
-                          const block = addBlock(selection.name);
-                          return block ? (
-                            <Tooltip
-                              key={target}
-                              text={block}
-                              aria-disabled="true"
-                              className={s.pendingAction}
-                            >
-                              Add to {SECTION_LABEL[target]}
-                            </Tooltip>
-                          ) : (
-                            <ActionButton
-                              key={target}
-                              treatment="compact-form"
-                              onClick={() =>
-                                add(selection.name, target, selection.card)
+                          <ActionButton
+                            treatment="compact-form"
+                            onClick={() => {
+                              const nextEntries = clearRole(
+                                draft.lines,
+                                selectedEntry.id,
+                                newId,
+                              );
+                              const nextMain = nextEntries.find(
+                                (entry) =>
+                                  entry.section === "main" &&
+                                  entry.name === selectedEntry.name,
+                              );
+                              setDraft((current) => ({
+                                ...current,
+                                lines: nextEntries,
+                              }));
+                              if (nextMain) {
+                                setSelection({
+                                  origin: "deck",
+                                  entryId: nextMain.id,
+                                });
                               }
-                            >
-                              Add to {SECTION_LABEL[target]}
-                            </ActionButton>
-                          );
-                        })}
-                        {roleAction(selectedCard, selection)}
-                      </div>
-                    )
-                  )}
-                  {selectedEntry && faceCardAction(selectedEntry.name)}
-                </>
+                            }}
+                          >
+                            Remove {selectedEntry.section}
+                          </ActionButton>
+                        </div>
+                      ) : (
+                        <>
+                          <QuantityControl
+                            label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
+                            treatment="joined"
+                            value={selectedEntry.quantity}
+                            canDecrease
+                            canIncrease={addBlock(selectedEntry.name) === null}
+                            removeOnDecrease={copiesOf(selectedEntry) === 1n}
+                            edit={{
+                              draft: quantityDraft ?? selectedEntry.quantity,
+                              onChange: (text) => {
+                                setQuantityDraft(text);
+                                setQuantityError(null);
+                              },
+                              onCommit: () => commitQuantity(selectedEntry),
+                              onCancel: () => {
+                                setQuantityDraft(null);
+                                setQuantityError(null);
+                              },
+                              ...(quantityError ? { error: quantityError } : {}),
+                            }}
+                            onDecrease={() => {
+                              setQuantityDraft(null);
+                              const removingLast =
+                                copiesOf(selectedEntry) === 1n;
+                              editEntries((entries) =>
+                                setCopies(
+                                  entries,
+                                  selectedEntry.id,
+                                  copiesOf(selectedEntry) - 1n,
+                                ),
+                              );
+                              if (removingLast) {
+                                selectAfterRemoving(selectedEntry.id);
+                              }
+                            }}
+                            onIncrease={() => {
+                              setQuantityDraft(null);
+                              editEntries((entries) =>
+                                setCopies(
+                                  entries,
+                                  selectedEntry.id,
+                                  copiesOf(selectedEntry) + 1n,
+                                ),
+                              );
+                            }}
+                          />
+                          {quantityError && (
+                            <p className={s.fieldError} role="alert">
+                              {quantityError}
+                            </p>
+                          )}
+                          <div className={s.moves}>
+                            <div className={s.movePair}>
+                              {BUILDER_SECTIONS.filter(
+                                (other) => other !== selectedEntry.section,
+                              ).map((other) => (
+                                <ActionButton
+                                  key={other}
+                                  treatment="compact-form"
+                                  aria-label={`Move every copy to ${SECTION_LABEL[other]}`}
+                                  onClick={() => {
+                                    const nextEntries = moveAll(
+                                      draft.lines,
+                                      selectedEntry.id,
+                                      other,
+                                    );
+                                    const moved = nextEntries.find(
+                                      (entry) =>
+                                        entry.section === other &&
+                                        entry.name === selectedEntry.name,
+                                    );
+                                    setDraft((current) => ({
+                                      ...current,
+                                      lines: nextEntries,
+                                    }));
+                                    if (moved) {
+                                      setSelection({
+                                        origin: "deck",
+                                        entryId: moved.id,
+                                      });
+                                    }
+                                  }}
+                                >
+                                  {SECTION_LABEL[other]}
+                                </ActionButton>
+                              ))}
+                            </div>
+                            {roleAction(selectedCard, {
+                              entryId: selectedEntry.id,
+                            })}
+                          </div>
+                        </>
+                      )
+                    ) : (
+                      selection.origin === "search" && (
+                        <div className={s.moves}>
+                          {BUILDER_SECTIONS.map((target) => {
+                            const block = addBlock(selection.name);
+                            return block ? (
+                              <Tooltip
+                                key={target}
+                                text={block}
+                                aria-disabled="true"
+                                className={s.pendingAction}
+                              >
+                                Add to {SECTION_LABEL[target]}
+                              </Tooltip>
+                            ) : (
+                              <ActionButton
+                                key={target}
+                                treatment="compact-form"
+                                onClick={() =>
+                                  add(selection.name, target, selection.card)
+                                }
+                              >
+                                Add to {SECTION_LABEL[target]}
+                              </ActionButton>
+                            );
+                          })}
+                          {roleAction(selectedCard, selection)}
+                        </div>
+                      )
+                    )}
+                </motion.div>
               )}
             </div>
           </section>
 
           <section className={`${s.pane} ${s.deckPane}`} aria-label="Deck">
-            <div className={s.deckHead}>
-              <PanelTabs
-                label="Deck sections"
-                treatment="segmented"
-                value={section}
-                onValueChange={(value) => {
-                  if (!isBuilderSection(value)) return;
-                  setSection(value);
-                  // A deck row belongs to its section, so it stops being the selection.
-                  setSelection((current) =>
-                    current?.origin === "deck" ? null : current,
+            <div
+              className={s.deckHead}
+              onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+                if (event.key !== "ArrowDown") return;
+                const target = event.target as HTMLElement | null;
+                if (
+                  target?.closest(
+                    '[aria-haspopup="listbox"], [aria-haspopup="menu"], select',
+                  )
+                ) {
+                  return;
+                }
+                const firstGroup = shownGroups.find(
+                  (group) => group.entries.length > 0,
+                );
+                const firstEntry = firstGroup?.entries[0];
+                if (!firstGroup || !firstEntry) return;
+                event.preventDefault();
+                setCollapsed((current) =>
+                  current.filter((label) => label !== firstGroup.label),
+                );
+                setSelection({ origin: "deck", entryId: firstEntry.id });
+                window.requestAnimationFrame(() => {
+                  const el = deckScrollRef.current?.querySelector<HTMLElement>(
+                    `[data-entry-id="${CSS.escape(firstEntry.id)}"]`,
                   );
+                  el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+                  const btn = el?.querySelector<HTMLButtonElement>(
+                    "button[aria-pressed]",
+                  );
+                  btn?.focus({ preventScroll: true });
+                });
+              }}
+            >
+              <div
+                className={s.sectionTabs}
+                role="tablist"
+                aria-label="Deck sections"
+                onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+                  const index = BUILDER_SECTIONS.indexOf(section);
+                  if (index < 0) return;
+                  let nextIndex: number | null = null;
+                  if (event.key === "ArrowRight") {
+                    nextIndex = (index + 1) % BUILDER_SECTIONS.length;
+                  } else if (event.key === "ArrowLeft") {
+                    nextIndex =
+                      (index - 1 + BUILDER_SECTIONS.length) %
+                      BUILDER_SECTIONS.length;
+                  } else if (event.key === "Home") {
+                    nextIndex = 0;
+                  } else if (event.key === "End") {
+                    nextIndex = BUILDER_SECTIONS.length - 1;
+                  }
+                  if (nextIndex === null) return;
+                  event.preventDefault();
+                  const nextSection = BUILDER_SECTIONS[nextIndex];
+                  if (!nextSection) return;
+                  setSection(nextSection);
+                  const tabs =
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      '[role="tab"]',
+                    );
+                  tabs[nextIndex]?.focus();
                 }}
-                tabs={BUILDER_SECTIONS.map((value) => ({
-                  value,
-                  label: `${SECTION_LABEL[value]} ${sectionCount(draft.lines, value)}`,
-                  content: null,
-                }))}
-              />
+              >
+                {BUILDER_SECTIONS.map((value) => {
+                  const isActive = section === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      tabIndex={isActive ? 0 : -1}
+                      className={s.sectionTab}
+                      onClick={() => {
+                        setSection(value);
+                      }}
+                    >
+                      <span>{SECTION_LABEL[value]}</span>
+                      <span className={s.sectionCount}>
+                        {sectionCount(draft.lines, value)}
+                      </span>
+                      {isActive && (
+                        <motion.span
+                          layoutId="builder-section-indicator"
+                          className={s.sectionIndicator}
+                          transition={{
+                            type: "spring",
+                            stiffness: 460,
+                            damping: 36,
+                          }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
               <div className={s.deckControls}>
                 <div
                   className={s.viewToggle}
@@ -802,8 +1366,21 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                     aria-pressed={view === "list"}
                     onClick={() => setView("list")}
                   >
-                    <LayoutList aria-hidden="true" />
-                    <span className={s.viewLabel}>List</span>
+                    {view === "list" && (
+                      <motion.span
+                        layoutId="builder-view-pill"
+                        className={s.viewChoicePill}
+                        transition={{
+                          type: "spring",
+                          stiffness: 480,
+                          damping: 36,
+                        }}
+                      />
+                    )}
+                    <span className={s.viewChoiceInner}>
+                      <LayoutList aria-hidden="true" />
+                      <span className={s.viewLabel}>List</span>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -811,14 +1388,27 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                     aria-pressed={view === "cards"}
                     onClick={() => setView("cards")}
                   >
-                    <RectangleVertical aria-hidden="true" />
-                    <span className={s.viewLabel}>Cards</span>
+                    {view === "cards" && (
+                      <motion.span
+                        layoutId="builder-view-pill"
+                        className={s.viewChoicePill}
+                        transition={{
+                          type: "spring",
+                          stiffness: 480,
+                          damping: 36,
+                        }}
+                      />
+                    )}
+                    <span className={s.viewChoiceInner}>
+                      <RectangleVertical aria-hidden="true" />
+                      <span className={s.viewLabel}>Cards</span>
+                    </span>
                   </button>
                 </div>
                 <span className={s.sortBox}>
                   <SelectMenu
                     label="Group"
-                    valuePrefix="Group "
+                    leadingIcon={<LayerGroup />}
                     value={groupBy === "type" ? "Type" : "Mana value"}
                     options={options(["Type", "Mana value"])}
                     onValueChange={(value) =>
@@ -829,7 +1419,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 <span className={s.sortBox}>
                   <SelectMenu
                     label="Sort"
-                    valuePrefix="Sort "
+                    leadingIcon={<ArrowUpDown />}
                     value={sortBy === "name" ? "Name" : "Mana value"}
                     options={options(["Name", "Mana value"])}
                     onValueChange={(value) =>
@@ -840,148 +1430,382 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               </div>
             </div>
             <div
+              ref={deckScrollRef}
               className={s.deckScroll}
               role="region"
               aria-label={`${SECTION_LABEL[section]} cards`}
               tabIndex={0}
             >
-              {shownGroups.length === 0 && (
-                <div className={s.quiet}>
-                  <EmptyState
-                    treatment="quiet"
-                    title={`No cards in ${SECTION_LABEL[section]}`}
-                  />
-                </div>
-              )}
-              <div className={view === "cards" ? s.tiles : undefined}>
-                {shownGroups.map((group) => {
-                  const isOpen = !collapsed.includes(group.label);
-                  return (
-                    <div
-                      key={group.label}
-                      className={view === "cards" ? s.tileGroup : s.group}
-                    >
-                      <button
-                        type="button"
-                        className={s.groupHead}
-                        aria-expanded={isOpen}
-                        onClick={() =>
-                          setCollapsed((current) =>
-                            isOpen
-                              ? [...current, group.label]
-                              : current.filter(
-                                  (label) => label !== group.label,
-                                ),
-                          )
-                        }
-                      >
-                        <ChevronDown aria-hidden="true" />
-                        {group.label}
-                        <span className={s.groupCount}>
-                          {String(group.count)}
-                        </span>
-                      </button>
-                      {isOpen &&
-                        group.entries.map((entry) => {
-                          const card = find(entry.name);
-                          const isSelected =
-                            selection?.origin === "deck" &&
-                            selection.entryId === entry.id;
-                          const pick = (
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={section}
+                  className={s.deckStage}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {shownGroups.length === 0 ? (
+                    <div className={s.quiet}>
+                      <EmptyState
+                        title={`No cards in ${SECTION_LABEL[section]}`}
+                      />
+                    </div>
+                  ) : (
+                    <div className={view === "cards" ? s.tiles : undefined}>
+                      {shownGroups.map((group) => {
+                        const isOpen = !collapsed.includes(group.label);
+                        return (
+                          <div
+                            key={group.label}
+                            className={view === "cards" ? s.tileGroup : s.group}
+                          >
                             <button
                               type="button"
-                              className={s.rowSelect}
-                              aria-label={`Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`}
-                              aria-pressed={isSelected}
+                              className={s.groupHead}
+                              aria-expanded={isOpen}
                               onClick={() =>
-                                select({ origin: "deck", entryId: entry.id })
-                              }
-                            />
-                          );
-                          return view === "cards" ? (
-                            <div
-                              key={entry.id}
-                              className={s.tile}
-                              data-selected={isSelected}
-                              style={
-                                card
-                                  ? { backgroundImage: `url("${card.artUrl}")` }
-                                  : undefined
+                                setCollapsed((current) =>
+                                  isOpen
+                                    ? [...current, group.label]
+                                    : current.filter(
+                                        (label) => label !== group.label,
+                                      ),
+                                )
                               }
                             >
-                              {pick}
-                              <div className={s.tileBar}>
-                                <span className={s.cardName}>{entry.name}</span>
-                                {invalidMark(entry)}
-                                <span className={s.tileCount}>
-                                  {entry.quantity}
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
-                            <div
-                              key={entry.id}
-                              className={s.listRow}
-                              data-selected={isSelected}
-                            >
-                              {pick}
-                              <span className={s.quantity}>
-                                {entry.quantity}
+                              <ChevronDown aria-hidden="true" />
+                              {group.label}
+                              <span className={s.groupCount}>
+                                {String(group.count)}
                               </span>
-                              {card ? (
-                                <img
-                                  className={s.thumb}
-                                  src={card.artUrl}
-                                  alt=""
-                                />
+                            </button>
+                            {isOpen &&
+                              (view === "cards" ? (
+                                <div className={s.cardStack}>
+                                  {group.entries.map((entry) => {
+                                    const card = find(entry.name);
+                                    const isSelected =
+                                      selection?.origin === "deck" &&
+                                      selection.entryId === entry.id;
+                                    const mark = invalidMark(entry);
+                                    return (
+                                      <div
+                                        key={entry.id}
+                                        className={s.stackCard}
+                                        data-entry-id={entry.id}
+                                        data-selected={isSelected}
+                                      >
+                                        <button
+                                          type="button"
+                                          className={s.rowSelect}
+                                          aria-label={`Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`}
+                                          aria-pressed={isSelected}
+                                          onClick={() =>
+                                            select({
+                                              origin: "deck",
+                                              entryId: entry.id,
+                                            })
+                                          }
+                                        />
+                                        {card ? (
+                                          <img
+                                            className={s.stackCardImg}
+                                            src={card.faceUrl}
+                                            alt={entry.name}
+                                            loading="eager"
+                                            decoding="async"
+                                          />
+                                        ) : (
+                                          <span className={s.stackCardFallback}>
+                                            {entry.name}
+                                          </span>
+                                        )}
+                                        {copiesOf(entry) > 1n && (
+                                          <span className={s.stackQtyPill}>
+                                            ×{entry.quantity}
+                                          </span>
+                                        )}
+                                        {!isRole(entry.section) && (
+                                          <span className={s.stackQuickControls}>
+                                            <button
+                                              type="button"
+                                              className={s.stackQuickBtn}
+                                              aria-label={
+                                                copiesOf(entry) === 1n
+                                                  ? `Remove ${entry.name}`
+                                                  : `Decrease ${entry.name}`
+                                              }
+                                              onClick={(event) => {
+                                                event.stopPropagation();
+                                                setQuantityDraft(null);
+                                                const removingLast =
+                                                  copiesOf(entry) === 1n;
+                                                editEntries((entries) =>
+                                                  setCopies(
+                                                    entries,
+                                                    entry.id,
+                                                    copiesOf(entry) - 1n,
+                                                  ),
+                                                );
+                                                if (removingLast && isSelected) {
+                                                  selectAfterRemoving(entry.id);
+                                                }
+                                              }}
+                                            >
+                                              {copiesOf(entry) === 1n ? (
+                                                <Trash2 aria-hidden="true" />
+                                              ) : (
+                                                <Minus aria-hidden="true" />
+                                              )}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className={s.stackQuickBtn}
+                                              aria-label={`Increase ${entry.name}`}
+                                              disabled={
+                                                addBlock(entry.name) !== null
+                                              }
+                                              onClick={(event) => {
+                                                event.stopPropagation();
+                                                setQuantityDraft(null);
+                                                editEntries((entries) =>
+                                                  setCopies(
+                                                    entries,
+                                                    entry.id,
+                                                    copiesOf(entry) + 1n,
+                                                  ),
+                                                );
+                                              }}
+                                            >
+                                              <Plus aria-hidden="true" />
+                                            </button>
+                                          </span>
+                                        )}
+                                        {mark && (
+                                          <span className={s.stackInvalid}>
+                                            {mark}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               ) : (
-                                <span className={s.thumb} />
-                              )}
-                              <span className={s.cardName}>{entry.name}</span>
-                              <span className={s.cardType}>{card?.type}</span>
-                              <span className={s.rowEnd}>
-                                <CardCost card={card} />
-                                {invalidMark(entry)}
-                              </span>
-                            </div>
-                          );
-                        })}
+                                group.entries.map((entry) => {
+                                  const card = find(entry.name);
+                                  const isSelected =
+                                    selection?.origin === "deck" &&
+                                    selection.entryId === entry.id;
+                                  const pick = (
+                                    <button
+                                      type="button"
+                                      className={s.rowSelect}
+                                      aria-label={`Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`}
+                                      aria-pressed={isSelected}
+                                      onClick={() =>
+                                        select({
+                                          origin: "deck",
+                                          entryId: entry.id,
+                                        })
+                                      }
+                                    />
+                                  );
+                                  return (
+                                    <div
+                                      key={entry.id}
+                                      className={s.listRow}
+                                      data-entry-id={entry.id}
+                                      data-selected={isSelected}
+                                    >
+                                      {pick}
+                                      {isRole(entry.section) ? (
+                                        <span className={s.quantity}>
+                                          {entry.quantity}
+                                        </span>
+                                      ) : (
+                                        <span
+                                          className={s.inlineStepper}
+                                          data-inline-stepper=""
+                                        >
+                                          <button
+                                            type="button"
+                                            className={s.inlineStepperBtn}
+                                            aria-label={
+                                              copiesOf(entry) === 1n
+                                                ? `Remove ${entry.name}`
+                                                : `Decrease ${entry.name}`
+                                            }
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              setQuantityDraft(null);
+                                              const removingLast =
+                                                copiesOf(entry) === 1n;
+                                              editEntries((entries) =>
+                                                setCopies(
+                                                  entries,
+                                                  entry.id,
+                                                  copiesOf(entry) - 1n,
+                                                ),
+                                              );
+                                              if (removingLast && isSelected) {
+                                                selectAfterRemoving(entry.id);
+                                              }
+                                            }}
+                                          >
+                                            {copiesOf(entry) === 1n ? (
+                                              <Trash2 aria-hidden="true" />
+                                            ) : (
+                                              <Minus aria-hidden="true" />
+                                            )}
+                                          </button>
+                                          <span className={s.inlineStepperCount}>
+                                            {entry.quantity}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            className={s.inlineStepperBtn}
+                                            aria-label={`Increase ${entry.name}`}
+                                            disabled={
+                                              addBlock(entry.name) !== null
+                                            }
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              setQuantityDraft(null);
+                                              editEntries((entries) =>
+                                                setCopies(
+                                                  entries,
+                                                  entry.id,
+                                                  copiesOf(entry) + 1n,
+                                                ),
+                                              );
+                                            }}
+                                          >
+                                            <Plus aria-hidden="true" />
+                                          </button>
+                                        </span>
+                                      )}
+                                      {card ? (
+                                        <img
+                                          className={s.thumb}
+                                          src={card.artUrl}
+                                          alt=""
+                                        />
+                                      ) : (
+                                        <span className={s.thumb} />
+                                      )}
+                                      <span className={s.cardName}>
+                                        {entry.name}
+                                      </span>
+                                      <span className={s.cardType}>
+                                        {card?.type}
+                                      </span>
+                                      <span className={s.rowEnd}>
+                                        <CardCost card={card} />
+                                        {invalidMark(entry)}
+                                      </span>
+                                    </div>
+                                  );
+                                })
+                              ))}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
           </section>
 
           <section
             className={`${s.pane} ${s.searchPane}`}
             aria-label="Card search"
+            onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+              if (event.key === "Escape" && search.query.length > 0) {
+                event.preventDefault();
+                search.setQuery("");
+                return;
+              }
+              if (search.results.length === 0) return;
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('[role="combobox"]')) return;
+
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const delta = event.key === "ArrowDown" ? 1 : -1;
+                const nextIndex =
+                  (highlightedIndex + delta + search.results.length) %
+                  search.results.length;
+                setHighlightedIndex(nextIndex);
+                const targetCard = search.results[nextIndex];
+                if (targetCard) {
+                  setSelection({
+                    origin: "search",
+                    name: targetCard.name,
+                    ...(targetCard.card ? { card: targetCard.card } : {}),
+                  });
+                }
+                const rowEl =
+                  searchListRef.current?.querySelector<HTMLElement>(
+                    `[data-result-index="${nextIndex}"]`,
+                  );
+                rowEl?.scrollIntoView({ block: "nearest" });
+                return;
+              }
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                // Let the explicit + button handle its own Enter activation without double-adding.
+                if (target?.closest(`.${s.add}`)) return;
+                const targetCard =
+                  (selection?.origin === "search"
+                    ? search.results.find((r) => r.name === selection.name)
+                    : null) ??
+                  search.results[highlightedIndex] ??
+                  search.results[0];
+                if (!targetCard) return;
+                if (addBlock(targetCard.name) !== null) return;
+                event.preventDefault();
+                add(
+                  targetCard.name,
+                  section,
+                  targetCard.card,
+                  targetCard.customCardRevisionId,
+                );
+                if (target?.tagName === "INPUT") {
+                  (target as HTMLInputElement).select();
+                }
+              }
+            }}
           >
-            <div className={s.searchHead}>
-              <TextField
-                type="search"
-                label="Search cards"
-                placeholder="Search cards…"
-                value={search.query}
-                onValueChange={search.setQuery}
-                hideLabel
-                treatment="compact-form"
-              />
+            <div ref={searchWrapRef} className={s.searchHead}>
+              <div className={s.searchInputWrap}>
+                <TextField
+                  type="search"
+                  label="Search cards"
+                  placeholder="Search cards…"
+                  value={search.query}
+                  onValueChange={search.setQuery}
+                  hideLabel
+                  treatment="compact-form"
+                />
+                {search.query.length === 0 && (
+                  <kbd className={s.searchKbd} aria-hidden="true">
+                    /
+                  </kbd>
+                )}
+              </div>
               {search.filters && (
                 <div className={s.filters}>
                   <span className={s.filterBox}>
-                    <SelectMenu
-                      label="Color"
-                      valuePrefix="Color "
+                    <ColorSelector
                       value={search.filters.color}
-                      options={options(COLORS)}
                       onValueChange={search.filters.setColor}
                     />
                   </span>
                   <span className={s.filterBox}>
                     <SelectMenu
                       label="Type"
-                      valuePrefix="Type "
+                      leadingIcon={<MagicCard />}
                       value={search.filters.type}
                       options={options(TYPES)}
                       onValueChange={search.filters.setType}
@@ -991,6 +1815,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               )}
             </div>
             <div
+              ref={searchListRef}
               className={s.searchScroll}
               role="region"
               aria-label="Search results"
@@ -998,67 +1823,89 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             >
               {search.state === "idle" && (
                 <div className={s.quiet}>
-                  <EmptyState treatment="quiet" title="Search by card name" />
+                  <EmptyState
+                    illustration="search"
+                    title="Search by card name"
+                  />
+                </div>
+              )}
+              {search.state === "loading" && (
+                <div aria-label="Searching cards" role="status">
+                  {Array.from({ length: 6 }, (_, index) => (
+                    <div
+                      key={index}
+                      className={s.resultSkeleton}
+                      style={{ marginBottom: "5px" }}
+                      aria-hidden="true"
+                    >
+                      <span className={s.resultSkeletonArt} />
+                      <span className={s.resultSkeletonMeta}>
+                        <span className={s.resultSkeletonTitle} />
+                        <span className={s.resultSkeletonType} />
+                      </span>
+                      <span className={s.resultSkeletonBtn} />
+                    </div>
+                  ))}
                 </div>
               )}
               {search.state === "ready" && search.results.length === 0 && (
                 <div className={s.quiet}>
-                  <EmptyState
-                    title="No matching cards"
-                    description={
-                      search.filters
-                        ? "Try another name or filter."
-                        : "Try another name."
-                    }
-                  />
+                  <EmptyState title="No matching cards" />
                 </div>
               )}
-              {search.results.map((found) => {
-                const block = addBlock(found.name);
-                const isSelected =
-                  selection?.origin === "search" &&
-                  selection.name === found.name;
-                return (
-                  <div
-                    key={
-                      found.card?.definitionId ??
-                      found.customCardRevisionId ??
-                      found.name
-                    }
-                    className={s.result}
-                    data-selected={isSelected}
-                  >
-                    <button
-                      type="button"
-                      className={s.rowSelect}
-                      aria-label={`Inspect ${found.name}`}
-                      aria-pressed={isSelected}
-                      onClick={() =>
-                        select({
-                          origin: "search",
-                          name: found.name,
-                          ...(found.card ? { card: found.card } : {}),
-                        })
+              {search.state === "ready" &&
+                search.results.map((found, index) => {
+                  const block = addBlock(found.name);
+                  const isSelected =
+                    selection?.origin === "search" &&
+                    selection.name === found.name;
+                  const isHighlighted =
+                    search.query.trim().length >= 2 &&
+                    index === highlightedIndex;
+                  return (
+                    <div
+                      key={
+                        found.card?.definitionId ??
+                        found.customCardRevisionId ??
+                        found.name
                       }
-                    />
-                    {found.facts ? (
-                      <img
-                        className={s.resultArt}
-                        src={found.facts.artUrl}
-                        alt=""
+                      className={s.result}
+                      data-result-index={index}
+                      data-selected={isSelected}
+                      data-highlighted={isHighlighted ? "true" : undefined}
+                    >
+                      <button
+                        type="button"
+                        className={s.rowSelect}
+                        aria-label={`Inspect ${found.name}`}
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setHighlightedIndex(index);
+                          select({
+                            origin: "search",
+                            name: found.name,
+                            ...(found.card ? { card: found.card } : {}),
+                          });
+                        }}
                       />
-                    ) : (
-                      <span className={s.resultArt} aria-hidden="true" />
-                    )}
-                    <span>
+                      {found.facts ? (
+                        <img
+                          className={s.resultArt}
+                          src={found.facts.artUrl}
+                          alt=""
+                          loading="eager"
+                          decoding="async"
+                          fetchPriority={index < 8 ? "high" : "auto"}
+                        />
+                      ) : (
+                        <span className={s.resultArt} aria-hidden="true" />
+                      )}
+                    <span className={s.resultMeta}>
                       <span className={s.resultName}>{found.name}</span>
                       {found.facts && (
-                        <>
-                          <br />
-                          <span className={s.resultType}>
-                            {found.facts.type}
-                          </span>
-                        </>
+                        <span className={s.resultType}>
+                          {found.facts.type}
+                        </span>
                       )}
                     </span>
                     <CardCost card={found.facts} />
@@ -1153,64 +2000,60 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         title="Export deck"
         onClose={() => setDialog(null)}
         actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => setDialog(null)}
-            >
-              Close
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              disabled={exportText === ""}
-              onClick={() => {
-                navigator.clipboard.writeText(exportText).then(
-                  () => setExportNotice("List copied."),
-                  () => setExportNotice("Couldn’t copy list."),
-                );
-              }}
-            >
-              Copy list
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              emphasis="primary"
-              // An empty deck has nothing to copy or save.
-              disabled={exportText === ""}
-              onClick={() =>
-                void saveTextFile(
-                  textFileName(draft.name, "deck"),
-                  exportText,
-                ).then((outcome) => {
-                  // A closed save dialog needs no message, and a browser shows its own download.
-                  if (outcome === "saved") setExportNotice("Deck list saved.");
-                  if (outcome === "failed")
-                    setExportNotice("Couldn’t save the file.");
-                  if (outcome === "cancelled" || outcome === "started")
-                    setExportNotice(null);
-                })
-              }
-            >
-              Download .txt
-            </ActionButton>
-          </>
+          <ActionButton
+            treatment="compact-form"
+            emphasis="primary"
+            // An empty deck has nothing to save.
+            disabled={exportText === ""}
+            onClick={() =>
+              void saveTextFile(
+                textFileName(draft.name, "deck"),
+                exportText,
+              ).then((outcome) => {
+                if (outcome === "saved") toast.success("Deck list saved.");
+                if (outcome === "failed")
+                  toast.error("Couldn’t save the file.");
+              })
+            }
+          >
+            Download .txt
+          </ActionButton>
         }
       >
-        <textarea
-          className={s.exportText}
-          aria-label="Deck list"
-          readOnly
-          value={exportText}
-        />
-        <div className={s.exportNotice}>
-          <FeedbackMessages
-            label="Export messages"
-            presentation="inline"
-            items={
-              exportNotice === null
-                ? []
-                : [{ id: exportNotice, text: exportNotice }]
-            }
+        <div className={s.exportBox}>
+          <button
+            type="button"
+            className={s.exportCopy}
+            aria-label="Copy deck list"
+            title={exportNotice === "copied" ? "Copied" : "Copy deck list"}
+            data-copied={exportNotice === "copied" ? "true" : undefined}
+            disabled={exportText === ""}
+            onClick={() => {
+              navigator.clipboard.writeText(exportText).then(
+                () => {
+                  setExportNotice("copied");
+                  toast.success("Deck list copied.");
+                  window.setTimeout(
+                    () =>
+                      setExportNotice((cur) => (cur === "copied" ? null : cur)),
+                    1800,
+                  );
+                },
+                () => toast.error("Couldn’t copy list."),
+              );
+            }}
+          >
+            {exportNotice === "copied" ? (
+              <Check aria-hidden="true" />
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
+          </button>
+          <textarea
+            className={s.exportText}
+            aria-label="Deck list"
+            readOnly
+            value={exportText}
           />
         </div>
       </Dialog>
@@ -1221,7 +2064,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           confirmLabel="Apply"
           working={null}
           options={source.appearanceOptions}
-          initial={draft.appearance}
+          initial={draft.appearance ?? EMPTY_APPEARANCE}
           failure={
             source.appearanceOptions.items.state === "failed"
               ? "Couldn’t load your cosmetics."

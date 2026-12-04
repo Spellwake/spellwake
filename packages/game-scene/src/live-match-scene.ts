@@ -59,6 +59,7 @@ import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
 import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
+  PREMIUM_SLEEVE_CONFIGS,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
@@ -884,15 +885,10 @@ export function mountLiveMatchScene(
       case "charcoal-default-matte":
       case "charcoal-default-gloss":
         return 0x171a21;
-      case "ruby-mirror-gloss":
-        return 0x6b0c16;
-      case "emerald-dual-matte":
-        return 0x103624;
-      case "gunmetal-brass":
-        return 0x2b3038;
-      case "prismatic-holo":
-      case "gilded-foil-obsidian":
-        return 0x11141d;
+      case "premium-pbr":
+        return spec.premiumSlug
+          ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
+          : 0x11141d;
       case "clear-rigid-toploader":
         return 0xdceeff;
       default:
@@ -1199,15 +1195,10 @@ export function mountLiveMatchScene(
       case "charcoal-default-matte":
       case "charcoal-default-gloss":
         return 0x171a21;
-      case "ruby-mirror-gloss":
-        return 0x6b0c16;
-      case "emerald-dual-matte":
-        return 0x103624;
-      case "gunmetal-brass":
-        return 0x2b3038;
-      case "prismatic-holo":
-      case "gilded-foil-obsidian":
-        return 0x11141d;
+      case "premium-pbr":
+        return spec.premiumSlug
+          ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
+          : 0x11141d;
       case "clear-rigid-toploader":
         return 0xdceeff;
       default:
@@ -1243,12 +1234,18 @@ export function mountLiveMatchScene(
     sleeveSeamMat.needsUpdate = true;
 
     const allowMatteBack = !sleeveWearUniforms && isMatte;
-    const isHolo = fk === "prismatic-holo";
+    const premiumCfg =
+      fk === "premium-pbr" && spec?.premiumSlug
+        ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
+        : null;
+    const isHolo =
+      spec?.premiumSlug === "prismatic_holo" ||
+      spec?.premiumSlug === "opaline_nacre" ||
+      spec?.premiumSlug === "cathedral_stained";
     const isMetallic =
-      fk === "gunmetal-brass" ||
-      fk === "gilded-foil-obsidian" ||
+      fk === "premium-pbr" ||
       spec?.defaultBackStyle === "spellwake-gilded-store";
-    const isGloss = !isMatte || fk === "ruby-mirror-gloss";
+    const isGloss = !isMatte || (premiumCfg !== null && !premiumCfg.isMatte);
     const isToploader = fk === "clear-rigid-toploader";
 
     sleeveBackMat.roughness = sleeveWearUniforms

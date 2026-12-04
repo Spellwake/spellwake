@@ -1,27 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   isUnlimitedBasicLandPrinting,
   type EconomyCommand,
 } from "@spellwake/application-contracts";
+import { scryfallImage } from "../data/scryfall-images";
 import { useAccount } from "../auth/AccountProvider";
-import { useAccountSummary } from "../data/account";
+import { ownerBearer, useAccountSummary } from "../data/account";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
+import { useAllSets } from "./connected-supply";
 import { finishLabel, RARITIES, type Rarity } from "../collection/card-sources";
 import { usePageLabels } from "../collection/connected-cards";
 import {
   useInventoryGap,
   useWholeInventory,
 } from "../collection/connected-inventory";
-import type {
-  Completed,
-  ListableAsset,
-  Listing,
-  ListingItem,
-  ListingsSource,
-  Operation,
-  OperationStage,
+import {
+  MAX_MARKET_BUY_QTY,
+  type Completed,
+  type ListableAsset,
+  type Listing,
+  type ListingItem,
+  type ListingsSource,
+  type Operation,
+  type OperationStage,
 } from "./listing-sources";
 
 const LOAD_FAILED = "Couldn’t load listings.";
@@ -102,6 +106,7 @@ function useAllListings(owned: boolean) {
  */
 export function useConnectedListings(): ListingsSource {
   const gap = useInventoryGap();
+  const queries = useQueryClient();
   const { state, services } = useAccount();
   const session =
     state.status === "ready" && state.session.state !== "needs_registration"
@@ -111,6 +116,7 @@ export function useConnectedListings(): ListingsSource {
   const publicRead = useAllListings(false);
   const ownRead = useAllListings(true);
   const inventory = useWholeInventory();
+  const sets = useAllSets();
   const products = usePackProducts();
   // Every product page is read, so each pack has its name.
   const {
@@ -165,6 +171,28 @@ export function useConnectedListings(): ListingsSource {
     }
     return { cards, printings };
   }, [labels.pages]);
+  const setLookup = useMemo(() => {
+    const byId = new Map<
+      string,
+      { code: string | null; keyArtUrl: string | null }
+    >();
+    const byName = new Map<
+      string,
+      { code: string | null; keyArtUrl: string | null }
+    >();
+    for (const page of sets.data?.pages ?? []) {
+      for (const entry of page.items) {
+        const meta = {
+          code: entry.code ?? null,
+          keyArtUrl: entry.keyArtUrl ?? null,
+        };
+        byId.set(entry.id, meta);
+        byName.set(entry.name.toLowerCase(), meta);
+      }
+    }
+    return { byId, byName };
+  }, [sets.data]);
+
   const packNames = useMemo(
     () =>
       new Map(
@@ -186,12 +214,16 @@ export function useConnectedListings(): ListingsSource {
       if (asset.kind === "coin") return null;
       if (asset.kind === "pack") {
         const product = packNames.get(asset.recipeId);
+        const setMeta = product
+          ? (setLookup.byId.get(product.setId) ??
+            setLookup.byName.get(product.setName.toLowerCase()))
+          : undefined;
         return {
           kind: "pack",
           product: product?.name ?? "Sealed pack",
           setName: product?.setName ?? "Sealed pack",
-          setCode: product?.setCode ?? null,
-          keyArtUrl: product?.keyArtUrl ?? null,
+          setCode: product?.setCode ?? setMeta?.code ?? null,
+          keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
         };
       }
       const printing = named.printings.get(asset.printingId);
@@ -208,8 +240,8 @@ export function useConnectedListings(): ListingsSource {
         number: printing.collectorNumber,
         finish: finishLabel(printing.finish),
         rarity: rarityOf(printing.rarity),
-        faceUrl: null,
-        artUrl: null,
+        faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+        artUrl: scryfallImage(printing.externalPrintingRef, "art_crop"),
         type: null,
         rules: null,
         manaValue: null,
@@ -218,7 +250,7 @@ export function useConnectedListings(): ListingsSource {
         legality: null,
       };
     },
-    [named, packNames],
+    [named, packNames, setLookup],
   );
 
   const accountId = session?.accountId ?? null;
@@ -439,6 +471,90 @@ export function useConnectedListings(): ListingsSource {
           },
         },
       );
+    },
+    buyPartial: (listingId, requestedQuantity) => {
+      const listing = listings.find((entry) => entry.id === listingId);
+      if (
+        !listing ||
+        listing.isMine ||
+        listing.total === null ||
+        !session ||
+        !services ||
+        isBusy
+      ) {
+        return;
+      }
+      const qty = Math.max(
+        1,
+        Math.min(
+          MAX_MARKET_BUY_QTY,
+          listing.quantity,
+          Math.floor(requestedQuantity),
+        ),
+      );
+      if (qty >= listing.quantity) {
+        start(
+          {
+            kind: "listing_buy",
+            targetId: listing.id,
+            operation: { kind: "buy", listing, stage: { kind: "pending" } },
+          },
+          {
+            kind: "listing_buy",
+            command: {
+              requestId: crypto.randomUUID(),
+              listingId: listing.id,
+              expectedRevision: listing.revision,
+              expectedTotal: listing.totalText,
+            },
+          },
+        );
+        return;
+      }
+      setPending({
+        kind: "listing_buy",
+        targetId: listing.id,
+        operation: { kind: "buy", listing, stage: { kind: "pending" } },
+      });
+      void (async () => {
+        try {
+          const bearer = await ownerBearer(services, session);
+          const res = await services.api.buyListingPartial(bearer, listing.id, {
+            requestId: crypto.randomUUID(),
+            quantity: String(qty),
+            expectedRevision: listing.revision,
+          });
+          if (res.status === "success") {
+            setPending(null);
+            setCompleted({ kind: "bought", listing, quantity: qty });
+            await Promise.all([
+              queries.invalidateQueries({ queryKey: ["market-listings"] }),
+              queries.invalidateQueries({ queryKey: ["inventory"] }),
+              queries.invalidateQueries({ queryKey: ["account-summary"] }),
+            ]);
+            return;
+          }
+          const errors =
+            res.status === "fail" ? (res.data as Record<string, unknown>) : {};
+          const message =
+            "coins" in errors
+              ? NO_COINS
+              : "value" in errors
+                ? ACCOUNT_LIMIT
+                : "account" in errors
+                  ? MARKET_CLOSED
+                  : UNAVAILABLE;
+          setPending((current) =>
+            current ? withStage(current, { kind: "rejected", message }) : null,
+          );
+        } catch {
+          setPending((current) =>
+            current
+              ? withStage(current, { kind: "rejected", message: UNAVAILABLE })
+              : null,
+          );
+        }
+      })();
     },
     create: (assetId, quantity, total) => {
       const asset = assets?.find((entry) => entry.id === assetId);

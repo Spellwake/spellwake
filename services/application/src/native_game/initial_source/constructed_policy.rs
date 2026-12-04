@@ -55,12 +55,10 @@ impl Table<'_> {
     fn reference(&self, key: &str, seats: Vec<Seat<'_>>) -> Result<String, NativeInitialError> {
         let p = self.profile;
         let r = self.release;
-        if p.planar_pool_ref.is_some()
-            || !matches!(
-                key,
-                "standard" | "pioneer" | "modern" | "legacy" | "vintage" | "draft" | "cube"
-            )
-        {
+        if !matches!(
+            key,
+            "standard" | "pioneer" | "modern" | "legacy" | "vintage" | "draft" | "cube"
+        ) {
             return Err(NativeInitialError::ForeignSource);
         }
         let selection = Selection {
@@ -99,9 +97,19 @@ impl NativeProgramSource {
         if count < t.profile.minimum_seats {
             return Err(NativeInitialError::ForeignSource);
         }
+        let team_based = spellwake_engine::variants::TableVariant::from_profile_key(&t.profile.key)
+            .is_team_based();
+        let distinct_teams: BTreeSet<&str> = t
+            .slots
+            .iter()
+            .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
+            .collect();
+        if team_based && distinct_teams.len() < 2 {
+            return Err(NativeInitialError::ForeignSource);
+        }
         let mut seats = Vec::new();
         for slot in &t.slots {
-            if slot.team_ref.is_some() {
+            if (!team_based && slot.team_ref.is_some()) || (team_based && slot.team_ref.is_none()) {
                 return Err(NativeInitialError::ForeignSource);
             }
             let entries = slot

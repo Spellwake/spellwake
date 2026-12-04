@@ -24,7 +24,7 @@ import {
   Sparkles,
   type IconComponent,
 } from "@spellwake/ui/icons";
-import { LoadingShape, LoadingState } from "@spellwake/ui";
+import { LoadingShape, LoadingState, SplitStageBackdrop } from "@spellwake/ui";
 import { paintCosmeticSleeve2D } from "@spellwake/game-scene";
 import {
   paintPlaymatCanvas,
@@ -409,7 +409,7 @@ export function ItemLook({
           magicBackUrl={MAGIC_CARD_BACK_URL}
           cameraPreset="back"
           autoRotate
-          height={292}
+          height={360}
           transparent
         />
       );
@@ -493,9 +493,11 @@ export function ItemLook({
 export function ItemPreview({
   item,
   kind,
+  showBackdrop = true,
 }: {
   item: CosmeticItem | null;
   kind: CosmeticKind;
+  showBackdrop?: boolean;
 }): ReactElement {
   let shown: ReactNode = null;
   if (
@@ -547,16 +549,104 @@ export function ItemPreview({
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );
+  const backdropArtUrl =
+    showBackdrop && item?.look && "imageUrl" in item.look
+      ? item.look.imageUrl
+      : null;
   return (
-    <span className={s.stage} aria-hidden="true">
-      <span className={s.floor} />
-      {/* None previews as an empty stage. */}
-      {shown && (
-        <span key={`${kind}:${item?.id ?? "none"}`} className={s.shown}>
-          {shown}
-        </span>
-      )}
-    </span>
+    <>
+      {showBackdrop && <SplitStageBackdrop artUrl={backdropArtUrl} />}
+      <span className={s.stage} aria-hidden="true">
+        <span className={s.floor} />
+        {/* None previews as an empty stage. */}
+        {shown && (
+          <span key={`${kind}:${item?.id ?? "none"}`} className={s.shown}>
+            {shown}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
+export const COSMETIC_KIND_ICON = KIND_ICON;
+
+/** Horizontal animated category strip for the Split Stage Appearance modal. */
+export function CategoryStrip({
+  categories,
+  current,
+  onChange,
+  panelId,
+}: {
+  categories: readonly CosmeticKind[];
+  current: CosmeticKind;
+  onChange: (kind: CosmeticKind) => void;
+  panelId: string;
+}): ReactElement {
+  const plateId = useId();
+  return (
+    <div
+      className={s.splitTabs}
+      role="tablist"
+      aria-label="Cosmetic categories"
+      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+        const index = categories.indexOf(current);
+        if (index < 0) return;
+        let nextIndex: number | null = null;
+        if (event.key === "ArrowRight") {
+          nextIndex = (index + 1) % categories.length;
+        } else if (event.key === "ArrowLeft") {
+          nextIndex = (index - 1 + categories.length) % categories.length;
+        } else if (event.key === "Home") {
+          nextIndex = 0;
+        } else if (event.key === "End") {
+          nextIndex = categories.length - 1;
+        }
+        if (nextIndex === null) return;
+        event.preventDefault();
+        const nextKind = categories[nextIndex];
+        if (!nextKind) return;
+        onChange(nextKind);
+        const tabs =
+          event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            '[role="tab"]',
+          );
+        tabs[nextIndex]?.focus();
+      }}
+    >
+      {categories.map((kind) => {
+        const Icon = KIND_ICON[kind];
+        const isActive = kind === current;
+        return (
+          <button
+            key={kind}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-controls={panelId}
+            tabIndex={isActive ? 0 : -1}
+            className={s.splitTab}
+            onClick={() => onChange(kind)}
+          >
+            {isActive && (
+              <motion.span
+                layoutId={`split-cat-${plateId}`}
+                className={s.splitTabPlate}
+                transition={{
+                  type: "spring",
+                  stiffness: 480,
+                  damping: 36,
+                }}
+              />
+            )}
+            <span className={s.splitTabInner}>
+              <Icon aria-hidden="true" />
+              <span>{KIND_LABEL[kind]}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

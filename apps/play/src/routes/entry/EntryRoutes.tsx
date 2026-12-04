@@ -67,12 +67,28 @@ const landing = (destination: string): string =>
 const browserCallback = (): string =>
   browserAuthCallback(window.location.origin, import.meta.env.BASE_URL);
 
-/** True while the account has not settled into the app: the frame then shows no navigation. */
+/**
+ * True while the account has not settled into the app (auth still loading,
+ * signed out, or onboarding still in progress / unresolved): the frame then
+ * shows no navigation so the normal app never flashes before entry/onboarding.
+ */
 export function useIsEnteringAccount(): boolean {
   const { state } = useAccount();
-  return !(
-    state.status === "unconfigured" ||
-    (state.status === "ready" && state.session.accountId !== null)
+  const onboarding = useConnectedOnboarding();
+  const location = useLocation();
+  if (
+    import.meta.env.DEV &&
+    new URLSearchParams(location.search).get("preview") === "demo"
+  ) {
+    return false;
+  }
+  if (state.status === "unconfigured") return false;
+  if (state.status !== "ready" || state.session.accountId === null) {
+    return true;
+  }
+  if (onboarding.state.status === "unavailable") return false;
+  return (
+    onboarding.state.status !== "ready" || !onboarding.state.data.completed
   );
 }
 
@@ -155,6 +171,12 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
     const invite = takeHeldInvite();
     if (invite) void navigate(inviteLocation(invite), { replace: true });
   }, [isSettled, navigate]);
+  if (
+    import.meta.env.DEV &&
+    new URLSearchParams(location.search).get("preview") === "demo"
+  ) {
+    return children;
+  }
   if (state.status === "unconfigured") return children;
   if (state.status === "signed_out") {
     const next = authDestination(location.pathname);
@@ -169,6 +191,14 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   if (state.status === "ready") {
     if (state.session.state === "deletion_pending") return <DeletionPending />;
     if (!state.session.accountId) return <Navigate to={ONBOARDING} replace />;
+    if (
+      onboarding.state.status === "idle" ||
+      onboarding.state.status === "loading"
+    ) {
+      // Wait quietly over the backdrop until onboarding status resolves so the
+      // normal app never flashes before routing straight into onboarding.
+      return null;
+    }
     if (
       onboarding.state.status === "ready" &&
       !onboarding.state.data.completed &&
@@ -188,6 +218,7 @@ export function EntryRoute({
   mode: "sign-in" | "sign-up";
 }): ReactElement | null {
   const { state, services } = useAccount();
+  const onboarding = useConnectedOnboarding();
   const navigate = useNavigate();
   const [parameters] = useSearchParams();
   const next = authDestination(parameters.get("next"));
@@ -235,13 +266,22 @@ export function EntryRoute({
     return () => window.clearTimeout(timer);
   }, [resendAt, now]);
 
-  if (state.status === "ready")
-    return (
-      <Navigate
-        to={state.session.accountId ? landing(next) : ONBOARDING}
-        replace
-      />
-    );
+  if (state.status === "ready") {
+    if (!state.session.accountId) return <Navigate to={ONBOARDING} replace />;
+    if (
+      onboarding.state.status === "idle" ||
+      onboarding.state.status === "loading"
+    ) {
+      return null;
+    }
+    if (
+      onboarding.state.status === "ready" &&
+      !onboarding.state.data.completed
+    ) {
+      return <Navigate to={ONBOARDING} replace />;
+    }
+    return <Navigate to={landing(next)} replace />;
+  }
   // An accepted code, or a session found on arrival, waits on the account itself.
   if (
     busy === "verified" ||

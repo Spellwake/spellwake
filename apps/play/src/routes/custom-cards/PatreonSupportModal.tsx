@@ -32,7 +32,7 @@ export function PatreonSupportModal({
     <Dialog
       open={open}
       title="Play Custom Cards in Open Play"
-      subtitle="Creating, compiling, and exporting cards is free. Support Spellwake on Patreon to test against AI bots and host custom friend tables."
+      subtitle="Creating, compiling, and exporting cards is free. Join the Adept tier or higher on Patreon to test against AI bots and host custom friend tables."
       size="wide"
       busy={busy}
       onClose={onClose}

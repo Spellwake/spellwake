@@ -398,12 +398,13 @@ BEGIN
   SELECT coalesce(count(DISTINCT g.id), 0)::integer INTO qualifying_games
   FROM app.match_seat ms
   JOIN app.match m ON m.id = ms.match_id
+  JOIN app.room r ON r.id = m.room_id
   JOIN app.game g ON g.match_id = m.id
   JOIN app.game_result gr ON gr.game_id = g.id
   WHERE ms.account_id = p_actor
     AND ms.controller_kind = 'human'
     AND m.mode = 'collection'
-    AND m.queue_claim_receipt_id IS NOT NULL
+    AND r.queue_claim_receipt_id IS NOT NULL
     AND NOT EXISTS (
       SELECT 1 FROM app.match_seat ai
       WHERE ai.match_id = m.id AND ai.controller_kind <> 'human'
@@ -611,7 +612,7 @@ BEGIN
   IF existing_claim.account_id IS NOT NULL THEN
     SELECT d.id, d.name INTO deck_id, deck_name
     FROM app.deck d
-    WHERE d.account_id = actor AND d.source_manifest_ref = 'starter_welcome'
+    WHERE d.account_id = actor AND d.mode = 'collection' AND d.name LIKE '%Foundations'
     ORDER BY d.id
     LIMIT 1;
 
@@ -650,11 +651,11 @@ BEGIN
 
   IF standard_format_id IS NOT NULL THEN
     INSERT INTO app.deck(
-      account_id, source_kind, source_manifest_ref, mode, format_id, name,
+      account_id, source_kind, mode, format_id, name,
       back_id, sleeve_id, dice_id, playmat_id
     )
     VALUES (
-      actor, 'player', 'starter_welcome', 'collection', standard_format_id, deck_name,
+      actor, 'account', 'collection', standard_format_id, deck_name,
       prof.default_back_id, prof.default_sleeve_id, prof.default_dice_id, prof.default_playmat_id
     )
     RETURNING id INTO deck_id;
@@ -662,8 +663,6 @@ BEGIN
     INSERT INTO app.deck_revision(deck_id, revision_number, created_at)
     VALUES (deck_id, 1, clock_timestamp())
     RETURNING id INTO rev_id;
-
-    UPDATE app.deck SET current_revision_id = rev_id WHERE id = deck_id;
   END IF;
 
   -- Canonical 17 non-land FDN cards per chosen half-deck (mirrors onboarding.rs).
@@ -796,6 +795,9 @@ BEGIN
         VALUES (rev_id, chosen_def, chosen_printing, 'main', 13);
       END IF;
     END LOOP;
+
+    UPDATE app.deck_revision SET sealed_at = clock_timestamp() WHERE id = rev_id;
+    UPDATE app.deck SET current_revision_id = rev_id WHERE id = deck_id;
   END IF;
 
   UPDATE app.ledger_operation SET state = 'committed' WHERE id = operation;
@@ -890,7 +892,7 @@ BEGIN
   IF claim_row.account_id IS NOT NULL THEN
     SELECT d.id INTO deck_id
     FROM app.deck d
-    WHERE d.account_id = actor AND d.source_manifest_ref = 'starter_welcome'
+    WHERE d.account_id = actor AND d.mode = 'collection' AND d.name LIKE '%Foundations'
     ORDER BY d.id
     LIMIT 1;
   END IF;
@@ -898,12 +900,13 @@ BEGIN
   SELECT coalesce(count(DISTINCT g.id), 0)::integer INTO qualifying_games
   FROM app.match_seat ms
   JOIN app.match m ON m.id = ms.match_id
+  JOIN app.room r ON r.id = m.room_id
   JOIN app.game g ON g.match_id = m.id
   JOIN app.game_result gr ON gr.game_id = g.id
   WHERE ms.account_id = actor
     AND ms.controller_kind = 'human'
     AND m.mode = 'collection'
-    AND m.queue_claim_receipt_id IS NOT NULL
+    AND r.queue_claim_receipt_id IS NOT NULL
     AND NOT EXISTS (
       SELECT 1 FROM app.match_seat ai
       WHERE ai.match_id = m.id AND ai.controller_kind <> 'human'
@@ -929,7 +932,7 @@ BEGIN
   RETURN jsonb_build_object(
     'status', 'success',
     'data', jsonb_build_object(
-      'completed', (ob_row.completed_at IS NOT NULL OR claim_row.account_id IS NOT NULL),
+      'completed', (ob_row.completed_at IS NOT NULL),
       'starterDeckClaim', CASE
         WHEN claim_row.account_id IS NOT NULL THEN jsonb_build_object(
           'deckCodes', to_jsonb(claim_row.deck_codes),

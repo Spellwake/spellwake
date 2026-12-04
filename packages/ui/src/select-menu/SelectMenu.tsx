@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import * as Select from "@radix-ui/react-select";
 import { Check, ChevronDown } from "../icons";
 import * as s from "../controls.css";
@@ -6,10 +7,13 @@ import { designPixels } from "../design-pixels";
 export interface SelectOption {
   value: string;
   label: string;
+  /** Optional leading icon rendered in the option row and in the trigger when selected. */
+  leading?: ReactNode;
   disabled?: boolean;
 }
 export interface SelectMenuProps {
   label: string;
+  leadingIcon?: ReactNode;
   valuePrefix?: string;
   value: string;
   options: readonly SelectOption[];
@@ -22,14 +26,34 @@ export interface SelectMenuProps {
 export function SelectMenu({
   label,
   options,
+  leadingIcon,
   valuePrefix,
   ...props
 }: SelectMenuProps) {
+  const selectedOption = options.find((option) => option.value === props.value);
+  const triggerLeading = selectedOption?.leading ?? leadingIcon;
+  const usesOptionLeading = selectedOption?.leading !== undefined;
+
   return (
     <Select.Root {...props}>
       <Select.Trigger aria-label={label} className={s.trigger}>
-        {valuePrefix ? (
-          <span className={s.triggerLabel}>
+        {triggerLeading || valuePrefix ? (
+          <span
+            className={s.triggerLabel}
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.5em" }}
+          >
+            {triggerLeading && (
+              <span
+                aria-hidden="true"
+                className={s.icon}
+                style={{
+                  opacity: usesOptionLeading ? 1 : 0.72,
+                  flexShrink: 0,
+                }}
+              >
+                {triggerLeading}
+              </span>
+            )}
             {valuePrefix}
             <Select.Value />
           </span>
@@ -56,7 +80,26 @@ export function SelectMenu({
                 disabled={option.disabled ?? false}
                 className={s.option}
               >
-                <Select.ItemText>{option.label}</Select.ItemText>
+                {option.leading ? (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.5em",
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={s.icon}
+                      style={{ flexShrink: 0 }}
+                    >
+                      {option.leading}
+                    </span>
+                    <Select.ItemText>{option.label}</Select.ItemText>
+                  </span>
+                ) : (
+                  <Select.ItemText>{option.label}</Select.ItemText>
+                )}
                 <Select.ItemIndicator className={s.caret}>
                   <Check size={designPixels(20)} aria-hidden="true" />
                 </Select.ItemIndicator>

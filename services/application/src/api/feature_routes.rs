@@ -127,20 +127,6 @@ fn is_positive_integer_string(value: &str) -> bool {
         && bytes.iter().all(u8::is_ascii_digit)
 }
 
-fn is_valid_iso_timestamp(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() >= 10
-        && bytes.len() <= 64
-        && bytes[0..4].iter().all(u8::is_ascii_digit)
-        && bytes[4] == b'-'
-        && bytes[5..7].iter().all(u8::is_ascii_digit)
-        && bytes[7] == b'-'
-        && bytes[8..10].iter().all(u8::is_ascii_digit)
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'.' | b'+' | b'Z'))
-}
-
 // ---------------------------------------------------------------------------
 // 1. Sealed Product Full-Coverage Catalog
 // ---------------------------------------------------------------------------
@@ -185,6 +171,51 @@ pub(super) async fn sealed_product_catalog(
                         &json!({
                             "p_set_code": query.set_code,
                             "p_product_line": query.product_line,
+                        }),
+                    )
+                }),
+                &[],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SupplyShopQuery {
+    set_code: Option<String>,
+}
+
+pub(super) async fn set_supply_shop(
+    State(state): State<ApiState>,
+    query: Result<Query<SupplyShopQuery>, axum::extract::rejection::QueryRejection>,
+    request: Request,
+) -> Response {
+    let Query(query) = match query {
+        Ok(q) => q,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
+    };
+    if query
+        .set_code
+        .as_ref()
+        .is_some_and(|s| s.len() > 16 || s.contains('\0'))
+    {
+        return fail(StatusCode::BAD_REQUEST, "query", "invalid");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_rpc_value(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "read_set_supply_shop",
+                        &json!({
+                            "p_set_code": query.set_code,
                         }),
                     )
                 }),
@@ -309,59 +340,8 @@ pub(super) async fn game_entropy_reveal(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Collection Event Calendar, Blind Limited Pods, Swiss & Trophies
+// 4. Blind Limited Pods, Swiss & Trophies
 // ---------------------------------------------------------------------------
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct EventCalendarQuery {
-    from: Option<String>,
-    until: Option<String>,
-}
-
-pub(super) async fn collection_event_calendar(
-    State(state): State<ApiState>,
-    query: Result<Query<EventCalendarQuery>, axum::extract::rejection::QueryRejection>,
-    request: Request,
-) -> Response {
-    let Query(query) = match query {
-        Ok(q) => q,
-        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
-    };
-    if query
-        .from
-        .as_deref()
-        .is_some_and(|v| !is_valid_iso_timestamp(v))
-        || query
-            .until
-            .as_deref()
-            .is_some_and(|v| !is_valid_iso_timestamp(v))
-    {
-        return fail(StatusCode::BAD_REQUEST, "window", "invalid");
-    }
-    let token = match bearer(request.headers()) {
-        Ok(v) => v,
-        Err(e) => return actor_error(e),
-    };
-    state
-        .blocking(move |config| {
-            relay_rpc_value(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_collection_event_calendar",
-                        &json!({
-                            "p_from": query.from,
-                            "p_until": query.until,
-                        }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
-        })
-        .await
-}
-
 pub(super) async fn limited_pod_roster(
     State(state): State<ApiState>,
     path: IdentifierPath,

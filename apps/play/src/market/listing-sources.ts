@@ -149,7 +149,7 @@ export const KIND_LABELS: Record<ListingKind, string> = {
 };
 
 /**
- * Exact 11 Spellwake WebGL2 card foil treatments (`apps/play/src/cosmetics/card-foils.ts`
+ * Exact 18 Spellwake WebGL2 card foil treatments (`apps/play/src/cosmetics/card-foils.ts`
  * & `CardFinish` in `services/application/src/sealed_products.rs`) plus Any finish.
  */
 export type Finish =
@@ -164,7 +164,14 @@ export type Finish =
   | "gilded"
   | "neon_ink"
   | "pattern_foil"
-  | "double_rainbow";
+  | "double_rainbow"
+  | "confetti"
+  | "oil_slick"
+  | "textured"
+  | "raised_foil"
+  | "ripple"
+  | "first_place"
+  | "silver_scroll";
 
 export const FINISH_LABELS: Record<Finish, string> = {
   any: "Any finish",
@@ -179,6 +186,13 @@ export const FINISH_LABELS: Record<Finish, string> = {
   neon_ink: "Neon Ink Foil",
   pattern_foil: "Pattern Foil",
   double_rainbow: "Double Rainbow (Serialized)",
+  confetti: "Confetti Foil",
+  oil_slick: "Oil Slick Raised Foil",
+  textured: "Textured Foil",
+  raised_foil: "Raised Foil",
+  ripple: "Ripple Foil",
+  first_place: "First-Place Gold Foil",
+  silver_scroll: "Silver Scroll Foil",
 };
 
 /** The card filters of Collection, plus Finish and the total price. */
@@ -232,9 +246,12 @@ export type Operation =
     }
   | { kind: "cancel"; listing: Listing; stage: OperationStage };
 
+/** Maximum copies/packs that can be purchased in a single click on Market or Supply. */
+export const MAX_MARKET_BUY_QTY = 20;
+
 /** What an accepted command leads to, said once as a toast. */
 export type Completed =
-  | { kind: "bought"; listing: Listing }
+  | { kind: "bought"; listing: Listing; quantity?: number }
   | { kind: "created"; listingId: string | null }
   | { kind: "cancelled"; listingId: string };
 
@@ -302,9 +319,11 @@ export const quantityLabel = (item: ListingItem, quantity: number): string =>
 export const listingSetKey = (item: ListingItem): string =>
   item.setCode ?? item.setName;
 
-/** "Purchased 4 copies of Lightning Bolt." */
-export const purchasedMessage = (listing: Listing): string =>
-  `Purchased ${quantityLabel(listing.item, listing.quantity)} of ${listingName(listing.item)}.`;
+/** "Purchased 3x Lightning Bolt." */
+export const purchasedMessage = (
+  listing: Listing,
+  quantity = listing.quantity,
+): string => `Purchased ${quantity}x ${listingName(listing.item)}.`;
 
 function cardMatches(card: ListingCard, query: ListingQuery): boolean {
   if (query.format) {

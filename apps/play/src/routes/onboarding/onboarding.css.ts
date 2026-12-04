@@ -6,132 +6,118 @@ import { cssEase, motionLanguage as m } from "../../lib/motion";
 const arrive = cssEase(m.ease.arrive);
 const focus = {
   outline: `2px solid ${t.color.focus}`,
-  outlineOffset: "2px",
+  outlineOffset: "3px",
 } as const;
 
+/**
+ * Concept A: Floating Minimalist Stage.
+ * Softly blurs and vignettes the full-bleed Scryfall land art behind an open,
+ * borderless stage with zero outer modal chrome.
+ */
 export const scene = style({
+  position: "relative",
   minHeight: "100dvh",
+  width: "100%",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
-  padding: "28px 20px",
+  justifyContent: "flex-start",
+  padding: "clamp(88px, 17dvh, 168px) 24px 48px",
   boxSizing: "border-box",
+  background:
+    "radial-gradient(ellipse 75% 65% at 50% 48%, rgba(11, 14, 21, 0.56) 0%, rgba(7, 9, 15, 0.84) 100%)",
+  backdropFilter: "blur(12px) saturate(1.06)",
+  WebkitBackdropFilter: "blur(12px) saturate(1.06)",
 });
 
-/** Smoked-obsidian workbench container matching Deck Builder glass panes. */
 export const stage = style({
-  width: "min(860px, 100%)",
-  borderRadius: "16px",
-  background:
-    "linear-gradient(180deg, rgba(25, 29, 39, 0.82), rgba(16, 20, 29, 0.88))",
-  backdropFilter: "blur(22px) saturate(1.14)",
-  WebkitBackdropFilter: "blur(22px) saturate(1.14)",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 248, 228, 0.08), 0 22px 54px rgba(0, 0, 0, 0.42)",
-  overflow: "hidden",
+  width: "min(960px, 100%)",
   display: "flex",
   flexDirection: "column",
+  alignItems: "center",
+  gap: "32px",
+  textAlign: "center",
 });
 
-export const header = style({
+export const topChrome = style({
   display: "flex",
+  flexDirection: "column",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  padding: "16px 24px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-  background: "rgba(10, 13, 20, 0.36)",
-  flexWrap: "wrap",
-});
-
-export const brand = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "10px",
+  gap: "20px",
 });
 
 export const mark = style({
-  width: "26px",
-  height: "26px",
-  objectFit: "contain",
+  width: "80px",
+  height: "80px",
+  flexShrink: 0,
+  filter: "drop-shadow(0 6px 22px rgba(215, 183, 124, 0.32))",
 });
 
-export const brandTitle = style({
-  fontFamily: shellTokens.serif,
-  fontSize: "16px",
-  fontWeight: 500,
-  color: shellTokens.ink,
-  letterSpacing: "0.02em",
-});
-
-export const stepRail = style({
+/** Four ultra-thin progress hairlines (Concept A) with sliding gold highlight. */
+export const progressRail = style({
   display: "flex",
   alignItems: "center",
-  gap: "8px",
+  justifyContent: "center",
+  gap: "10px",
   margin: 0,
   padding: 0,
   listStyle: "none",
-  flexWrap: "wrap",
 });
 
-export const stepPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  padding: "5px 10px",
+export const progressSegment = style({
+  position: "relative",
+  width: "76px",
+  height: "2px",
   borderRadius: "999px",
-  font: `500 12px/1 ${t.font.face}`,
-  color: "rgba(218, 223, 232, 0.48)",
-  border: "1px solid transparent",
-  transition: `color 180ms ${arrive}, border-color 180ms ${arrive}, background 180ms ${arrive}`,
-  selectors: {
-    '&[data-state="active"]': {
-      color: "#f5e6c4",
-      background: "rgba(215, 183, 124, 0.14)",
-      borderColor: "rgba(215, 183, 124, 0.38)",
+  background: "rgba(255, 255, 255, 0.16)",
+  transition: `background 240ms ${arrive}`,
+  "@media": {
+    "(max-width: 520px)": {
+      width: "48px",
     },
+  },
+  selectors: {
     '&[data-state="done"]': {
-      color: "rgba(232, 221, 198, 0.82)",
-      background: "rgba(255, 255, 255, 0.04)",
-      borderColor: "rgba(255, 255, 255, 0.09)",
+      background: "rgba(236, 226, 204, 0.56)",
     },
   },
 });
 
-export const stepIndex = style({
-  fontFamily: t.font.mono,
-  fontSize: "11px",
-  opacity: 0.78,
+export const progressActiveGlow = style({
+  position: "absolute",
+  inset: "-0.5px 0",
+  borderRadius: "999px",
+  background:
+    "linear-gradient(90deg, rgba(247, 224, 170, 0.96), rgba(215, 183, 124, 1))",
+  boxShadow: "0 0 14px rgba(232, 194, 116, 0.62)",
 });
 
-export const body = style({
-  padding: "28px 28px 24px",
+export const stepBody = style({
+  width: "100%",
   display: "flex",
   flexDirection: "column",
-  gap: "22px",
-  "@media": {
-    "(max-width: 640px)": {
-      padding: "20px 16px 18px",
-      gap: "18px",
-    },
-  },
+  alignItems: "center",
+  gap: "30px",
 });
 
 export const titleBlock = style({
   display: "flex",
   flexDirection: "column",
-  gap: "6px",
+  alignItems: "center",
+  gap: "8px",
+  maxWidth: "740px",
 });
 
 export const title = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "clamp(24px, 3vw, 30px)",
+  fontSize: "clamp(32px, 3.8vw, 44px)",
   fontWeight: 500,
-  lineHeight: 1.18,
-  color: shellTokens.ink,
+  lineHeight: 1.14,
+  letterSpacing: "-0.01em",
+  textWrap: "balance",
+  color: "#f4efe4",
+  textShadow: "0 2px 18px rgba(0, 0, 0, 0.35)",
   selectors: {
     "&:focus": { outline: "none" },
   },
@@ -139,125 +125,212 @@ export const title = style({
 
 export const subtitle = style({
   margin: 0,
-  font: `400 14.5px/1.45 ${t.font.face}`,
-  color: "rgba(220, 225, 235, 0.74)",
+  font: `400 16.5px/1.45 ${t.font.face}`,
+  color: "rgba(220, 225, 236, 0.68)",
 });
 
 /* Step 1: Username --------------------------------------------------------- */
 
-export const formRow = style({
+export const usernameForm = style({
+  width: "min(360px, 100%)",
   display: "flex",
   flexDirection: "column",
-  gap: "14px",
-  maxWidth: "420px",
+  alignItems: "center",
+  gap: "24px",
+  textAlign: "center",
+});
+
+export const usernameField = style({
+  width: "100%",
+});
+
+globalStyle(`${usernameField} input`, {
+  textAlign: "center",
+});
+
+globalStyle(`${usernameField} [role="alert"], ${usernameField} p`, {
+  textAlign: "center",
 });
 
 /* Step 2: Two Modes -------------------------------------------------------- */
 
 export const modeGrid = style({
+  width: "min(820px, 100%)",
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "14px",
+  gap: "18px",
   "@media": {
-    "(max-width: 680px)": {
+    "(max-width: 640px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
     },
   },
 });
 
-export const modeCard = style({
-  borderRadius: "14px",
-  padding: "20px",
-  background: "rgba(12, 16, 24, 0.62)",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.06)",
+export const modeTile = style({
+  borderRadius: "16px",
+  padding: "32px 28px",
+  background: "rgba(18, 22, 31, 0.76)",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 248, 228, 0.08), 0 18px 40px rgba(0, 0, 0, 0.28)",
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
+  alignItems: "center",
+  gap: "13px",
+  textAlign: "center",
   selectors: {
     '&[data-accent="gold"]': {
-      borderColor: "rgba(215, 183, 124, 0.28)",
+      borderColor: "rgba(215, 183, 124, 0.34)",
       background:
-        "linear-gradient(180deg, rgba(34, 30, 24, 0.66), rgba(14, 17, 25, 0.78))",
+        "linear-gradient(180deg, rgba(36, 31, 23, 0.66), rgba(16, 20, 29, 0.72))",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 242, 210, 0.14), 0 18px 44px rgba(0, 0, 0, 0.32)",
     },
   },
 });
 
-export const modeHeader = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-});
-
-export const modeTitleWrap = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "10px",
-});
-
-export const modeIcon = style({
-  width: "34px",
-  height: "34px",
-  borderRadius: "10px",
-  display: "grid",
-  placeItems: "center",
-  background: "rgba(255, 255, 255, 0.06)",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  color: "#e6c88a",
-  fontSize: "15px",
-  flexShrink: 0,
+export const modeGlyph = style({
+  width: "36px",
+  height: "36px",
+  color: "#e6c47e",
 });
 
 export const modeTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "19px",
+  fontSize: "26px",
   fontWeight: 500,
-  color: shellTokens.ink,
+  color: "#f4efe4",
 });
 
-export const freeBadge = style({
-  padding: "4px 9px",
-  borderRadius: "999px",
-  font: `600 11px/1 ${t.font.face}`,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: "#f2d699",
-  background: "rgba(215, 183, 124, 0.14)",
-  border: "1px solid rgba(215, 183, 124, 0.3)",
-});
-
-export const modeBullets = style({
+export const modeCopy = style({
   margin: 0,
-  padding: 0,
-  listStyle: "none",
+  font: `400 16px/1.55 ${t.font.face}`,
+  color: "rgba(222, 227, 238, 0.78)",
+  maxWidth: "330px",
+});
+
+export const modeBottomTile = style({
+  gridColumn: "1 / -1",
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
+  textDecoration: "none",
+  color: "inherit",
+  cursor: "pointer",
+  borderRadius: "14px",
+  padding: "22px 28px",
+  background: "rgba(18, 22, 31, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.1)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 248, 228, 0.07), 0 14px 34px rgba(0, 0, 0, 0.24)",
+  display: "flex",
+  alignItems: "center",
+  gap: "20px",
+  textAlign: "left",
+  transition: `border-color 200ms ${arrive}, background 200ms ${arrive}, box-shadow 200ms ${arrive}`,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      zIndex: 0,
+      pointerEvents: "none",
+      opacity: 0,
+      transition: `opacity 220ms ${arrive}`,
+      background:
+        "radial-gradient(240px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(116, 174, 255, 0.22), rgba(78, 136, 232, 0.07) 48%, transparent 72%)",
+    },
+    "&:hover": {
+      borderColor: "rgba(136, 188, 255, 0.36)",
+      background: "rgba(21, 28, 44, 0.68)",
+      boxShadow:
+        "inset 0 1px 0 rgba(190, 220, 255, 0.16), 0 16px 38px rgba(0, 0, 0, 0.3)",
+    },
+    "&:hover::before": {
+      opacity: 1,
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    "(max-width: 680px)": {
+      flexDirection: "column",
+      textAlign: "center",
+      gap: "12px",
+      padding: "22px 22px",
+    },
+  },
+});
+
+export const patreonGlyph = style({
+  position: "relative",
+  zIndex: 1,
+  width: "32px",
+  height: "32px",
+  flexShrink: 0,
+  display: "inline-block",
+  background: "#e6c47e",
+  maskSize: "contain",
+  WebkitMaskSize: "contain",
+  maskRepeat: "no-repeat",
+  WebkitMaskRepeat: "no-repeat",
+  maskPosition: "center",
+  WebkitMaskPosition: "center",
+});
+
+export const modeBottomBody = style({
+  position: "relative",
+  zIndex: 1,
+  flex: 1,
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
+  gap: "5px",
+  minWidth: 0,
 });
 
-export const modeBullet = style({
-  display: "flex",
-  alignItems: "flex-start",
-  gap: "9px",
-  font: `400 13.5px/1.4 ${t.font.face}`,
-  color: "rgba(226, 231, 240, 0.84)",
-});
-
-export const bulletIcon = style({
-  color: "#d7b77c",
-  marginTop: "3px",
+export const patreonExternal = style({
+  position: "relative",
+  zIndex: 1,
   flexShrink: 0,
-  fontSize: "12px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  color: "rgba(176, 206, 255, 0.56)",
+  transition: `transform 180ms ${arrive}, color 180ms ${arrive}`,
+  selectors: {
+    [`${modeBottomTile}:hover &`]: {
+      color: "rgba(212, 230, 255, 0.94)",
+      transform: "translate(2px, -2px)",
+    },
+  },
+  "@media": {
+    "(max-width: 680px)": {
+      display: "none",
+    },
+  },
 });
 
-/* Step 3: Foundations 2-of-5 Half-Decks ------------------------------------ */
+export const modeBottomTitle = style({
+  margin: 0,
+  fontFamily: shellTokens.serif,
+  fontSize: "22px",
+  fontWeight: 500,
+  color: "#f4efe4",
+});
 
-export const halfGrid = style({
+export const modeBottomCopy = style({
+  margin: 0,
+  font: `400 15.5px/1.5 ${t.font.face}`,
+  color: "rgba(222, 227, 238, 0.76)",
+});
+
+/* Step 3: Pick Two Foundations Halves (Concept A Floating Tiles) ----------- */
+
+export const halfRow = style({
+  width: "min(860px, 100%)",
   display: "grid",
   gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-  gap: "10px",
+  gap: "14px",
   "@media": {
     "(max-width: 780px)": {
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -265,217 +338,250 @@ export const halfGrid = style({
   },
 });
 
-export const halfCard = style({
+export const halfTile = style({
   appearance: "none",
-  textAlign: "left",
   position: "relative",
-  borderRadius: "13px",
-  padding: "14px 12px 13px",
-  background: "rgba(12, 16, 24, 0.68)",
+  borderRadius: "14px",
+  padding: "30px 16px 26px",
+  minHeight: "194px",
+  background: "rgba(18, 22, 31, 0.74)",
   border: "1px solid rgba(255, 255, 255, 0.1)",
-  color: shellTokens.ink,
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 248, 228, 0.06), 0 14px 34px rgba(0, 0, 0, 0.28)",
+  color: "#f4efe4",
   cursor: "pointer",
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
-  transition: `transform 160ms ${arrive}, border-color 160ms ${arrive}, background 160ms ${arrive}, box-shadow 160ms ${arrive}`,
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "18px",
+  transition: `transform 180ms ${arrive}, border-color 180ms ${arrive}, background 180ms ${arrive}, box-shadow 180ms ${arrive}, opacity 180ms ${arrive}`,
   selectors: {
     "&:hover": {
-      transform: "translateY(-2px)",
-      borderColor: "rgba(255, 255, 255, 0.22)",
-      background: "rgba(20, 25, 36, 0.82)",
+      transform: "translateY(-3px)",
+      borderColor: "rgba(255, 255, 255, 0.24)",
+      background: "rgba(24, 29, 40, 0.76)",
     },
     "&:focus-visible": focus,
     '&[data-selected="true"]': {
-      borderColor: "rgba(227, 191, 120, 0.78)",
+      border: "1.5px solid rgba(232, 198, 128, 0.92)",
       background:
-        "linear-gradient(180deg, rgba(44, 38, 28, 0.74), rgba(18, 22, 32, 0.9))",
+        "linear-gradient(180deg, rgba(44, 38, 27, 0.72), rgba(18, 21, 30, 0.84))",
       boxShadow:
-        "inset 0 1px 0 rgba(255, 243, 212, 0.22), 0 10px 26px rgba(0, 0, 0, 0.34)",
-      transform: "translateY(-2px)",
+        "inset 0 1px 0 rgba(255, 244, 214, 0.26), 0 0 28px rgba(226, 189, 114, 0.24), 0 16px 38px rgba(0, 0, 0, 0.36)",
+      transform: "translateY(-3px)",
     },
     '&[data-dimmed="true"]': {
-      opacity: 0.54,
+      opacity: 0.56,
     },
   },
 });
 
-export const halfTop = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-});
-
-export const manaOrb = style({
-  width: "28px",
-  height: "28px",
+export const checkDot = style({
+  position: "absolute",
+  top: "10px",
+  right: "10px",
+  width: "20px",
+  height: "20px",
   borderRadius: "50%",
   display: "grid",
   placeItems: "center",
-  background: "rgba(0, 0, 0, 0.36)",
-  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "linear-gradient(180deg, #f3dca4, #cfa352)",
+  color: "#14120e",
+  fontSize: "10px",
+  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.35)",
 });
 
 export const manaIcon = style({
-  width: "20px",
-  height: "20px",
+  width: "42px",
+  height: "42px",
   display: "block",
+  filter: "drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35))",
 });
 
-export const keyCap = style({
-  display: "inline-grid",
-  placeItems: "center",
-  minWidth: "20px",
-  height: "20px",
-  padding: "0 5px",
-  borderRadius: "5px",
-  fontFamily: t.font.mono,
-  fontSize: "11px",
-  color: "rgba(226, 231, 240, 0.65)",
-  background: "rgba(255, 255, 255, 0.06)",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-});
-
-export const selectedBadge = style({
-  width: "20px",
-  height: "20px",
-  borderRadius: "50%",
-  display: "grid",
-  placeItems: "center",
-  background: "#d7b77c",
-  color: "#12151d",
-  fontSize: "11px",
+export const halfMeta = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "7px",
 });
 
 export const halfName = style({
   fontFamily: shellTokens.serif,
-  fontSize: "16px",
+  fontSize: "22px",
   fontWeight: 500,
-  color: shellTokens.ink,
-  lineHeight: 1.15,
+  color: "#f4efe4",
+  lineHeight: 1.1,
 });
 
-export const halfArchetype = style({
-  font: `500 12px/1.25 ${t.font.face}`,
-  color: "#dfc289",
+export const halfTheme = style({
+  font: `400 13.5px/1.3 ${t.font.face}`,
+  color: "rgba(222, 226, 236, 0.72)",
 });
 
-export const cardPreviewList = style({
+export const summaryLine = style({
   margin: 0,
-  padding: "8px 0 0",
-  borderTop: "1px solid rgba(255, 255, 255, 0.07)",
-  listStyle: "none",
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
+  fontFamily: shellTokens.serif,
+  fontSize: "15.5px",
+  color: "rgba(238, 228, 206, 0.84)",
+  letterSpacing: "0.01em",
 });
 
-export const cardPreviewItem = style({
-  font: `400 11.5px/1.25 ${t.font.face}`,
-  color: "rgba(218, 224, 235, 0.72)",
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
+/* Step 4: Discovery (Floating Pills) --------------------------------------- */
 
-export const deckSummaryBar = style({
+export const referralWrap = style({
+  width: "min(640px, 100%)",
+  margin: "12px 0",
   display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "12px 16px",
-  borderRadius: "12px",
-  background: "rgba(10, 14, 21, 0.64)",
-  border: "1px solid rgba(255, 255, 255, 0.09)",
   flexWrap: "wrap",
-});
-
-export const summaryLeft = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  font: `500 13.5px/1.3 ${t.font.face}`,
-  color: shellTokens.ink,
-});
-
-export const summaryMeta = style({
-  fontFamily: t.font.mono,
-  fontSize: "12px",
-  color: "rgba(232, 213, 174, 0.86)",
-});
-
-/* Step 4: Referral --------------------------------------------------------- */
-
-export const referralGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
-  gap: "10px",
+  justifyContent: "center",
+  gap: "12px",
 });
 
 export const referralPill = style({
   appearance: "none",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  padding: "12px 14px",
-  borderRadius: "11px",
-  background: "rgba(12, 16, 24, 0.66)",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  color: shellTokens.ink,
-  font: `500 13.5px/1.2 ${t.font.face}`,
+  padding: "11px 20px",
+  borderRadius: "999px",
+  background: "rgba(18, 22, 31, 0.76)",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  color: "rgba(236, 240, 248, 0.88)",
+  font: `500 14px/1.2 ${t.font.face}`,
   cursor: "pointer",
-  transition: `border-color 150ms ${arrive}, background 150ms ${arrive}`,
+  transition: `transform 150ms ${arrive}, border-color 150ms ${arrive}, background 150ms ${arrive}, color 150ms ${arrive}`,
   selectors: {
     "&:hover": {
-      borderColor: "rgba(255, 255, 255, 0.22)",
-      background: "rgba(20, 25, 36, 0.8)",
+      transform: "translateY(-1px)",
+      borderColor: "rgba(255, 255, 255, 0.24)",
+      background: "rgba(26, 31, 44, 0.78)",
     },
     "&:focus-visible": focus,
     '&[data-selected="true"]': {
-      borderColor: "rgba(227, 191, 120, 0.76)",
-      background: "rgba(215, 183, 124, 0.14)",
-      color: "#f8ebd0",
+      borderColor: "rgba(232, 198, 128, 0.88)",
+      background: "rgba(215, 183, 124, 0.18)",
+      color: "#faeed2",
+      boxShadow: "0 0 18px rgba(226, 189, 114, 0.18)",
     },
   },
 });
 
-export const detailRow = style({
-  maxWidth: "440px",
+export const detailWrap = style({
+  width: "min(360px, 100%)",
+  overflow: "hidden",
 });
 
-/* Footer Actions ----------------------------------------------------------- */
+export const detailInner = style({
+  paddingBlock: "2px",
+  textAlign: "center",
+});
 
-export const footer = style({
+globalStyle(`${detailInner} input`, {
+  textAlign: "center",
+});
+
+/* Actions: Single Brushed-Gold Pill + Quiet Text Link ---------------------- */
+
+export const actionColumn = style({
   display: "flex",
+  flexDirection: "column",
   alignItems: "center",
-  justifyContent: "space-between",
   gap: "12px",
-  padding: "16px 28px",
-  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-  background: "rgba(10, 13, 20, 0.42)",
-  flexWrap: "wrap",
-  "@media": {
-    "(max-width: 640px)": {
-      padding: "14px 16px",
-    },
-  },
 });
 
-export const kbdHint = style({
+export const goldPill = style({
+  appearance: "none",
+  position: "relative",
+  overflow: "hidden",
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
-  font: `400 12px/1 ${t.font.face}`,
-  color: "rgba(210, 216, 228, 0.56)",
+  justifyContent: "center",
+  gap: "9px",
+  minWidth: "168px",
+  height: "46px",
+  padding: "0 28px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 243, 208, 0.55)",
+  background:
+    "linear-gradient(180deg, #f3dca4 0%, #dfb86b 54%, #c69847 100%)",
+  color: "#15120d",
+  fontFamily: shellTokens.serif,
+  fontSize: "16.5px",
+  fontWeight: 600,
+  cursor: "pointer",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 252, 240, 0.65), 0 8px 26px rgba(215, 175, 96, 0.28)",
+  transition: `transform 160ms ${arrive}, filter 160ms ${arrive}, box-shadow 180ms ${arrive}, opacity 160ms ${arrive}`,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      pointerEvents: "none",
+      opacity: 0,
+      background:
+        "radial-gradient(130px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 253, 240, 0.52), transparent 68%)",
+      transition: `opacity 180ms ${arrive}`,
+    },
+    "&:enabled:hover::before": {
+      opacity: 1,
+    },
+    "&:hover:not(:disabled)": {
+      filter: "brightness(1.04)",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 252, 240, 0.78), 0 10px 28px rgba(215, 175, 96, 0.34)",
+    },
+    "&:active:not(:disabled)": {
+      transform: "scale(0.985)",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.42,
+      cursor: "default",
+      boxShadow: "none",
+    },
+  },
 });
 
-export const footerActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  marginLeft: "auto",
+export const arrowNudge = style({
+  display: "inline-flex",
+  transition: `transform 180ms ${arrive}`,
+  selectors: {
+    [`${goldPill}:hover:not(:disabled) &`]: {
+      transform: "translateX(4px)",
+    },
+  },
 });
 
-globalStyle(`${stepPill} svg`, { width: "12px", height: "12px" });
+export const optionalNote = style({
+  font: `400 13px/1.2 ${t.font.face}`,
+  color: "rgba(214, 220, 232, 0.52)",
+  userSelect: "none",
+});
+
+export const subtleLink = style({
+  appearance: "none",
+  background: "transparent",
+  border: "none",
+  padding: "4px 10px",
+  borderRadius: "6px",
+  font: `400 13.5px/1.2 ${t.font.face}`,
+  color: "rgba(214, 220, 232, 0.6)",
+  cursor: "pointer",
+  transition: `color 150ms ${arrive}`,
+  selectors: {
+    "&:hover:not(:disabled)": {
+      color: "rgba(244, 239, 228, 0.92)",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+  },
+});
+
+export const spinner = style({
+  width: "16px",
+  height: "16px",
+  animation: "spin 0.85s linear infinite",
+});

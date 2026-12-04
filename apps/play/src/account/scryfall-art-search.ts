@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  DEFAULT_CATALOG_FILTER,
+  resolveReleasedSetCodes,
+} from "../data/scryfall-default-order";
 import type { ArtChoice } from "./account-sources";
 
 const DEBOUNCE_MS = 250;
-const FALLBACK_FEATURED_QUERY = "game:paper -is:digital -t:basic";
 
 type ScryfallCardFace = {
   readonly name?: string;
@@ -29,7 +32,9 @@ type ScryfallSearchPayload = {
   readonly next_page?: string;
 };
 
-type ArtPageParam = { readonly kind: "search"; readonly nextUrl?: string };
+type ArtPageParam =
+  | { readonly kind: "set"; readonly setIndex: number; readonly nextUrl?: string }
+  | { readonly kind: "search"; readonly nextUrl?: string };
 
 type ArtPageResult = {
   readonly items: readonly ArtChoice[];
@@ -71,33 +76,79 @@ async function fetchScryfallArtPage(
   pageParam: ArtPageParam,
   signal: AbortSignal,
 ): Promise<ArtPageResult> {
-  // Unified "What's Hot" (EDHREC popularity rank) ordering for both default
-  // infinite-scroll browsing and typed search across the entire Magic catalog.
+  // Typed search: paginate Scryfall directly across the entire catalog by EDHREC popularity.
+  if (query.length > 0 || pageParam.kind === "search") {
+    const url =
+      pageParam.nextUrl ??
+      `https://api.scryfall.com/cards/search?q=${encodeURIComponent(query || DEFAULT_CATALOG_FILTER)}&unique=art&order=${query.length > 0 ? "edhrec" : "released&dir=desc"}`;
+    const response = await fetch(url, {
+      signal,
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 404) return { items: [], nextParam: null };
+    if (!response.ok) {
+      throw new Error(`Scryfall art search failed (${response.status})`);
+    }
+    const payload = (await response.json()) as ScryfallSearchPayload;
+    return {
+      items: extractArtChoices(payload.data ?? []),
+      nextParam:
+        payload.has_more && payload.next_page
+          ? { kind: "search", nextUrl: payload.next_page }
+          : null,
+    };
+  }
+
+  // Default browse: chunk chronologically by released sets (newest first),
+  // ordering artworks within each set by price descending.
+  const sets = await resolveReleasedSetCodes();
+  if (sets.length === 0) {
+    return fetchScryfallArtPage("", { kind: "search" }, signal);
+  }
+
+  const { setIndex, nextUrl } = pageParam;
+  const setCode = sets[setIndex];
+  if (!setCode) return { items: [], nextParam: null };
+
   const url =
-    pageParam.nextUrl ??
-    `https://api.scryfall.com/cards/search?q=${encodeURIComponent(query || FALLBACK_FEATURED_QUERY)}&unique=art&order=edhrec`;
+    nextUrl ??
+    `https://api.scryfall.com/cards/search?q=${encodeURIComponent(`set:${setCode} ${DEFAULT_CATALOG_FILTER}`)}&unique=art&order=usd&dir=desc`;
+
   const response = await fetch(url, {
     signal,
     headers: { Accept: "application/json" },
   });
-  if (response.status === 404) return { items: [], nextParam: null };
+
+  if (response.status === 404) {
+    const nextIndex = setIndex + 1;
+    return {
+      items: [],
+      nextParam:
+        nextIndex < sets.length ? { kind: "set", setIndex: nextIndex } : null,
+    };
+  }
   if (!response.ok) {
     throw new Error(`Scryfall art search failed (${response.status})`);
   }
+
   const payload = (await response.json()) as ScryfallSearchPayload;
-  return {
-    items: extractArtChoices(payload.data ?? []),
-    nextParam:
-      payload.has_more && payload.next_page
-        ? { kind: "search", nextUrl: payload.next_page }
-        : null,
-  };
+  const items = extractArtChoices(payload.data ?? []);
+
+  let nextParam: ArtPageParam | null = null;
+  if (payload.has_more && payload.next_page) {
+    nextParam = { kind: "set", setIndex, nextUrl: payload.next_page };
+  } else if (setIndex + 1 < sets.length) {
+    nextParam = { kind: "set", setIndex: setIndex + 1 };
+  }
+
+  return { items, nextParam };
 }
 
 /**
  * Paginated live Scryfall artwork search returning `art_crop` images from the
- * entire Magic: The Gathering catalog, ordered consistently by EDHREC
- * popularity ("What's Hot") to match the Market catalog picker.
+ * entire Magic: The Gathering catalog. An empty query walks chronologically
+ * through released sets (newest first), ordering artworks within each set by
+ * price descending; typed queries sort by EDHREC popularity.
  */
 export function useScryfallArtSearch(query: string): {
   readonly state: "loading" | "ready" | "failed";
@@ -113,10 +164,13 @@ export function useScryfallArtSearch(query: string): {
     return () => window.clearTimeout(timer);
   }, [trimmed]);
 
-  const initialPageParam: ArtPageParam = { kind: "search" };
+  const initialPageParam: ArtPageParam =
+    debounced.length > 0
+      ? { kind: "search" }
+      : { kind: "set", setIndex: 0 };
 
   const search = useInfiniteQuery({
-    queryKey: ["scryfall-art-crop-hot-edhrec", debounced],
+    queryKey: ["scryfall-art-crop-by-set-price", debounced],
     initialPageParam,
     queryFn: ({ pageParam, signal }) =>
       fetchScryfallArtPage(debounced, pageParam, signal),

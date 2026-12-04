@@ -9,7 +9,8 @@ import {
   type OwnedPrinting,
 } from "../../collection/card-sources";
 import { layoutRotationStep } from "../../cosmetics/card-foils";
-import { CardFace, type ArtState } from "./CardFace";
+import type { ArtState } from "./CardFace";
+import { CardPreviewStage } from "./CardPreviewStage";
 import * as s from "./cards.css";
 
 /**
@@ -45,25 +46,19 @@ export function CardInspector({
 
   return (
     <div className={s.inspectorBody} data-in-dialog={inDialog || undefined}>
-      <div
-        className={s.inspectorFace}
-        data-card-landing=""
-        data-rotation={activeRotation || undefined}
-      >
-        <CardFace
-          url={shown}
-          name={card.name}
-          finish={printing.finish}
-          promoTypes={printing.promoTypes}
-          serialNumber={printing.serialNumber}
-          borderColor={printing.borderColor}
-          squareCorners={printing.squareCorners}
-          interactiveFoil
-          reportStatus
-          loading="eager"
-          {...(onArtState ? { onStateChange: onArtState } : {})}
-        />
-      </div>
+      <CardPreviewStage
+        url={shown}
+        name={card.name}
+        finish={printing.finish}
+        promoTypes={printing.promoTypes}
+        serialNumber={printing.serialNumber}
+        borderColor={printing.borderColor}
+        squareCorners={printing.squareCorners}
+        rotation={activeRotation}
+        size={inDialog ? "dialog" : "default"}
+        reportStatus
+        {...(onArtState ? { onStateChange: onArtState } : {})}
+      />
       {(printing.backUrl || rotationStep) && (
         <span className={s.flip}>
           {printing.backUrl && (
@@ -86,8 +81,12 @@ export function CardInspector({
           )}
         </span>
       )}
-      <h2 className={s.inspectorName}>{card.name}</h2>
-      <p className={s.copies}>{copiesLabel(card.copies)}</p>
+      <div className={s.inspectorHeader}>
+        <h2 className={s.inspectorName}>{card.name}</h2>
+        <span className={s.copiesBadge} aria-label={copiesLabel(card.copies)}>
+          ×{card.copies}
+        </span>
+      </div>
       {(() => {
         const otherNote = otherPrintingLabel(card, printing.id);
         return otherNote ? (
@@ -161,7 +160,12 @@ export function CardInspector({
                 <span>{printingLabel(owned)}</span>
                 <span>{finishMeta}</span>
               </span>
-              <span className={s.rowCopies}>{copiesLabel(owned.copies)}</span>
+              <span
+                className={s.rowCopies}
+                aria-label={copiesLabel(owned.copies)}
+              >
+                ×{owned.copies}
+              </span>
             </button>
           );
         })}

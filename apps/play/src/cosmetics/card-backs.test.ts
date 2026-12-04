@@ -8,11 +8,14 @@ import {
 } from "./sleeve-catalog";
 
 describe("resolveSleeveFinish", () => {
-  test("returns smooth for glossy, mirror, holo film, and rigid toploader sleeves", () => {
+  test("returns smooth for glossy, lacquer, stained glass, nacre, and rigid toploader sleeves", () => {
     expect(resolveSleeveFinish("default-sleeve-midnight-gloss")).toBe("smooth");
     expect(resolveSleeveFinish("default-sleeve-charcoal-gloss")).toBe("smooth");
     expect(resolveSleeveFinish("store-solid-blood-red-gloss")).toBe("smooth");
     expect(resolveSleeveFinish("store-sleeve-blood-red-orig-gloss")).toBe("smooth");
+    expect(resolveSleeveFinish("store-sleeve-blood-ruby-lacquer")).toBe("smooth");
+    expect(resolveSleeveFinish("store-sleeve-cathedral-stained")).toBe("smooth");
+    expect(resolveSleeveFinish("store-sleeve-opaline-nacre")).toBe("smooth");
     expect(resolveSleeveFinish("store-sleeve-blood-ruby-mirror-gloss")).toBe("smooth");
     expect(resolveSleeveFinish("store-sleeve-prismatic-holo-film")).toBe("smooth");
     expect(resolveSleeveFinish("store-sleeve-clear-rigid-toploader")).toBe("smooth");
@@ -25,16 +28,19 @@ describe("resolveSleeveFinish", () => {
     expect(resolveSleeveFinish("preview-sleeve-classic")).toBe("matte");
     expect(resolveSleeveFinish("default-sleeve-midnight-solid-matte")).toBe("matte");
     expect(resolveSleeveFinish("store-solid-royal-sapphire-matte")).toBe("matte");
+    expect(resolveSleeveFinish("store-sleeve-celestial-astrolabe")).toBe("matte");
+    expect(resolveSleeveFinish("store-sleeve-obsidian-kintsugi")).toBe("matte");
+    expect(resolveSleeveFinish("store-sleeve-verdant-sanctuary")).toBe("matte");
     expect(resolveSleeveFinish("store-sleeve-emerald-dual-matte")).toBe("matte");
     expect(resolveSleeveFinish("patreon-01-initiate-sleeve")).toBe("matte");
   });
 });
 
-describe("locked 37-item sleeve and card back catalog", () => {
-  test("contains all 37 locked items with expected free defaults and pricing", () => {
+describe("locked 43-item sleeve and card back catalog", () => {
+  test("contains all 43 locked items with expected free defaults and pricing", () => {
     expect(CLASSIC_SOLID_SLEEVE_COLORS).toHaveLength(12);
-    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(37);
-    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(37);
+    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(43);
+    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(43);
 
     const freeItems = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.filter((i) => i.isOwned);
     expect(freeItems).toHaveLength(6);
@@ -48,6 +54,24 @@ describe("locked 37-item sleeve and card back catalog", () => {
     for (const item of solidItems) {
       expect(item.price).toBe("$0.49");
     }
+
+    const premiumPbrSpecs = LOCKED_SLEEVE_AND_BACK_SPECS.filter(
+      (s) => s.finishKind === "premium-pbr",
+    );
+    expect(premiumPbrSpecs).toHaveLength(11);
+    expect(premiumPbrSpecs.map((s) => s.premiumSlug)).toEqual([
+      "ruby_mirror_gloss",
+      "emerald_dual_matte",
+      "gunmetal_brass",
+      "prismatic_holo",
+      "gilded_foil_obsidian",
+      "celestial_astrolabe",
+      "blood_ruby_lacquer",
+      "obsidian_kintsugi",
+      "cathedral_stained",
+      "verdant_sanctuary",
+      "opaline_nacre",
+    ]);
 
     const gildedBack = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find(
       (i) => i.id === "store-back-spellwake-gilded-obsidian",
@@ -64,6 +88,22 @@ describe("locked 37-item sleeve and card back catalog", () => {
     expect(resolveSleeve3DSpec("store-sleeve-blood-red-orig-gloss")?.id).toBe(
       "store-solid-blood-red-gloss",
     );
+    expect(resolveSleeve3DSpec("store-sleeve-blood-ruby-mirror-gloss")?.premiumSlug).toBe(
+      "ruby_mirror_gloss",
+    );
+    expect(resolveSleeve3DSpec("store-sleeve-emerald-dual-matte")?.premiumSlug).toBe(
+      "emerald_dual_matte",
+    );
+    expect(resolveSleeve3DSpec("store-sleeve-brushed-gunmetal-brass")?.premiumSlug).toBe(
+      "gunmetal_brass",
+    );
+    expect(resolveSleeve3DSpec("store-sleeve-prismatic-holo-film")?.premiumSlug).toBe(
+      "prismatic_holo",
+    );
+    expect(resolveSleeve3DSpec("store-sleeve-gilded-foil-stamped")?.premiumSlug).toBe(
+      "gilded_foil_obsidian",
+    );
+    expect(resolveSleeve3DSpec("store-sleeve-opaline-nacre")?.price).toBe("$4.99");
     expect(resolveSleeve3DSpec(MAGIC_CARD_BACK_ID)?.id).toBe(
       "preview-back-magic",
     );

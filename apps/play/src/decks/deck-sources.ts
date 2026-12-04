@@ -67,7 +67,14 @@ export type DeckShelfSource =
         formatId: string,
         text: string,
         name?: string,
-      ) => Promise<Outcome<{ deckId: string }>>;
+      ) => Promise<
+        Outcome<{
+          deckId: string;
+          importedCount?: number;
+          totalCount?: number;
+          missingCount?: number;
+        }>
+      >;
       /**
        * Fetches a public Moxfield or Archidekt deck link and returns its deck
        * list text and optional deck name.
@@ -98,6 +105,8 @@ export type SearchCard = {
 export type CardSearch = {
   query: string;
   setQuery: (query: string) => void;
+  /** Optional hook so the search source scopes results to the active format. */
+  setFormat?: (formatName: string) => void;
   /** Colour and type filters, or null where the source cannot filter by them. */
   filters: {
     color: string;

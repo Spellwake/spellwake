@@ -1428,6 +1428,14 @@ pub struct EffectWindow {
     // and unusual entry effects, without mistaking a control change for an entry.
     turn_start_incarnation: ObjectId,
     damage_to_players_this_turn: Option<BTreeMap<SeatId, RulesInteger>>,
+    table_variant: crate::variants::TableVariant,
+    seat_teams: BTreeMap<SeatId, crate::variants::TeamId>,
+    range_of_influence: Option<u8>,
+    planechase: Option<crate::variants::PlanechaseState>,
+    archenemy: Option<crate::variants::ArchenemyState>,
+    emperor: Option<crate::variants::EmperorState>,
+    kingdoms: Option<crate::variants::KingdomsState>,
+    shared_team_turn: Option<crate::variants::SharedTeamTurnState>,
     warped: BTreeMap<ObjectId, u64>,
     plotted: BTreeMap<ObjectId, u64>,
     /// Permission is bound to an exile incarnation and player, and cleared on the next turn.
@@ -2335,6 +2343,187 @@ impl EffectWindow {
     pub fn pending_linked_return_decision(&self) -> Result<Option<EffectDecision>, EffectError> {
         self.linked_return_decision()
     }
+
+    /// Configured multiplayer table variant for this game.
+    #[must_use]
+    pub const fn table_variant(&self) -> crate::variants::TableVariant {
+        self.table_variant
+    }
+
+    /// Team assignments for team-based variants (2HG, Emperor, Archenemy).
+    #[must_use]
+    pub fn seat_teams(&self) -> &BTreeMap<SeatId, crate::variants::TeamId> {
+        &self.seat_teams
+    }
+
+    /// Active Range of Influence limit, if any (CR 801).
+    #[must_use]
+    pub const fn range_of_influence(&self) -> Option<u8> {
+        self.range_of_influence
+    }
+
+    /// Compute the full set of eliminated seats: previously departed seats plus `raw_losses`.
+    pub(crate) fn all_eliminated_with(&self, raw_losses: &BTreeSet<SeatId>) -> BTreeSet<SeatId> {
+        let active = self.window.participants();
+        let mut eliminated: BTreeSet<SeatId> = self
+            .window
+            .original_participants()
+            .iter()
+            .copied()
+            .filter(|seat| !active.contains(seat))
+            .collect();
+        eliminated.extend(raw_losses.iter().copied());
+        eliminated
+    }
+
+    /// Whether the current SBA `raw_losses` trigger a terminal game-ending condition
+    /// under the active [`crate::variants::TableVariant`].
+    pub(crate) fn checked_losses_conclude_game(&self, raw_losses: &BTreeSet<SeatId>) -> bool {
+        if raw_losses.is_empty() {
+            return false;
+        }
+        let all_eliminated = self.all_eliminated_with(raw_losses);
+        match self.table_variant {
+            crate::variants::TableVariant::Emperor => self
+                .emperor
+                .as_ref()
+                .is_some_and(|emp| emp.evaluate_outcome(&all_eliminated).is_some()),
+            crate::variants::TableVariant::Kingdoms => self
+                .kingdoms
+                .as_ref()
+                .is_some_and(|k| k.evaluate_outcome(&all_eliminated).is_some()),
+            crate::variants::TableVariant::TwoHeadedGiant if !self.seat_teams.is_empty() => {
+                let expanded =
+                    crate::variants::expand_team_losses(&self.seat_teams, &all_eliminated);
+                let surviving_teams: BTreeSet<crate::variants::TeamId> = self
+                    .window
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !expanded.contains(seat))
+                    .filter_map(|seat| self.seat_teams.get(seat).copied())
+                    .collect();
+                surviving_teams.len() <= 1
+            }
+            crate::variants::TableVariant::Archenemy if !self.seat_teams.is_empty() => {
+                // CR 904.4b: losing one ally does not eliminate the remaining allies.
+                let surviving_teams: BTreeSet<crate::variants::TeamId> = self
+                    .window
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !all_eliminated.contains(seat))
+                    .filter_map(|seat| self.seat_teams.get(seat).copied())
+                    .collect();
+                surviving_teams.len() <= 1
+            }
+            crate::variants::TableVariant::StandardFfa
+            | crate::variants::TableVariant::TwoHeadedGiant
+            | crate::variants::TableVariant::Archenemy => {
+                self.window
+                    .original_participants()
+                    .iter()
+                    .filter(|seat| !all_eliminated.contains(seat))
+                    .count()
+                    <= 1
+            }
+        }
+    }
+
+    /// Check whether `target_seat` is within `source_seat`'s Range of Influence (CR 801).
+    #[must_use]
+    pub fn seats_within_range_of_influence(
+        &self,
+        source_seat: SeatId,
+        target_seat: SeatId,
+    ) -> bool {
+        crate::variants::seats_within_range_of_influence(
+            self.window.participants(),
+            self.range_of_influence,
+            source_seat,
+            target_seat,
+        )
+    }
+
+    /// Check whether a [`TargetRef`] (player, permanent/object, or stack entry) is within
+    /// `actor`'s Range of Influence (CR 801.7–801.10).
+    pub(crate) fn target_within_range_of_influence(
+        &self,
+        actor: SeatId,
+        target: TargetRef,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        if self.range_of_influence.is_none() {
+            return true;
+        }
+        let target_seat = match target {
+            TargetRef::Player(seat) => Some(seat),
+            TargetRef::Object(object_id) => evaluated
+                .get(object_id)
+                .and_then(|view| view.controller)
+                .or_else(|| {
+                    self.window
+                        .cards()
+                        .get(object_id)
+                        .map(|obj| obj.controller().unwrap_or_else(|| obj.owner()))
+                }),
+            TargetRef::Stack(entry_id) => self
+                .window
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == entry_id)
+                .map(|entry| entry.controller()),
+        };
+        target_seat.is_some_and(|seat| self.seats_within_range_of_influence(actor, seat))
+    }
+
+    /// Planechase state, if enabled for this game (CR 901).
+    #[must_use]
+    pub fn planechase(&self) -> Option<&crate::variants::PlanechaseState> {
+        self.planechase.as_ref()
+    }
+
+    /// Mutable Planechase state, if enabled for this game (CR 901).
+    pub fn planechase_mut(&mut self) -> Option<&mut crate::variants::PlanechaseState> {
+        self.planechase.as_mut()
+    }
+
+    /// Archenemy state, if enabled for this game (CR 904).
+    #[must_use]
+    pub fn archenemy(&self) -> Option<&crate::variants::ArchenemyState> {
+        self.archenemy.as_ref()
+    }
+
+    /// Mutable Archenemy state, if enabled for this game (CR 904).
+    pub fn archenemy_mut(&mut self) -> Option<&mut crate::variants::ArchenemyState> {
+        self.archenemy.as_mut()
+    }
+
+    /// Emperor (3v3) state, if enabled for this game (CR 809).
+    #[must_use]
+    pub fn emperor(&self) -> Option<&crate::variants::EmperorState> {
+        self.emperor.as_ref()
+    }
+
+    /// Kingdoms (5–6p) state, if enabled for this game.
+    #[must_use]
+    pub fn kingdoms(&self) -> Option<&crate::variants::KingdomsState> {
+        self.kingdoms.as_ref()
+    }
+
+    /// Mutable Kingdoms (5–6p) state, if enabled for this game.
+    pub fn kingdoms_mut(&mut self) -> Option<&mut crate::variants::KingdomsState> {
+        self.kingdoms.as_mut()
+    }
+
+    /// Shared-team turn & priority state for Two-Headed Giant, if enabled (CR 810).
+    #[must_use]
+    pub fn shared_team_turn(&self) -> Option<&crate::variants::SharedTeamTurnState> {
+        self.shared_team_turn.as_ref()
+    }
+
+    /// Mutable shared-team turn & priority state for Two-Headed Giant, if enabled (CR 810).
+    pub fn shared_team_turn_mut(&mut self) -> Option<&mut crate::variants::SharedTeamTurnState> {
+        self.shared_team_turn.as_mut()
+    }
     pub fn new(seed: GameSeed) -> Result<Self, EffectError> {
         let GameSeed {
             seats: order,
@@ -2347,7 +2536,61 @@ impl EffectWindow {
             life,
             creature_vocabulary,
             name_rules,
+            table_variant,
+            mut seat_teams,
+            range_of_influence,
+            planechase,
+            archenemy,
+            mut emperor,
+            kingdoms,
         } = seed;
+        let range_of_influence =
+            range_of_influence.or_else(|| table_variant.default_range_of_influence());
+        if table_variant == crate::variants::TableVariant::Emperor && emperor.is_none() {
+            emperor = Some(
+                crate::variants::EmperorState::new(&order)
+                    .map_err(|_| EffectError::InvalidSetup)?,
+            );
+        }
+        if let Some(emp) = &emperor
+            && seat_teams.is_empty()
+        {
+            seat_teams = emp.seat_teams();
+        }
+        if let Some(ae) = &archenemy
+            && seat_teams.is_empty()
+        {
+            seat_teams.insert(ae.archenemy(), crate::variants::TeamId(0));
+            for &ally in ae.allies() {
+                seat_teams.insert(ally, crate::variants::TeamId(1));
+            }
+        }
+        if !table_variant.is_team_based() && !seat_teams.is_empty() {
+            return Err(EffectError::InvalidSetup);
+        }
+        if !seat_teams.is_empty() {
+            let distinct_teams: BTreeSet<crate::variants::TeamId> =
+                seat_teams.values().copied().collect();
+            if seat_teams.len() != order.len()
+                || !order.iter().all(|seat| seat_teams.contains_key(seat))
+                || distinct_teams.len() < 2
+            {
+                return Err(EffectError::InvalidSetup);
+            }
+        } else if table_variant == crate::variants::TableVariant::TwoHeadedGiant {
+            return Err(EffectError::InvalidSetup);
+        }
+        let shared_team_turn = if table_variant == crate::variants::TableVariant::TwoHeadedGiant
+            && !seat_teams.is_empty()
+        {
+            let active_team = *seat_teams.get(&active).ok_or(EffectError::InvalidSetup)?;
+            Some(
+                crate::variants::SharedTeamTurnState::new(&order, seat_teams.clone(), active_team)
+                    .map_err(|_| EffectError::InvalidSetup)?,
+            )
+        } else {
+            None
+        };
         let mut objects = GameObjects::new(0);
         let mut programs = BTreeMap::new();
         let mut commander_chosen_colors = BTreeMap::new();
@@ -2412,7 +2655,11 @@ impl EffectWindow {
             characteristics.upkeep_cuts = Some(BTreeMap::new());
         }
         characteristics.register_initial_battlefield(&objects, &initial_battlefield_order)?;
-        let life = crate::life::LifeState::new(&order, life).ok_or(EffectError::InvalidSetup)?;
+        let shared_life_teams = (table_variant == crate::variants::TableVariant::TwoHeadedGiant
+            && !seat_teams.is_empty())
+        .then(|| seat_teams.clone());
+        let life = crate::life::LifeState::new_with_shared_teams(&order, life, shared_life_teams)
+            .ok_or(EffectError::InvalidSetup)?;
         let evaluated = evaluate(CharacteristicWorld {
             active_player: active,
             step: None,
@@ -2446,6 +2693,14 @@ impl EffectWindow {
         let window = StackWindow::new(order, active, objects)?;
         let mut result = Self {
             turn_start_incarnation: window.cards().next_incarnation(),
+            table_variant,
+            seat_teams,
+            range_of_influence,
+            planechase,
+            archenemy,
+            emperor,
+            kingdoms,
+            shared_team_turn,
             revision: 0,
             ending_turn: false,
             current_step: None,
@@ -13767,6 +14022,9 @@ impl EffectWindow {
         source: TargetSourceContext<'_>,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
+        if !self.target_within_range_of_influence(controller, target, evaluated) {
+            return false;
+        }
         use crate::program::SingleTargetKind;
         match single {
             SingleTargetKind::PlayerFiltered(_) => matches!(target, TargetRef::Player(_)),

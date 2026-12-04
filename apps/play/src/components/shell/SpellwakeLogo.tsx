@@ -26,35 +26,50 @@ if (typeof window !== "undefined") {
   preload.src = asset("logo-morph.webp");
 }
 
+const INTERACTIVE_SPEED = 1.15;
+const LOADER_SPEED = 1.65;
+
 /**
  * The approved Spellwake gold emblem.
- * - `mode="loader"`: plays the pre-rendered animated WebP (`logo-morph.webp`)
- *   baked directly from `logo-morph.json`, so decoding runs off the JavaScript
- *   main thread and never freezes during heavy 3D room / WebGL loading.
+ * - `mode="loader"`: runs the Lottie morph at a brisk loader cadence (`1.65x`),
+ *   showing `logo-morph.webp` immediately on frame 1 while the Lottie JSON loads.
  * - `mode="interactive"` (default): uses the Lottie vector morph so hovering
  *   in the nav header plays forward and glides smoothly back to frame 0 on exit.
  */
 export function SpellwakeLogo({
   active = false,
   mode = "interactive",
+  halfCycleStep,
   className,
 }: {
   /** Runs the continuous original-to-mirror morph animation while true. */
   active?: boolean;
-  /** `"loader"` uses the off-main-thread animated WebP; `"interactive"` uses hover-driven Lottie. */
+  /** `"loader"` plays at a brisk loading cadence; `"interactive"` uses hover-driven Lottie. */
   mode?: "interactive" | "loader";
+  /**
+   * When set, each increment plays one half-cycle of the morph animation so the
+   * mark alternates between original orientation (even) and inverted (odd).
+   */
+  halfCycleStep?: number;
   className?: string;
 }): ReactElement {
   const animate = useAllowsControlMotion();
-  const useWebpLoader = mode === "loader" && active && animate;
+  const isLoader = mode === "loader";
+  const isStepped = halfCycleStep !== undefined;
+  const playSpeed = isLoader ? LOADER_SPEED : INTERACTIVE_SPEED;
   const hostRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<AnimationItem | null>(null);
+  // lottie-web's playSegments() mutates item.totalFrames to the segment length,
+  // so capture the true full frame count once on mount.
+  const fullFramesRef = useRef<number>(240);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const stepRef = useRef(halfCycleStep);
+  const lastPlayedStepRef = useRef<number | undefined>(halfCycleStep);
   const [lottieReady, setLottieReady] = useState(false);
 
   useEffect(() => {
-    if (!animate || mode === "loader") return;
+    if (!animate) return;
     const container = hostRef.current;
     if (!container) return;
     let cancelled = false;
@@ -65,32 +80,45 @@ export function SpellwakeLogo({
       item = lottie.loadAnimation({
         container: hostRef.current,
         renderer: "svg",
-        loop: true,
+        loop: !isStepped,
         autoplay: false,
         animationData,
         rendererSettings: {
           preserveAspectRatio: "xMidYMid meet",
         },
       });
-      item.goToAndStop(0, true);
+      const fullFrames = Math.max(2, Math.round(item.totalFrames));
+      fullFramesRef.current = fullFrames;
+      const midRest = Math.round(fullFrames * 0.45);
+      const initialFrame =
+        isStepped && Math.abs(stepRef.current ?? 0) % 2 === 1 ? midRest : 0;
+      item.goToAndStop(initialFrame, true);
+      lastPlayedStepRef.current = stepRef.current;
       animRef.current = item;
       setLottieReady(true);
 
-      // Pause cleanly on frame 0 whenever an unhovered settle completes.
-      item.addEventListener("enterFrame", () => {
-        if (!item || activeRef.current) return;
-        const f = item.currentFrame;
-        if (item.playDirection < 0 && f <= 1.2) {
-          item.goToAndStop(0, true);
-        } else if (item.playDirection > 0 && f >= item.totalFrames - 1.5) {
-          item.goToAndStop(0, true);
-        }
-      });
+      if (!isStepped) {
+        // Pause cleanly on frame 0 whenever an unhovered settle completes.
+        let settling = false;
+        item.addEventListener("enterFrame", () => {
+          if (!item || activeRef.current || settling || item.isPaused) return;
+          const f = item.currentFrame;
+          if (item.playDirection < 0 && f <= 1.2) {
+            settling = true;
+            item.goToAndStop(0, true);
+            settling = false;
+          } else if (item.playDirection > 0 && f >= item.totalFrames - 1.5) {
+            settling = true;
+            item.goToAndStop(0, true);
+            settling = false;
+          }
+        });
 
-      if (activeRef.current) {
-        item.setDirection(1);
-        item.setSpeed(1.15);
-        item.play();
+        if (activeRef.current) {
+          item.setDirection(1);
+          item.setSpeed(playSpeed);
+          item.play();
+        }
       }
     };
 
@@ -105,14 +133,37 @@ export function SpellwakeLogo({
       animRef.current = null;
       item?.destroy();
     };
-  }, [animate, mode]);
+  }, [animate, playSpeed, isStepped]);
 
   useEffect(() => {
+    stepRef.current = halfCycleStep;
     const item = animRef.current;
-    if (!item || !animate || mode === "loader") return;
+    if (!item || !animate || halfCycleStep === undefined) return;
+    if (lastPlayedStepRef.current === halfCycleStep) return;
+    lastPlayedStepRef.current = halfCycleStep;
+    const total = fullFramesRef.current;
+    // Play only the active morph windows of logo-morph.json (skipping static hold
+    // frames) so the emblem morphs crisply the instant the user changes steps.
+    const firstStart = Math.round(total * 0.075);
+    const firstEnd = Math.round(total * 0.36);
+    const secondStart = Math.round(total * 0.55);
+    const secondEnd = Math.min(total - 1, Math.round(total * 0.84));
+    item.setDirection(1);
+    item.setSpeed(playSpeed);
+    if (Math.abs(halfCycleStep) % 2 === 1) {
+      item.playSegments([firstStart, firstEnd], true);
+    } else {
+      item.playSegments([secondStart, secondEnd], true);
+    }
+  }, [halfCycleStep, animate, playSpeed]);
+
+  useEffect(() => {
+    if (isStepped) return;
+    const item = animRef.current;
+    if (!item || !animate) return;
     if (active) {
       item.setDirection(1);
-      item.setSpeed(1.15);
+      item.setSpeed(playSpeed);
       item.play();
       return;
     }
@@ -129,27 +180,11 @@ export function SpellwakeLogo({
       item.setSpeed(1.25);
       item.play();
     }
-  }, [active, animate, mode]);
+  }, [active, animate, playSpeed, isStepped]);
 
-  if (mode === "loader") {
-    return (
-      <span
-        className={className}
-        style={{ position: "relative", display: "grid", placeItems: "center" }}
-        aria-hidden="true"
-      >
-        <img
-          src={asset(useWebpLoader ? "logo-morph.webp" : "logo.svg")}
-          alt=""
-          decoding="async"
-          style={{ width: "100%", height: "100%", objectFit: "contain" }}
-        />
-      </span>
-    );
-  }
-
-  // While actively animating, wait for the unified Lottie morph emblem rather
-  // than flashing a separate static SVG that visibly swaps.
+  // While actively loading before Lottie mounts, show the preloaded animated
+  // WebP so frame 1 is never blank; in interactive mode show static SVG at rest.
+  const showWebpFallback = isLoader && active && animate && !lottieReady;
   const showStaticFallback = !animate || (!lottieReady && !active);
 
   return (
@@ -158,6 +193,19 @@ export function SpellwakeLogo({
       style={{ position: "relative", display: "grid", placeItems: "center" }}
       aria-hidden="true"
     >
+      {(showWebpFallback || showStaticFallback) && (
+        <img
+          src={asset(showWebpFallback ? "logo-morph.webp" : "logo.svg")}
+          alt=""
+          decoding="async"
+          style={{
+            gridArea: "1 / 1",
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+          }}
+        />
+      )}
       <span
         ref={hostRef}
         style={{
@@ -169,13 +217,6 @@ export function SpellwakeLogo({
           transition: "opacity 140ms ease",
         }}
       />
-      {showStaticFallback && (
-        <img
-          src={asset("logo.svg")}
-          alt=""
-          style={{ width: "100%", height: "100%", objectFit: "contain" }}
-        />
-      )}
     </span>
   );
 }

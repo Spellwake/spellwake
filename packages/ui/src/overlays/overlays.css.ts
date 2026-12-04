@@ -134,6 +134,11 @@ export const detail = style({
   color: t.color.muted,
 });
 
+export const menuDot = style({
+  marginLeft: "8px",
+  alignSelf: "center",
+});
+
 export const divider = style({
   height: 1,
   border: 0,
@@ -175,8 +180,9 @@ export const tip = style({
 export const tipBody = style([
   surface,
   {
-    padding: "7px 11px",
-    fontSize: "13px",
+    padding: "8px 13px",
+    fontSize: "14.5px",
+    lineHeight: "20px",
     borderRadius: "8px",
     background: t.color.menu,
     backdropFilter: "blur(20px) saturate(165%)",

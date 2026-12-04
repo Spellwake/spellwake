@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type FormEvent,
   type ReactElement,
   type ReactNode,
@@ -16,6 +17,10 @@ import {
 } from "@spellwake/ui";
 import type { SignInProvider } from "../../auth/oauth";
 import { motionLanguage as m } from "../../lib/motion";
+import {
+  PolicyCommitmentDialog,
+  type PolicySection,
+} from "../policy/PolicyCommitmentDialog";
 import * as s from "./entry.css";
 
 /**
@@ -149,60 +154,96 @@ export function SignInScreen({
 }: SignInScreenProps): ReactElement {
   const isSignUp = mode === "sign-up";
   const card = useFieldFocus(focusField, false);
+  const [policySection, setPolicySection] = useState<PolicySection | null>(
+    null,
+  );
   return (
-    <EntryCard
-      cardRef={card}
-      title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
-      below={
-        <button type="button" className={s.link} onClick={onSwitchMode}>
-          {isSignUp ? "Already have an account?" : "Don’t have an account?"}
-          <span className={s.linkAccent}>
-            {isSignUp ? "Sign in" : "Sign up"}
-          </span>
-          <ArrowRight aria-hidden="true" size={16} />
-        </button>
-      }
-    >
-      <ProviderActions
-        providers={PROVIDERS}
-        disabled={isBusy}
-        pendingId={pendingProvider}
-        onChoose={onProvider}
-      />
-      <div className={s.or}>OR</div>
-      <form
-        noValidate
-        className={s.form}
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          if (!isBusy) onSubmitEmail();
-        }}
+    <>
+      <EntryCard
+        cardRef={card}
+        title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
+        below={
+          <button type="button" className={s.link} onClick={onSwitchMode}>
+            {isSignUp
+              ? "Already have an account?"
+              : "Don’t have an account?"}
+            <span className={s.linkAccent}>
+              {isSignUp ? "Sign in" : "Sign up"}
+            </span>
+            <ArrowRight aria-hidden="true" size={16} />
+          </button>
+        }
       >
-        <TextField
-          label="Email"
-          className={s.field}
-          type="email"
-          name="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          enterKeyHint="send"
-          placeholder="you@example.com"
-          maxLength={254}
-          value={email}
-          onValueChange={onEmailChange}
-          {...(error ? { error } : {})}
-        />
-        <ActionButton
-          type="submit"
-          className={s.submit}
+        <p className={s.affiliationNotice}>
+          An unofficial digital tabletop for MTG.
+        </p>
+        <ProviderActions
+          providers={PROVIDERS}
           disabled={isBusy}
-          pending={isSendingEmail}
+          pendingId={pendingProvider}
+          onChoose={onProvider}
+        />
+        <div className={s.or}>OR</div>
+        <form
+          noValidate
+          className={s.form}
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            if (!isBusy) onSubmitEmail();
+          }}
         >
-          {isSignUp ? "Sign up with Email" : "Login with Email"}
-        </ActionButton>
-      </form>
-    </EntryCard>
+          <TextField
+            label="Email"
+            className={s.field}
+            type="email"
+            name="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="send"
+            placeholder="you@example.com"
+            maxLength={254}
+            value={email}
+            onValueChange={onEmailChange}
+            {...(error ? { error } : {})}
+          />
+          <ActionButton
+            type="submit"
+            className={s.submit}
+            disabled={isBusy}
+            pending={isSendingEmail}
+          >
+            {isSignUp ? "Sign up with Email" : "Login with Email"}
+          </ActionButton>
+        </form>
+        <p className={s.consentNote}>
+          By continuing, you agree to our{" "}
+          <button
+            type="button"
+            className={s.consentLink}
+            onClick={() => setPolicySection("privacy")}
+          >
+            Privacy Policy
+          </button>{" "}
+          and{" "}
+          <button
+            type="button"
+            className={s.consentLink}
+            onClick={() => setPolicySection("terms")}
+          >
+            Terms of Service
+          </button>
+          .
+        </p>
+      </EntryCard>
+      {policySection !== null && (
+        <PolicyCommitmentDialog
+          section={policySection}
+          onSectionChange={setPolicySection}
+          onClose={() => setPolicySection(null)}
+        />
+      )}
+    </>
   );
 }
 

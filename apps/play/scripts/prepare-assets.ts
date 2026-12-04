@@ -138,6 +138,22 @@ try {
   // Optional in code-only checkouts without local work/portrait-seals-* exports.
 }
 
+// Baked 3D sealed product base models (booster_openable.glb, booster_box.glb + shared 2K PBR maps).
+const cachedSealedModels = resolve(
+  process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
+  ".cache/sw-app-runtime/models/sealed",
+);
+try {
+  await cp(cachedSealedModels, resolve(output, "models/sealed"), {
+    recursive: true,
+    filter: (p) =>
+      p === cachedSealedModels || p.endsWith(".glb") || p.endsWith(".png"),
+  });
+  console.info("Prepared baked 3D sealed models (booster_pack + booster_box).");
+} catch {
+  // Optional in code-only checkouts without local ~/.cache/sw-app-runtime/models/sealed.
+}
+
 // Deck builder preview cards: the review fixtures' real printings, art crops and mana symbols.
 // They stand in for the catalogue service and are never part of a release build.
 const fixtureRoot = resolve(

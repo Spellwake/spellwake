@@ -346,7 +346,7 @@ function TermsAndConditions(): ReactElement {
       </section>
       <section className={s.part} aria-labelledby="notice-wizards">
         <h4 id="notice-wizards" className={s.partHeading}>
-          Wizards of the Coast
+          Wizards of the Coast &amp; independence
         </h4>
         {/* Wording required by Wizards’ Fan Content Policy. Keep it exact. */}
         <p className={s.quoted}>
@@ -354,15 +354,24 @@ function TermsAndConditions(): ReactElement {
           Policy. Not approved/endorsed by Wizards. Portions of the materials
           used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
         </p>
+        <p className={s.body}>
+          Spellwake is an independent digital tabletop and is not affiliated
+          with, sponsored by, operated by, or acting on behalf of Wizards of the
+          Coast LLC or Hasbro, Inc. in any capacity. All gameplay simulation,
+          matchmaking, and tabletop software run on Spellwake’s own independent,
+          proprietary rules engine.
+        </p>
         <Address href={FAN_CONTENT_POLICY} />
       </section>
       <section className={s.part} aria-labelledby="notice-scryfall">
         <h4 id="notice-scryfall" className={s.partHeading}>
-          Scryfall
+          Third-party data providers
         </h4>
         <p className={s.body}>
-          Card images and set and mana symbols come from Scryfall. Spellwake
-          isn’t produced or endorsed by Scryfall.
+          Card images, oracle metadata, set and mana symbols, and catalog
+          information are sourced from independent third-party data providers
+          such as Scryfall and MTGJSON. Spellwake isn’t produced, maintained, or
+          endorsed by Scryfall or MTGJSON.
         </p>
         <Address href={SCRYFALL} />
       </section>

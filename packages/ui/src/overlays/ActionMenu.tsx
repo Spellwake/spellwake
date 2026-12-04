@@ -1,5 +1,6 @@
 import { Fragment, useRef, type ReactElement, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import { NotificationDot } from "../feedback/NotificationDot";
 import { OverlayFrame, pointer } from "./OverlayFrame";
 import * as s from "./overlays.css";
 export interface MenuCommand {
@@ -11,6 +12,8 @@ export interface MenuCommand {
   disabled?: boolean;
   current?: boolean;
   dividerBefore?: boolean;
+  /** Renders a luminous gold notification dot on this menu item. */
+  hasNotification?: boolean;
 }
 export interface ActionMenuProps {
   label: string;
@@ -84,6 +87,9 @@ export function ActionMenu({
                         <small className={s.detail}>{command.detail}</small>
                       )}
                     </span>
+                    {command.hasNotification && (
+                      <NotificationDot size="sm" className={s.menuDot} />
+                    )}
                   </button>
                 </Menu.Item>
               </Fragment>

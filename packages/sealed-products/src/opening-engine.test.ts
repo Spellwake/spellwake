@@ -314,6 +314,27 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     expect(
       resolveMtgjsonCardFinish({ promoTypes: ["manafoil"], sheetFoil: true }),
     ).toEqual({ finishKind: "pattern_foil", patternKind: "mana_foil" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["confettifoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "confetti" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["oilslick"], sheetFoil: true }),
+    ).toEqual({ finishKind: "oil_slick" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["textured"], sheetFoil: true }),
+    ).toEqual({ finishKind: "textured" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["raisedfoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "raised_foil" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["ripplefoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "ripple" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["firstplacefoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "first_place" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["silverscroll"], sheetFoil: true }),
+    ).toEqual({ finishKind: "silver_scroll" });
     const idx = compileMtgjsonSetListToIndex([
       {
         code: "KLD",

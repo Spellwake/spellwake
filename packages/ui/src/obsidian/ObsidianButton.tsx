@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactElement, ReactNode } from "react";
+import { trackPointerLight } from "../pointer-light";
 import * as s from "./obsidian.css";
 
 export type ObsidianButtonVariant =
@@ -37,6 +38,7 @@ export function ObsidianButton({
 }: ObsidianButtonProps): ReactElement {
   const resolvedSize: ObsidianButtonSize =
     size ?? (variant === "icon" ? "icon" : "md");
+  const { onPointerMove, ...buttonRest } = rest;
   return (
     <button
       type={type}
@@ -48,7 +50,11 @@ export function ObsidianButton({
       ]
         .filter(Boolean)
         .join(" ")}
-      {...rest}
+      onPointerMove={(event) => {
+        trackPointerLight(event);
+        onPointerMove?.(event);
+      }}
+      {...buttonRest}
     >
       {children}
       {unread && <span className={s.unreadPip} aria-hidden="true" />}

@@ -11,6 +11,7 @@ use spellwake_engine::{
     object_identity::{CardId, ObjectDestination},
     setup::{GameSeed, StartingLife},
     shuffle::EntropyTape,
+    variants::{EmperorState, KingdomsState, TableVariant, TeamId},
 };
 use std::collections::BTreeMap;
 
@@ -163,6 +164,12 @@ struct Root {
         deserialize_with = "crate::provider_json::objects"
     )]
     match_custom_card_rules_snapshot: Vec<FrozenCustomCardRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    table_variant: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    range_of_influence: Option<u8>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    seat_teams: BTreeMap<Uuid, u8>,
 }
 fn selected_object<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -216,7 +223,25 @@ impl Root {
         {
             return Err(NativeInitialError::Invalid);
         }
-        if self.is_commander() && !(2..=3).contains(&roster.len()) {
+        if self.is_commander() && !(2..=6).contains(&roster.len()) {
+            return Err(NativeInitialError::Invalid);
+        }
+        let variant = self
+            .table_variant
+            .as_deref()
+            .map_or(TableVariant::StandardFfa, TableVariant::from_profile_key);
+        if !variant.is_team_based() && !self.seat_teams.is_empty() {
+            return Err(NativeInitialError::Invalid);
+        }
+        if !self.seat_teams.is_empty() {
+            let distinct_teams: BTreeSet<u8> = self.seat_teams.values().copied().collect();
+            if self.seat_teams.len() != roster.len()
+                || !roster.iter().all(|id| self.seat_teams.contains_key(id))
+                || distinct_teams.len() < 2
+            {
+                return Err(NativeInitialError::Invalid);
+            }
+        } else if variant == TableVariant::TwoHeadedGiant {
             return Err(NativeInitialError::Invalid);
         }
         if &self.program_source_id != source.identity() {
@@ -394,9 +419,40 @@ impl Root {
                     .ok_or(NativeInitialError::Invalid)?;
             }
         }
+        let table_variant = self
+            .table_variant
+            .as_deref()
+            .map_or(TableVariant::StandardFfa, TableVariant::from_profile_key);
+        let native_seats: Vec<SeatId> = roster.iter().map(|s| s.native_seat).collect();
+        let mut seat_teams: BTreeMap<SeatId, TeamId> = BTreeMap::new();
+        for binding in &roster {
+            if let Some(&team_idx) = self.seat_teams.get(&binding.seat_id) {
+                seat_teams.insert(binding.native_seat, TeamId(team_idx));
+            }
+        }
+        let emperor = if table_variant == TableVariant::Emperor {
+            let emp = EmperorState::new(&native_seats).map_err(|_| NativeInitialError::Invalid)?;
+            if seat_teams.is_empty() {
+                seat_teams = emp.seat_teams();
+            }
+            Some(emp)
+        } else {
+            None
+        };
+        let kingdoms = if table_variant == TableVariant::Kingdoms {
+            let entropy_seed = self.entropy.first().map_or(0, |word| word.get());
+            let k = KingdomsState::assign_deterministic(&native_seats, entropy_seed)
+                .map_err(|_| NativeInitialError::Invalid)?;
+            for entry in &mut life {
+                entry.total = k.starting_life_for(entry.player, entry.total.clone());
+            }
+            Some(k)
+        } else {
+            None
+        };
         let setup = OpeningSetup {
             seed: GameSeed {
-                seats: roster.iter().map(|s| s.native_seat).collect(),
+                seats: native_seats,
                 active: active.ok_or(NativeInitialError::Invalid)?,
                 combat_rules: CombatRules::UnrestrictedFreeForAll,
                 cards,
@@ -406,6 +462,13 @@ impl Root {
                 life,
                 creature_vocabulary: Arc::clone(&source.vocabulary),
                 name_rules: Arc::clone(&source.names),
+                table_variant,
+                seat_teams,
+                range_of_influence: self.range_of_influence,
+                planechase: None,
+                archenemy: None,
+                emperor,
+                kingdoms,
             },
             entropy: EntropyTape::new(self.entropy.iter().map(|word| word.get()).collect()),
         };
@@ -503,6 +566,9 @@ pub fn prepare_initial(
         entropy: spec.entropy,
         selected: None,
         match_custom_card_rules_snapshot: Vec::new(),
+        table_variant: None,
+        range_of_influence: None,
+        seat_teams: BTreeMap::new(),
     };
     prepare_root(root, source)
 }
@@ -561,8 +627,28 @@ pub fn prepare_selected_initial(
         entropy: spec.entropy,
         selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
         match_custom_card_rules_snapshot: frozen_custom,
+        table_variant: (TableVariant::from_profile_key(&r.profile.key)
+            != TableVariant::StandardFfa)
+            .then(|| r.profile.key.clone()),
+        range_of_influence: r.range_of_influence,
+        seat_teams: map_reserved_seat_teams(&r.seats),
     };
     prepare_root(root, source)
+}
+
+fn map_reserved_seat_teams(
+    seats: &[crate::native_game::preparation_source::NativeReservedSeat],
+) -> BTreeMap<Uuid, u8> {
+    let mut team_indices: BTreeMap<&str, u8> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    for seat in seats {
+        if let Some(team_ref) = &seat.team_ref {
+            let next_id = u8::try_from(team_indices.len()).unwrap_or(u8::MAX);
+            let idx = *team_indices.entry(team_ref.as_str()).or_insert(next_id);
+            out.insert(seat.seat_id, idx);
+        }
+    }
+    out
 }
 /// Construct an exact Commander opening from an independently admitted reservation.
 /// The worker supplies the server-selected starter and entropy. The root keeps
@@ -570,7 +656,7 @@ pub fn prepare_selected_initial(
 ///
 /// # Errors
 /// Rejects mismatched format, release, roster, sections, deck rules, or
-/// unavailable executable definitions. This root covers two or three seats,
+/// unavailable executable definitions. This root covers two to six seats,
 /// with color identities determined by the selected cards.
 pub fn prepare_reserved_commander_opening(
     context_id: Uuid,
@@ -585,11 +671,10 @@ pub fn prepare_reserved_commander_opening(
     if format.key != "commander"
         || format.id != r.format_id
         || !r.game_index.is_zero()
-        || !(2..=3).contains(&r.seats.len())
+        || !(2..=6).contains(&r.seats.len())
         || r.mode != crate::decks::PlayMode::Open
         || r.competitive
         || r.structure != crate::rooms::configuration::MatchStructure::Bo1
-        || r.profile.planar_pool_ref.is_some()
         || !r
             .admission_qualification_ref
             .as_str()
@@ -598,6 +683,19 @@ pub fn prepare_reserved_commander_opening(
         || r.release.program_manifest_ref.as_str() != source.identity().as_str()
         || r.release.kernel_ref.as_str() != format!("sha256:{}", native_runtime_identity())
         || r.release.rules_ref.as_str() != hash_text(source.vocabulary.rules_sha256()).as_str()
+    {
+        return Err(NativeInitialError::ForeignSource);
+    }
+    let team_based = TableVariant::from_profile_key(&r.profile.key).is_team_based();
+    let distinct_teams: BTreeSet<&str> = r
+        .seats
+        .iter()
+        .filter_map(|seat| seat.team_ref.as_ref().map(|t| t.as_str()))
+        .collect();
+    if (team_based && distinct_teams.len() < 2)
+        || r.seats.iter().any(|seat| {
+            (!team_based && seat.team_ref.is_some()) || (team_based && seat.team_ref.is_none())
+        })
     {
         return Err(NativeInitialError::ForeignSource);
     }
@@ -690,6 +788,11 @@ pub fn prepare_reserved_commander_opening(
             entropy,
             selected: Some(SelectedRoot::from_reserved(reservation, selection)?),
             match_custom_card_rules_snapshot: frozen_custom,
+            table_variant: (TableVariant::from_profile_key(&r.profile.key)
+                != TableVariant::StandardFfa)
+                .then(|| r.profile.key.clone()),
+            range_of_influence: r.range_of_influence,
+            seat_teams: map_reserved_seat_teams(&r.seats),
         },
         source,
     )

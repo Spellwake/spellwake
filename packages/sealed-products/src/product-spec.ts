@@ -72,6 +72,10 @@ export interface SealedProductSkin {
   readonly artUrl?: string | null;
   /** Optional secondary Scryfall artwork URL (used for second Starter/Duel Kit window). */
   readonly secondaryArtUrl?: string | null;
+  /** Optional full Scryfall Commander card image URL displayed inside the Commander Precon window. */
+  readonly commanderCardUrl?: string | null;
+  /** Optional list of up to 5 Scryfall card image URLs for Secret Lair Drop cards. */
+  readonly dropCardUrls?: readonly (string | null | undefined)[];
   /** Optional official Scryfall SVG set symbol URL. */
   readonly symbolUrl?: string | null;
   /** Optional Pack Architecture v3 tier for booster pouches. */

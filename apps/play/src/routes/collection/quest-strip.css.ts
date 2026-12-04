@@ -61,20 +61,6 @@ export const railWrap = style({
   alignItems: "center",
 });
 
-export const hairline = style({
-  position: "absolute",
-  left: "8%",
-  right: "8%",
-  top: "50%",
-  height: "1px",
-  background:
-    "linear-gradient(90deg, transparent 0%, rgba(215, 183, 124, 0.28) 18%, rgba(215, 183, 124, 0.42) 50%, rgba(215, 183, 124, 0.28) 82%, transparent 100%)",
-  pointerEvents: "none",
-  selectors: {
-    [phone]: { display: "none" },
-  },
-});
-
 export const list = style({
   position: "relative",
   zIndex: 1,
@@ -139,9 +125,6 @@ export const dial = style({
       boxShadow:
         "inset 0 1px 0 rgba(255, 248, 228, 0.28), inset 0 0 0 4px rgba(22, 18, 12, 0.84), inset 0 0 24px rgba(242, 200, 112, 0.26), 0 14px 32px rgba(0, 0, 0, 0.54), 0 0 28px rgba(242, 200, 112, 0.26)",
     },
-    "&:hover": {
-      borderColor: "rgba(246, 216, 150, 0.86)",
-    },
   },
   "@media": {
     [standardMotion]: {
@@ -177,11 +160,13 @@ export const face = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
+  justifyContent: "flex-start",
   textAlign: "center",
-  gap: "4px",
-  padding: "14px 16px 24px",
+  gap: "3px",
+  padding: "22px 16px 22px",
   width: "100%",
+  height: "100%",
+  boxSizing: "border-box",
 });
 
 export const crest = style({
@@ -189,21 +174,23 @@ export const crest = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "5px",
-  height: "18px",
+  height: "24px",
+  flexShrink: 0,
 });
 
 export const manaPip = style({
-  width: "16px",
-  height: "16px",
+  width: "22px",
+  height: "22px",
   borderRadius: "50%",
   boxShadow: "0 1px 4px rgba(0, 0, 0, 0.65)",
 });
 
 export const crestGlyph = style({
-  width: "16px",
-  height: "16px",
+  width: "22px",
+  height: "22px",
   color: "#d9bc82",
   strokeWidth: 1.7,
+  transform: "translateY(-1px)",
 });
 
 export const dialValue = style({
@@ -253,6 +240,7 @@ export const text = style({
   fontSize: "11.5px",
   fontWeight: 500,
   lineHeight: 1.24,
+  minHeight: "2.48em",
   color: "#ede4d3",
   maxWidth: "112px",
   display: "-webkit-box",

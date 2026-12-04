@@ -26,7 +26,7 @@ export const shellTokens = {
   stagePadInline: "40px",
   compactBar: "80px",
   serif: '"Lora", Georgia, serif',
-  sans: '"Figtree", system-ui, -apple-system, sans-serif',
+  sans: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
 } as const;
 
 globalStyle("html, body, #root", { height: "100%", margin: 0 });
@@ -99,12 +99,18 @@ globalStyle(`${railSlot} a`, {
 
 /* Header ------------------------------------------------------------------ */
 
+/**
+ * Sweeping 136x16px bell-curve mask for the desktop logo notch. Overlapping
+ * 2px into the main header bar lets one unified backdrop-filter surface flow
+ * seamlessly through the curve with zero horizontal seam.
+ */
+const HEADER_DIP_MASK =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 136 16' preserveAspectRatio='none'%3E%3Cpath fill='%23000' d='M0,0 L136,0 L136,2 C104,2 96,15.5 68,15.5 C40,15.5 32,2 0,2 Z'/%3E%3C/svg%3E\")";
+
 export const header = style({
-  ...glassSurface,
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 248, 228, 0.16), 0 10px 28px rgba(0, 0, 0, 0.34)",
   position: "relative",
   zIndex: 2,
+  isolation: "isolate",
   flexShrink: 0,
   minHeight: shellTokens.headerHeight,
   paddingBlock: 0,
@@ -115,7 +121,7 @@ export const header = style({
   gap: "24px",
   font: `500 24px/1 ${shellTokens.serif}`,
   selectors: {
-    // Full-width bottom hairline with an exact cutout (24px..100px) where the logo dip takes over.
+    // Full-width bottom hairline starting cleanly where the 136px sweeping curve ends.
     "&::after": {
       content: '""',
       position: "absolute",
@@ -123,7 +129,7 @@ export const header = style({
       right: 0,
       bottom: 0,
       height: "1px",
-      background: `linear-gradient(90deg, ${shellTokens.headerEdge} 0 24px, transparent 24px 100px, ${shellTokens.headerEdge} 100px)`,
+      background: `linear-gradient(90deg, transparent 0 136px, ${shellTokens.headerEdge} 136px)`,
       pointerEvents: "none",
     },
     [`${compact}::after`]: {
@@ -138,10 +144,42 @@ export const header = style({
     },
   },
 });
+
+/** Single unified frosted-glass layer spanning the header and its sweeping logo curve. */
+export const headerBackdrop = style({
+  ...glassSurface,
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 248, 228, 0.16), 0 10px 28px rgba(0, 0, 0, 0.34)",
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  height: "calc(100% + 14px)",
+  zIndex: -1,
+  pointerEvents: "none",
+  maskImage: `linear-gradient(#000, #000), ${HEADER_DIP_MASK}`,
+  maskPosition: "0 0, 0 100%",
+  maskSize: "100% calc(100% - 14px), 136px 16px",
+  maskRepeat: "no-repeat, no-repeat",
+  maskComposite: "add",
+  WebkitMaskImage: `linear-gradient(#000, #000), ${HEADER_DIP_MASK}`,
+  WebkitMaskPosition: "0 0, 0 100%",
+  WebkitMaskSize: "100% calc(100% - 14px), 136px 16px",
+  WebkitMaskRepeat: "no-repeat, no-repeat",
+  WebkitMaskComposite: "source-over",
+  selectors: {
+    [compact]: {
+      height: "100%",
+      maskImage: "none",
+      WebkitMaskImage: "none",
+    },
+  },
+});
+
 export const logo = style({
   display: "grid",
   placeItems: "center",
-  width: "84px",
+  width: "96px",
   flexShrink: 0,
   "@media": { [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } },
   paddingRight: "24px",
@@ -151,10 +189,11 @@ export const logo = style({
       content: '""',
       position: "absolute",
       right: 0,
-      top: "22px",
-      bottom: "22px",
+      top: "16px",
+      bottom: "16px",
       width: "1px",
-      background: shellTokens.divider,
+      background:
+        "linear-gradient(180deg, transparent 0%, rgba(248, 234, 204, 0.44) 50%, transparent 100%)",
     },
     "&:focus-visible": {
       outline: `2px solid ${controlTokens.color.focus}`,
@@ -164,21 +203,18 @@ export const logo = style({
     [`${compact}::after`]: { display: "none" },
   },
 });
-/** Precision curved dip in the header bottom hairline, centered directly beneath the Spellwake emblem. */
+/** Seamless 1px hairline stroke following the sweeping 136x14px desktop logo curve. */
 export const logoDip = style({
   position: "absolute",
-  left: "-8px",
-  bottom: "-11px",
-  width: "76px",
-  height: "12px",
+  left: 0,
+  bottom: "-14px",
+  width: "136px",
+  height: "15px",
   pointerEvents: "none",
   overflow: "visible",
   selectors: {
     [compact]: { display: "none" },
   },
-});
-export const logoDipFill = style({
-  fill: glassSurface.background,
 });
 export const logoDipStroke = style({
   stroke: shellTokens.headerEdge,
@@ -190,16 +226,21 @@ const logoBreath = keyframes({
   "50%": { filter: "drop-shadow(0 0 15px rgba(255, 210, 126, 0.72))" },
 });
 export const logoMark = style({
-  width: "60px",
-  height: "60px",
+  width: "68px",
+  height: "68px",
   objectFit: "contain",
-  transform: "translateY(5px)",
+  transform: "translateY(6px)",
   transformOrigin: "50% 50%",
   "@media": {
     [standardMotion]: {
       selectors: {
         [`${logo}:hover &`]: {
           animation: `${logoBreath} 2.1s ease-in-out infinite`,
+        },
+        [compact]: {
+          width: "54px",
+          height: "54px",
+          transform: "none",
         },
       },
     },
@@ -242,6 +283,15 @@ export const destinationLink = style({
       transition: `color 140ms ${arrive}, text-shadow 160ms ${arrive}`,
     },
   },
+});
+export const destinationLabel = style({
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+});
+export const destinationDot = style({
+  top: "-5px",
+  right: "-14px",
 });
 /** The gold line and diamond glide smoothly between destinations via Framer Motion layoutId. */
 export const marker = style({
@@ -295,10 +345,11 @@ export const balance = style({
       position: "absolute",
       right: 0,
       top: "50%",
-      height: "30px",
+      height: "46px",
       width: "1px",
       transform: "translateY(-50%)",
-      background: shellTokens.divider,
+      background:
+        "linear-gradient(180deg, transparent 0%, rgba(248, 234, 204, 0.44) 50%, transparent 100%)",
     },
     [compact]: { paddingRight: "18px" },
   },
@@ -339,25 +390,14 @@ export const account = style({
   display: "flex",
   alignItems: "center",
   gap: "12px",
-  padding: "0 0 0 26px",
+  padding: 0,
   border: 0,
   background: "transparent",
   color: "inherit",
   cursor: "pointer",
   position: "relative",
   selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      left: 0,
-      top: "50%",
-      height: "30px",
-      width: "1px",
-      transform: "translateY(-50%)",
-      background: shellTokens.divider,
-    },
     "&:focus-visible": { outline: "none" },
-    [compact]: { paddingLeft: "18px" },
   },
   "@media": { [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } },
 });
@@ -417,15 +457,13 @@ export const chevron = style({
     },
   },
 });
-/** Something new waits in Messages. */
+/** Corner offset for the Messages & notifications light dot. */
 export const newDot = style({
-  position: "absolute",
-  top: "8px",
-  right: "8px",
-  width: "10px",
-  height: "10px",
-  borderRadius: "50%",
-  background: "#f0c873",
-  boxShadow: "0 0 0 2px #0d1014",
-  pointerEvents: "none",
+  top: "11px",
+  right: "11px",
+});
+/** Corner offset for the Account portrait light dot. */
+export const accountDot = style({
+  top: "9px",
+  right: "10px",
 });

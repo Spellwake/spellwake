@@ -89,7 +89,12 @@ export function useConnectedMessaging(
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
-  const directory = useSocialPeople("directory", trimmed, trimmed.length > 0);
+  const debouncedQuery = useDebouncedValue(trimmed, 220);
+  const directory = useSocialPeople(
+    "directory",
+    debouncedQuery,
+    debouncedQuery.length > 0,
+  );
   const status = useSocialStatus(personId, personId !== null);
   const [dismissed, setDismissed] = useState(false);
   const [delivery, setDelivery] = useState<Delivery>({ state: "idle" });

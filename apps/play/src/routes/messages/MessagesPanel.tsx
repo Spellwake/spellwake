@@ -37,6 +37,7 @@ import {
 import type { UpdatesSource } from "../../messaging/updates-source";
 import type { Update, UpdateKind } from "../../messaging/updates";
 import { useCommand, useNotice } from "../account/operation";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as s from "./messages.css";
 
 /** What the panel shows: one person's thread, Updates, Requests or Find People. */
@@ -426,6 +427,8 @@ function FindPeople({
   close: ReactElement;
 }): ReactElement {
   const { search } = source;
+  const listRef = useRef<HTMLUListElement>(null);
+  useScrollTopOnChange(listRef, search.query);
   return (
     <div className={s.main}>
       <div className={s.head}>
@@ -455,7 +458,7 @@ function FindPeople({
       ) : search.state === "ready" && search.results.length === 0 ? (
         <p className={s.quiet}>No players found</p>
       ) : (
-        <ul className={s.list}>
+        <ul ref={listRef} className={s.list}>
           {search.results.map((person) => (
             <li key={person.id}>
               <PersonRow

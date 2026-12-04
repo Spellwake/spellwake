@@ -7,7 +7,7 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 145;
+const APPLICATION_TABLE_COUNT: i64 = 157;
 
 #[path = "database/game_scope.rs"]
 mod game_scope;
@@ -195,6 +195,18 @@ mod exchange_reads;
 
 #[path = "database/zero_upkeep_automation.rs"]
 mod zero_upkeep_automation;
+
+#[path = "database/event_lifecycle_integrity.rs"]
+mod event_lifecycle_integrity;
+
+#[path = "database/unified_supply_integrity.rs"]
+mod unified_supply_integrity;
+
+#[path = "database/cube_integrity.rs"]
+mod cube_integrity;
+
+#[path = "database/unified_event_integrity.rs"]
+mod unified_event_integrity;
 
 async fn connection() -> Result<Client, Box<dyn Error + Send + Sync>> {
     let address = std::env::var("SPELLWAKE_TEST_DATABASE_URL")?;

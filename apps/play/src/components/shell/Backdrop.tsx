@@ -1,7 +1,15 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { Paintbrush } from "@spellwake/ui/icons";
 import type { BackdropArt } from "../../lib/backdrop-art";
+import { upscaleBackdropToCanvas } from "../../lib/upscale-backdrop";
 import * as s from "./backdrop.css";
 
 /** Scrim used when there is no artwork, or its brightness cannot be read. */
@@ -54,23 +62,74 @@ export function scrimFor(image: HTMLImageElement): number {
 type ReadyBackdrop = {
   art: BackdropArt;
   scrim: number;
+  canvas: HTMLCanvasElement | null;
 };
+
+type BackdropSurfaceProps = {
+  layer: ReadyBackdrop;
+  className: string;
+  style?: CSSProperties;
+  isReady?: boolean;
+};
+
+function BackdropSurface({
+  layer,
+  className,
+  style,
+  isReady,
+}: BackdropSurfaceProps): ReactElement {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useLayoutEffect(() => {
+    const source = layer.canvas;
+    const target = canvasRef.current;
+    if (!source || !target) return;
+    target.width = source.width;
+    target.height = source.height;
+    const ctx = target.getContext("2d", { alpha: false });
+    if (ctx) {
+      ctx.drawImage(source, 0, 0);
+    }
+  }, [layer.canvas]);
+
+  if (layer.canvas) {
+    return (
+      <canvas
+        ref={canvasRef}
+        className={className}
+        style={style}
+        data-ready={isReady}
+      />
+    );
+  }
+
+  return (
+    <img
+      className={className}
+      style={style}
+      src={layer.art.url}
+      alt=""
+      crossOrigin="anonymous"
+      draggable={false}
+      data-ready={isReady}
+    />
+  );
+}
 
 /**
  * The surroundings behind every screen. It accepts any artwork: the image
- * decodes before revealing, crops around its focal point with a slow drift,
- * crossfades seamlessly when swapped, pauses in hidden tabs, and applies a
- * scrim sized to its brightness so controls stay legible.
+ * decodes and upscales through WebGL2 FSR 1.0 onto a direct 2D canvas before
+ * revealing, crops around its focal point with a slow drift, crossfades
+ * seamlessly when swapped, pauses in hidden tabs, and applies a scrim sized
+ * to its brightness so controls stay legible.
  */
 export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
   const [ready, setReady] = useState<ReadyBackdrop | null>(null);
-  const [previous, setPrevious] = useState<BackdropArt | null>(null);
+  const [previous, setPrevious] = useState<ReadyBackdrop | null>(null);
   const [isPaused, setIsPaused] = useState(
     () =>
       typeof document !== "undefined" && document.visibilityState !== "visible",
   );
-  const latestUrl = useRef<string | null>(art?.url ?? null);
-  latestUrl.current = art?.url ?? null;
 
   useEffect(() => {
     const onVisibility = (): void => {
@@ -83,25 +142,69 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
   // Preserve the outgoing artwork underneath while a replacement loads.
   useEffect(() => {
     if (ready && art && ready.art.url !== art.url) {
-      setPrevious(ready.art);
+      setPrevious(ready);
     }
   }, [art, ready]);
+
+  // Decode, measure scrim, and upscale incoming artwork before revealing it.
+  useEffect(() => {
+    if (!art) return;
+    let isCancelled = false;
+    const loader = new Image();
+    loader.crossOrigin = "anonymous";
+
+    const finalize = async (): Promise<void> => {
+      if (typeof loader.decode === "function") {
+        await loader.decode().catch(() => undefined);
+      }
+      if (isCancelled) return;
+      const scrim = scrimFor(loader);
+      const canvas = upscaleBackdropToCanvas(loader);
+      if (isCancelled) return;
+      setReady({ art, scrim, canvas });
+    };
+
+    loader.onload = () => {
+      void finalize();
+    };
+    loader.onerror = () => {
+      if (!isCancelled) {
+        console.error("Backdrop artwork failed to load.");
+      }
+    };
+    loader.src = art.url;
+
+    // If the image was already decoded in the browser cache, finalize immediately.
+    if (loader.complete && loader.naturalWidth > 0) {
+      loader.onload = null;
+      void finalize();
+    }
+
+    return () => {
+      isCancelled = true;
+      loader.onload = null;
+      loader.onerror = null;
+    };
+  }, [art]);
 
   const isReady = art !== null && ready?.art.url === art.url;
 
   // Release the outgoing layer once the incoming crossfade settles.
   useEffect(() => {
     if (!previous || !isReady) return;
-    const timer = window.setTimeout(() => setPrevious(null), CROSSFADE_MS);
+    const outgoing = previous;
+    const timer = window.setTimeout(() => {
+      setPrevious((current) => (current === outgoing ? null : current));
+    }, CROSSFADE_MS);
     return () => window.clearTimeout(timer);
   }, [previous, isReady]);
 
   const activeScrim = isReady
     ? ready.scrim
-    : previous && ready
-      ? ready.scrim
+    : previous
+      ? previous.scrim
       : DEFAULT_SCRIM;
-  const creditArtist = isReady ? art.artist : (previous?.artist ?? null);
+  const creditArtist = isReady ? art.artist : (previous?.art.artist ?? null);
 
   return (
     <div
@@ -115,44 +218,21 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
       })}
     >
       {previous && (
-        <img
-          key={`prev:${previous.url}`}
+        <BackdropSurface
+          key={`prev:${previous.art.url}`}
+          layer={previous}
           className={s.previousArt}
           style={{
-            objectPosition: `${previous.focus.x * 100}% ${previous.focus.y * 100}%`,
+            objectPosition: `${previous.art.focus.x * 100}% ${previous.art.focus.y * 100}%`,
           }}
-          src={previous.url}
-          alt=""
-          crossOrigin="anonymous"
-          draggable={false}
         />
       )}
-      {art && (
-        <img
-          key={art.url}
+      {isReady && ready && (
+        <BackdropSurface
+          key={ready.art.url}
+          layer={ready}
           className={s.art}
-          src={art.url}
-          alt=""
-          crossOrigin="anonymous"
-          draggable={false}
-          data-ready={isReady}
-          onLoad={(event) => {
-            const image = event.currentTarget;
-            const targetArt = art;
-            const finish = (): void => {
-              if (latestUrl.current !== targetArt.url) return;
-              setReady({
-                art: targetArt,
-                scrim: scrimFor(image),
-              });
-            };
-            if (typeof image.decode === "function") {
-              void image.decode().then(finish, finish);
-            } else {
-              finish();
-            }
-          }}
-          onError={() => console.error("Backdrop artwork failed to load.")}
+          isReady
         />
       )}
       <div className={s.veil} />

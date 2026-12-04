@@ -81,6 +81,13 @@ export const sealedFinishKindSchema = z.enum([
   "neon_ink",
   "pattern_foil",
   "double_rainbow",
+  "confetti",
+  "oil_slick",
+  "textured",
+  "raised_foil",
+  "ripple",
+  "first_place",
+  "silver_scroll",
 ]);
 export type SealedFinishKindContract = z.infer<typeof sealedFinishKindSchema>;
 
