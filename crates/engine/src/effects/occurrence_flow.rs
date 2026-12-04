@@ -4502,7 +4502,9 @@ impl EffectWindow {
                             if creature_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
-                                    .insert(id);
+                                    .entry(id)
+                                    .and_modify(|v| *v = v.plus(&creature_excess))
+                                    .or_insert_with(|| creature_excess.clone());
                                 if let Some(view) = before.evaluated.get(id)
                                     && let Some(ctrl) = view.controller
                                 {
@@ -4546,7 +4548,9 @@ impl EffectWindow {
                             if pw_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
-                                    .insert(id);
+                                    .entry(id)
+                                    .and_modify(|v| *v = v.plus(&pw_excess))
+                                    .or_insert_with(|| pw_excess.clone());
                                 if let Some(view) = before.evaluated.get(id)
                                     && let Some(ctrl) = view.controller
                                 {
@@ -4585,7 +4589,9 @@ impl EffectWindow {
                             if battle_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
-                                    .insert(id);
+                                    .entry(id)
+                                    .and_modify(|v| *v = v.plus(&battle_excess))
+                                    .or_insert_with(|| battle_excess.clone());
                                 if let Some(view) = before.evaluated.get(id)
                                     && let Some(ctrl) = view.controller
                                 {

@@ -110419,3 +110419,485 @@ fn wave_b61_birgi_boast_twice_and_overwhelming_splendor() {
         "Enchanted player must still be able to activate loyalty abilities under Overwhelming Splendor"
     );
 }
+
+#[test]
+fn wave_c54_graveyard_distinct_card_types_opponents_nighthawk_scavenger() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c54-nighthawk".to_string(),
+            [0u8; 32],
+            ["Bear", "Rogue", "Vampire"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let scavenger = compile_card(
+        &vocab,
+        "Nighthawk Scavenger",
+        "Creature — Vampire Rogue",
+        Some("{1}{B}{B}"),
+        Some(("1+*", "3")),
+        "Flying, deathtouch, lifelink\nNighthawk Scavenger's power is equal to 1 plus the number of card types among cards in your opponents' graveyards.",
+    );
+    let artifact = compile_card(&vocab, "Darksteel Relic", "Artifact", Some("{0}"), None, "");
+    let instant = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1. Draw a card.",
+    );
+    let creature = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let enchantment = compile_card(
+        &vocab,
+        "Test Enchantment",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "",
+    );
+
+    let gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: scavenger,
+            },
+            // Bob's graveyard has 3 distinct card types: Artifact, Instant, Creature.
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: instant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: creature,
+            },
+            // Alice's graveyard has Enchantment, which must NOT count for opponents' graveyards.
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: enchantment,
+            },
+        ],
+        &[],
+        2,
+    );
+
+    let scav_id = object(&gc, 1).id();
+    let pt = gc
+        .execution()
+        .current_characteristics(scav_id)
+        .expect("eval")
+        .and_then(|v| v.power_toughness)
+        .expect("Nighthawk Scavenger P/T");
+    assert_eq!(
+        pt.derived.power,
+        4.into(),
+        "Nighthawk Scavenger power must be 1 + 3 distinct card types in Bob's graveyard (ignoring Alice's)"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        3.into(),
+        "Nighthawk Scavenger toughness must remain 3"
+    );
+}
+
+#[test]
+fn wave_c54_permanents_sacrificed_any_player_the_balrog_cost_reduction() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c54-balrog".to_string(),
+            [0u8; 32],
+            ["Avatar", "Demon", "Vampire"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let balrog = compile_card(
+        &vocab,
+        "The Balrog, Durin's Bane",
+        "Legendary Creature — Avatar Demon",
+        Some("{5}{B}{R}"),
+        Some(("7", "5")),
+        "This spell costs {1} less to cast for each permanent sacrificed this turn.\nHaste\nThe Balrog can't be blocked except by legendary creatures.\nWhen The Balrog dies, destroy target artifact or creature an opponent controls.",
+    );
+    let sac_outlet = compile_card(
+        &vocab,
+        "Sac Outlet",
+        "Creature — Vampire",
+        Some("{B}"),
+        Some(("1", "1")),
+        "Sacrifice this creature: You gain 1 life.",
+    );
+    let sac_ability = sac_outlet.activated[0].id;
+
+    // Alice only has 5 mana ({B}{R}{C}{C}{C}), 2 short of {5}{B}{R}.
+    // Both Alice and Bob each sacrifice a permanent this turn, reducing The Balrog by {2} to {3}{B}{R}.
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: balrog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sac_outlet.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sac_outlet,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        2,
+    );
+
+    // Alice sacrifices her Sac Outlet.
+    let alice_sac = object(&gc, 2).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: alice_sac,
+            ability: sac_ability,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Pass to Bob so Bob can sacrifice his Sac Outlet on Alice's turn.
+    gc = pass(&gc);
+    let bob_sac = object(&gc, 3).id();
+    gc = advance(
+        &gc,
+        BOB,
+        GameCommand::ActivateUntargetedAbility {
+            source: bob_sac,
+            ability: sac_ability,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Resolve both gain-1-life triggers.
+    gc = resolve_top(&gc);
+    gc = resolve_top(&gc);
+
+    // Cast The Balrog, Durin's Bane for {3}{B}{R} (reduced by 2 from both players' sacrifices).
+    let balrog_id = object(&gc, 1).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: balrog_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 3),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    gc = resolve_top(&gc);
+
+    assert_eq!(
+        object(&gc, 1).zone(),
+        ObjectZone::Battlefield,
+        "The Balrog, Durin's Bane must cast for 5 mana after 2 total permanents were sacrificed across both players this turn"
+    );
+}
+
+#[test]
+fn wave_c54_saga_final_chapter_trigger_subject_narci_fable_singer() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c54-narci".to_string(),
+            [0u8; 32],
+            ["Bard", "Human"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let narci = compile_card(
+        &vocab,
+        "Narci, Fable Singer",
+        "Legendary Creature — Human Bard",
+        Some("{1}{W}{B}{G}"),
+        Some(("3", "3")),
+        "Lifelink\nWhenever you sacrifice an enchantment, draw a card.\nWhenever the final chapter ability of a Saga you control resolves, each opponent loses X life and you gain X life, where X is that Saga's mana value.",
+    );
+    let saga = compile_card(
+        &vocab,
+        "Brief Fable",
+        "Enchantment — Saga",
+        Some("{2}{W}{B}"),
+        None,
+        "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after I.)\nI — Draw a card.",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: narci,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: saga,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        4,
+    );
+
+    let saga_id = object(&gc, 2).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: saga_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Resolve the Saga spell, its final chapter ability, and Narci's triggers.
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame during Narci Saga resolution: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        life(&gc, BOB),
+        16.into(),
+        "Narci, Fable Singer must drain Bob for 4 (the final-chapter Saga's mana value)"
+    );
+    assert_eq!(
+        life(&gc, ALICE),
+        24.into(),
+        "Narci, Fable Singer must gain Alice 4 life (the final-chapter Saga's mana value)"
+    );
+}
+
+#[test]
+fn wave_c54_excess_damage_combat_trigger_overclocked_electromancer() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c54-electromancer".to_string(),
+            [0u8; 32],
+            ["Druid", "Elf", "Lizard", "Wizard"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let electromancer = compile_card(
+        &vocab,
+        "Overclocked Electromancer",
+        "Creature — Lizard Wizard",
+        Some("{1}{R}{R}"),
+        Some(("2", "2")),
+        "At the beginning of combat on your turn, you may pay {E}{E}{E}. If you do, put a +1/+1 counter on this creature.\nWhenever this creature attacks, double its power until end of turn.\nWhenever this creature deals combat damage to a creature, if that creature was dealt excess damage this turn, you get X {E}, where X is that excess damage.",
+    );
+    let blocker = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: electromancer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker,
+            },
+        ],
+        &[],
+        2,
+    );
+
+    let elec_id = object(&gc, 1).id();
+    let blocker_id = object(&gc, 2).id();
+
+    // Advance to Alice's Declare Attackers (decline beginning-of-combat optional {E}{E}{E} and Bob's Turn 2 attack).
+    while !(gc.execution().window().active_player() == ALICE
+        && matches!(
+            gc.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Decline,
+                        ),
+                    );
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame before Alice attackers: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    // Declare Overclocked Electromancer attacking Bob (its attack trigger doubles power 2 -> 4).
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: elec_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Resolve attack trigger and advance to Declare Blockers.
+    while !matches!(
+        gc.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        gc = pass(&gc);
+    }
+
+    // Bob blocks the 4/2 Overclocked Electromancer with 1/1 Llanowar Elves (3 excess combat damage).
+    gc = reply(
+        &gc,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: blocker_id,
+            attacker: elec_id,
+        }]),
+    );
+
+    // Advance through combat damage and resolve the excess-damage trigger.
+    for _ in 0..30 {
+        if gc
+            .execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Energy)
+            > 0.into()
+            && gc.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::OptionalEffect(
+                            spellwake_engine::effects::OptionalEffectChoice::Decline,
+                        ),
+                    );
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame during combat damage resolution: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        gc.execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Energy),
+        3.into(),
+        "Overclocked Electromancer (4 power) dealing combat damage to a 1/1 blocker must grant exactly 3 energy counters for the 3 excess damage"
+    );
+    assert_eq!(
+        object(&gc, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "1/1 Llanowar Elves must die to lethal combat damage"
+    );
+}

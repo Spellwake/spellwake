@@ -1533,7 +1533,7 @@ pub(super) fn match_trigger_event(
                         || after
                             .characteristics
                             .excess_damage_received_this_turn
-                            .contains(&id)
+                            .contains_key(&id)
                 }
                 DamageRecipient::Planeswalker(id) => {
                     let before_loyalty = before
@@ -1546,7 +1546,7 @@ pub(super) fn match_trigger_event(
                         || after
                             .characteristics
                             .excess_damage_received_this_turn
-                            .contains(&id)
+                            .contains_key(&id)
                 }
                 DamageRecipient::Battle(id) => {
                     let before_defense = before
@@ -1559,7 +1559,7 @@ pub(super) fn match_trigger_event(
                         || after
                             .characteristics
                             .excess_damage_received_this_turn
-                            .contains(&id)
+                            .contains_key(&id)
                 }
             };
             if !has_excess {

@@ -3041,6 +3041,68 @@ impl EffectWindow {
                         .count();
                     Ok(RulesInteger::from_usize(count))
                 }
+                PlayerStatExpr::GraveyardDistinctCardTypes(players) => {
+                    let seats: BTreeSet<SeatId> = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).iter().copied().collect())
+                            .unwrap_or_default(),
+                        crate::program::AffectedPlayers::One(role) => {
+                            let seat = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            [seat].into_iter().collect()
+                        }
+                        crate::program::AffectedPlayers::EachPlayer => {
+                            self.window.participants().iter().copied().collect()
+                        }
+                        crate::program::AffectedPlayers::EachOtherPlayer => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .filter(|&p| p != controller)
+                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .collect(),
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                                .into_iter()
+                                .collect()
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut types = BTreeSet::new();
+                    for obj in evaluated.objects.values().filter(|o| {
+                        matches!(o.zone, ObjectZone::Graveyard(owner) if seats.contains(&owner))
+                    }) {
+                        types.extend(obj.current_types.iter().copied());
+                    }
+                    Ok(RulesInteger::from_usize(types.len()))
+                }
                 PlayerStatExpr::SacrificedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
                         crate::program::AffectedPlayers::BoundSlot(slot) => cursor
@@ -3286,12 +3348,12 @@ impl EffectWindow {
                         return Ok(0.into());
                     };
                     if *excess_only {
-                        Ok(i64::from(
-                            self.characteristics
-                                .excess_damage_received_this_turn
-                                .contains(&id),
-                        )
-                        .into())
+                        Ok(self
+                            .characteristics
+                            .excess_damage_received_this_turn
+                            .get(&id)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()))
                     } else {
                         Ok(self
                             .characteristics

@@ -3293,22 +3293,16 @@ pub(crate) fn lower_resolution_condition(
             kind,
             min_count,
         } => match kind {
-            v2::ZoneMetricKind::DistinctCardTypes => match (zone.zone, zone.owner) {
-                (v2::ZoneKind::Graveyard, v2::ZoneOwner::Default | v2::ZoneOwner::You) => {
-                    Ok(rc_ge_u16(
-                        EngineValueExpr::PlayerStat(PlayerStatExpr::OwnGraveyardDistinctCardTypes),
-                        *min_count,
-                    ))
+            v2::ZoneMetricKind::DistinctCardTypes => {
+                if zone.zone == v2::ZoneKind::Graveyard
+                    && let Some(expr) =
+                        super::value::lower_graveyard_distinct_card_types(zone.owner, ctx)
+                {
+                    Ok(rc_ge_u16(expr, *min_count))
+                } else {
+                    Err(LoweringError::Unsupported("v2:cond:zone-metric-distinct"))
                 }
-                (
-                    v2::ZoneKind::Graveyard,
-                    v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
-                ) => Ok(rc_ge_u16(
-                    EngineValueExpr::PlayerStat(PlayerStatExpr::AllGraveyardsDistinctCardTypes),
-                    *min_count,
-                )),
-                _ => Err(LoweringError::Unsupported("v2:cond:zone-metric-distinct")),
-            },
+            }
             v2::ZoneMetricKind::IsEmpty => {
                 if matches!(
                     zone.owner,
