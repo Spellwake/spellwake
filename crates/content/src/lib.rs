@@ -12,6 +12,7 @@ use std::{
 pub mod creature_types;
 pub mod refresh;
 pub mod snapshot;
+pub use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
 
 /// Six ordinary base formats governing regular deck legality and required-card inventory.
 pub const FORMATS: [&str; 6] = [
@@ -177,6 +178,16 @@ struct RawCard {
     card_faces: Option<Vec<RawFace>>,
     #[serde(default)]
     game_changer: Option<bool>,
+    #[serde(default)]
+    set: Option<String>,
+    #[serde(default)]
+    set_name: Option<String>,
+    #[serde(default)]
+    set_type: Option<String>,
+    #[serde(default)]
+    digital: Option<bool>,
+    #[serde(default)]
+    games: Option<Vec<String>>,
     legalities: BTreeMap<String, String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +254,16 @@ pub struct InventoryCard {
     pub required_by_base_formats: bool,
     pub program_evidence: &'static str,
 }
+/// Summary of canonical 3-bucket [`CataloguePolicy`] classifications across an [`Inventory`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyBucketSummary {
+    pub collectible: usize,
+    pub in_game_only: usize,
+    pub excluded: usize,
+    pub engine_supported: usize,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inventory {
@@ -273,6 +294,11 @@ pub struct Inventory {
     source_extended_by_oracle: BTreeMap<String, BTreeMap<String, Legality>>,
     #[serde(skip)]
     source_game_changers: BTreeSet<String>,
+    // Canonical 3-bucket catalogue policy classification aligned 1:1 with `self.cards`.
+    #[serde(skip)]
+    source_buckets: Vec<CardBucket>,
+    #[serde(skip)]
+    source_bucket_by_oracle: BTreeMap<String, CardBucket>,
     pub source: BulkMetadata,
     pub compressed_sha256: String,
     pub source_records: usize,
@@ -336,6 +362,12 @@ impl Inventory {
             source_extended_legalities: vec![BTreeMap::new()],
             source_extended_by_oracle: BTreeMap::new(),
             source_game_changers: BTreeSet::new(),
+            source_buckets: vec![CardBucket::Collectible],
+            source_bucket_by_oracle: card
+                .oracle_id
+                .as_ref()
+                .map(|id| BTreeMap::from([(id.clone(), CardBucket::Collectible)]))
+                .unwrap_or_default(),
             source: BulkMetadata {
                 object: "custom_card".to_owned(),
                 id: "custom-card-single".to_owned(),
@@ -459,6 +491,44 @@ impl Inventory {
             .get(index)
             .is_some_and(|map| map.values().any(Legality::is_eligible))
     }
+    /// Canonical [`CardBucket`] classification for `self.cards[index]` under [`CataloguePolicy::canonical()`].
+    #[must_use]
+    pub fn bucket_at(&self, index: usize) -> Option<CardBucket> {
+        self.source_buckets.get(index).copied()
+    }
+    /// Canonical [`CardBucket`] classification for `oracle_id` under [`CataloguePolicy::canonical()`].
+    #[must_use]
+    pub fn bucket_for_oracle(&self, oracle_id: &str) -> Option<CardBucket> {
+        self.source_bucket_by_oracle.get(oracle_id).copied()
+    }
+    /// Returns `true` if `self.cards[index]` must be supported by the Oracle Parser and Rules Engine
+    /// (`Collectible` or `InGameOnly`) under [`CataloguePolicy::canonical()`].
+    #[must_use]
+    pub fn is_engine_supported_at(&self, index: usize) -> bool {
+        self.bucket_at(index)
+            .is_some_and(CardBucket::is_engine_supported)
+    }
+    /// Summarize canonical 3-bucket counts across all records in this inventory.
+    #[must_use]
+    pub fn policy_bucket_summary(&self) -> PolicyBucketSummary {
+        let mut summary = PolicyBucketSummary::default();
+        for &bucket in &self.source_buckets {
+            match bucket {
+                CardBucket::Collectible => {
+                    summary.collectible += 1;
+                    summary.engine_supported += 1;
+                }
+                CardBucket::InGameOnly => {
+                    summary.in_game_only += 1;
+                    summary.engine_supported += 1;
+                }
+                CardBucket::Excluded => {
+                    summary.excluded += 1;
+                }
+            }
+        }
+        summary
+    }
     /// Summarize isolated preview-format eligibility without mutating or mixing into ordinary
     /// base-format legality counts.
     #[must_use]
@@ -571,6 +641,9 @@ pub fn inventory(
     let mut source_extended_legalities = Vec::new();
     let mut source_extended_by_oracle = BTreeMap::new();
     let mut source_game_changers = BTreeSet::new();
+    let mut source_buckets = Vec::new();
+    let mut source_bucket_by_oracle = BTreeMap::new();
+    let policy = CataloguePolicy::canonical();
     let mut record_ids = BTreeSet::new();
     let mut oracle_ids = BTreeSet::new();
     let mut duplicates = BTreeSet::new();
@@ -753,15 +826,29 @@ pub fn inventory(
         if let (Some(id), Some(colors)) = (&raw.oracle_id, raw.color_identity) {
             source_color_identities.insert(id.clone(), colors);
         }
+        let has_paper = raw
+            .games
+            .as_ref()
+            .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
+        let bucket = policy.classify_printing(
+            raw.set.as_deref().unwrap_or(""),
+            raw.set_name.as_deref().unwrap_or(""),
+            raw.set_type.as_deref(),
+            raw.digital.unwrap_or(false),
+            has_paper,
+            &raw.layout,
+        );
         if let Some(id) = &raw.oracle_id {
             source_preview_by_oracle.insert(id.clone(), preview_legalities.clone());
             source_extended_by_oracle.insert(id.clone(), extended_legalities.clone());
+            source_bucket_by_oracle.insert(id.clone(), bucket);
             if raw.game_changer.unwrap_or(false) {
                 source_game_changers.insert(id.clone());
             }
         }
         source_preview_legalities.push(preview_legalities);
         source_extended_legalities.push(extended_legalities);
+        source_buckets.push(bucket);
         cards.push(InventoryCard {
             scryfall_id: raw.id,
             oracle_id: raw.oracle_id,
@@ -788,6 +875,8 @@ pub fn inventory(
         source_extended_legalities,
         source_extended_by_oracle,
         source_game_changers,
+        source_buckets,
+        source_bucket_by_oracle,
         source,
         compressed_sha256,
         source_records: cards.len(),
@@ -1017,6 +1106,101 @@ mod tests {
                 .extended_legalities_at(0)
                 .unwrap()
                 .contains_key("alchemy")
+        );
+    }
+
+    #[test]
+    fn canonical_catalogue_policy_classifies_inventory_records_into_three_buckets() {
+        let mut collectible_bb = raw("bb-1");
+        collectible_bb["set"] = serde_json::json!("lea");
+        collectible_bb["set_name"] = serde_json::json!("Limited Edition Alpha");
+        collectible_bb["set_type"] = serde_json::json!("core");
+        collectible_bb["digital"] = serde_json::json!(false);
+        collectible_bb["games"] = serde_json::json!(["paper", "mtgo"]);
+
+        let mut collectible_un = raw("un-1");
+        collectible_un["set"] = serde_json::json!("unf");
+        collectible_un["set_name"] = serde_json::json!("Unfinity");
+        collectible_un["set_type"] = serde_json::json!("funny");
+        collectible_un["digital"] = serde_json::json!(false);
+        collectible_un["games"] = serde_json::json!(["paper"]);
+
+        let mut in_game_token = raw("tok-1");
+        in_game_token["layout"] = serde_json::json!("token");
+        in_game_token["set"] = serde_json::json!("tneo");
+        in_game_token["set_name"] = serde_json::json!("Kamigawa: Neon Dynasty Tokens");
+        in_game_token["set_type"] = serde_json::json!("token");
+        in_game_token["digital"] = serde_json::json!(false);
+        in_game_token["games"] = serde_json::json!(["paper"]);
+
+        let mut in_game_plane = raw("pln-1");
+        in_game_plane["layout"] = serde_json::json!("planar");
+        in_game_plane["set"] = serde_json::json!("ohop");
+        in_game_plane["set_name"] = serde_json::json!("Planechase Planes");
+        in_game_plane["set_type"] = serde_json::json!("planechase");
+        in_game_plane["digital"] = serde_json::json!(false);
+        in_game_plane["games"] = serde_json::json!(["paper"]);
+
+        let mut excluded_digital = raw("dig-1");
+        excluded_digital["set"] = serde_json::json!("ymkm");
+        excluded_digital["set_name"] = serde_json::json!("Alchemy: Murders at Karlov Manor");
+        excluded_digital["set_type"] = serde_json::json!("alchemy");
+        excluded_digital["digital"] = serde_json::json!(true);
+        excluded_digital["games"] = serde_json::json!(["arena"]);
+
+        let mut excluded_art = raw("art-1");
+        excluded_art["layout"] = serde_json::json!("art_series");
+        excluded_art["set"] = serde_json::json!("aneo");
+        excluded_art["set_name"] = serde_json::json!("Neon Dynasty Art Series");
+        excluded_art["set_type"] = serde_json::json!("memorabilia");
+        excluded_art["digital"] = serde_json::json!(false);
+        excluded_art["games"] = serde_json::json!(["paper"]);
+
+        let input = [
+            collectible_bb,
+            collectible_un,
+            in_game_token,
+            in_game_plane,
+            excluded_digital,
+            excluded_art,
+        ]
+        .into_iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+        let report = run(input).unwrap();
+        assert_eq!(report.bucket_at(0), Some(CardBucket::Collectible));
+        assert_eq!(report.bucket_at(1), Some(CardBucket::Collectible));
+        assert_eq!(report.bucket_at(2), Some(CardBucket::InGameOnly));
+        assert_eq!(report.bucket_at(3), Some(CardBucket::InGameOnly));
+        assert_eq!(report.bucket_at(4), Some(CardBucket::Excluded));
+        assert_eq!(report.bucket_at(5), Some(CardBucket::Excluded));
+
+        assert_eq!(
+            report.bucket_for_oracle("un-1"),
+            Some(CardBucket::Collectible)
+        );
+        assert_eq!(
+            report.bucket_for_oracle("pln-1"),
+            Some(CardBucket::InGameOnly)
+        );
+        assert_eq!(
+            report.bucket_for_oracle("dig-1"),
+            Some(CardBucket::Excluded)
+        );
+        assert!(report.is_engine_supported_at(0));
+        assert!(report.is_engine_supported_at(2));
+        assert!(!report.is_engine_supported_at(4));
+
+        assert_eq!(
+            report.policy_bucket_summary(),
+            PolicyBucketSummary {
+                collectible: 2,
+                in_game_only: 2,
+                excluded: 2,
+                engine_supported: 4,
+            }
         );
     }
 }

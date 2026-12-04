@@ -1,7 +1,6 @@
 import {
   useDeferredValue,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -16,10 +15,11 @@ import {
   Dialog,
   EmptyState,
   FeedbackMessages,
+  QuantityStepper,
   SelectMenu,
-  SplitStageBackdrop,
   TextField,
 } from "@spellwake/ui";
+import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
@@ -28,7 +28,6 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import {
-  amountProblem,
   BET_BLOCK_COPY,
   entryOf,
   longDay,
@@ -47,7 +46,6 @@ import {
 } from "../../market/prediction-sources";
 import { COIN } from "./ListingDialogs";
 import { CreatePredictionDialog } from "./CreatePredictionDialog";
-import { motionLanguage as motionLang } from "../../lib/motion";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as m from "./market.css";
@@ -88,7 +86,7 @@ const GAP_COPY = {
 } as const;
 
 const SIDE_NAME: Record<Side, string> = { yes: "Yes", no: "No" };
-const DEFAULT_AMOUNT = "100";
+const MAX_SHARES = 100;
 
 /** The scroll body asks for more as its end comes into view. */
 function useContinuation(
@@ -127,9 +125,7 @@ function PredictionInspector({
   prediction: Prediction;
   source: ReadyPredictions;
 }): ReactElement {
-  const fieldId = useId();
-  const [text, setText] = useState(DEFAULT_AMOUNT);
-  const [touched, setTouched] = useState(false);
+  const [shares, setShares] = useState(1);
   const [selectedSide, setSelectedSide] = useState<Side>("yes");
 
   const id = prediction.id;
@@ -137,74 +133,68 @@ function PredictionInspector({
   const phase = phaseOf(prediction);
 
   useEffect(() => {
-    setText(DEFAULT_AMOUNT);
-    setTouched(false);
+    setShares(1);
     setSelectedSide("yes");
   }, [id]);
 
   const block = source.betBlock ?? (phase !== "betting" ? "closed" : null);
-  const problem = amountProblem(text, source.balance);
-  const amount = problem === null ? Number(text.trim()) : null;
+
+  const bookSummary =
+    (source.quote?.predictionId === id ? source.quote.book : null) ??
+    prediction.bookSummary ??
+    null;
+
+  const yesCost = bookSummary?.yesPriceCents ?? 50;
+  const noCost = bookSummary?.noPriceCents ?? 50;
+  const unitCost = selectedSide === "yes" ? yesCost : noCost;
+  const maxAffordable =
+    source.balance !== null
+      ? Math.max(1, Math.min(MAX_SHARES, Math.floor(source.balance / unitCost)))
+      : MAX_SHARES;
+  const activeShares = Math.max(1, Math.min(maxAffordable, shares));
+  const totalCost = activeShares * unitCost;
+  const payout = activeShares * 100;
+  const profit = payout - totalCost;
+  const profitPct = totalCost > 0 ? Math.round((profit / totalCost) * 100) : 0;
+  const shortOfCoins = source.balance !== null && totalCost > source.balance;
 
   const { quoteFor } = source;
   useEffect(() => {
-    if (!canBetHere || block || amount === null) {
+    if (!canBetHere || block || shortOfCoins) {
       quoteFor(null, 0);
       return;
     }
-    quoteFor(id, amount, null);
-  }, [canBetHere, id, block, amount, quoteFor]);
+    quoteFor(id, totalCost, unitCost);
+  }, [canBetHere, id, block, shortOfCoins, totalCost, unitCost, quoteFor]);
 
   useEffect(() => () => quoteFor(null, 0), [quoteFor]);
 
   const quote =
     source.quote &&
     source.quote.predictionId === id &&
-    source.quote.amount === amount &&
-    source.quote.limitCostCoins == null
+    source.quote.amount === totalCost &&
+    source.quote.limitCostCoins === unitCost
       ? source.quote
       : null;
 
   const sideQuote = (side: Side): SideQuote =>
     quote ? quote[side] : { kind: "checking" };
 
-  const yes = sideQuote("yes");
-  const no = sideQuote("no");
-  const activeQuote = selectedSide === "yes" ? yes : no;
-  const bookSummary = quote?.book ?? prediction.bookSummary ?? null;
-
-  const yesPriceCents = bookSummary?.yesPriceCents ?? 50;
-  const noPriceCents = bookSummary?.noPriceCents ?? 50;
-
-  const bothUnavailable =
-    yes.kind === "unavailable" && no.kind === "unavailable";
-  const tooMuch = yes.kind === "too-much" || no.kind === "too-much";
-  const fieldProblem =
-    problem ??
-    (tooMuch ? "That amount is unavailable. Try a smaller bet." : null);
-  const showProblem = fieldProblem !== null && (touched || problem === null);
+  const activeQuote = sideQuote(selectedSide);
 
   const canSubmit =
-    !source.betPending && amount !== null && activeQuote.kind === "ready";
+    !source.betPending && !shortOfCoins && activeQuote.kind === "ready";
 
   const handleSubmit = () => {
-    setTouched(true);
-    if (!canSubmit || amount === null || activeQuote.kind !== "ready") return;
+    if (!canSubmit || activeQuote.kind !== "ready") return;
     source.placeBet(
       prediction.id,
       selectedSide,
-      amount,
+      totalCost,
       activeQuote.revision,
-      null,
+      unitCost,
     );
   };
-
-  const effectiveCost =
-    activeQuote.kind === "ready" &&
-    activeQuote.limitCostCoins != null &&
-    activeQuote.win > 0
-      ? Math.round((activeQuote.win / 100) * activeQuote.limitCostCoins)
-      : amount;
 
   const question = questionOf(prediction);
 
@@ -218,7 +208,6 @@ function PredictionInspector({
             finish={prediction.card.finish}
             promoTypes={prediction.card.promoTypes}
             hideFinishTag
-            size="compact"
           />
         </div>
       </div>
@@ -236,16 +225,11 @@ function PredictionInspector({
       {canBetHere ? (
         <div className={m.bidAskCard}>
           <div className={m.bidAskHead}>
-            <span className={m.bidAskLabel}>Predict</span>
-            <span className={m.bidAskSubStack}>
-              <span className={m.bidAskSub}>
-                {`Ends ${shortDay(prediction.deadline)}`}
-              </span>
-              {prediction.currentUsd && (
-                <span className={m.bidAskMore}>
-                  {`Now ${usd(prediction.currentUsd)}`}
-                </span>
-              )}
+            <span className={m.bidAskLabel}>Buy shares</span>
+            <span className={m.bidAskSub}>
+              {prediction.currentUsd
+                ? `Now ${usd(prediction.currentUsd)} · Ends ${shortDay(prediction.deadline)}`
+                : `Ends ${shortDay(prediction.deadline)}`}
             </span>
           </div>
 
@@ -266,7 +250,8 @@ function PredictionInspector({
                   disabled={source.betPending}
                   onClick={() => setSelectedSide("yes")}
                 >
-                  {`Yes · ${yesPriceCents}%`}
+                  <span>{`Yes · ${yesCost.toLocaleString()}`}</span>
+                  <img className={m.inlineCoin} src={COIN} alt="" />
                 </button>
                 <button
                   type="button"
@@ -276,29 +261,20 @@ function PredictionInspector({
                   disabled={source.betPending}
                   onClick={() => setSelectedSide("no")}
                 >
-                  {`No · ${noPriceCents}%`}
+                  <span>{`No · ${noCost.toLocaleString()}`}</span>
+                  <img className={m.inlineCoin} src={COIN} alt="" />
                 </button>
               </div>
 
-              <label
-                htmlFor={fieldId}
-                className={s.wagerInputBox}
-                data-invalid={showProblem || undefined}
-              >
-                <img className={m.inlineCoin} src={COIN} alt="" />
-                <input
-                  id={fieldId}
-                  className={s.wagerInput}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-label="Bet amount in coins"
-                  value={text}
-                  disabled={source.betPending}
-                  onChange={(event) => setText(event.currentTarget.value)}
-                  onBlur={() => setTouched(true)}
-                />
-              </label>
+              <QuantityStepper
+                label="Shares"
+                value={activeShares}
+                min={1}
+                max={maxAffordable}
+                showMax
+                disabled={source.betPending}
+                onChange={setShares}
+              />
 
               <button
                 type="button"
@@ -307,33 +283,48 @@ function PredictionInspector({
                 onClick={handleSubmit}
               >
                 {source.betPending ? (
-                  "Placing bet…"
-                ) : effectiveCost !== null && activeQuote.kind === "ready" ? (
-                  <>
-                    {`Bet ${effectiveCost.toLocaleString()} on ${SIDE_NAME[selectedSide]} · Win ${activeQuote.win.toLocaleString()}`}
-                    <img className={m.inlineCoinBtn} src={COIN} alt="" />
-                  </>
+                  "Submitting…"
                 ) : activeQuote.kind === "checking" ||
                   activeQuote.kind === "expired" ? (
-                  "Updating quote…"
+                  "Checking…"
                 ) : (
-                  `Bet on ${SIDE_NAME[selectedSide]}`
+                  <>
+                    {`Buy ${activeShares.toLocaleString()} ${SIDE_NAME[selectedSide]} for ${totalCost.toLocaleString()}`}
+                    <img className={m.inlineCoinBtn} src={COIN} alt="" />
+                  </>
                 )}
               </button>
 
-              {showProblem && (
+              {shortOfCoins && (
                 <p className={m.buyAlert} role="alert">
-                  {fieldProblem}
+                  Not enough available coins.
                 </p>
               )}
-              {!showProblem && source.commandFailure && (
+              {!shortOfCoins && source.commandFailure && (
                 <p className={m.buyAlert} role="alert">
                   {source.commandFailure}
                 </p>
               )}
-              {!showProblem && !source.commandFailure && bothUnavailable && (
-                <p className={s.inspectorHint}>No bets available right now.</p>
-              )}
+
+              <div className={s.payoutReceipt}>
+                <div className={s.payoutRow}>
+                  <span className={s.payoutLabel}>
+                    {`If ${SIDE_NAME[selectedSide]} wins`}
+                  </span>
+                  <span className={s.payoutTotal}>
+                    <span>{payout.toLocaleString()}</span>
+                    <img className={s.payoutCoin} src={COIN} alt="coins" />
+                  </span>
+                </div>
+                <div className={s.payoutRow}>
+                  <span className={s.payoutLabel}>Your profit</span>
+                  <span className={s.payoutProfitVal}>
+                    <span>{`+${profit.toLocaleString()}`}</span>
+                    <img className={s.payoutCoin} src={COIN} alt="coins" />
+                    <span className={s.payoutPct}>{`(+${profitPct}%)`}</span>
+                  </span>
+                </div>
+              </div>
             </>
           )}
         </div>
@@ -637,8 +628,8 @@ export function PredictionsPage({
                     ready.quote.book
                       ? ready.quote.book
                       : prediction.bookSummary;
-                  const yesCents = liveBook?.yesPriceCents ?? 50;
-                  const noCents = liveBook?.noPriceCents ?? 50;
+                  const yesChance = liveBook?.yesChance ?? null;
+                  const noChance = liveBook?.noChance ?? null;
                   const resolvedLabel =
                     prediction.outcome === "yes"
                       ? "Resolved · Yes"
@@ -663,44 +654,7 @@ export function PredictionsPage({
                         select(prediction.id);
                         if (isCompact) setIsInspecting(true);
                       }}
-                      onPointerMove={(event) => {
-                        const rect =
-                          event.currentTarget.getBoundingClientRect();
-                        const nx =
-                          (event.clientX - rect.left) /
-                            Math.max(1, rect.width) -
-                          0.5;
-                        const ny =
-                          (event.clientY - rect.top) /
-                            Math.max(1, rect.height) -
-                          0.5;
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-x",
-                          `${(-ny * 10).toFixed(2)}deg`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-y",
-                          `${(nx * 12).toFixed(2)}deg`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-scale",
-                          "1.03",
-                        );
-                      }}
-                      onPointerLeave={(event) => {
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-x",
-                          "0deg",
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-y",
-                          "0deg",
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-scale",
-                          "1",
-                        );
-                      }}
+                      {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.03 })}
                     >
                       <span
                         className={`${m.productArtBox} ${s.splitTileArtBox}`}
@@ -733,24 +687,34 @@ export function PredictionsPage({
                       </span>
 
                       {phase === "betting" ? (
-                        <span className={s.tileOddsFooter}>
-                          <span className={s.tileOddsLabels}>
-                            <span>{`Yes ${yesCents}%`}</span>
-                            <span className={s.tileOddsNoLabel}>
-                              {`No ${noCents}%`}
+                        yesChance !== null && noChance !== null ? (
+                          <span className={s.tileOddsFooter}>
+                            <span className={s.tileOddsLabels}>
+                              <span>{`Yes ${yesChance}%`}</span>
+                              <span className={s.tileOddsNoLabel}>
+                                {`No ${noChance}%`}
+                              </span>
+                            </span>
+                            <span className={s.tileAccentBar} aria-hidden="true">
+                              <span
+                                className={s.tileAccentYes}
+                                style={{
+                                  width: `${yesChance}%`,
+                                }}
+                              />
+                              <span
+                                className={s.tileAccentNo}
+                                style={{
+                                  width: `${noChance}%`,
+                                }}
+                              />
                             </span>
                           </span>
-                          <span className={s.tileAccentBar} aria-hidden="true">
-                            <span
-                              className={s.tileAccentYes}
-                              style={{ width: `${yesCents}%` }}
-                            />
-                            <span
-                              className={s.tileAccentNo}
-                              style={{ width: `${noCents}%` }}
-                            />
+                        ) : (
+                          <span className={s.tileResolvedLine}>
+                            Open · No offers yet
                           </span>
-                        </span>
+                        )
                       ) : phase === "resolved" ? (
                         <span
                           className={s.tileResolvedLine}
@@ -858,27 +822,17 @@ export function PredictionsPage({
         </div>
 
         {showDesktopInspector && selected && ready && (
-          <aside className={m.inspectorCard} aria-label="Selected prediction">
-            <SplitStageBackdrop
-              artUrl={
-                toArtCropUrl(selected.card.faceUrl) ??
-                selected.card.faceUrl ??
-                null
-              }
-            />
-            <motion.div
-              key={selected.id}
-              className={m.inspectorSettle}
-              initial={{ opacity: 0, y: motionLang.travel / 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: motionLang.duration.marker,
-                ease: motionLang.ease.arrive,
-              }}
-            >
-              <PredictionInspector prediction={selected} source={ready} />
-            </motion.div>
-          </aside>
+          <InspectorStage
+            label="Selected prediction"
+            backdropArtUrl={
+              toArtCropUrl(selected.card.faceUrl) ??
+              selected.card.faceUrl ??
+              null
+            }
+            selectionKey={selected.id}
+          >
+            <PredictionInspector prediction={selected} source={ready} />
+          </InspectorStage>
         )}
       </div>
 

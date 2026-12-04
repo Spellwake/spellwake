@@ -5,10 +5,10 @@
 ALTER TABLE app.account DROP CONSTRAINT IF EXISTS account_username_key;
 DROP INDEX IF EXISTS app.account_normalized_username;
 
-CREATE UNIQUE INDEX account_username_key
+CREATE UNIQUE INDEX IF NOT EXISTS account_username_key
   ON app.account (username)
   WHERE state <> 'deleted';
 
-CREATE UNIQUE INDEX account_normalized_username
+CREATE UNIQUE INDEX IF NOT EXISTS account_normalized_username
   ON app.account (lower(username))
   WHERE state <> 'deleted';

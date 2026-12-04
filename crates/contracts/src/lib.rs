@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 extern crate self as spellwake_contracts;
 
+pub mod catalogue_policy;
 pub mod creature_types;
 pub mod names;
 pub mod teaching_profile;

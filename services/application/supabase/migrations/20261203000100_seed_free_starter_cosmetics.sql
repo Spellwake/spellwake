@@ -58,11 +58,12 @@ values
   )
 on conflict (id) do nothing;
 
--- Grant every active free cosmetic to every existing account.
+-- Grant every active free cosmetic to every existing non-deleted account.
 insert into app.cosmetic_grant (account_id, cosmetic_id, source_kind, state)
 select a.id, c.id, 'free', 'active'
 from app.account a
 cross join app.cosmetic c
-where c.is_free = true
+where a.state <> 'deleted'
+  and c.is_free = true
   and c.state = 'active'
 on conflict do nothing;

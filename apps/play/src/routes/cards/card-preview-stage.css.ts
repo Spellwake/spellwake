@@ -16,18 +16,18 @@ export const stage = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: "30px 26px",
+  padding: "18px 22px",
   boxSizing: "border-box",
   overflow: "visible",
 });
 
 export const stageCompact = style({
-  padding: "24px 20px",
+  padding: "14px 18px",
 });
 
 export const frame = style({
   position: "relative",
-  width: "min(100%, 268px)",
+  width: "min(100%, 256px)",
   aspectRatio: "488 / 680",
   flexShrink: 0,
   marginInline: "auto",

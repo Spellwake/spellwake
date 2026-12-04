@@ -25,9 +25,10 @@ import {
   EmptyState,
   FeedbackMessages,
   FilterChip,
-  SplitStageBackdrop,
+  QuantityStepper,
   TextField,
 } from "@spellwake/ui";
+import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
 import {
   CARD_COLORS,
   COLOR_NAMES,
@@ -59,7 +60,6 @@ import { StageEmpty } from "../../components/StageEmpty";
 import { useArrival } from "../../lib/arrival";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useShellLayout } from "../../lib/display-scale";
-import { motionLanguage as m } from "../../lib/motion";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { useSetShowcaseArt } from "../packs/pack-assets";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
@@ -631,7 +631,6 @@ export function ListingsPage({
               name={selected.item.name}
               finish={selected.item.finish}
               hideFinishTag
-              size="compact"
             />
           ) : (
             <ListingArt item={selected.item} interactiveFoil hideFinishTag />
@@ -680,59 +679,19 @@ export function ListingsPage({
         </div>
 
         {!selected.isMine && (
-          <div
-            className={s.qtyStepper}
-            role="group"
-            aria-label="Select quantity"
-          >
-            <span className={s.specLabel}>Quantity</span>
-            <div className={s.qtyControls}>
-              <button
-                type="button"
-                className={s.qtyBtn}
-                aria-label="Decrease quantity"
-                disabled={
-                  !canSelectListingQty(selected) ||
-                  isBuyingSelected ||
-                  isBuyUnconfirmed ||
-                  activeListingQty <= 1
-                }
-                onClick={() => setBuyQty((q) => Math.max(1, q - 1))}
-              >
-                −
-              </button>
-              <span className={s.qtyValue}>{activeListingQty}</span>
-              <button
-                type="button"
-                className={s.qtyBtn}
-                aria-label="Increase quantity"
-                disabled={
-                  !canSelectListingQty(selected) ||
-                  isBuyingSelected ||
-                  isBuyUnconfirmed ||
-                  activeListingQty >= selectedMaxBuyQty
-                }
-                onClick={() =>
-                  setBuyQty((q) => Math.min(selectedMaxBuyQty, q + 1))
-                }
-              >
-                +
-              </button>
-              <button
-                type="button"
-                className={s.qtyMaxBtn}
-                disabled={
-                  !canSelectListingQty(selected) ||
-                  isBuyingSelected ||
-                  isBuyUnconfirmed ||
-                  activeListingQty === selectedMaxBuyQty
-                }
-                onClick={() => setBuyQty(selectedMaxBuyQty)}
-              >
-                Max
-              </button>
-            </div>
-          </div>
+          <QuantityStepper
+            label="Quantity"
+            value={activeListingQty}
+            min={1}
+            max={selectedMaxBuyQty}
+            showMax
+            disabled={
+              !canSelectListingQty(selected) ||
+              isBuyingSelected ||
+              isBuyUnconfirmed
+            }
+            onChange={setBuyQty}
+          />
         )}
 
         {selected.isMine ? (
@@ -996,41 +955,7 @@ export function ListingsPage({
                         select(listing.id);
                         if (isCompact) setIsInspecting(true);
                       }}
-                      onPointerMove={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        const nx =
-                          (event.clientX - rect.left) / Math.max(1, rect.width) -
-                          0.5;
-                        const ny =
-                          (event.clientY - rect.top) / Math.max(1, rect.height) -
-                          0.5;
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-x",
-                          `${(-ny * 12).toFixed(2)}deg`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-y",
-                          `${(nx * 14).toFixed(2)}deg`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-scale",
-                          "1.035",
-                        );
-                      }}
-                      onPointerLeave={(event) => {
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-x",
-                          "0deg",
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-y",
-                          "0deg",
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--sw-tilt-scale",
-                          "1",
-                        );
-                      }}
+                      {...tiltHoverHandlers({ scale: 1.035 })}
                     >
                       <span className={s.productArtBox}>
                         <span className={s.cardBadgeRow}>
@@ -1147,23 +1072,14 @@ export function ListingsPage({
         </div>
 
         {showDesktopInspector && (
-          <aside
-            className={s.inspectorCard}
-            aria-label="Selected listing"
-            inert={isFilterOpen || undefined}
-            data-covered={isFilterOpen || undefined}
+          <InspectorStage
+            label="Selected listing"
+            backdropArtUrl={selectedArtUrl}
+            selectionKey={selected.id}
+            covered={isFilterOpen}
           >
-            <SplitStageBackdrop artUrl={selectedArtUrl} />
-            <motion.div
-              key={selected.id}
-              className={s.inspectorSettle}
-              initial={{ opacity: 0, y: m.travel / 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: m.duration.marker, ease: m.ease.arrive }}
-            >
-              {inspector}
-            </motion.div>
-          </aside>
+            {inspector}
+          </InspectorStage>
         )}
       </div>
 

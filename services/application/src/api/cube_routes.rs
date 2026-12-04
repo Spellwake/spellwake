@@ -530,68 +530,300 @@ pub(super) async fn revision_custom_cards(
         .await
 }
 
-/// Parse CubeCobra plain-text (one card per line, optional leading `2x ` / `2 ` quantity,
-/// optional `#tag` suffixes) or simple CSV (`name,...`) into deduplicated `CubeCardEntry` items.
+/// Parse CubeCobra plain-text (bare names, `2x `/`2 ` quantities, `(SET) 123`,
+/// `*F*`/`*E*` foil markers, `[tag]`/`#tag`/`^tag^` annotations, commas in card names)
+/// or RFC-4180 CubeCobra CSV (`name,CMC,...,maybeboard,...,tags`) into deduplicated
+/// `CubeCardEntry` items.
 fn parse_cubecobra_payload(raw: &str) -> Vec<CubeCardEntry> {
-    let mut map: BTreeMap<String, (String, u16, BTreeMap<String, ()>)> = BTreeMap::new();
-    for (idx, raw_line) in raw.lines().enumerate() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with('#') {
+    let cleaned = raw.trim_start_matches('\u{feff}');
+    if let Some(header) = detect_csv_header(cleaned) {
+        return parse_cubecobra_csv(cleaned, &header);
+    }
+    parse_cubecobra_plain_text(cleaned)
+}
+
+struct CsvHeaderLayout {
+    header_line_index: usize,
+    name_col: usize,
+    maybeboard_col: Option<usize>,
+    tags_col: Option<usize>,
+    qty_col: Option<usize>,
+}
+
+fn detect_csv_header(raw: &str) -> Option<CsvHeaderLayout> {
+    for (idx, line) in raw.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
             continue;
         }
-        // Skip CubeCobra CSV header line if present.
-        if idx == 0 && trimmed.to_ascii_lowercase().starts_with("name,") {
-            continue;
+        let cols = parse_csv_row(trimmed);
+        if cols.len() < 2 {
+            return None;
         }
-        let mut working = trimmed;
-        let mut tags: Vec<String> = Vec::new();
-        if let Some((before_csv, _rest)) = working.split_once(',') {
-            // CSV row: first column is card name (possibly quoted).
-            working = before_csv.trim().trim_matches('"');
-        } else {
-            // Plain text line: extract inline `#tag` tokens if present.
-            let mut name_parts = Vec::new();
-            for token in working.split_whitespace() {
-                if let Some(tag) = token.strip_prefix('#') {
-                    let clean_tag = tag.trim().to_ascii_lowercase();
-                    if !clean_tag.is_empty() && clean_tag.len() <= 32 {
-                        tags.push(clean_tag);
-                    }
+        let lowered: Vec<String> = cols.iter().map(|c| c.trim().to_ascii_lowercase()).collect();
+        let name_col = lowered
+            .iter()
+            .position(|c| matches!(c.as_str(), "name" | "card name" | "card"))?;
+        // Require at least one recognized CubeCobra / card-list metadata column so
+        // a plain-text card name with a comma ("Ragavan, Nimble Pilferer") never triggers CSV.
+        let has_metadata_col = lowered.iter().any(|c| {
+            matches!(
+                c.as_str(),
+                "cmc"
+                    | "type"
+                    | "color"
+                    | "set"
+                    | "collector number"
+                    | "rarity"
+                    | "finish"
+                    | "maybeboard"
+                    | "tags"
+                    | "quantity"
+                    | "count"
+                    | "status"
+            )
+        });
+        if !has_metadata_col {
+            return None;
+        }
+        let maybeboard_col = lowered.iter().position(|c| c == "maybeboard");
+        let tags_col = lowered.iter().position(|c| c == "tags");
+        let qty_col = lowered
+            .iter()
+            .position(|c| matches!(c.as_str(), "quantity" | "count" | "qty"));
+        return Some(CsvHeaderLayout {
+            header_line_index: idx,
+            name_col,
+            maybeboard_col,
+            tags_col,
+            qty_col,
+        });
+    }
+    None
+}
+
+/// Minimal RFC-4180 CSV row parser handling quoted fields containing commas and `""` escapes.
+fn parse_csv_row(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut chars = line.chars().peekable();
+    let mut in_quotes = false;
+
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    current.push('"');
                 } else {
-                    name_parts.push(token);
+                    in_quotes = false;
                 }
+            } else {
+                current.push(ch);
             }
-            if name_parts.is_empty() {
-                continue;
+        } else {
+            match ch {
+                '"' if current.trim().is_empty() => {
+                    current.clear();
+                    in_quotes = true;
+                }
+                ',' => {
+                    fields.push(std::mem::take(&mut current));
+                }
+                _ => current.push(ch),
             }
-            let joined = name_parts.join(" ");
-            let (qty, card_name) = parse_leading_quantity(&joined);
-            let clean_name = card_name.trim();
-            if clean_name.is_empty() {
-                continue;
-            }
-            let key = clean_name.to_ascii_lowercase();
-            let entry = map
-                .entry(key)
-                .or_insert_with(|| (clean_name.to_owned(), 0, BTreeMap::new()));
-            entry.1 = entry.1.saturating_add(qty).min(99);
-            for t in tags {
-                entry.2.insert(t, ());
-            }
+        }
+    }
+    fields.push(current);
+    fields
+}
+
+fn parse_cubecobra_csv(raw: &str, layout: &CsvHeaderLayout) -> Vec<CubeCardEntry> {
+    let mut map: BTreeMap<String, (String, u16, BTreeMap<String, ()>)> = BTreeMap::new();
+    for (idx, line) in raw.lines().enumerate() {
+        if idx <= layout.header_line_index {
             continue;
         }
-        let (qty, card_name) = parse_leading_quantity(working);
-        let clean_name = card_name.trim();
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cols = parse_csv_row(trimmed);
+        if let Some(mb_idx) = layout.maybeboard_col
+            && cols
+                .get(mb_idx)
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+        {
+            continue;
+        }
+        let Some(raw_name) = cols.get(layout.name_col) else {
+            continue;
+        };
+        let clean_name = raw_name.trim();
         if clean_name.is_empty() {
             continue;
         }
+        let qty = layout
+            .qty_col
+            .and_then(|qi| cols.get(qi))
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|q| (1..=99).contains(q))
+            .unwrap_or(1);
+
         let key = clean_name.to_ascii_lowercase();
         let entry = map
             .entry(key)
             .or_insert_with(|| (clean_name.to_owned(), 0, BTreeMap::new()));
         entry.1 = entry.1.saturating_add(qty).min(99);
+
+        if let Some(tags_idx) = layout.tags_col
+            && let Some(raw_tags) = cols.get(tags_idx)
+        {
+            for piece in raw_tags.split([';', ',']) {
+                let tag = piece.trim().to_ascii_lowercase();
+                if !tag.is_empty() && tag.len() <= 32 {
+                    entry.2.insert(tag, ());
+                }
+            }
+        }
     }
 
+    finalize_cube_entries(map)
+}
+
+fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
+    let mut map: BTreeMap<String, (String, u16, BTreeMap<String, ()>)> = BTreeMap::new();
+    let mut in_maybeboard = false;
+
+    for raw_line in raw.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        // Handle section headers (including CubeCobra `#maybeboard`, `Maybeboard:`, `Mainboard:`).
+        let header_norm = trimmed
+            .trim_start_matches("//")
+            .trim_start_matches('#')
+            .trim()
+            .trim_end_matches(':')
+            .trim()
+            .to_ascii_lowercase();
+        let header_base = header_norm
+            .split_once('(')
+            .map(|(head, _)| head.trim())
+            .unwrap_or(&header_norm);
+        match header_base {
+            "maybeboard" | "considering" => {
+                in_maybeboard = true;
+                continue;
+            }
+            "cube" | "main" | "mainboard" | "main deck" | "deck" | "commander" | "sideboard" => {
+                in_maybeboard = false;
+                continue;
+            }
+            _ => {}
+        }
+
+        if trimmed.starts_with("//") || trimmed.starts_with('#') || in_maybeboard {
+            continue;
+        }
+
+        // Strip optional MTGO `SB:` prefix.
+        let body = trimmed
+            .strip_prefix("SB:")
+            .or_else(|| trimmed.strip_prefix("sb:"))
+            .map(str::trim)
+            .unwrap_or(trimmed);
+
+        // Skip explicit zero-quantity lines (`0 Card Name` / `0x Card Name`).
+        if is_zero_quantity_line(body) {
+            continue;
+        }
+
+        let (qty, after_qty) = parse_leading_quantity(body);
+        let mut working = strip_leading_bracket_set(after_qty).trim().to_owned();
+        let mut tags: Vec<String> = Vec::new();
+        let mut skip_line = false;
+
+        // Strip trailing annotations in any order: `^...^`, `*F*`/`*E*`/`*Foil*`/`*Etched*`/`*CMDR*`,
+        // `[tag1, tag2]`, `#tag`, and `(SET) 123` / `(SET)`.
+        loop {
+            let before_len = working.len();
+
+            // 1. Trailing Archidekt caret tag `^...^`
+            if let Some(stripped) = strip_trailing_delimited(&working, '^', '^') {
+                working = stripped.trim().to_owned();
+                continue;
+            }
+
+            // 2. Trailing foil / etched / commander marker `*F*`, `*E*`, `*Foil*`, `*Etched*`, `*CMDR*`
+            if let Some(stripped) = strip_trailing_star_marker(&working) {
+                working = stripped.trim().to_owned();
+                continue;
+            }
+
+            // 3. Trailing bracket tags `[burn]`, `[Ramp,Artifact]`, `[Maybeboard]`
+            if let Some((rest, bracket_content)) = split_trailing_brackets(&working) {
+                for raw_tag in bracket_content.split(',') {
+                    let no_braces = raw_tag
+                        .split('{')
+                        .next()
+                        .unwrap_or(raw_tag)
+                        .trim()
+                        .to_ascii_lowercase();
+                    if no_braces == "maybeboard" || no_braces == "considering" {
+                        skip_line = true;
+                    } else if !no_braces.is_empty() && no_braces.len() <= 32 {
+                        tags.push(no_braces);
+                    }
+                }
+                working = rest.trim().to_owned();
+                continue;
+            }
+
+            // 4. Trailing inline `#tag` token
+            if let Some((rest, tag)) = split_trailing_hash_tag(&working) {
+                if tag == "maybeboard" || tag == "considering" {
+                    skip_line = true;
+                } else if !tag.is_empty() && tag.len() <= 32 {
+                    tags.push(tag);
+                }
+                working = rest.trim().to_owned();
+                continue;
+            }
+
+            // 5. Trailing `(SET) 123` or `(SET)` printing hint
+            if let Some(stripped) = strip_trailing_set_hint(&working) {
+                working = stripped.trim().to_owned();
+                continue;
+            }
+
+            if working.len() == before_len {
+                break;
+            }
+        }
+
+        if skip_line || working.is_empty() {
+            continue;
+        }
+
+        let key = working.to_ascii_lowercase();
+        let entry = map
+            .entry(key)
+            .or_insert_with(|| (working, 0, BTreeMap::new()));
+        entry.1 = entry.1.saturating_add(qty).min(99);
+        for t in tags {
+            entry.2.insert(t, ());
+        }
+    }
+
+    finalize_cube_entries(map)
+}
+
+fn finalize_cube_entries(
+    map: BTreeMap<String, (String, u16, BTreeMap<String, ()>)>,
+) -> Vec<CubeCardEntry> {
     map.into_iter()
         .enumerate()
         .map(|(i, (_key, (name, quantity, tag_map)))| CubeCardEntry {
@@ -601,6 +833,91 @@ fn parse_cubecobra_payload(raw: &str) -> Vec<CubeCardEntry> {
             tags: tag_map.into_keys().collect(),
         })
         .collect()
+}
+
+fn is_zero_quantity_line(line: &str) -> bool {
+    let Some((first, _rest)) = line.split_once(char::is_whitespace) else {
+        return false;
+    };
+    let digits = first
+        .strip_suffix('x')
+        .or_else(|| first.strip_suffix('X'))
+        .unwrap_or(first);
+    digits == "0"
+}
+
+fn strip_leading_bracket_set(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix('[')
+        && let Some((code, after)) = rest.split_once(']')
+        && (2..=8).contains(&code.len())
+        && code.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return after.trim_start();
+    }
+    line
+}
+
+fn strip_trailing_delimited(s: &str, open: char, close: char) -> Option<&str> {
+    let without_close = s.strip_suffix(close)?;
+    let open_idx = without_close.rfind(open)?;
+    Some(&s[..open_idx])
+}
+
+fn strip_trailing_star_marker(s: &str) -> Option<&str> {
+    let without_end = s.strip_suffix('*')?;
+    let start = without_end.rfind('*')?;
+    let marker = &without_end[start + 1..];
+    let is_known = matches!(
+        marker.to_ascii_lowercase().as_str(),
+        "f" | "e" | "foil" | "etched" | "cmdr" | "f-etch"
+    );
+    if is_known && start > 0 && s.as_bytes()[start - 1].is_ascii_whitespace() {
+        Some(&s[..start])
+    } else {
+        None
+    }
+}
+
+fn split_trailing_brackets(s: &str) -> Option<(&str, &str)> {
+    let without_close = s.strip_suffix(']')?;
+    let open_idx = without_close.rfind('[')?;
+    let inside = &without_close[open_idx + 1..];
+    Some((&s[..open_idx], inside))
+}
+
+fn split_trailing_hash_tag(s: &str) -> Option<(&str, String)> {
+    let (rest, last) = s.rsplit_once(char::is_whitespace)?;
+    let raw_tag = last.strip_prefix('#')?;
+    let clean = raw_tag.trim_start_matches('!').trim().to_ascii_lowercase();
+    if !clean.is_empty() {
+        Some((rest, clean))
+    } else {
+        None
+    }
+}
+
+fn strip_trailing_set_hint(s: &str) -> Option<&str> {
+    // Case 1: `Card Name (SET)`
+    if let Some(without_close) = s.strip_suffix(')')
+        && let Some(open_idx) = without_close.rfind(" (")
+    {
+        let code = &without_close[open_idx + 2..];
+        if (2..=8).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Some(&s[..open_idx]);
+        }
+    }
+    // Case 2: `Card Name (SET) 123` or `Card Name (PLST) KHM-123`
+    let (before_num, collector) = s.rsplit_once(char::is_whitespace)?;
+    if collector.is_empty() || collector.len() > 24 {
+        return None;
+    }
+    let without_close = before_num.strip_suffix(')')?;
+    let open_idx = without_close.rfind(" (")?;
+    let code = &without_close[open_idx + 2..];
+    if (2..=8).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Some(&before_num[..open_idx]);
+    }
+    None
 }
 
 fn parse_leading_quantity(line: &str) -> (u16, &str) {
@@ -623,4 +940,62 @@ fn parse_leading_quantity(line: &str) -> (u16, &str) {
         }
     }
     (1, line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_text_cube_preserves_commas_split_cards_and_strips_annotations() {
+        let raw = "\u{feff}# Vintage Cube\n\
+            1 Ragavan, Nimble Pilferer (MH2) 138 *F* [aggro,treasure] ^Have,#ff0000^\n\
+            1x Urza, Lord High Artificer (MH1) 75 *E* #artifact\n\
+            Fire // Ice (DMR) 215\n\
+            1 [2X2] Lightning Bolt #burn\n\
+            0 Excluded Card\n\
+            #maybeboard\n\
+            1 Maybe Card\n\
+            Mainboard:\n\
+            2x Fetchland Placeholder\n";
+
+        let entries = parse_cubecobra_payload(raw);
+        let by_name: BTreeMap<&str, &CubeCardEntry> =
+            entries.iter().map(|e| (e.name.as_str(), e)).collect();
+
+        assert_eq!(entries.len(), 5);
+        assert_eq!(by_name["Ragavan, Nimble Pilferer"].quantity, 1);
+        assert_eq!(
+            by_name["Ragavan, Nimble Pilferer"].tags,
+            vec!["aggro", "treasure"]
+        );
+        assert_eq!(by_name["Urza, Lord High Artificer"].tags, vec!["artifact"]);
+        assert!(by_name.contains_key("Fire // Ice"));
+        assert_eq!(by_name["Lightning Bolt"].tags, vec!["burn"]);
+        assert_eq!(by_name["Fetchland Placeholder"].quantity, 2);
+        assert!(!by_name.contains_key("Excluded Card"));
+        assert!(!by_name.contains_key("Maybe Card"));
+    }
+
+    #[test]
+    fn cubecobra_csv_handles_quoted_commas_maybeboard_and_tags() {
+        let csv = "\u{feff}name,CMC,Type,Color,Set,Collector Number,Rarity,Color Category,status,Finish,maybeboard,image URL,image Back URL,tags,Notes,MTGO ID\r\n\
+            \"Ragavan, Nimble Pilferer\",1,Legendary Creature,R,mh2,138,mythic,Red,Owned,Non-foil,false,,,\"aggro;treasure\",\"\",90655\r\n\
+            \"Kroxa, Titan of Death's Hunger\",2,Legendary Creature,BR,thb,221,mythic,Multicolored,Owned,Foil,false,,,\"graveyard\",\"\",79566\r\n\
+            \"Bolas's Citadel\",6,Legendary Artifact,B,war,79,rare,Black,Owned,Foil,true,,,\"combo\",\"\",71764\r\n\
+            Fire // Ice,2,Instant,UR,dmr,215,uncommon,Multicolored,Owned,Non-foil,false,,,\"tempo\",\"\",107721\r\n";
+
+        let entries = parse_cubecobra_payload(csv);
+        let by_name: BTreeMap<&str, &CubeCardEntry> =
+            entries.iter().map(|e| (e.name.as_str(), e)).collect();
+
+        assert_eq!(entries.len(), 3);
+        assert_eq!(
+            by_name["Ragavan, Nimble Pilferer"].tags,
+            vec!["aggro", "treasure"]
+        );
+        assert!(by_name.contains_key("Kroxa, Titan of Death's Hunger"));
+        assert!(by_name.contains_key("Fire // Ice"));
+        assert!(!by_name.contains_key("Bolas's Citadel"));
+    }
 }

@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
-import { Dialog, EmptyState, TextField } from "@spellwake/ui";
+import { Dialog, EmptyState, QuantityStepper, TextField } from "@spellwake/ui";
 import {
   listingName,
   marketplaceFeeCoins,
@@ -667,43 +667,16 @@ export function CreateListingDialog({
             </div>
 
             {(effectiveMode === "buy" || available > 1) && (
-              <div
-                className={s.splitStepperLine}
-                role="group"
-                aria-label="Quantity"
-              >
-                <span className={s.splitFieldLabel}>Quantity</span>
-                <div className={s.splitStepperPill}>
-                  <button
-                    type="button"
-                    className={s.splitStepBtn}
-                    aria-label="Decrease quantity"
-                    disabled={isFrozen || activeQty <= 1}
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  >
-                    −
-                  </button>
-                  <span className={s.splitStepValue}>{activeQty}</span>
-                  <button
-                    type="button"
-                    className={s.splitStepBtn}
-                    aria-label="Increase quantity"
-                    disabled={
-                      isFrozen ||
-                      (effectiveMode === "sell" && activeQty >= available)
-                    }
-                    onClick={() =>
-                      setQuantity((q) =>
-                        effectiveMode === "sell"
-                          ? Math.min(available, q + 1)
-                          : q + 1,
-                      )
-                    }
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
+              <QuantityStepper
+                label="Quantity"
+                ariaLabel="Quantity"
+                treatment="pill"
+                value={activeQty}
+                min={1}
+                max={effectiveMode === "sell" ? available : undefined}
+                disabled={isFrozen}
+                onChange={setQuantity}
+              />
             )}
 
             <div className={s.splitPriceField}>

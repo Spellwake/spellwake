@@ -1,11 +1,9 @@
 import {
   globalFontFace,
   globalStyle,
-  keyframes,
   style,
 } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
 import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
 
 /**
@@ -78,6 +76,14 @@ export const mark = style({
   margin: "0 auto",
 });
 
+export const markLoader = style({
+  display: "grid",
+  placeItems: "center",
+  width: "56px",
+  height: "56px",
+  margin: "0 auto",
+});
+
 export const title = style({
   margin: "16px 0 22px",
   font: `500 24px/1.24 ${heading}`,
@@ -89,6 +95,9 @@ export const title = style({
 
 /** A heading with a line of context under it sits closer to that line. */
 export const titleWithLede = style({ marginBottom: "8px" });
+
+/** A heading with no body controls beneath it (e.g. "Signing you in"). */
+export const titleSolo = style({ margin: "18px 0 4px" });
 
 export const lede = style({
   margin: "0 0 22px",
@@ -241,16 +250,4 @@ export const affiliationNotice = style({
   font: `14px/1.45 ${sans}`,
   textAlign: "center",
   textWrap: "balance",
-});
-
-const spin = keyframes({ to: { rotate: "1turn" } });
-
-/** The large ring on the checking card. */
-export const bigSpinner = style({
-  display: "block",
-  width: "32px",
-  height: "32px",
-  margin: "18px auto 4px",
-  color: "#ede3cf",
-  "@media": { [standardMotion]: { animation: `${spin} 0.9s linear infinite` } },
 });

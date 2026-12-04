@@ -1,0 +1,567 @@
+import { style } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
+import { shellTokens } from "../../components/shell/shell.css";
+
+const champagne = "#e2c489";
+const ivory = "#efe9d8";
+const ivoryHover = "#f7f2e6";
+const ivoryInk = "#111113";
+const edge = "rgba(255, 255, 255, 0.11)";
+const rule = "rgba(255, 255, 255, 0.08)";
+const phone = ':root[data-device="phone"] &';
+
+const focus = {
+  outline: `2px solid ${t.color.focus}`,
+  outlineOffset: "2px",
+} as const;
+
+export const dialogWide = style({
+  selectors: {
+    "&&": {
+      width: "min(1080px, calc(100vw - 40px))",
+      maxWidth: "1080px",
+    },
+    [`${phone}&&`]: {
+      width: "100%",
+      maxWidth: "100%",
+    },
+  },
+});
+
+export const root = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "14px",
+  minHeight: 0,
+  color: shellTokens.ink,
+  fontFamily: t.font.face,
+});
+
+export const dropBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "5px 12px",
+  borderRadius: "999px",
+  border: "1px solid rgba(226, 196, 137, 0.34)",
+  backgroundColor: "rgba(226, 196, 137, 0.12)",
+  color: "#ead2a0",
+  fontFamily: t.font.face,
+  fontSize: "13px",
+  fontWeight: 600,
+  lineHeight: 1.1,
+  whiteSpace: "nowrap",
+});
+
+export const searchWrap = style({
+  position: "relative",
+  width: "260px",
+  marginLeft: "auto",
+  selectors: {
+    [phone]: { width: "100%", marginLeft: 0 },
+  },
+});
+
+export const searchInput = style({
+  width: "100%",
+  height: "38px",
+  padding: "0 14px 0 36px",
+  borderRadius: "999px",
+  border: `1px solid ${edge}`,
+  backgroundColor: "rgba(9, 11, 16, 0.72)",
+  color: shellTokens.ink,
+  fontFamily: t.font.face,
+  fontSize: "14px",
+  lineHeight: 1,
+  boxSizing: "border-box",
+  selectors: {
+    "&::placeholder": { color: "#858077" },
+    "&:focus-visible": focus,
+  },
+});
+
+export const searchIcon = style({
+  position: "absolute",
+  left: "12px",
+  top: "50%",
+  transform: "translateY(-50%)",
+  width: "15px",
+  height: "15px",
+  color: "#858077",
+  pointerEvents: "none",
+});
+
+export const stepBar = style({
+  flexShrink: 0,
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "10px",
+  selectors: {
+    [phone]: {
+      gap: "8px",
+    },
+  },
+});
+
+export const stepTab = style({
+  appearance: "none",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  minHeight: "42px",
+  padding: "8px 14px",
+  borderRadius: "999px",
+  border: `1px solid ${edge}`,
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  color: "#b8b3a6",
+  fontFamily: t.font.face,
+  fontSize: "14px",
+  fontWeight: 500,
+  lineHeight: 1.1,
+  cursor: "pointer",
+  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(255, 255, 255, 0.22)",
+      color: shellTokens.ink,
+    },
+    '&[aria-selected="true"]': {
+      borderColor: "rgba(226, 196, 137, 0.64)",
+      backgroundColor: "rgba(226, 196, 137, 0.13)",
+      color: "#f8f4ea",
+      boxShadow: "inset 0 0 0 1px rgba(226, 196, 137, 0.16)",
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    "(max-width: 640px)": {
+      fontSize: "13px",
+      gap: "6px",
+      padding: "8px 10px",
+    },
+  },
+});
+
+export const stepNum = style({
+  display: "inline-grid",
+  placeItems: "center",
+  width: "20px",
+  height: "20px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(255, 255, 255, 0.08)",
+  fontSize: "12px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  color: "#c8c2b4",
+  flexShrink: 0,
+  selectors: {
+    [`${stepTab}[aria-selected="true"] &`]: {
+      backgroundColor: champagne,
+      color: ivoryInk,
+    },
+    '&[data-complete="true"]': {
+      backgroundColor: champagne,
+      color: ivoryInk,
+    },
+  },
+});
+
+export const stepCount = style({
+  fontFamily: t.font.mono,
+  fontSize: "12px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  color: "#9a958a",
+  selectors: {
+    [`${stepTab}[aria-selected="true"] &`]: {
+      color: "#ead2a0",
+    },
+  },
+});
+
+export const gridScroll = style({
+  maxHeight: "min(430px, 48dvh)",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  padding: "2px 4px 4px 0",
+  scrollbarWidth: "thin",
+  scrollbarColor: "#6f695c transparent",
+});
+
+export const grid = style({
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
+  display: "grid",
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+  gap: "14px",
+  "@media": {
+    "(max-width: 980px)": { gridTemplateColumns: "repeat(3, minmax(0, 1fr))" },
+    "(max-width: 680px)": { gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "10px" },
+  },
+});
+
+export const cardItem = style({
+  minWidth: 0,
+});
+
+export const card = style({
+  appearance: "none",
+  position: "relative",
+  width: "100%",
+  aspectRatio: "16 / 10.6",
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "flex-end",
+  padding: "12px 13px",
+  borderRadius: "12px",
+  border: `1px solid ${edge}`,
+  backgroundColor: "#10141c",
+  backgroundImage:
+    "radial-gradient(120% 90% at 50% 20%, rgba(36, 44, 62, 0.55) 0%, rgba(12, 15, 22, 0.94) 100%)",
+  color: shellTokens.ink,
+  textAlign: "left",
+  cursor: "pointer",
+  overflow: "hidden",
+  isolation: "isolate",
+  transition: "border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(226, 196, 137, 0.42)",
+    },
+    '&[aria-checked="true"]': {
+      borderColor: champagne,
+      boxShadow:
+        "0 0 0 1px rgba(226, 196, 137, 0.44), 0 10px 26px rgba(0, 0, 0, 0.46)",
+    },
+    "&:disabled": {
+      opacity: 0.44,
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const cardArt = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  objectPosition: "center 28%",
+  opacity: 0,
+  transition: "opacity 260ms ease",
+  zIndex: 0,
+  pointerEvents: "none",
+  selectors: {
+    '&[data-loaded="true"]': {
+      opacity: 0.86,
+    },
+  },
+});
+
+export const cardScrim = style({
+  position: "absolute",
+  inset: 0,
+  background:
+    "linear-gradient(180deg, rgba(10, 13, 19, 0.14) 0%, rgba(10, 13, 19, 0.48) 50%, rgba(10, 13, 19, 0.94) 100%)",
+  zIndex: 1,
+  pointerEvents: "none",
+});
+
+export const cardCheck = style({
+  position: "absolute",
+  top: "10px",
+  right: "10px",
+  zIndex: 2,
+  display: "grid",
+  placeItems: "center",
+  width: "24px",
+  height: "24px",
+  borderRadius: "999px",
+  border: "1.5px solid rgba(255, 255, 255, 0.28)",
+  backgroundColor: "rgba(10, 13, 19, 0.56)",
+  color: "transparent",
+  transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
+  selectors: {
+    [`${card}[aria-checked="true"] &`]: {
+      borderColor: champagne,
+      backgroundColor: champagne,
+      color: ivoryInk,
+      boxShadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+    },
+  },
+});
+
+export const cardFooter = style({
+  position: "relative",
+  zIndex: 2,
+  display: "flex",
+  flexDirection: "column",
+  gap: "3px",
+  minWidth: 0,
+});
+
+export const cardName = style({
+  fontFamily: t.font.face,
+  fontSize: "14px",
+  fontWeight: 600,
+  lineHeight: 1.2,
+  color: "#f6f2e8",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+export const cardMeta = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  fontFamily: t.font.mono,
+  fontSize: "11px",
+  fontWeight: 500,
+  lineHeight: 1.15,
+  color: "#b8b3a6",
+  letterSpacing: "0.02em",
+});
+
+export const cardSymbol = style({
+  width: "14px",
+  height: "14px",
+  flexShrink: 0,
+  display: "inline-block",
+  backgroundColor: "#e8e2d4",
+  maskSize: "contain",
+  WebkitMaskSize: "contain",
+  maskRepeat: "no-repeat",
+  WebkitMaskRepeat: "no-repeat",
+  maskPosition: "center",
+  WebkitMaskPosition: "center",
+  selectors: {
+    [`${card}[aria-checked="true"] &`]: {
+      backgroundColor: champagne,
+    },
+  },
+});
+
+export const emptyText = style({
+  margin: 0,
+  padding: "48px 16px",
+  textAlign: "center",
+  fontSize: "15px",
+  color: "#9a958a",
+});
+
+export const dock = style({
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "16px",
+  paddingTop: "14px",
+  borderTop: `1px solid ${rule}`,
+  flexWrap: "wrap",
+  selectors: {
+    [phone]: { paddingTop: "12px", gap: "12px" },
+  },
+});
+
+export const dockGroups = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "16px",
+  flexWrap: "wrap",
+  minWidth: 0,
+});
+
+export const dockGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+  selectors: {
+    "&:not(:first-child)": {
+      paddingLeft: "16px",
+      borderLeft: `1px solid ${rule}`,
+    },
+  },
+  "@media": {
+    "(max-width: 720px)": {
+      selectors: {
+        "&:not(:first-child)": {
+          paddingLeft: 0,
+          borderLeft: 0,
+        },
+      },
+    },
+  },
+});
+
+export const dockLabel = style({
+  fontFamily: t.font.face,
+  fontSize: "11px",
+  fontWeight: 600,
+  letterSpacing: "0.1em",
+  textTransform: "uppercase",
+  color: "#858077",
+  lineHeight: 1,
+});
+
+export const dockSlots = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+});
+
+export const filledSlot = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  height: "30px",
+  padding: "0 9px",
+  borderRadius: "999px",
+  border: "1px solid rgba(226, 196, 137, 0.55)",
+  backgroundColor: "rgba(226, 196, 137, 0.22)",
+  color: "#f8ead0",
+  fontFamily: t.font.mono,
+  fontSize: "12px",
+  fontWeight: 600,
+  lineHeight: 1,
+  cursor: "pointer",
+  transition: "background-color 120ms ease, border-color 120ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      backgroundColor: "rgba(226, 196, 137, 0.34)",
+      borderColor: champagne,
+    },
+    "&:disabled": { opacity: 0.6, cursor: "default" },
+    "&:focus-visible": focus,
+  },
+});
+
+export const slotSymbol = style({
+  width: "13px",
+  height: "13px",
+  flexShrink: 0,
+  display: "inline-block",
+  backgroundColor: champagne,
+  maskSize: "contain",
+  WebkitMaskSize: "contain",
+  maskRepeat: "no-repeat",
+  WebkitMaskRepeat: "no-repeat",
+  maskPosition: "center",
+  WebkitMaskPosition: "center",
+});
+
+export const emptySlot = style({
+  appearance: "none",
+  display: "inline-grid",
+  placeItems: "center",
+  width: "46px",
+  height: "30px",
+  borderRadius: "999px",
+  border: "1px dashed rgba(255, 255, 255, 0.18)",
+  backgroundColor: "rgba(255, 255, 255, 0.02)",
+  color: "#858077",
+  fontSize: "14px",
+  lineHeight: 1,
+  cursor: "pointer",
+  transition: "border-color 120ms ease, color 120ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(226, 196, 137, 0.52)",
+      color: champagne,
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const saveBtn = style({
+  appearance: "none",
+  flexShrink: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8px",
+  minHeight: "44px",
+  padding: "0 24px",
+  borderRadius: "999px",
+  border: `1px solid ${ivory}`,
+  backgroundColor: ivory,
+  color: ivoryInk,
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  fontWeight: 600,
+  lineHeight: 1,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  boxShadow: "0 6px 20px rgba(0, 0, 0, 0.32)",
+  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      backgroundColor: ivoryHover,
+      borderColor: ivoryHover,
+    },
+    "&:disabled": { opacity: 0.42, cursor: "default" },
+    "&:focus-visible": focus,
+    [phone]: { width: "100%" },
+  },
+});
+
+export const quietState = style({
+  display: "grid",
+  justifyItems: "center",
+  gap: "12px",
+  padding: "56px 24px",
+  textAlign: "center",
+});
+
+export const quietTitle = style({
+  margin: 0,
+  fontFamily: shellTokens.serif,
+  fontSize: "22px",
+  fontWeight: 500,
+  color: shellTokens.ink,
+});
+
+export const quietBody = style({
+  margin: 0,
+  fontSize: "15px",
+  color: "#b8b3a6",
+});
+
+export const resultsWrap = style({
+  padding: "18px 24px 24px",
+  overflowY: "auto",
+  flex: 1,
+  minHeight: 0,
+});
+
+export const resultsTable = style({
+  width: "100%",
+  borderCollapse: "collapse",
+  border: `1px solid ${rule}`,
+  borderRadius: "12px",
+  overflow: "hidden",
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  color: shellTokens.ink,
+});
+
+export const resultsTh = style({
+  padding: "11px 16px",
+  textAlign: "left",
+  fontWeight: 600,
+  fontSize: "12px",
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: "#9a958a",
+  backgroundColor: "rgba(255, 255, 255, 0.04)",
+  borderBottom: `1px solid ${rule}`,
+});
+
+export const resultsTd = style({
+  padding: "12px 16px",
+  borderBottom: `1px solid ${rule}`,
+  fontVariantNumeric: "tabular-nums",
+});

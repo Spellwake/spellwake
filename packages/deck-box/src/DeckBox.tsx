@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { BoxAppearance } from "./box-appearance";
 import type { BoxMotion } from "./box-motion";
+import {
+  captureBoxSnapshot,
+  getBoxSnapshot,
+  setBoxSnapshot,
+} from "./box-snapshot-cache";
 import type { BoxView } from "./box-view";
 import {
   createViewportResource,
@@ -40,31 +45,73 @@ export function DeckBox({
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const [hasPainted, setHasPainted] = useState(false);
   const azimuth = view?.azimuth;
   const elevation = view?.elevation;
+  const snapshotKey = useMemo(
+    () =>
+      `deck|${modelUrl}|${azimuth ?? ""}|${elevation ?? ""}|${JSON.stringify(appearance)}`,
+    [modelUrl, azimuth, elevation, appearance],
+  );
+  const snapshotKeyRef = useRef(snapshotKey);
+  snapshotKeyRef.current = snapshotKey;
+  const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
+    getBoxSnapshot(snapshotKey),
+  );
+  useEffect(() => {
+    setCachedSnapshot(getBoxSnapshot(snapshotKey));
+  }, [snapshotKey]);
 
   useEffect(() => {
     const element = host.current;
     if (!element) return;
+    let initialAppearanceKey = "";
+    let snapshotTimer: number | null = null;
+    const scheduleSnapshot = (): void => {
+      if (isOpen.current) return;
+      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
+      snapshotTimer = window.setTimeout(() => {
+        snapshotTimer = null;
+        if (isOpen.current) return;
+        const url = captureBoxSnapshot(element);
+        if (url) {
+          setBoxSnapshot(snapshotKeyRef.current, url);
+          setCachedSnapshot(url);
+        }
+      }, 120);
+    };
     const resource = createViewportResource<BoxMotion>({
+      parallel: true,
       load: async (signal) => {
         const { mountBoxMotion } = await import("./box-motion");
         signal.throwIfAborted();
+        const initialAppearance = appearanceRef.current;
+        initialAppearanceKey = JSON.stringify(initialAppearance);
         return mountBoxMotion(element, modelUrl, {
           artworkUrl,
           collection: true,
-          appearance: appearanceRef.current,
+          appearance: initialAppearance,
           view:
             azimuth !== undefined && elevation !== undefined
               ? { azimuth, elevation }
               : undefined,
           signal,
+          onDraw: () => {
+            setHasPainted(true);
+            scheduleSnapshot();
+          },
         });
       },
-      onLoading: () => setStatus("loading"),
+      onLoading: () => {
+        setStatus("loading");
+        setHasPainted(false);
+      },
       onReady: (handle) => {
-        handle.setAppearance(appearanceRef.current);
-        handle.setOpen(isOpen.current);
+        // Avoid a redundant full 1024x2048 texture repaint if appearance did not change during load.
+        if (JSON.stringify(appearanceRef.current) !== initialAppearanceKey) {
+          handle.setAppearance(appearanceRef.current);
+        }
+        if (isOpen.current) handle.setOpen(true);
         setStatus("ready");
       },
       onError: (error) => {
@@ -78,10 +125,11 @@ export function DeckBox({
         const entry = entries.find((candidate) => candidate.target === element);
         if (entry) resource.setVisible(entry.isIntersecting);
       },
-      { rootMargin: "120px" },
+      { rootMargin: "280px" },
     );
     observer.observe(element);
     return () => {
+      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
       observer.disconnect();
       resource.dispose();
       lifetime.current = null;
@@ -110,8 +158,29 @@ export function DeckBox({
       onBlur={() => open(false)}
       onClick={onInspect}
     >
-      <span className={stageClassName} ref={host} aria-hidden="true" />
-      {status !== "ready" && (
+      <span
+        className={stageClassName}
+        ref={host}
+        aria-hidden="true"
+        style={{ position: "relative" }}
+      >
+        {!hasPainted && cachedSnapshot && (
+          <img
+            src={cachedSnapshot}
+            alt=""
+            draggable={false}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              pointerEvents: "none",
+            }}
+          />
+        )}
+      </span>
+      {!hasPainted && !cachedSnapshot && (
         <span className={statusClassName} role="status">
           {status === "error"
             ? "Preview unavailable · Open deck"

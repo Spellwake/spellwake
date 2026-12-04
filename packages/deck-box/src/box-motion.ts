@@ -34,6 +34,8 @@ export async function mountBoxMotion(
     appearance?: BoxAppearance;
     view?: BoxView | undefined;
     signal?: AbortSignal;
+    /** Called after the 2D canvas receives a freshly rendered 3D frame. */
+    onDraw?: () => void;
   },
 ): Promise<BoxMotion> {
   options.signal?.throwIfAborted();
@@ -65,7 +67,8 @@ export async function mountBoxMotion(
   const key = new THREE.DirectionalLight(0xffe1b5, 2.5);
   key.position.set(-3, 5, 4);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  const shadowDim = options.collection ? 512 : 1024;
+  key.shadow.mapSize.set(shadowDim, shadowDim);
   key.shadow.camera.left = -3;
   key.shadow.camera.right = 3;
   key.shadow.camera.top = 3;
@@ -109,7 +112,12 @@ export async function mountBoxMotion(
     if (disposed || frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (!disposed) surface.render(scene, camera);
+      if (!disposed) {
+        surface.render(scene, camera);
+        if (body && canvas.width > 0 && canvas.height > 0) {
+          options.onDraw?.();
+        }
+      }
     });
   };
   const pose = (scheduleDraw = true): void => {

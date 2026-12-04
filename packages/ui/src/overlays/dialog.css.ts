@@ -47,7 +47,8 @@ export const head = style({
   flexShrink: 0,
   display: "flex",
   alignItems: "center",
-  gap: "14px",
+  flexWrap: "wrap",
+  gap: "12px 14px",
   padding: "20px 22px 16px",
   borderBottom: "1px solid rgba(246, 233, 211, 0.10)",
   selectors: {
@@ -60,6 +61,32 @@ export const head = style({
       margin: 0,
       padding: 0,
       border: 0,
+    },
+  },
+});
+
+export const headTitle = style({
+  minWidth: 0,
+});
+
+export const titleRow = style({
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "8px 12px",
+  minWidth: 0,
+});
+
+export const headEnd = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  marginLeft: "auto",
+  flexShrink: 0,
+  selectors: {
+    [`${head}[data-close-side="start"] &`]: {
+      marginLeft: 0,
+      marginRight: "auto",
     },
   },
 });
@@ -93,7 +120,6 @@ export const subtitle = style({
 export const close = style({
   appearance: "none",
   flexShrink: 0,
-  marginLeft: "auto",
   display: "grid",
   placeItems: "center",
   width: "34px",

@@ -467,3 +467,62 @@ export const accountDot = style({
   top: "9px",
   right: "10px",
 });
+
+/** Compact pill badge beside League for joining an active system event immediately. */
+export const liveEventBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  height: "32px",
+  padding: "0 12px",
+  marginLeft: "4px",
+  borderRadius: "999px",
+  border: "1px solid rgba(232, 192, 114, 0.42)",
+  background:
+    "linear-gradient(135deg, rgba(232, 192, 114, 0.16) 0%, rgba(17, 21, 29, 0.84) 100%)",
+  color: "#f4e1b6",
+  fontFamily: shellTokens.sans,
+  fontSize: "13px",
+  fontWeight: 600,
+  lineHeight: 1,
+  textDecoration: "none",
+  whiteSpace: "nowrap",
+  maxWidth: "210px",
+  boxShadow: `0 0 14px ${shellTokens.glow}26`,
+  transition: "border-color 140ms ease, background 140ms ease, box-shadow 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(232, 192, 114, 0.78)",
+      background:
+        "linear-gradient(135deg, rgba(232, 192, 114, 0.26) 0%, rgba(22, 26, 36, 0.90) 100%)",
+      boxShadow: `0 0 18px ${shellTokens.glow}4d`,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${shellTokens.active}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+
+export const liveEventDot = style({
+  width: "7px",
+  height: "7px",
+  borderRadius: "50%",
+  flexShrink: 0,
+  backgroundColor: shellTokens.glow,
+  boxShadow: `0 0 8px 1px ${shellTokens.glow}cc`,
+});
+
+export const liveEventLabel = style({
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+export const liveEventAction = style({
+  color: "#e2c489",
+  fontSize: "11px",
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  flexShrink: 0,
+});

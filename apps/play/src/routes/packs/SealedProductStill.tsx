@@ -118,7 +118,7 @@ export function SealedProductStill({
   const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const still = useQuery({
     queryKey: [
-      "sealed-product-still-v3",
+      "sealed-product-still-v4",
       modelKind,
       productLine,
       setCode.toUpperCase(),

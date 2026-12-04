@@ -138,6 +138,7 @@ const scryfallSearchSchema = z.object({
 });
 
 const showcaseCache = new Map<string, Promise<SetShowcaseArt>>();
+const ballotArtCache = new Map<string, Promise<string | null>>();
 let scryfallQueue: Promise<unknown> = Promise.resolve();
 let lastScryfallFetchAt = 0;
 const SCRYFALL_MIN_INTERVAL_MS = 110;
@@ -225,6 +226,63 @@ function fetchSetShowcaseArt(code: string): Promise<SetShowcaseArt> {
  * Resolves real Scryfall key art and showcase card faces for a set code.
  * Cached per set code for the session and rate-limited against Scryfall's API.
  */
+/**
+ * Fetches ballot card art for a Magic set: the most expensive non-basic land
+ * in the set, falling back to the most expensive card in the set when none exists.
+ */
+function fetchSetBallotArt(code: string): Promise<string | null> {
+  const existing = ballotArtCache.get(code);
+  if (existing) return existing;
+
+  const promise = enqueueScryfallFetch(async (): Promise<string | null> => {
+    const queryFirstArt = async (query: string): Promise<string | null> => {
+      try {
+        const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(
+          query,
+        )}&order=usd&dir=desc&unique=cards`;
+        const response = await fetch(url, {
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) return null;
+        const parsed = scryfallSearchSchema.safeParse(await response.json());
+        if (!parsed.success || !parsed.data.data?.length) return null;
+        for (const card of parsed.data.data) {
+          const { artCrop } = extractCardUris(card);
+          if (artCrop) return artCrop;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    };
+
+    const landArt = await queryFirstArt(`e:${code} t:land -t:basic`);
+    if (landArt) return landArt;
+    return queryFirstArt(`e:${code}`);
+  });
+
+  ballotArtCache.set(code, promise);
+  return promise;
+}
+
+/** Lazily loads the iconic non-basic land (or top card) art crop for a ballot set tile. */
+export function useSetBallotArt(
+  setCode: string | null,
+  enabled = true,
+): string | null {
+  const normalized = setCode?.trim().toLowerCase() || null;
+  const query = useQuery({
+    queryKey: ["set-ballot-art-v1", normalized],
+    queryFn: () =>
+      normalized ? fetchSetBallotArt(normalized) : Promise.resolve(null),
+    enabled: enabled && Boolean(normalized),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  });
+  return query.data ?? null;
+}
+
 export function useSetShowcaseArt(
   setCode: string | null | undefined,
   enabled = true,

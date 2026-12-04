@@ -91,9 +91,9 @@ export function SealedProduct3D({
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
     const isBoosterPack = kind === "booster_pack";
     camera.position.set(
-      isBoosterPack ? 0.48 : 0.55,
-      isBoosterPack ? 0.39 : 0.45,
-      isBoosterPack ? 3.85 : 4.3,
+      isBoosterPack ? 0.36 : 0.55,
+      isBoosterPack ? 0.28 : 0.45,
+      isBoosterPack ? 3.05 : 4.3,
     );
     camera.lookAt(0, 0, 0);
 

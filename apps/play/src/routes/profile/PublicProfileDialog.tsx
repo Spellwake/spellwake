@@ -3,10 +3,11 @@ import { MessageSquare } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
-  FeedbackMessages,
   LoadingShape,
   LoadingState,
   RankIdentity,
+  SplitStageDialog,
+  toast,
 } from "@spellwake/ui";
 import type {
   PublicProfileSource,
@@ -14,7 +15,7 @@ import type {
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { seal2dUrl } from "../../account/seal-assets";
-import { useCommand, useNotice } from "../account/operation";
+import { useCommand } from "../account/operation";
 import * as s from "./profile.css";
 
 const UNRANKED = seal2dUrl("default-unbadged");
@@ -51,52 +52,32 @@ function Ranks({
   const rows = ranks === "blank" || ranks === null ? [] : ranks;
   return (
     <div className={s.ranks} role="region" aria-label="Ranks" tabIndex={0}>
-      <table className={s.table} role="table">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">
-              Format
-            </th>
-            <th scope="col" role="columnheader">
-              Rank
-            </th>
-            <th scope="col" role="columnheader">
-              Rating
-            </th>
-            <th scope="col" role="columnheader">
-              Record
-            </th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
+      {rows.length > 0 && (
+        <ul className={s.rankList}>
           {rows.map((row) => {
             const text = recordText(row.record);
             return (
-              <tr role="row" key={row.format}>
-                <td role="cell">{row.format}</td>
-                <td role="cell">
+              <li className={s.rankRow} key={row.format}>
+                <div className={s.rankFormat}>
+                  <span className={s.formatName}>{row.format}</span>
+                  <span className={s.record} aria-label={text.long}>
+                    {text.short}
+                  </span>
+                </div>
+                <div className={s.rankMeta}>
                   <RankIdentity
                     presentation="profile"
                     tier={row.tier?.name ?? "Unranked"}
                     emblemSrc={row.tier?.emblemUrl ?? UNRANKED}
                   />
-                </td>
-                <td role="cell">{count.format(row.rating)}</td>
-                <td role="cell" aria-label={text.long}>
-                  <span className={s.long} aria-hidden="true">
-                    {text.long}
-                  </span>
-                  <span className={s.short} aria-hidden="true">
-                    {text.short}
-                  </span>
-                </td>
-              </tr>
+                  <span className={s.rating}>{count.format(row.rating)}</span>
+                </div>
+              </li>
             );
           })}
-        </tbody>
-      </table>
+        </ul>
+      )}
       {ranks === null ? (
-        // Ranks that could not be read are not the same as no ranked matches.
         <p className={s.note}>Ranks unavailable</p>
       ) : (
         ranks !== "blank" &&
@@ -107,9 +88,9 @@ function Ranks({
 }
 
 /**
- * A player's public profile: picture, fixed name, and this season's rank in
- * each format. Message appears only where contact is currently permitted, and
- * is otherwise absent, never disabled.
+ * A player's public profile on the shared SplitStageDialog shell: interactive
+ * 3D portrait seal and Message action in the atmospheric left chamber, and
+ * hairline-divided season ranks on the right, matching Account Settings.
  */
 export function PublicProfileDialog({
   source,
@@ -118,15 +99,13 @@ export function PublicProfileDialog({
   source: PublicProfileSource;
   onClose: () => void;
 }): ReactElement {
-  const notice = useNotice();
   const command = useCommand();
-  const { say } = notice;
   const hasFailed = source.status === "failed";
   const isStale = source.status === "ready" && source.isStale;
   useEffect(() => {
-    if (hasFailed) say("Couldn’t load profile.");
-    else if (isStale) say("Couldn’t refresh profile.");
-  }, [hasFailed, isStale, say]);
+    if (hasFailed) toast.error("Couldn’t load profile.");
+    else if (isStale) toast.error("Couldn’t refresh profile.");
+  }, [hasFailed, isStale]);
 
   if (source.status === "unavailable")
     return (
@@ -142,72 +121,75 @@ export function PublicProfileDialog({
         </p>
       </Dialog>
     );
+
   const ready = source.status === "ready" ? source : null;
   const message = ready?.message ?? null;
+
+  const showcase =
+    source.status === "loading" ? (
+      <div className={s.heroStack}>
+        <LoadingShape shape="portrait" width="208px" height="208px" />
+        <LoadingShape width="160px" height="28px" />
+      </div>
+    ) : ready ? (
+      <div className={s.heroStack} data-public-profile={source.status}>
+        <Portrait
+          portrait={ready.portrait}
+          sealId={ready.sealId}
+          diameter={216}
+          interactive3D
+          label={`${ready.username}’s portrait seal`}
+        />
+        <h3 className={s.username}>{ready.username}</h3>
+        {message && (
+          <ActionButton
+            treatment="compact-form"
+            icon={<MessageSquare aria-hidden="true" />}
+            pending={command.isBusy}
+            onClick={() =>
+              void command.run(message).then((outcome) => {
+                if (outcome?.status === "fail") toast.error(outcome.message);
+              })
+            }
+          >
+            Message
+          </ActionButton>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <Dialog
+    <SplitStageDialog
       open
       title={ready ? `${ready.username}’s profile` : "Player profile"}
-      chrome="bare"
+      showCloseButton
       className={s.shell}
       busy={command.isBusy}
+      backdropArtUrl={ready?.portrait?.artUrl ?? null}
+      showcase={showcase}
       onClose={onClose}
     >
-      <div className={s.profile} data-public-profile={source.status}>
+      <div className={s.rightPane} data-public-profile={source.status}>
         {source.status === "loading" ? (
           <LoadingState label="Loading profile">
-            <div className={s.identity}>
-              <LoadingShape shape="portrait" width="230px" height="230px" />
-              <LoadingShape width="420px" height="52px" />
-            </div>
-            <div className={s.flourish} />
+            <LoadingShape width="140px" height="28px" />
             <div className={s.skeleton}>
-              {[0, 1, 2].map((row) => (
-                <LoadingShape key={row} width="100%" height="1.2em" />
+              {[0, 1, 2, 3].map((row) => (
+                <LoadingShape key={row} width="100%" height="44px" />
               ))}
             </div>
           </LoadingState>
         ) : (
           <>
-            {ready && (
-              <div className={s.identity}>
-                <Portrait
-                  portrait={ready.portrait}
-                  sealId={ready.sealId}
-                  diameter={230}
-                  interactive3D
-                  label={`${ready.username}’s portrait seal`}
-                />
-                <h3 className={s.username}>{ready.username}</h3>
-                {message && (
-                  <ActionButton
-                    className={s.message}
-                    icon={<MessageSquare aria-hidden="true" />}
-                    pending={command.isBusy}
-                    onClick={() =>
-                      void command.run(message).then((outcome) => {
-                        if (outcome?.status === "fail") say(outcome.message);
-                      })
-                    }
-                  >
-                    Message
-                  </ActionButton>
-                )}
-              </div>
-            )}
-            <div className={s.flourish} />
-            {ready?.season && <p className={s.season}>Season {ready.season}</p>}
+            <header className={s.rightHeader}>
+              <h2 className={s.sectionTitle}>
+                {ready?.season ? `Season ${ready.season}` : "Season ranks"}
+              </h2>
+            </header>
             <Ranks ranks={ready ? ready.ranks : "blank"} />
           </>
         )}
-        <div className={s.notice}>
-          <FeedbackMessages
-            label="Profile messages"
-            presentation="toast"
-            items={notice.items}
-          />
-        </div>
       </div>
-    </Dialog>
+    </SplitStageDialog>
   );
 }

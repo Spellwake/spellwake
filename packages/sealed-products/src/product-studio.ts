@@ -87,6 +87,13 @@ async function drawProductStill(
   const { renderer, scene, camera } = openStudio();
   const safeSize = Math.max(32, Math.min(1024, Math.round(sizePx)));
   renderer.setSize(safeSize, safeSize, false);
+  const isBoosterPack = kind === "booster_pack";
+  camera.position.set(
+    isBoosterPack ? 0.38 : 0.6,
+    isBoosterPack ? 0.3 : 0.52,
+    isBoosterPack ? 3.15 : 4.35,
+  );
+  camera.lookAt(0, 0, 0);
   const product = buildSealedProductModel(kind, skin);
   try {
     await product.ready;

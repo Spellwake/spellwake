@@ -53,14 +53,15 @@ const tags = (text: string, name: string): string[] =>
 
 /** A Magic Online deck: one `Cards` element per card, with its quantity and sideboard flag. */
 export function textFromMtgoDeck(xml: string): string | null {
-  if (!/<Deck\b/i.test(xml)) return null;
+  const cleanXml = xml.replace(/^\uFEFF/, "");
+  if (!/<Deck\b/i.test(cleanXml)) return null;
   const main: string[] = [];
   const side: string[] = [];
-  for (const tag of tags(xml, "Cards")) {
+  for (const tag of tags(cleanXml, "Cards")) {
     const values = attributes(tag);
     const name = values.get("name")?.trim();
     const quantity = values.get("quantity")?.trim();
-    if (!name || !quantity || !/^\d+$/.test(quantity)) continue;
+    if (!name || !quantity || !/^[1-9]\d*$/.test(quantity)) continue;
     (values.get("sideboard")?.toLowerCase() === "true" ? side : main).push(
       `${quantity} ${name}`,
     );
@@ -70,24 +71,30 @@ export function textFromMtgoDeck(xml: string): string | null {
   );
 }
 
-/** A Cockatrice deck: `card` elements inside a main or side `zone`. */
+/** A Cockatrice deck: `card` elements inside a main, side, or commander `zone`. */
 export function textFromCockatriceDeck(xml: string): string | null {
-  if (!/<cockatrice_deck\b/i.test(xml)) return null;
+  const cleanXml = xml.replace(/^\uFEFF/, "");
+  if (!/<cockatrice_deck\b/i.test(cleanXml)) return null;
   const lines: string[] = [];
-  for (const zone of xml.matchAll(/<zone\b([^>]*)>([\s\S]*?)<\/zone>/gi)) {
-    const zoneName = attributes(`<zone ${zone[1] ?? ""}>`).get("name");
+  for (const zone of cleanXml.matchAll(/<zone\b([^>]*)>([\s\S]*?)<\/zone>/gi)) {
+    const zoneName = attributes(`<zone ${zone[1] ?? ""}>`)
+      .get("name")
+      ?.trim()
+      .toLowerCase();
     const cards = tags(zone[2] ?? "", "card").flatMap((tag) => {
       const values = attributes(tag);
       const name = values.get("name")?.trim();
       const quantity = values.get("number")?.trim();
-      return name && quantity && /^\d+$/.test(quantity)
+      return name && quantity && /^[1-9]\d*$/.test(quantity)
         ? [`${quantity} ${name}`]
         : [];
     });
     if (!cards.length) continue;
     // Tokens are not part of a deck.
     if (zoneName === "tokens") continue;
-    if (zoneName === "side") lines.push("", "Sideboard");
+    if (zoneName === "side" || zoneName === "sideboard")
+      lines.push("", "Sideboard");
+    else if (zoneName === "commander") lines.push("", "Commander");
     else if (lines.length) lines.push("", "Deck");
     lines.push(...cards);
   }

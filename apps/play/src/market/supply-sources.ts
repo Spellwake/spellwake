@@ -10,6 +10,7 @@ import type {
   SealedProductLine,
   SealedProductModelKind,
 } from "@spellwake/sealed-products";
+import { isCollectibleCatalogueSet } from "../data/catalogue-policy";
 
 export type Availability = "all" | "available" | "sold-out";
 export const AVAILABILITY_LABELS: Record<Availability, string> = {
@@ -169,23 +170,16 @@ export type SupplyTile =
       keyArtUrl?: string | null;
     };
 
-const EXCLUDED_SUPPLY_SET_TYPES = new Set(["token", "memorabilia", "minigame"]);
-const NON_COLLECTIBLE_SET_NAME =
-  /\b(tokens?|art series|minigames?|front cards|substitute cards)\b/i;
-
 /**
  * Whether a catalogue set represents collectible Magic cards rather than
- * game tokens, art cards, or memorabilia that players do not collect in Supply.
+ * non-product sets, derived directly from `crates/contracts/catalogue-policy.v1.json`.
  */
 export function isCollectibleSupplySet(set: {
+  code?: string | null | undefined;
   name: string;
   setType?: string | null | undefined;
 }): boolean {
-  const normalizedType = set.setType?.trim().toLowerCase();
-  if (normalizedType && EXCLUDED_SUPPLY_SET_TYPES.has(normalizedType)) {
-    return false;
-  }
-  return !NON_COLLECTIBLE_SET_NAME.test(set.name);
+  return isCollectibleCatalogueSet(set);
 }
 
 /** A tile's availability: unstocked sets and depleted products share one unified `sold-out` status. */
@@ -283,11 +277,47 @@ export const BALLOT_BUCKET_META: Readonly<
   },
 };
 
+const SUPPLEMENTAL_SET_TYPES = new Set([
+  "masters",
+  "draft_innovation",
+  "commander",
+  "funny",
+  "jumpstart",
+]);
+
+/**
+ * Classifies a historical set into its quarterly ballot bucket:
+ * Supplemental (Masters / Commander / Draft Innovation / Jumpstart),
+ * Deep-Cut (5+ years old), or Premier (recent Standard/Core expansions).
+ */
+export function classifyBallotBucket(
+  setType: string | null | undefined,
+  releasedAt: string | null | undefined,
+  now: Date = new Date(),
+): BallotBucket {
+  const normalized = setType?.trim().toLowerCase();
+  if (normalized && SUPPLEMENTAL_SET_TYPES.has(normalized)) {
+    return "supplemental";
+  }
+  if (releasedAt && releasedAt.length >= 10) {
+    const cutoffYear = now.getUTCFullYear() - 5;
+    const cutoffMonth = String(now.getUTCMonth() + 1).padStart(2, "0");
+    const cutoffDay = String(now.getUTCDate()).padStart(2, "0");
+    const deepCutoff = `${cutoffYear}-${cutoffMonth}-${cutoffDay}`;
+    if (releasedAt.slice(0, 10) <= deepCutoff) {
+      return "deep_cut";
+    }
+  }
+  return "premier";
+}
+
 export type BallotCandidate = {
   setId: string;
   name: string;
   code: string | null;
   bucket?: BallotBucket;
+  releaseYear?: string | null;
+  artUrl?: string | null;
   cooldownLabel?: string | null;
 };
 export type BallotResult = { name: string; votes: number; packs: number };

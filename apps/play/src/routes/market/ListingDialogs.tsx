@@ -9,9 +9,13 @@ import {
 } from "react";
 import {
   Dialog,
+  QuantityStepper,
   SplitStageBackdrop,
+  SplitStageDialog,
+  toast,
   type ListingItem as SummaryItem,
 } from "@spellwake/ui";
+import { SealedPreviewStage } from "../../components/stage";
 import {
   listingName,
   marketplaceFeeCoins,
@@ -20,18 +24,12 @@ import {
   type ListingItem,
   type Operation,
 } from "../../market/listing-sources";
-import {
-  SealedProduct3D,
-  type SealedProductLine,
-} from "@spellwake/sealed-products";
+import type { SealedProductLine } from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
-import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
-import {
-  buildSealedProductSkin,
-  SealedProductStill,
-} from "../packs/SealedProductStill";
+import { useSetShowcaseArt } from "../packs/pack-assets";
+import { SealedProductStill } from "../packs/SealedProductStill";
 import * as s from "./market.css";
 
 export const COIN = `${import.meta.env.BASE_URL}coin.svg`;
@@ -63,27 +61,18 @@ function PackListingArt({
   item: Extract<ListingItem, { kind: "pack" }>;
   interactiveFoil: boolean;
 }): ReactElement {
-  const symbol = useSetSymbol(item.setCode ?? null, item.setName);
-  const showcase = useSetShowcaseArt(item.setCode ?? null, interactiveFoil);
   const productLine = inferBoosterProductLine(item.product);
   if (interactiveFoil) {
     return (
       <span className={s.packArt}>
-        <SealedProduct3D
-          kind="booster_pack"
-          skin={buildSealedProductSkin({
-            setCode: item.setCode ?? "MTG",
-            setName: item.setName,
-            title: item.product,
-            productLine,
-            symbolUrl: symbol.url,
-            artUrl: item.keyArtUrl ?? showcase.artUrl,
-            secondaryArtUrl: showcase.secondaryArtUrl,
-            commanderCardUrl: showcase.commanderCardUrl,
-            dropCardUrls: showcase.dropCardUrls,
-          })}
-          size={240}
-          interactive
+        <SealedPreviewStage
+          setCode={item.setCode ?? "MTG"}
+          setName={item.setName}
+          title={item.product}
+          productLine={productLine}
+          modelKind="booster_pack"
+          artUrl={item.keyArtUrl ?? null}
+          framed={false}
         />
       </span>
     );
@@ -276,20 +265,29 @@ export function SellToBuyOrderDialog({
   const shown = order ?? last.current;
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setQty(1);
     setPending(false);
-    setError(null);
   }, [open, shown?.id]);
+
+  const packShowcase = useSetShowcaseArt(
+    shown?.item.kind === "pack" ? (shown.item.setCode ?? null) : null,
+    Boolean(shown && shown.item.kind === "pack"),
+  );
 
   if (!shown) return null;
   const activeQty = Math.max(1, Math.min(shown.quantity, qty));
   const gross = activeQty * shown.unitPriceCoins;
   const fee = marketplaceFeeCoins(activeQty, gross);
   const netPayout = gross - fee;
+  const special =
+    shown.item.kind === "card" && isSpecialFinish(shown.item.finish);
+  const backdropUrl =
+    shown.item.kind === "card"
+      ? (toArtCropUrl(shown.item.faceUrl) ?? shown.item.faceUrl ?? null)
+      : (shown.item.keyArtUrl ?? packShowcase.artUrl);
   const meta = (
     <>
       <SetBadge
@@ -304,13 +302,12 @@ export function SellToBuyOrderDialog({
 
   const submit = async () => {
     setPending(true);
-    setError(null);
     try {
       const res = await onSell(shown, activeQty);
       if (res.ok) {
         onClose();
       } else {
-        setError(res.message);
+        toast.error(res.message);
       }
     } finally {
       setPending(false);
@@ -318,118 +315,90 @@ export function SellToBuyOrderDialog({
   };
 
   return (
-    <Dialog
+    <SplitStageDialog
       open={open}
       title={`Sell ${listingName(shown.item)}`}
-      chrome="bare"
-      className={`${s.splitDialog} ${s.splitDialogNoClose}`}
       busy={pending}
       returnFocusRef={returnFocusRef}
+      backdropArtUrl={backdropUrl}
+      showcaseBadge={
+        special && shown.item.kind === "card" ? (
+          <span className={s.foilPill}>{shown.item.finish}</span>
+        ) : undefined
+      }
+      showcase={
+        <div className={s.splitShowcaseArt}>
+          <ListingArt item={shown.item} interactiveFoil hideFinishTag />
+        </div>
+      }
       onClose={() => {
         if (!pending) onClose();
       }}
     >
-      <div className={s.splitStageGrid}>
-        <SplitShowcase item={shown.item} />
+      <div className={s.splitHeader}>
+        <h3 className={s.splitTitle}>{listingName(shown.item)}</h3>
+        <p className={s.splitSubtitle}>{meta}</p>
+      </div>
 
-        <div className={s.splitControls}>
-          <div className={s.splitHeader}>
-            <h3 className={s.splitTitle}>{listingName(shown.item)}</h3>
-            <p className={s.splitSubtitle}>{meta}</p>
+      {shown.quantity > 1 && (
+        <QuantityStepper
+          ariaLabel="Sell quantity"
+          decreaseLabel="Decrease sell quantity"
+          increaseLabel="Increase sell quantity"
+          treatment="pill"
+          value={activeQty}
+          min={1}
+          max={shown.quantity}
+          showMax
+          disabled={pending}
+          onChange={setQty}
+        />
+      )}
+
+      <div className={s.splitLedger}>
+        <div className={s.splitLedgerRow}>
+          <span>Offer</span>
+          <span className={s.splitLedgerVal}>
+            {gross.toLocaleString("en-US")}
+            <img className={s.inlineCoin} src={COIN} alt="" />
+          </span>
+        </div>
+        {fee > 0 && (
+          <div className={s.splitLedgerRow}>
+            <span>3% fee</span>
+            <span>{`-${fee.toLocaleString("en-US")}`}</span>
           </div>
-
-          {shown.quantity > 1 && (
-            <div
-              className={s.splitStepperSolo}
-              role="group"
-              aria-label="Sell quantity"
-            >
-              <div className={s.splitStepperPill}>
-                <button
-                  type="button"
-                  className={s.splitStepBtn}
-                  aria-label="Decrease sell quantity"
-                  disabled={pending || activeQty <= 1}
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
-                >
-                  −
-                </button>
-                <span className={s.splitStepValue}>{activeQty}</span>
-                <button
-                  type="button"
-                  className={s.splitStepBtn}
-                  aria-label="Increase sell quantity"
-                  disabled={pending || activeQty >= shown.quantity}
-                  onClick={() =>
-                    setQty((q) => Math.min(shown.quantity, q + 1))
-                  }
-                >
-                  +
-                </button>
-              </div>
-              <button
-                type="button"
-                className={s.splitMaxPill}
-                disabled={pending || activeQty === shown.quantity}
-                onClick={() => setQty(shown.quantity)}
-              >
-                Max
-              </button>
-            </div>
-          )}
-
-          <div className={s.splitLedger}>
-            <div className={s.splitLedgerRow}>
-              <span>Offer</span>
-              <span className={s.splitLedgerVal}>
-                {gross.toLocaleString("en-US")}
-                <img className={s.inlineCoin} src={COIN} alt="" />
-              </span>
-            </div>
-            {fee > 0 && (
-              <div className={s.splitLedgerRow}>
-                <span>3% fee</span>
-                <span>{`-${fee.toLocaleString("en-US")}`}</span>
-              </div>
-            )}
-            <div className={s.splitLedgerDivider} aria-hidden="true" />
-            <div className={s.splitTotalRow}>
-              <span>You receive</span>
-              <span className={s.splitTotalVal}>
-                {netPayout.toLocaleString("en-US")}
-                <img className={s.inlineCoin} src={COIN} alt="" />
-              </span>
-            </div>
-          </div>
-
-          {error && (
-            <p className={s.modalError} role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className={s.splitFooter}>
-            <button
-              type="button"
-              className={s.splitPrimaryBtn}
-              disabled={pending}
-              onClick={() => void submit()}
-            >
-              {`Sell ${activeQty} for ${netPayout.toLocaleString("en-US")}`}
-              <img className={s.inlineCoinBtn} src={COIN} alt="" />
-            </button>
-            <button
-              type="button"
-              className={s.splitCancelLink}
-              disabled={pending}
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-          </div>
+        )}
+        <div className={s.splitLedgerDivider} aria-hidden="true" />
+        <div className={s.splitTotalRow}>
+          <span>You receive</span>
+          <span className={s.splitTotalVal}>
+            {netPayout.toLocaleString("en-US")}
+            <img className={s.inlineCoin} src={COIN} alt="" />
+          </span>
         </div>
       </div>
-    </Dialog>
+
+      <div className={s.splitFooter}>
+        <button
+          type="button"
+          className={s.splitPrimaryBtn}
+          disabled={pending}
+          onClick={() => void submit()}
+        >
+          {`Sell ${activeQty} for ${netPayout.toLocaleString("en-US")}`}
+          <img className={s.inlineCoinBtn} src={COIN} alt="" />
+        </button>
+        <button
+          type="button"
+          className={s.splitCancelLink}
+          disabled={pending}
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+      </div>
+    </SplitStageDialog>
   );
 }
 

@@ -17,6 +17,7 @@ import {
   usePackProducts,
   usePackQuote,
 } from "../data/economy-queries";
+import { useScryfallSets } from "../data/scryfall-sets";
 import type {
   SealedProductLine,
   SealedProductModelKind,
@@ -27,6 +28,7 @@ import {
 } from "../collection/connected-inventory";
 import {
   ballotDates,
+  classifyBallotBucket,
   isCollectibleSupplySet,
   shortDate,
   type Ballot,
@@ -415,10 +417,13 @@ export function useConnectedSupply(): SupplySource {
   const queries = useQueryClient();
   const [ballotSave, setBallotSave] = useState<BallotSave | null>(null);
 
+  const scryfallSets = useScryfallSets();
+
   // Read active seasons and their supply ballot when available.
   const ballotQuery = useQuery({
     queryKey: ["supply-ballot", session?.accountId, session?.sessionId],
     enabled: !!session && !!services,
+    staleTime: 60_000,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({
       signal,
@@ -488,19 +493,33 @@ export function useConnectedSupply(): SupplySource {
     },
   });
 
-  const setCodes = useMemo(
+  const setMetaById = useMemo(
     () =>
       new Map(
         (sets.data?.pages ?? []).flatMap((page) =>
           page.items.map(
-            (set) => [set.id, set.code?.toUpperCase() ?? null] as const,
+            (set) =>
+              [
+                set.id,
+                {
+                  code: set.code?.toUpperCase() ?? null,
+                  setType: set.setType ?? null,
+                  releasedAt: set.releasedAt ?? null,
+                  keyArtUrl: set.keyArtUrl ?? null,
+                },
+              ] as const,
           ),
         ),
       ),
     [sets.data],
   );
+  const scryfallByCode = useMemo(
+    () => new Map(scryfallSets.map((entry) => [entry.code, entry] as const)),
+    [scryfallSets],
+  );
 
   const ballot: Ballot | null = useMemo(() => {
+    if (ballotQuery.isPending) return { status: "loading" };
     if (!ballotQuery.data) return null;
     const { page } = ballotQuery.data;
     const dates = ballotDates(new Date(page.cutoff));
@@ -514,11 +533,23 @@ export function useConnectedSupply(): SupplySource {
       isOpen: page.isOpen,
       canVote: page.canVote,
       qualifies: page.qualifies,
-      candidates: page.items.map((item) => ({
-        setId: item.setId,
-        name: item.name,
-        code: setCodes.get(item.setId) ?? null,
-      })),
+      candidates: page.items.map((item) => {
+        const localMeta = setMetaById.get(item.setId);
+        const code = localMeta?.code ?? null;
+        const sf = code ? scryfallByCode.get(code) : undefined;
+        const setType = localMeta?.setType ?? sf?.setType ?? null;
+        const releasedAt = localMeta?.releasedAt ?? sf?.releasedAt ?? null;
+        const releaseYear =
+          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
+        return {
+          setId: item.setId,
+          name: item.name,
+          code,
+          bucket: classifyBallotBucket(setType, releasedAt),
+          releaseYear,
+          artUrl: localMeta?.keyArtUrl ?? null,
+        };
+      }),
       saved: page.approvedSetIds,
       results:
         page.publication !== null
@@ -531,7 +562,14 @@ export function useConnectedSupply(): SupplySource {
       readFailed: ballotQuery.isError,
       save: ballotSave,
     };
-  }, [ballotQuery.data, ballotQuery.isError, setCodes, ballotSave]);
+  }, [
+    ballotQuery.isPending,
+    ballotQuery.data,
+    ballotQuery.isError,
+    setMetaById,
+    scryfallByCode,
+    ballotSave,
+  ]);
 
   const saveBallot = useCallback(
     async (setIds: readonly string[]) => {

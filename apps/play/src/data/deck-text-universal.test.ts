@@ -57,4 +57,53 @@ SB: 2 Pyroblast
       ["sideboard", "2", "Pyroblast", null],
     ]);
   });
+
+  test("handles UTF-8 BOM, counted section headers, *CMDR*, leading [SET], TappedOut #tags, and split/comma cards", () => {
+    const input = `\uFEFFMainboard (60)
+4 [MH2] Ragavan, Nimble Pilferer (MH2) 138 *F* #aggro
+1 Atraxa, Praetors' Voice (CMM) 337 *F* *CMDR*
+1 Kenrith, the Returned King (ELD) 303 #!Commander
+2 Fire // Ice (DMR) 215 *f-etch* [Tempo] ^Have,#112233^
+
+Sideboard (15)
+2 Wear // Tear (DGM) 135
+`;
+    const parsed = parseDeckIntake(input);
+    expect(parsed.status).toBe("success");
+    if (parsed.status !== "success") return;
+    expect(
+      parsed.lines.map((l) => [l.section, l.quantity, l.name, l.printingHint]),
+    ).toEqual([
+      [
+        "main",
+        "4",
+        "Ragavan, Nimble Pilferer",
+        { setCode: "MH2", collectorNumber: "138" },
+      ],
+      [
+        "commander",
+        "1",
+        "Atraxa, Praetors' Voice",
+        { setCode: "CMM", collectorNumber: "337" },
+      ],
+      [
+        "commander",
+        "1",
+        "Kenrith, the Returned King",
+        { setCode: "ELD", collectorNumber: "303" },
+      ],
+      [
+        "main",
+        "2",
+        "Fire // Ice",
+        { setCode: "DMR", collectorNumber: "215" },
+      ],
+      [
+        "sideboard",
+        "2",
+        "Wear // Tear",
+        { setCode: "DGM", collectorNumber: "135" },
+      ],
+    ]);
+  });
 });

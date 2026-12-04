@@ -252,6 +252,30 @@ function DemoPredictionsRoute(): ReactElement {
     };
   }, [betTarget, demoEntries]);
 
+  const [cardQuery, setCardQuery] = useState<string | null>(null);
+  const [pricePrintingId, setPricePrintingId] = useState<string | null>(null);
+  const demoCardItems = useMemo(() => {
+    const all = demoEntries.map((entry) => entry.prediction.card);
+    const needle = cardQuery?.trim().toLowerCase() ?? "";
+    if (!needle) return all;
+    return all.filter((card) =>
+      `${card.name} ${card.setCode ?? ""} ${card.finish}`
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [demoEntries, cardQuery]);
+  const demoPrice = useMemo(() => {
+    if (!pricePrintingId) return null;
+    const match = demoEntries.find(
+      (entry) => entry.prediction.card.printingId === pricePrintingId,
+    );
+    return {
+      printingId: pricePrintingId,
+      state: "ready" as const,
+      currentUsd: match?.prediction.currentUsd ?? "41.90",
+    };
+  }, [demoEntries, pricePrintingId]);
+
   const source: PredictionsSource = useMemo(
     () => ({
       status: "ready",
@@ -274,16 +298,16 @@ function DemoPredictionsRoute(): ReactElement {
       betBlock: null,
       placeBet: () => {},
       betPending: false,
-      searchCards: () => {},
+      searchCards: setCardQuery,
       cards: {
-        items: [],
-        state: "idle",
+        items: demoCardItems,
+        state: "ready",
         isAppending: false,
         hasMore: false,
         loadMore: () => {},
       },
-      checkPrice: () => {},
-      price: null,
+      checkPrice: setPricePrintingId,
+      price: demoPrice,
       publish: () => {},
       publishPending: false,
       commandFailure: null,
@@ -291,7 +315,7 @@ function DemoPredictionsRoute(): ReactElement {
       completed: null,
       dismissCompleted: () => {},
     }),
-    [demoEntries, quoteFor, quote],
+    [demoEntries, quoteFor, quote, demoCardItems, demoPrice],
   );
 
   return <PredictionsPage source={source} />;

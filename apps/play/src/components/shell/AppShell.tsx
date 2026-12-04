@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { FeedbackMessages, OverlayPresentation } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -40,6 +41,7 @@ import { Backdrop } from "./Backdrop";
 import { CompactNavigation, CompactSections } from "./CompactNavigation";
 import { SectionRail } from "./SectionRail";
 import { useShellNotifications } from "./use-shell-notifications";
+import { useActiveSystemEvent } from "./use-active-system-event";
 import * as s from "./shell.css";
 
 /**
@@ -74,6 +76,7 @@ export function AppShell(): ReactElement {
     updates,
     !isEntering && !isRestricted,
   );
+  const activeSystemEvent = useActiveSystemEvent();
   const destination = destinationFor(location.pathname);
   useEffect(() => {
     const isEntryRoute =
@@ -86,6 +89,18 @@ export function AppShell(): ReactElement {
         ? "Spellwake \u2013 Sign In"
         : pageTitleFor(location.pathname);
   }, [location.pathname, isEntering]);
+
+  // Warm the shared 3D deck box and cube box models + leather PBR maps immediately
+  // so opening or switching back to Decks/Cubes feels instantaneous.
+  useEffect(() => {
+    const base = import.meta.env.BASE_URL;
+    void preloadDeckBoxAssets(`${base}models/deck-box-leather.glb?bend=1`, base).catch(
+      () => undefined,
+    );
+    void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
+      () => undefined,
+    );
+  }, []);
   const previous = useRef(location.pathname);
   const direction = travelDirection(previous.current, location.pathname);
   previous.current = location.pathname;
@@ -153,6 +168,7 @@ export function AppShell(): ReactElement {
                 destinationNotifications={
                   shellNotifications.destinationNotifications
                 }
+                activeSystemEvent={activeSystemEvent}
                 hasAccountNotification={
                   shellNotifications.hasAccountNotification
                 }

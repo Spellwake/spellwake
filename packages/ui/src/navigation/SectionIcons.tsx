@@ -1,5 +1,6 @@
 import type { ReactElement, SVGProps } from "react";
 import {
+  BoosterPack,
   BoxOpenFull,
   BoxTaped,
   CardsBlank,
@@ -21,6 +22,9 @@ export function CardsIcon(props: IconProps): ReactElement {
   return <CardsBlank {...props} />;
 }
 export function PacksIcon(props: IconProps): ReactElement {
+  return <BoosterPack {...props} />;
+}
+export function CubesIcon(props: IconProps): ReactElement {
   return <BoxTaped {...props} />;
 }
 export function ListingsIcon(props: IconProps): ReactElement {

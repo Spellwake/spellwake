@@ -1,6 +1,7 @@
 import { Minus, Plus, Trash2 } from "../icons";
 import { useEffect, useRef } from "react";
 import { AmountDigits } from "./AmountDigits";
+import { useHoldRepeat } from "./useHoldRepeat";
 import * as s from "./amounts.css";
 
 interface QuantityEdit {
@@ -48,6 +49,15 @@ export function QuantityControl({
   }, [edit?.error]);
   const DecreaseIcon = removeOnDecrease ? Trash2 : Minus;
   const valueClass = [cell, s.center, joined ? s.joinedValue : ""].join(" ");
+  const decreaseHold = useHoldRepeat({
+    onStep: onDecrease,
+    disabled: disabled || !canDecrease,
+    repeat: !removeOnDecrease,
+  });
+  const increaseHold = useHoldRepeat({
+    onStep: onIncrease,
+    disabled: disabled || !canIncrease,
+  });
   return (
     <div
       role="group"
@@ -64,7 +74,7 @@ export function QuantityControl({
         type="button"
         aria-label={`${removeOnDecrease ? "Remove" : "Decrease"} ${label}`}
         disabled={disabled || !canDecrease}
-        onClick={onDecrease}
+        {...decreaseHold}
       >
         <DecreaseIcon aria-hidden className={s.glyph} strokeWidth={1.6} />
       </button>
@@ -107,7 +117,7 @@ export function QuantityControl({
         type="button"
         aria-label={`Increase ${label}`}
         disabled={disabled || !canIncrease}
-        onClick={onIncrease}
+        {...increaseHold}
       >
         <Plus
           aria-hidden

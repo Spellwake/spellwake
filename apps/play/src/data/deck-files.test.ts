@@ -43,6 +43,13 @@ test("a Cockatrice deck keeps its zones and leaves out tokens", () => {
   expect(textFromCockatriceDeck(xml)).toBe(
     "4 Goblin Guide\n1 Krenko, Mob Boss\n\nSideboard\n3 Shock",
   );
+  expect(
+    textFromCockatriceDeck(
+      `\uFEFF<cockatrice_deck version="1"><zone name="Commander"><card number="1" name="Atraxa, Praetors&apos; Voice"/></zone><zone name="MAIN"><card number="0" name="Zero Card"/><card number="4" name="Fire // Ice"/></zone><zone name="Sideboard"><card number="2" name="Pyroblast"/></zone></cockatrice_deck>`,
+    ),
+  ).toBe(
+    "Commander\n1 Atraxa, Praetors' Voice\n\nDeck\n4 Fire // Ice\n\nSideboard\n2 Pyroblast",
+  );
 });
 
 test("a file is read by its kind, and anything else is refused", () => {

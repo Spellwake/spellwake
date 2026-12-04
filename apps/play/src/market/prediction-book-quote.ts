@@ -22,10 +22,14 @@ export interface BookSideQuote {
 }
 
 export interface BookSummary {
-  /** Best taker price in 1..=99¢ for buying Yes (50¢ when opposing book is empty). */
+  /** Best taker coin cost per share (1..=99) for buying Yes (50 when opposing book is empty). */
   readonly yesPriceCents: number;
-  /** Best taker price in 1..=99¢ for buying No (50¢ when opposing book is empty). */
+  /** Best taker coin cost per share (1..=99) for buying No (50 when opposing book is empty). */
   readonly noPriceCents: number;
+  /** Coherent implied probability 1..=99 for Yes (always sums with noChance to 100), or null when book is empty. */
+  readonly yesChance: number | null;
+  /** Coherent implied probability 1..=99 for No (100 - yesChance), or null when book is empty. */
+  readonly noChance: number | null;
   /** Implied payout multiplier string for Yes (e.g. "1.56"). */
   readonly yesMultiplier: string;
   /** Implied payout multiplier string for No (e.g. "2.78"). */
@@ -89,6 +93,22 @@ export function summarizePredictionBook(
   const yesPriceCents = yesOpposing[0]?.takerPrice ?? 50;
   const noPriceCents = noOpposing[0]?.takerPrice ?? 50;
 
+  let yesChance: number | null = null;
+  let noChance: number | null = null;
+  if (hasYesLiquidity && hasNoLiquidity) {
+    yesChance = Math.max(
+      1,
+      Math.min(99, Math.round((yesPriceCents + (100 - noPriceCents)) / 2)),
+    );
+    noChance = 100 - yesChance;
+  } else if (hasYesLiquidity) {
+    yesChance = yesPriceCents;
+    noChance = 100 - yesChance;
+  } else if (hasNoLiquidity) {
+    noChance = noPriceCents;
+    yesChance = 100 - noChance;
+  }
+
   let yesDepth = 0;
   let noDepth = 0;
   for (const level of book) {
@@ -110,6 +130,8 @@ export function summarizePredictionBook(
   return {
     yesPriceCents,
     noPriceCents,
+    yesChance,
+    noChance,
     yesMultiplier: formatMultiplier(yesPriceCents),
     noMultiplier: formatMultiplier(noPriceCents),
     yesDepth,

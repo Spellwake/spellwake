@@ -27,6 +27,7 @@ sealed product lookup.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -430,6 +431,138 @@ def write_sealed_index_json(mtgjson_sets: list[dict[str, Any]], out_path: Path) 
     return len(products)
 
 
+def seed_quarterly_ballot(container: str, dry_run: bool = False) -> None:
+    """Ensure the upcoming UTC quarter season exists and has an open supply ballot."""
+    now = datetime.now(timezone.utc)
+    next_quarter = ((now.month - 1) // 3) + 2
+    next_year = now.year
+    if next_quarter > 4:
+        next_quarter = 1
+        next_year += 1
+
+    season_sql = f"""
+    WITH target AS (
+      SELECT
+        {next_year}::bigint AS yr,
+        {next_quarter}::bigint AS qtr,
+        make_timestamptz({next_year}, {next_quarter} * 3 - 2, 1, 0, 0, 0, 'UTC') AS start_ts
+    ),
+    ensured AS (
+      INSERT INTO app.season (year, quarter, start_at, end_at, policy_ref, state)
+      SELECT
+        yr,
+        qtr,
+        start_ts,
+        ((start_ts AT TIME ZONE 'UTC') + interval '3 mons') AT TIME ZONE 'UTC',
+        'policy:quarterly-supply-v1',
+        'scheduled'
+      FROM target
+      ON CONFLICT (year, quarter) DO NOTHING
+      RETURNING id
+    )
+    SELECT id::text FROM ensured
+    UNION ALL
+    SELECT id::text FROM app.season WHERE year = {next_year} AND quarter = {next_quarter}
+    LIMIT 1;
+    """
+    season_id = run_psql(container, season_sql).strip()
+    if not season_id:
+        print("Could not resolve upcoming season for supply ballot.")
+        return
+
+    existing = run_psql(
+        container,
+        f"""
+        SELECT count(*)
+        FROM app.command_receipt
+        WHERE principal_key = 'supply-season:{season_id}'
+          AND scope = 'supply_ballot_open_v1'
+          AND state = 'accepted';
+        """,
+    ).strip()
+    if existing != "0":
+        print(f"Supply ballot already open for {next_year} Q{next_quarter} ({season_id}).")
+        return
+
+    rows_raw = run_psql(
+        container,
+        """
+        SELECT DISTINCT ON (s.id)
+          s.id::text,
+          coalesce(s.code, ''),
+          s.name,
+          coalesce(s.set_type, ''),
+          coalesce(s.released_at::text, ''),
+          r.id::text
+        FROM app.booster_recipe r
+        JOIN app.booster_product p ON p.id = r.product_id
+        JOIN app.card_set s ON s.id = p.set_id
+        WHERE r.qualified_at IS NOT NULL
+          AND r.opening_qualified_at IS NOT NULL
+          AND NOT app.is_excluded_non_product_set(s.code, s.name)
+        ORDER BY s.id, r.id;
+        """,
+    )
+    cutoff_deep = f"{now.year - 5:04d}-{now.month:02d}-{now.day:02d}"
+    candidates: list[dict[str, object]] = []
+    for line in rows_raw.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("|")
+        if len(parts) < 6:
+            continue
+        set_id, _code, _name, set_type, released_at, recipe_id = parts[:6]
+        if set_type in ("masters", "draft_innovation", "commander", "funny", "jumpstart"):
+            slot_kind = "supplemental"
+        elif released_at and released_at <= cutoff_deep:
+            slot_kind = "deep_cut"
+        else:
+            slot_kind = "premier"
+        mod_ref = "sha256:" + hashlib.sha256(f"ballot-mod:{recipe_id}".encode()).hexdigest()
+        candidates.append(
+            {
+                "setId": set_id,
+                "slotKind": slot_kind,
+                "products": [
+                    {
+                        "recipeId": recipe_id,
+                        "weight": "1",
+                        "normalQuantity": "1000",
+                        "modifierN": "1",
+                        "modifierD": "1",
+                        "modifierRef": mod_ref,
+                    }
+                ],
+            }
+        )
+
+    if len(candidates) < 5:
+        print(f"Skipping supply ballot open: only {len(candidates)} qualified sets found (need >= 5).")
+        return
+
+    source_ref = "sha256:" + hashlib.sha256(
+        f"spellwake-ballot:{next_year}Q{next_quarter}:{len(candidates)}".encode()
+    ).hexdigest()
+    tie_seed = hashlib.sha256(f"spellwake-tie:{next_year}Q{next_quarter}".encode()).hexdigest()
+    manifest = {
+        "version": "supply-ballot-v1",
+        "supplyCoefficient": "100",
+        "sourceRef": source_ref,
+        "tieSeed": tie_seed,
+        "candidates": candidates,
+    }
+    if dry_run:
+        print(f"[dry-run] Would open {next_year} Q{next_quarter} supply ballot with {len(candidates)} candidates.")
+        return
+
+    manifest_json = json.dumps(manifest, separators=(",", ":"))
+    result = run_psql(
+        container,
+        f"SELECT app.open_supply_ballot({sql_str(season_id)}::uuid, {sql_str(manifest_json)}::jsonb);",
+    )
+    print(f"Opened {next_year} Q{next_quarter} supply ballot ({season_id}) with {len(candidates)} candidates: {result}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed canonical Initial Launch Supply.")
     parser.add_argument(
@@ -448,7 +581,16 @@ def main() -> None:
         action="store_true",
         help="Print allocation plan without mutating Postgres",
     )
+    parser.add_argument(
+        "--ballot-only",
+        action="store_true",
+        help="Only ensure the upcoming quarterly supply ballot is open",
+    )
     args = parser.parse_args()
+
+    if args.ballot_only:
+        seed_quarterly_ballot(args.container, dry_run=args.dry_run)
+        return
 
     print("Fetching MTGJSON v5 SetList.json...")
     mtgjson_sets = fetch_mtgjson_setlist()
@@ -688,6 +830,7 @@ def main() -> None:
 
     run_psql(args.container, "\n".join(sql_chunks))
     print(f"Seeded {sealed_sku_count:,} authentic retail sealed SKUs across {pool_count} active per-set Supply pools.")
+    seed_quarterly_ballot(args.container, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":
