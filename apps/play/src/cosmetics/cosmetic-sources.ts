@@ -31,9 +31,10 @@ export const COSMETIC_KINDS: readonly CosmeticKind[] = [
   "pet",
 ];
 
-/** How an item is drawn: live 3D sleeve/back, artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
+/** How an item is drawn: live 3D sleeve/back, live 3D dice set, artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
 export type CosmeticLook =
   | { sleeve3d: { id: string } }
+  | { dice3d: { id: string } }
   | { imageUrl: string }
   | { paint: string }
   | { playmat: { id: string } }

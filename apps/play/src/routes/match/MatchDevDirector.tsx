@@ -17,19 +17,20 @@ import {
   Wrench,
   X,
 } from "@spellwake/ui/icons";
-import type {
-  CameraAngleMode,
-  CameraEventCue,
-  GraphicsQuality,
-  LiveCameraSnapshot,
-  LiveCameraTuning,
-  LiveMatchCosmeticsUpdate,
-  LiveMatchSceneHandle,
-  RoomCatalogEntry,
-  SceneEffectEvent,
-  SceneMetrics,
-  TabletopDeckBoxColor,
-  TabletopDiceStyle,
+import {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  type CameraAngleMode,
+  type CameraEventCue,
+  type GraphicsQuality,
+  type LiveCameraSnapshot,
+  type LiveCameraTuning,
+  type LiveMatchCosmeticsUpdate,
+  type LiveMatchSceneHandle,
+  type RoomCatalogEntry,
+  type SceneEffectEvent,
+  type SceneMetrics,
+  type TabletopDeckBoxColor,
+  type TabletopDiceStyle,
 } from "@spellwake/game-scene";
 import { ALL_PLAYMATS } from "spellwake-renderer-benchmark/playmats";
 import {
@@ -91,12 +92,11 @@ const DECK_BOX_PRESETS: readonly {
   { id: "wubrg", label: "5-Color Gold", colors: ["W", "U", "B", "R", "G"] },
 ];
 
-const DICE_STYLES: readonly { id: TabletopDiceStyle; label: string }[] = [
-  { id: "cream", label: "Classic Cream" },
-  { id: "charcoal", label: "Charcoal" },
-  { id: "obsidian-ember", label: "Obsidian Ember" },
-  { id: "gold-relic", label: "24k Gold Relic" },
-];
+const DICE_STYLES: readonly { id: TabletopDiceStyle; label: string }[] =
+  ALL_COSMETIC_DICE_3D_SPECS.map((spec) => ({
+    id: spec.id,
+    label: spec.name.replace(/\s*\(Full Set\)|\s*Full Set/i, ""),
+  }));
 
 const panelStyle: CSSProperties = {
   position: "fixed",

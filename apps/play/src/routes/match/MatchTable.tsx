@@ -46,6 +46,7 @@ import {
 } from "../../match/table-model";
 import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import {
+  useActiveDiceId,
   useActivePlaymat,
   useActivePlaymatEffect,
 } from "../../cosmetics/use-active-playmat";
@@ -307,6 +308,7 @@ export function MatchTable({
   const defaultSleeveSpec = useEquippedSleeveSpec();
   const defaultPlaymatId = useActivePlaymat();
   const defaultPlaymatEffect = useActivePlaymatEffect();
+  const defaultDiceStyle = useActiveDiceId();
   const { cardEffect, sleeveEffect } = useActiveWearEffects();
 
   const sleeveUrl = cosmeticsOverride?.sleeveUrl ?? defaultSleeveUrl;
@@ -322,7 +324,7 @@ export function MatchTable({
   const playmatEffect =
     cosmeticsOverride?.playmatEffect ?? defaultPlaymatEffect;
   const deckBoxColors = cosmeticsOverride?.deckBoxColors;
-  const diceStyle = cosmeticsOverride?.diceStyle;
+  const diceStyle = cosmeticsOverride?.diceStyle ?? defaultDiceStyle ?? undefined;
 
   const initialCosmeticsRef = useRef({
     sleeveUrl,

@@ -4,6 +4,7 @@ import {
   CLASSIC_SOLID_SLEEVE_COLORS,
   LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS,
   LOCKED_SLEEVE_AND_BACK_SPECS,
+  PATREON_SLEEVE_AND_BACK_SPECS,
   resolveSleeve3DSpec,
 } from "./sleeve-catalog";
 
@@ -40,11 +41,12 @@ describe("resolveSleeveFinish", () => {
   });
 });
 
-describe("locked 53-item sleeve and card back catalog", () => {
-  test("contains all 53 locked items with expected free defaults, store pricing, and Patreon exclusives", () => {
+describe("locked 43-item store catalog + 10 Patreon exclusives", () => {
+  test("contains all 43 store/default items plus 10 Patreon exclusive specs", () => {
     expect(CLASSIC_SOLID_SLEEVE_COLORS).toHaveLength(12);
-    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(53);
-    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(53);
+    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(43);
+    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(43);
+    expect(PATREON_SLEEVE_AND_BACK_SPECS).toHaveLength(10);
 
     const freeItems = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.filter((i) => i.isOwned);
     expect(freeItems).toHaveLength(6);
@@ -114,6 +116,22 @@ describe("locked 53-item sleeve and card back catalog", () => {
     expect(resolveSleeve3DSpec("store-sleeve-clear-rigid-toploader")?.finishKind).toBe(
       "clear-rigid-toploader",
     );
+    // All 10 Patreon exclusive sleeves & card backs resolve by DB UUID and asset_ref
+    for (const [uuid, id] of [
+      ["e0000004-0001-4000-8000-000000000001", "patreon-01-initiate-sleeve"],
+      ["e0000004-0001-4000-8000-000000000002", "patreon-01-initiate-back"],
+      ["e0000004-0001-4000-8000-000000000005", "patreon-02-adept-sleeve"],
+      ["e0000004-0001-4000-8000-000000000006", "patreon-02-adept-back"],
+      ["e0000004-0001-4000-8000-000000000009", "patreon-03-mage-sleeve"],
+      ["e0000004-0001-4000-8000-000000000010", "patreon-03-mage-back"],
+      ["e0000004-0001-4000-8000-000000000013", "patreon-04-archmage-sleeve"],
+      ["e0000004-0001-4000-8000-000000000014", "patreon-04-archmage-back"],
+      ["e0000004-0001-4000-8000-000000000017", "patreon-05-benefactor-sleeve"],
+      ["e0000004-0001-4000-8000-000000000018", "patreon-05-benefactor-back"],
+    ] as const) {
+      expect(resolveSleeve3DSpec(uuid)?.id).toBe(id);
+      expect(resolveSleeve3DSpec(id)?.id).toBe(id);
+    }
     expect(resolveSleeve3DSpec(null)).toBeNull();
   });
 
@@ -132,11 +150,8 @@ describe("locked 53-item sleeve and card back catalog", () => {
       expect(spec?.finishKind).toBe("patreon-procedural");
       expect(spec?.patreonTier).toBe(tier);
       expect(spec?.category).toBe("Patreon Sleeve");
-      const shopItem = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find((i) => i.id === id);
-      expect(shopItem?.kind).toBe("sleeve");
-      expect(shopItem?.isSold).toBe(false);
-      expect(shopItem?.price).toBeNull();
-      expect(shopItem?.badge).toBe(badge);
+      expect(spec?.price).toBe(badge);
+      expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find((i) => i.id === id)).toBeUndefined();
     }
 
     const patreonBacks = [
@@ -154,11 +169,8 @@ describe("locked 53-item sleeve and card back catalog", () => {
       expect(spec?.patreonTier).toBe(tier);
       expect(spec?.defaultBackStyle).toBe(tier);
       expect(spec?.category).toBe("Patreon Card Back");
-      const shopItem = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find((i) => i.id === id);
-      expect(shopItem?.kind).toBe("back");
-      expect(shopItem?.isSold).toBe(false);
-      expect(shopItem?.price).toBeNull();
-      expect(shopItem?.badge).toBe(badge);
+      expect(spec?.price).toBe(badge);
+      expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find((i) => i.id === id)).toBeUndefined();
     }
   });
 });
