@@ -260,7 +260,6 @@ function FormatCard({
   const tone = tierToneOf(row, tier);
   const step = divisionStepProgress(row, tier);
   const reward = rewardOf(row.rating, row.record, row.tier);
-  const played = row.record ? playedOf(row.record) : null;
   const isLimited = row.format.category === "limited";
 
   return (
@@ -271,7 +270,6 @@ function FormatCard({
       data-unranked={unplayed || undefined}
       onClick={onSelect}
       onPointerMove={(event) => {
-        if (unplayed) return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -309,7 +307,7 @@ function FormatCard({
             portrait={portrait}
             sealId={sealForRow(row)}
             diameter={156}
-            interactive3D={!unplayed ? "preview" : false}
+            interactive3D="preview"
             hoverTilt={hoverTilt}
           />
         </span>
@@ -319,41 +317,39 @@ function FormatCard({
         <span className={s.formatTitleRow}>
           <span className={s.formatCardName}>{row.format.name}</span>
           <span className={s.tierPill} data-tier={tone}>
-            {unplayed ? "Unplaced" : tierLabelOf(row.rating, null, row.tier)}
+            {unplayed ? "Unranked" : tierLabelOf(row.rating, null, row.tier)}
           </span>
         </span>
 
-        <span className={s.ladderMeter}>
-          <span className={s.ladderTrack}>
-            <span
-              className={s.ladderFill}
-              data-tier={tone}
-              style={{ width: `${step.percent}%` }}
-            />
-          </span>
-          <span className={s.ladderMetaRow}>
-            <span>
-              {unplayed
-                ? `0 / ${tier.requiredMatches} matches`
-                : step.highest
+        {!unplayed && (
+          <span className={s.ladderMeter}>
+            <span className={s.ladderTrack}>
+              <span
+                className={s.ladderFill}
+                data-tier={tone}
+                style={{ width: `${step.percent}%` }}
+              />
+            </span>
+            <span className={s.ladderMetaRow}>
+              <span>
+                {step.highest
                   ? "Mythic"
                   : `${ratingText(step.current)} / ${ratingText(step.target)}`}
+              </span>
+              {step.nextLabel && <span>{step.nextLabel}</span>}
             </span>
-            {!unplayed && step.nextLabel && <span>{step.nextLabel}</span>}
           </span>
-        </span>
+        )}
 
         <span className={s.formatCardFoot}>
-          <span>{played === 0 ? "0 matches" : recordShort(row.record)}</span>
-          {!unplayed ? (
+          <span>{unplayed ? "No matches yet" : recordShort(row.record)}</span>
+          {!unplayed && (
             <span
               className={s.formatCardReward}
               data-muted={!isPeakFormat && reward === null ? "true" : undefined}
             >
               <CoinAmount amount={reward ?? tier.reward} iconSrc={COIN} />
             </span>
-          ) : (
-            <span>—</span>
           )}
         </span>
       </span>
@@ -375,7 +371,6 @@ function FormatInspector({
   const unplayed = isUnplayed(row);
   const tier = tierOf(row.rating, row.tier);
   const tone = tierToneOf(row, tier);
-  const nextTier = nextTierOf(tier);
   const step = divisionStepProgress(row, tier);
   const division = divisionOf(row, tier);
 
@@ -416,118 +411,111 @@ function FormatInspector({
         </div>
       </header>
 
-      <div className={m.bidAskCard}>
-        <div className={m.bidAskHead}>
-          <span className={m.bidAskLabel}>
-            {unplayed
-              ? "Placement"
-              : step.highest
-                ? "Mythic"
-                : `Next · ${step.nextLabel ?? ""}`}
-          </span>
-          <span className={s.journeyDelta}>
-            {unplayed
-              ? `0 / ${tier.requiredMatches} matches`
-              : step.highest
-                ? ratingText(row.rating)
-                : `${ratingText(step.current)} / ${ratingText(step.target)}`}
+      {unplayed ? (
+        <div className={m.bidAskCard}>
+          <span className={m.bidAskSub}>
+            No matches played this season.
           </span>
         </div>
+      ) : (
+        <>
+          <div className={m.bidAskCard}>
+            <div className={m.bidAskHead}>
+              <span className={m.bidAskLabel}>
+                {step.highest ? "Mythic" : `Next · ${step.nextLabel ?? ""}`}
+              </span>
+              <span className={s.journeyDelta}>
+                {step.highest
+                  ? ratingText(row.rating)
+                  : `${ratingText(step.current)} / ${ratingText(step.target)}`}
+              </span>
+            </div>
 
-        <div className={s.ladderTrack}>
-          <div
-            className={s.ladderFill}
-            data-tier={tone}
-            style={{ width: `${step.percent}%` }}
-          />
-        </div>
+            <div className={s.ladderTrack}>
+              <div
+                className={s.ladderFill}
+                data-tier={tone}
+                style={{ width: `${step.percent}%` }}
+              />
+            </div>
 
-        {division !== null && (
-          <div className={s.divisionSteps} aria-label="Division progress">
-            {DIVISION_NUMERALS.map((divStep) => {
-              const state =
-                divStep.div === division
-                  ? "current"
-                  : divStep.div > division
-                    ? "passed"
-                    : "upcoming";
-              return (
-                <span
-                  key={divStep.label}
-                  className={s.divisionStep}
-                  data-state={state}
-                >
-                  {divStep.label}
+            {division !== null && (
+              <div className={s.divisionSteps} aria-label="Division progress">
+                {DIVISION_NUMERALS.map((divStep) => {
+                  const state =
+                    divStep.div === division
+                      ? "current"
+                      : divStep.div > division
+                        ? "passed"
+                        : "upcoming";
+                  return (
+                    <span
+                      key={divStep.label}
+                      className={s.divisionStep}
+                      data-state={state}
+                    >
+                      {divStep.label}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className={s.ladderMetaStrip}>
+              <span>
+                Record{" "}
+                <span className={s.ladderMetaStrong}>
+                  {recordShort(row.record)}
                 </span>
-              );
-            })}
+              </span>
+              <span>
+                Streaks{" "}
+                <span className={s.ladderMetaStrong}>
+                  {tier.winStreakBonus ? "2x" : "Off"}
+                </span>
+              </span>
+            </div>
           </div>
-        )}
 
-        <div className={s.ladderMetaStrip}>
-          <span>
-            Record{" "}
-            <span className={s.ladderMetaStrong}>
-              {recordShort(row.record)}
-            </span>
-          </span>
-          <span>
-            Streaks{" "}
-            <span className={s.ladderMetaStrong}>
-              {tier.winStreakBonus ? "2x" : "Off"}
-            </span>
-          </span>
-        </div>
-      </div>
+          <div className={m.bidAskCard}>
+            <div className={m.bidAskHead}>
+              <span className={m.bidAskLabel}>
+                {isQualified ? "Season Close Payout" : "Season Reward"}
+              </span>
+              {isPeakFormat ? (
+                <span className={s.formatBadge} data-tone="peak">
+                  Peak
+                </span>
+              ) : qualifiedReward !== null && peak ? (
+                <span className={s.formatBadge}>
+                  Covered · {peak.formatName}
+                </span>
+              ) : null}
+            </div>
 
-      <div className={m.bidAskCard}>
-        <div className={m.bidAskHead}>
-          <span className={m.bidAskLabel}>
-            {isQualified ? "Season Close Payout" : "Season Reward"}
-          </span>
-          <span
-            className={s.formatBadge}
-            data-tone={
-              isPeakFormat
-                ? "peak"
-                : isQualified && qualifiedReward !== null
-                  ? "qualified"
-                  : undefined
-            }
-          >
-            {isPeakFormat
-              ? "Peak"
-              : qualifiedReward !== null && peak
-                ? `Covered · ${peak.formatName}`
-                : `${played ?? 0} / ${tier.requiredMatches} matches`}
-          </span>
-        </div>
+            <div className={s.rewardHeroRow}>
+              <CoinAmount
+                amount={isQualified ? seasonCloseCoins : displayCoins}
+                iconSrc={COIN}
+              />
+            </div>
 
-        <div className={s.rewardHeroRow}>
-          <CoinAmount
-            amount={isQualified ? seasonCloseCoins : displayCoins}
-            iconSrc={COIN}
-          />
-        </div>
-
-        {isQualified && (
-          <div className={s.nextMilestoneRow}>
-            <span>Earned on rank-up</span>
-            <span className={s.nextMilestoneRight}>
-              <CoinAmount amount={earnedOnRankUp} iconSrc={COIN} />
-            </span>
+            {isQualified ? (
+              <div className={s.nextMilestoneRow}>
+                <span>Earned on rank-up</span>
+                <span className={s.nextMilestoneRight}>
+                  <CoinAmount amount={earnedOnRankUp} iconSrc={COIN} />
+                </span>
+              </div>
+            ) : (
+              <span className={m.bidAskSub}>
+                Play {tier.requiredMatches - (played ?? 0)} more matches to
+                qualify
+              </span>
+            )}
           </div>
-        )}
-
-        {nextTier && (
-          <div className={s.nextMilestoneRow}>
-            <span>{nextTier.name} tier total</span>
-            <span className={s.nextMilestoneRight}>
-              <CoinAmount amount={nextTier.reward} iconSrc={COIN} />
-            </span>
-          </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }
