@@ -3311,6 +3311,8 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
                 restricted_mana: Vec::new(),
                 objects: Vec::new(),
                 chosen_creature_type: None,
+                pay_life_for_mana: std::collections::BTreeMap::new(),
+                optional_variable_mana: None,
             },
         },
     );
@@ -3799,6 +3801,8 @@ fn phase15_per_extra_target_cost_strive_charges_for_second_target() {
             restricted_mana: Vec::new(),
             objects: Vec::new(),
             chosen_creature_type: None,
+            pay_life_for_mana: std::collections::BTreeMap::new(),
+            optional_variable_mana: None,
         },
     };
 

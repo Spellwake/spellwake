@@ -1723,6 +1723,32 @@ impl EffectWindow {
         if let Some(count) = self.prospective_devour_counters.remove(&object) {
             placement.plus_one = placement.plus_one.plus(&RulesInteger::from_usize(count));
         }
+        if let Some(entry) = spell {
+            for (kind, amount) in &entry.optional_entry_counters {
+                if !amount.is_positive() {
+                    continue;
+                }
+                match kind {
+                    CounterKind::PlusOne => {
+                        placement.plus_one = placement.plus_one.plus(amount);
+                    }
+                    CounterKind::MinusOne => {
+                        placement.minus_one = placement.minus_one.plus(amount);
+                    }
+                    other => {
+                        if let Some(map) = self.characteristics.named_permanent_counters_mut(*other)
+                        {
+                            let next = map
+                                .get(&object)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into())
+                                .plus(amount);
+                            map.insert(object, next);
+                        }
+                    }
+                }
+            }
+        }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&object) {
             for (kind, amount) in staged {
                 if !amount.is_positive() {

@@ -23,6 +23,8 @@ pub enum SpellDiscount {
     Fixed(NonZeroU8),
     ControlledCreaturesWithPlusOneCounters,
     Dynamic(Box<crate::program::ValueExpr>),
+    /// Generic cost delta scaled by the number of targets chosen for the spell (CR 601.2f, e.g. Hinata, Dawn-Crowned).
+    PerTarget(NonZeroU8),
 }
 
 /// Which kinds of cards a permission lets its controller play from their library.
@@ -259,11 +261,19 @@ pub enum SpellCostModifier {
         /// Optional replacement base mana cost (e.g. `{0}` for the first foretell each turn).
         set_cost: Option<Box<crate::mana::ManaCost>>,
     },
-    /// Controller may pay `life` life instead of one `color` mana while casting spells matching `filter`.
+    /// Controller may pay `life` life instead of a `color` mana symbol in a cost.
+    /// When `filter` is `Some`, applies to at most one `color` symbol per matching spell (Defiler cycle).
+    /// When `filter` is `None`, applies to each `color` symbol in any spell or activated ability cost (CR 118.9, e.g. K'rrik, Son of Yawgmoth).
     OptionalPayLifeColorDiscount {
-        filter: Box<crate::program::ObjectFilter>,
+        filter: Option<Box<crate::program::ObjectFilter>>,
         life: u8,
         color: ManaType,
+    },
+    /// As an additional cost to cast matching spells, controller may pay any amount of generic mana;
+    /// the resulting permanent enters with that many additional `counter` counters (CR 601.2b, e.g. Chorus of the Conclave).
+    OptionalVariableManaEntryCounters {
+        filter: Box<crate::program::ObjectFilter>,
+        counter: crate::effects::CounterKind,
     },
     /// Spells or activated/mana abilities matching `filter` require an additional non-mana cost.
     AdditionalExtraCost {
@@ -2704,7 +2714,15 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. }
+                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. } => {
+                    if let Some(f) = filter {
+                        return f
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                    }
+                    return Ok(());
+                }
+                SpellCostModifier::OptionalVariableManaEntryCounters { filter, .. }
                 | SpellCostModifier::AdditionalExtraCost { filter, .. } => {
                     return filter
                         .validate_vocabulary(vocabulary)

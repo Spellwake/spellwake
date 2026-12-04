@@ -7030,6 +7030,8 @@ impl EffectWindow {
                 objects: Vec::new(),
                 additional: BTreeMap::new(),
                 chosen_creature_type: None,
+                pay_life_for_mana: BTreeMap::new(),
+                optional_variable_mana: None,
             },
             turn,
         )

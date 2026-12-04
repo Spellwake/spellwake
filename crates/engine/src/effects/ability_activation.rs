@@ -2853,26 +2853,92 @@ impl EffectWindow {
                     Some((mana, spend, life.is_positive().then_some(life)))
                 })
                 .ok_or(EffectError::InvalidCastResource)?
-        } else if let Some(hybrids) =
-            (!terms.hybrid_symbols.is_empty()).then_some(terms.hybrid_symbols.as_slice())
-        {
-            quoted
-                .hybrid_prices(hybrids)
-                .into_iter()
-                .find_map(|(mana, life)| {
-                    if life.is_positive()
-                        && (evaluated.life_and_creature_costs_prohibited()
-                            || !self.can_pay_life_at(&evaluated, actor, &life))
-                    {
-                        return None;
-                    }
-                    let spend = pay(&mana).ok()?;
-                    Some((mana, spend, life.is_positive().then_some(life)))
-                })
-                .ok_or(EffectError::InvalidCastResource)?
         } else {
-            let spend = pay(&quoted)?;
-            (quoted, spend, None)
+            let mut pay_life_rules: BTreeMap<ManaType, u8> = BTreeMap::new();
+            for permanent in evaluated
+                .objects
+                .values()
+                .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+            {
+                for rule in permanent
+                    .printed_text
+                    .continuous
+                    .iter()
+                    .chain(&permanent.printed_text.additional_battlefield_abilities)
+                {
+                    let active = permanent.abilities.continuous == Some(rule.id())
+                        || permanent
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&rule.id());
+                    if !active {
+                        continue;
+                    }
+                    if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                        modifier:
+                            crate::characteristics::SpellCostModifier::OptionalPayLifeColorDiscount {
+                                filter: None,
+                                life,
+                                color,
+                            },
+                        ..
+                    } = rule
+                    {
+                        let entry_life = pay_life_rules.entry(*color).or_insert(*life);
+                        if *life < *entry_life {
+                            *entry_life = *life;
+                        }
+                    }
+                }
+            }
+            if !terms.hybrid_symbols.is_empty() || !pay_life_rules.is_empty() {
+                let mut candidates = if !terms.hybrid_symbols.is_empty() {
+                    quoted.hybrid_prices(&terms.hybrid_symbols)
+                } else {
+                    vec![(quoted.clone(), 0.into())]
+                };
+                for (&color, &life_per) in &pay_life_rules {
+                    let mut expanded = Vec::with_capacity(candidates.len());
+                    for (mana, life) in candidates {
+                        let pips = mana
+                            .required
+                            .get(&color)
+                            .and_then(RulesInteger::to_usize)
+                            .unwrap_or(0);
+                        expanded.push((mana.clone(), life.clone()));
+                        for sub in 1..=pips {
+                            let mut alt = mana.clone();
+                            let rem = pips - sub;
+                            if rem > 0 {
+                                alt.required.insert(color, RulesInteger::from_usize(rem));
+                            } else {
+                                alt.required.remove(&color);
+                            }
+                            let alt_life = life.plus(&RulesInteger::from(
+                                i64::try_from(sub).unwrap_or(0) * i64::from(life_per),
+                            ));
+                            expanded.push((alt, alt_life));
+                        }
+                    }
+                    candidates = expanded;
+                }
+                candidates
+                    .into_iter()
+                    .find_map(|(mana, life)| {
+                        if life.is_positive()
+                            && (evaluated.life_and_creature_costs_prohibited()
+                                || !self.can_pay_life_at(&evaluated, actor, &life))
+                        {
+                            return None;
+                        }
+                        let spend = pay(&mana).ok()?;
+                        Some((mana, spend, life.is_positive().then_some(life)))
+                    })
+                    .ok_or(EffectError::InvalidCastResource)?
+            } else {
+                let spend = pay(&quoted)?;
+                (quoted, spend, None)
+            }
         };
         if let [Instruction::MutateObject(spec)] = selected.body.instructions.as_slice()
             && self

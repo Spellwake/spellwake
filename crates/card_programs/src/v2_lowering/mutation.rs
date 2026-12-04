@@ -10578,7 +10578,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 amount: SpellDiscount::Fixed(_)
                     | SpellDiscount::PerExperienceCounter(_)
                     | SpellDiscount::ControlledCreaturesWithPlusOneCounters
-                    | SpellDiscount::Dynamic(_),
+                    | SpellDiscount::Dynamic(_)
+                    | SpellDiscount::PerTarget(_),
                 ..
             } | SpellCostModifier::IncreaseExceptType { .. }
                 | SpellCostModifier::Increase { .. }

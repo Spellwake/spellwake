@@ -220,6 +220,10 @@ pub struct CastingPayment {
     pub objects: Vec<CastResource>,
     /// Creature type chosen as an additional cast cost (e.g. Celestial Reunion).
     pub chosen_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+    /// Number of colored mana symbols paid with life via `OptionalPayLifeColorDiscount` (e.g. K'rrik, Defiler cycle).
+    pub pay_life_for_mana: BTreeMap<ManaType, u8>,
+    /// Optional variable generic mana paid for `OptionalVariableManaEntryCounters` (e.g. Chorus of the Conclave).
+    pub optional_variable_mana: Option<RulesInteger>,
 }
 
 /// An explicit cost; a zero cost is distinct from an absent, unpayable cost.
