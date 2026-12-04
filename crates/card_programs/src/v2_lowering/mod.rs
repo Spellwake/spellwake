@@ -11492,4 +11492,60 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_a64_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in ["Tawnos's Coffin", "Winter's Chill", "Noxious Vapors"] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Tawnos's Coffin" => {
+                    assert!(
+                        dbg.contains("MayChooseNotToUntapSource")
+                            && dbg.contains("ObjectCounters")
+                            && dbg.contains("enter_with_noted_counters: true")
+                            && dbg.contains("ScheduleDelayedEventTrigger")
+                            && dbg.contains("AnyOf(")
+                            && dbg.contains("attach_to: Some("),
+                        "Tawnos's Coffin: expected MayChooseNotToUntapSource + ObjectCounters + delayed return with noted counters and Aura re-attachment"
+                    );
+                }
+                "Winter's Chill" => {
+                    assert!(
+                        dbg.contains("DuringCombatBeforeBlockers")
+                            && dbg.contains("XAtMost(")
+                            && dbg.contains("x_target_count: true")
+                            && dbg.contains("ManaPayment")
+                            && dbg.contains("PreventDamageShield")
+                            && dbg.contains("DamageRule")
+                            && dbg.contains("ScheduleDelayedStepTrigger")
+                            && dbg.contains("EndCombat"),
+                        "Winter's Chill: expected combat timing, snow-land X bound, tiered ManaPayment, combat damage prevention, and EndCombat delayed destroy"
+                    );
+                }
+                "Noxious Vapors" => {
+                    assert!(
+                        dbg.contains("RevealOnly")
+                            && dbg.contains("ForEachPlayerQuery")
+                            && dbg.contains("append_bindings: true")
+                            && dbg.contains("Difference(")
+                            && dbg.contains("semantics: Discard"),
+                        "Noxious Vapors: expected RevealOnly + ForEachPlayerQuery WUBRG selection + Difference nonland Discard"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

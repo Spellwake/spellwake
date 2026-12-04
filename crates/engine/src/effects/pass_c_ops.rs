@@ -1255,6 +1255,22 @@ impl EffectWindow {
                     crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::NoteCharacteristic(action),
                     ) => {
+                        if let crate::toolbox::NoteCharacteristicAction::ObjectCounters {
+                            objects,
+                            snapshots,
+                        } = action
+                        {
+                            if let Some(cur) = self.resolution_cursor() {
+                                let objs: Vec<ObjectId> = cur.env.objects(*objects).to_vec();
+                                let snaps: Vec<crate::toolbox::ObjectSnapshot> =
+                                    cur.env.snapshots(*snapshots).to_vec();
+                                for (obj_id, snap) in objs.into_iter().zip(snaps) {
+                                    self.noted_object_counters.insert(obj_id, snap.counters);
+                                }
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
                         let source_id = match entry.kind() {
                             StackKind::ActivatedAbility { source }
                             | StackKind::TriggeredAbility { source } => Some(source.id()),
@@ -1262,6 +1278,9 @@ impl EffectWindow {
                         };
                         if let Some(src) = source_id {
                             match action {
+                                crate::toolbox::NoteCharacteristicAction::ObjectCounters {
+                                    ..
+                                } => {}
                                 crate::toolbox::NoteCharacteristicAction::ActivationMana => {
                                     const PAIRS: [(&str, &str); 6] = [
                                         ("act_mana_W", "noted_mana_W"),

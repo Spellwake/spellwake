@@ -134822,3 +134822,615 @@ fn wave_b83_steamflogger_boss_contraption_assembly_replacement() {
         "Two Steamflogger Bosses must stack multiplicatively to assemble 4 Contraptions"
     );
 }
+
+#[test]
+fn wave_a64_tawnoss_coffin_exiles_with_noted_counters_and_reattaches_aura() {
+    let vocab = test_vocab();
+    let coffin = compile_card(
+        &vocab,
+        "Tawnos's Coffin",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "You may choose not to untap this artifact during your untap step.\n{3}, {T}: Exile target creature and all Auras attached to it. Note the number and kind of counters that were on that creature. When this artifact leaves the battlefield or becomes untapped, return that exiled card to the battlefield under its owner's control tapped with the noted number and kind of counters on it. If you do, return the other exiled cards to the battlefield under their owner's control attached to that permanent.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Holy Strength",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+2.",
+    );
+    let bolster = compile_card(
+        &vocab,
+        "Counter Granter",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put two +1/+1 counters on target creature.",
+    );
+    let untapper = compile_card(
+        &vocab,
+        "Twiddle Test",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Untap target artifact.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: coffin,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolster,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: untapper,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        3,
+    );
+
+    // Put two +1/+1 counters on Bob's bear.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(object(&g, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Cast Holy Strength enchanting Bob's bear.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(object(&g, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g.execution().attached_to(object(&g, 3).id()),
+        Some(TargetRef::Object(object(&g, 2).id())),
+        "Holy Strength must be attached to Grizzly Bears before exile"
+    );
+
+    // Alice activates Tawnos's Coffin ({3}, {T}) targeting Bob's bear.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&g, 1).id(),
+            ability: first_activated_id(&g, 1),
+            target: TargetRef::Object(object(&g, 2).id()),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Target creature must be exiled by Tawnos's Coffin"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Attached Aura must also be exiled by Tawnos's Coffin"
+    );
+
+    // Alice untaps Tawnos's Coffin with Twiddle Test, firing the delayed return trigger.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(object(&g, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert!(
+        !g.execution().window().entries().is_empty(),
+        "Untapping Tawnos's Coffin must trigger its delayed return ability"
+    );
+    g = resolve_top(&g);
+
+    let returned_bear = object(&g, 2);
+    let returned_aura = object(&g, 3);
+    assert_eq!(returned_bear.zone(), ObjectZone::Battlefield);
+    assert_eq!(returned_bear.controller(), Some(BOB));
+    assert_eq!(
+        returned_bear.tapped(),
+        Some(true),
+        "Returned creature must enter tapped"
+    );
+    assert_eq!(
+        g.execution().counters_of_kind(
+            returned_bear.id(),
+            spellwake_engine::effects::CounterKind::PlusOne,
+        ),
+        2.into(),
+        "Returned creature must enter with its 2 noted +1/+1 counters"
+    );
+    assert_eq!(returned_aura.zone(), ObjectZone::Battlefield);
+    assert_eq!(returned_aura.controller(), Some(ALICE));
+    assert_eq!(
+        g.execution().attached_to(returned_aura.id()),
+        Some(TargetRef::Object(returned_bear.id())),
+        "Returned Aura must enter attached to the returned creature"
+    );
+}
+
+#[test]
+fn wave_a64_winters_chill_tiered_mana_payment_branches() {
+    let vocab = test_vocab();
+    let winters_chill = compile_card(
+        &vocab,
+        "Winter's Chill",
+        "Instant",
+        Some("{X}{U}"),
+        None,
+        "Cast this spell only during combat before blockers are declared.\nX can't be greater than the number of snow lands you control.\nChoose X target attacking creatures. For each of those creatures, its controller may pay {1} or {2}. If that player doesn't, destroy that creature at end of combat. If that player pays only {1}, prevent all combat damage that would be dealt to and dealt by that creature this combat.",
+    );
+    let snow_island = compile_card(
+        &vocab,
+        "Snow-Covered Island",
+        "Basic Snow Land \u{2014} Island",
+        None,
+        None,
+        "({T}: Add {U}.)",
+    );
+    let attacker = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: winters_chill,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: snow_island.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: snow_island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: snow_island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 3),
+            (BOB, ManaType::Blue, 1),
+            (BOB, ManaType::Colourless, 3),
+        ],
+        3,
+        Step::DeclareAttackers,
+    );
+
+    if g.pending_decision().is_none() {
+        for _ in 0..10 {
+            if g.pending_decision().is_some() {
+                break;
+            }
+            g = pass(&g);
+        }
+    }
+
+    let a1 = object(&g, 5).id();
+    let a2 = object(&g, 6).id();
+    let a3 = object(&g, 7).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: a1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: a2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: a3,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+
+    // Alice passes priority in Declare Attackers; Bob casts Winter's Chill with X = 3.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(3.into()),
+                permanent_targets: vec![
+                    TargetRef::Object(a1),
+                    TargetRef::Object(a2),
+                    TargetRef::Object(a3),
+                ],
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let pay_one = || {
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Colourless, 1)]).expect("mana payment"),
+        ))
+    };
+    let decline = || DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline);
+
+    // Resolve the tiered payments:
+    // a1: decline {1} -> unpaid (destroyed at end of combat)
+    g = reply(&g, decline());
+    // a2: pay {1}, decline second {1} -> paid only {1} (combat damage prevented)
+    g = reply(&g, pay_one());
+    g = reply(&g, decline());
+    // a3: pay {1}, pay second {1} -> paid {2} (deals combat damage and survives)
+    g = reply(&g, pay_one());
+    g = reply(&g, pay_one());
+
+    // Advance through Declare Blockers (no blockers), Combat Damage, and End of Combat.
+    for _ in 0..30 {
+        if g.turn().expect("turn").position().step == Step::PostcombatMain {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Bob should have taken 6 damage (3 from a1 + 3 from a3; a2's 3 combat damage was prevented).
+    assert_eq!(
+        life(&g, BOB),
+        14.into(),
+        "Bob must take 6 combat damage (a1 + a3) while a2's combat damage is prevented"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Unpaid attacker a1 must be destroyed at end of combat"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "Attacker a2 (paid 1) must survive end of combat"
+    );
+    assert_eq!(
+        object(&g, 7).zone(),
+        ObjectZone::Battlefield,
+        "Attacker a3 (paid 2) must survive end of combat"
+    );
+}
+
+#[test]
+fn wave_a64_noxious_vapors_keeps_one_per_color_and_discards_other_nonlands() {
+    let vocab = test_vocab();
+    let noxious_vapors = compile_card(
+        &vocab,
+        "Noxious Vapors",
+        "Sorcery",
+        Some("{1}{B}{B}"),
+        None,
+        "Each player reveals their hand, chooses one card of each color from it, then discards all other nonland cards.",
+    );
+    let white_1 = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature \u{2014} Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let white_2 = compile_card(
+        &vocab,
+        "Suntail Hawk",
+        "Creature \u{2014} Bird",
+        Some("{W}"),
+        Some(("1", "1")),
+        "Flying",
+    );
+    let blue_1 = compile_card(
+        &vocab,
+        "Merfolk of the Pearl Trident",
+        "Creature \u{2014} Merfolk",
+        Some("{U}"),
+        Some(("1", "1")),
+        "",
+    );
+    let wu_card = compile_card(
+        &vocab,
+        "Azorius First-Wing",
+        "Creature \u{2014} Bird",
+        Some("{W}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let colorless_art = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Artifact Creature \u{2014} Thopter",
+        Some("{0}"),
+        Some(("0", "2")),
+        "Flying",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "({T}: Add {W}.)",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: noxious_vapors,
+            },
+            // Alice's hand: 2 white, 1 blue, 1 colorless artifact, 1 land
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: white_1.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: white_2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blue_1,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: colorless_art.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: plains.clone(),
+            },
+            // Bob's hand: 1 mono-white, 1 W/U multicolor, 1 colorless artifact, 1 land
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: white_1,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: wu_card,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: colorless_art,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: plains,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        3,
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Alice has 2 white cards (2 and 3): choose card 2 to keep (blue card 4 auto-resolves).
+    assert_eq!(
+        g.pending_decision().expect("Alice white choice").chooser(),
+        ALICE
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![object(&g, 2).id()])),
+    );
+    // Bob has 2 white-capable cards (7 mono-W and 8 W/U): choose mono-W (7) for white,
+    // then blue auto-resolves to W/U (8), keeping BOTH colored cards!
+    assert_eq!(
+        g.pending_decision().expect("Bob white choice").chooser(),
+        BOB
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![object(&g, 7).id()])),
+    );
+
+    // Verify Alice's hand & graveyard:
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice kept chosen white card"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice discarded unchosen white card"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice kept her single blue card"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice discarded colorless nonland"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice kept land card"
+    );
+
+    // Verify Bob's hand & graveyard:
+    assert_eq!(
+        object(&g, 7).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob kept mono-white card for white"
+    );
+    assert_eq!(
+        object(&g, 8).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob kept W/U card for blue"
+    );
+    assert_eq!(
+        object(&g, 9).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob discarded colorless nonland"
+    );
+    assert_eq!(
+        object(&g, 10).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob kept land card"
+    );
+}

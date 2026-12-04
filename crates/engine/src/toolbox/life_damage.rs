@@ -759,6 +759,12 @@ pub enum NoteCharacteristicAction {
     ActivationMana,
     /// Note one creature type of the triggering spell that has not yet been noted on the source.
     UnnotedCreatureTypeFromTrigger,
+    /// Note the number and kind of counters from pre-move snapshots (`snapshots`) onto the
+    /// corresponding post-move object IDs (`objects`) so a later battlefield return can restore them.
+    ObjectCounters {
+        objects: super::BindingId,
+        snapshots: super::BindingId,
+    },
 }
 
 /// Keyword actions executed by [`PlayerMutation::KeywordAction`].
