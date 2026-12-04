@@ -5337,24 +5337,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 || 0.into(),
                 |seat| i64::from(ctx.state.speed.get(&seat).copied().unwrap_or(0)).into(),
             ),
-            PlayerStatExpr::OwnGraveyardDistinctCardTypes => {
+            PlayerStatExpr::GraveyardDistinctCardTypes(players) => {
+                let seats: BTreeSet<SeatId> = resolve_world_affected_players(ctx, *players)
+                    .into_iter()
+                    .collect();
                 let mut types = BTreeSet::new();
-                for o in ctx
-                    .objects
-                    .values()
-                    .filter(|c| c.zone == ObjectZone::Graveyard(ctx.controller))
-                {
-                    types.extend(o.current_types.iter().copied());
-                }
-                RulesInteger::from_usize(types.len())
-            }
-            PlayerStatExpr::AllGraveyardsDistinctCardTypes => {
-                let mut types = BTreeSet::new();
-                for o in ctx
-                    .objects
-                    .values()
-                    .filter(|c| matches!(c.zone, ObjectZone::Graveyard(_)))
-                {
+                for o in ctx.objects.values().filter(
+                    |c| matches!(c.zone, ObjectZone::Graveyard(owner) if seats.contains(&owner)),
+                ) {
                     types.extend(o.current_types.iter().copied());
                 }
                 RulesInteger::from_usize(types.len())
@@ -5889,7 +5879,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     return 0.into();
                 };
                 if *excess_only {
-                    i64::from(ctx.state.excess_damage_received_this_turn.contains(&id)).into()
+                    ctx.state
+                        .excess_damage_received_this_turn
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into())
                 } else {
                     ctx.state
                         .object_damage_taken_this_turn

@@ -2448,8 +2448,9 @@ fn build_predefined_token_program(
                     },
                 });
             }
-            let types_count =
-                EngineValueExpr::PlayerStat(PlayerStatExpr::AllGraveyardsDistinctCardTypes);
+            let types_count = EngineValueExpr::PlayerStat(
+                PlayerStatExpr::GraveyardDistinctCardTypes(AffectedPlayers::EachPlayer),
+            );
             let power_expr = NumericExpression::Eval(Box::new(types_count.clone()));
             let toughness_expr = NumericExpression::Add(
                 Box::new(NumericExpression::Eval(Box::new(types_count))),

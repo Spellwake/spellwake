@@ -252,7 +252,9 @@ impl ConditionExpr {
     #[must_use]
     pub fn delirium() -> Self {
         Self::ge(
-            ValueExpr::PlayerStat(PlayerStatExpr::OwnGraveyardDistinctCardTypes),
+            ValueExpr::PlayerStat(PlayerStatExpr::GraveyardDistinctCardTypes(
+                crate::program::AffectedPlayers::One(crate::program::ResolvingPlayer::Controller),
+            )),
             4,
         )
     }

@@ -454,8 +454,8 @@ pub enum PlayerStatExpr {
     ControllerIsDefending,
     /// Current speed (0..=4) of `ResolvingPlayer` (CR 702.179).
     PlayerSpeed(ResolvingPlayer),
-    OwnGraveyardDistinctCardTypes,
-    AllGraveyardsDistinctCardTypes,
+    /// Number of distinct card types among cards in the graveyards of `AffectedPlayers` (CR 205.2a).
+    GraveyardDistinctCardTypes(super::AffectedPlayers),
     ControllerLifeLostThisTurn,
     ControllerLifeGainedThisTurn,
     ControllerSpellsCastThisTurn,
@@ -1754,6 +1754,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
                 PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::GraveyardDistinctCardTypes(players)
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
@@ -2099,6 +2100,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentLostLifeLastTurn
                 | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
                 PlayerStatExpr::PlayersBeingAttacked(players)
+                | PlayerStatExpr::GraveyardDistinctCardTypes(players)
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
@@ -3668,8 +3670,7 @@ impl ValueExpr {
                 | PlayerStatExpr::ControllerIsAttacking
                 | PlayerStatExpr::ControllerIsDefending
                 | PlayerStatExpr::PlayerSpeed(_)
-                | PlayerStatExpr::OwnGraveyardDistinctCardTypes
-                | PlayerStatExpr::AllGraveyardsDistinctCardTypes
+                | PlayerStatExpr::GraveyardDistinctCardTypes(_)
                 | PlayerStatExpr::ControllerLifeLostThisTurn
                 | PlayerStatExpr::ControllerLifeGainedThisTurn
                 | PlayerStatExpr::ControllerSpellsCastThisTurn

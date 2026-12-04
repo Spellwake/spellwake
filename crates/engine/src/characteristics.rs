@@ -301,8 +301,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt combat damage to a player this turn.
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
-    /// Permanent objects that received excess damage this turn.
-    pub(crate) excess_damage_received_this_turn: BTreeSet<ObjectId>,
+    /// Total excess damage received by each permanent object this turn (CR 120.4a).
+    pub(crate) excess_damage_received_this_turn: BTreeMap<ObjectId, RulesInteger>,
     /// Card types of permanents controlled by each seat that received excess damage this turn (CR 120.4a).
     pub(crate) excess_damage_received_by_controller_this_turn:
         BTreeMap<SeatId, crate::program::CardTypeMask>,
@@ -706,7 +706,7 @@ impl Default for CharacteristicState {
             turn_damage_records: Vec::new(),
             damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
-            excess_damage_received_this_turn: BTreeSet::new(),
+            excess_damage_received_this_turn: BTreeMap::new(),
             excess_damage_received_by_controller_this_turn: BTreeMap::new(),
             players_attacked_this_step: BTreeSet::new(),
             attacked_objects_last_turn: BTreeSet::new(),

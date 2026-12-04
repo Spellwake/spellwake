@@ -529,6 +529,7 @@ fn lower_triggered_ability_with_engine_guards(
     let prev_has_participant = ctx.trigger_has_participant;
     let prev_has_object_subject = ctx.trigger_has_object_subject;
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_is_saga_final_chapter = ctx.trigger_is_saga_final_chapter;
     let prev_is_stack_entry = ctx.trigger_is_stack_entry;
     let prev_damage_event = ctx.trigger_damage_event;
     let prev_spell_color_mana_symbols = ctx.trigger_spell_color_mana_symbols;
@@ -551,6 +552,16 @@ fn lower_triggered_ability_with_engine_guards(
             .events
             .iter()
             .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+    ctx.trigger_is_saga_final_chapter = !effective_spec.events.is_empty()
+        && effective_spec.events.iter().all(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::PlayerAction {
+                    action: v2::PlayerTriggerKind::SagaFinalChapterResolved,
+                    ..
+                }
+            )
+        });
     ctx.trigger_is_stack_entry = !effective_spec.events.is_empty()
         && effective_spec
             .events
@@ -637,6 +648,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
+    ctx.trigger_is_saga_final_chapter = prev_is_saga_final_chapter;
     ctx.trigger_is_stack_entry = prev_is_stack_entry;
     ctx.trigger_damage_event = prev_damage_event;
     ctx.trigger_spell_color_mana_symbols = prev_spell_color_mana_symbols;
@@ -1209,6 +1221,7 @@ fn lower_trigger_events_inner(
         Some(cond) => {
             let prev = ctx.in_trigger;
             let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+            let prev_is_saga_final_chapter = ctx.trigger_is_saga_final_chapter;
             let prev_is_stack_entry = ctx.trigger_is_stack_entry;
             let prev_has_participant = ctx.trigger_has_participant;
             let prev_has_object_subject = ctx.trigger_has_object_subject;
@@ -1224,6 +1237,16 @@ fn lower_trigger_events_inner(
                     .events
                     .iter()
                     .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+            ctx.trigger_is_saga_final_chapter = !spec.events.is_empty()
+                && spec.events.iter().all(|ev| {
+                    matches!(
+                        ev,
+                        v2::TriggerEvent::PlayerAction {
+                            action: v2::PlayerTriggerKind::SagaFinalChapterResolved,
+                            ..
+                        }
+                    )
+                });
             ctx.trigger_is_stack_entry =
                 !spec.events.is_empty() && spec.events.iter().all(trigger_event_is_stack_entry);
             let self_attached_to_filtered_host =
@@ -1266,6 +1289,7 @@ fn lower_trigger_events_inner(
             };
             ctx.in_trigger = prev;
             ctx.trigger_is_spell_cast = prev_is_spell_cast;
+            ctx.trigger_is_saga_final_chapter = prev_is_saga_final_chapter;
             ctx.trigger_is_stack_entry = prev_is_stack_entry;
             ctx.trigger_has_participant = prev_has_participant;
             ctx.trigger_has_object_subject = prev_has_object_subject;

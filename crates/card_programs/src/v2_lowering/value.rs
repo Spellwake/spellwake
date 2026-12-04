@@ -307,6 +307,8 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::TargetObject)
                 } else if let Some(slot) = ctx.last_moved_binding {
                     Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.in_trigger && ctx.trigger_is_saga_final_chapter {
+                    Ok(ValueObjectRef::FinalSaga)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.is_spell_body && ctx.self_antecedent {
@@ -348,6 +350,8 @@ pub(crate) fn lower_value_object_ref(
                 } else if matches!(anaph, v2::AnaphoraRef::ThatCard) && ctx.last_zone_put.is_some()
                 {
                     Ok(ValueObjectRef::LastMoved)
+                } else if ctx.in_trigger && ctx.trigger_is_saga_final_chapter {
+                    Ok(ValueObjectRef::FinalSaga)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.in_trigger {
@@ -391,6 +395,40 @@ pub(crate) fn lower_value_object_ref(
     }
 }
 
+/// Lower a graveyard distinct-card-types count for any supported [`v2::ZoneOwner`].
+pub(crate) fn lower_graveyard_distinct_card_types(
+    owner: v2::ZoneOwner,
+    ctx: &LowerCtx<'_>,
+) -> Option<EngineValueExpr> {
+    let players = match owner {
+        v2::ZoneOwner::Default | v2::ZoneOwner::You => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::Controller)
+        }
+        v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
+            spellwake_engine::program::AffectedPlayers::EachPlayer
+        }
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+            spellwake_engine::program::AffectedPlayers::EachOpponent
+        }
+        v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+        }
+        v2::ZoneOwner::DefendingPlayer => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::DefendingPlayer)
+        }
+        v2::ZoneOwner::EnchantedPlayer => {
+            spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::EnchantedPlayer)
+        }
+        v2::ZoneOwner::ThatPlayer => spellwake_engine::program::AffectedPlayers::One(
+            lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx).ok()?,
+        ),
+        _ => return None,
+    };
+    Some(EngineValueExpr::PlayerStat(
+        PlayerStatExpr::GraveyardDistinctCardTypes(players),
+    ))
+}
+
 /// Lower a [`v2::ValueExpr`] into an engine [`EngineValueExpr`].
 pub(crate) fn lower_value_expr(
     expr: &v2::ValueExpr,
@@ -414,20 +452,17 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::PlayerCounterCount { player, kind } => {
             lower_player_counter_count_expr(*player, kind, ctx)
         }
-        v2::ValueExpr::DistinctCardTypes(zone) => match (zone.zone, zone.owner) {
-            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Default | v2::ZoneOwner::You) => Ok(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::OwnGraveyardDistinctCardTypes),
-            ),
-            (
-                v2::ZoneKind::Graveyard,
-                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
-            ) => Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::AllGraveyardsDistinctCardTypes,
-            )),
-            _ => Err(LoweringError::Unsupported(
-                "v2:value:distinct-card-types-zone",
-            )),
-        },
+        v2::ValueExpr::DistinctCardTypes(zone) => {
+            if zone.zone == v2::ZoneKind::Graveyard
+                && let Some(expr) = lower_graveyard_distinct_card_types(zone.owner, ctx)
+            {
+                Ok(expr)
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:distinct-card-types-zone",
+                ))
+            }
+        }
         v2::ValueExpr::DomainCount(player) => {
             let rp = lower_world_resolving_player(*player, ctx)
                 .map_err(|_| LoweringError::Unsupported("v2:value:domain-other-player"))?;
@@ -1149,14 +1184,6 @@ pub(crate) fn lower_value_expr(
             }
         }
         v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
-            if matches!(
-                player,
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
-            ) {
-                return Err(LoweringError::Unsupported(
-                    "v2:value:permanents-sacrificed-quantifier",
-                ));
-            }
             let players = lower_world_affected_players(*player, ctx)?;
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(EngineValueExpr::PlayerStat(
@@ -2227,16 +2254,9 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::ThoseCardTypesCount => match ctx.bindings.prior_zone_card_types {
             Some(v2::ZoneRef {
                 zone: v2::ZoneKind::Graveyard,
-                owner: v2::ZoneOwner::Default | v2::ZoneOwner::You,
-            }) => Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OwnGraveyardDistinctCardTypes,
-            )),
-            Some(v2::ZoneRef {
-                zone: v2::ZoneKind::Graveyard,
-                owner: v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
-            }) => Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::AllGraveyardsDistinctCardTypes,
-            )),
+                owner,
+            }) => lower_graveyard_distinct_card_types(owner, ctx)
+                .ok_or(LoweringError::Unsupported("v2:stage4c:value")),
             _ => Err(LoweringError::Unsupported("v2:stage4c:value")),
         },
         v2::ValueExpr::LastNotedLifeTotal => Ok(EngineValueExpr::StateTrackInt(Box::new(
@@ -2621,6 +2641,13 @@ fn lower_prior_action_count(
             } else if ctx.last_damage_was_self || ctx.trigger_damage_event.is_none() {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::ExcessDamageDealtThisResolution,
+                ))
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::DamageReceivedThisTurn {
+                        subject: ValueObjectRef::TriggerSubject,
+                        excess_only: true,
+                    },
                 ))
             } else {
                 Err(LoweringError::Unsupported("v2:value:prior-excess-damage"))
@@ -5133,20 +5160,12 @@ fn lower_distinct_card_types_among(
         && filter.controller.is_none()
         && filter.flags.is_empty()
         && filter.predicates.is_empty();
-    if plain_gy && filter.zones.len() == 1 && filter.zones[0].zone == v2::ZoneKind::Graveyard {
-        match filter.zones[0].owner {
-            v2::ZoneOwner::Default | v2::ZoneOwner::You => {
-                return Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OwnGraveyardDistinctCardTypes,
-                ));
-            }
-            v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
-                return Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::AllGraveyardsDistinctCardTypes,
-                ));
-            }
-            _ => {}
-        }
+    if plain_gy
+        && filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Graveyard
+        && let Some(expr) = lower_graveyard_distinct_card_types(filter.zones[0].owner, ctx)
+    {
+        return Ok(expr);
     }
 
     if filter.zones.len() == 1
