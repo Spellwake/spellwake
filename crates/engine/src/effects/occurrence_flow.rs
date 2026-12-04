@@ -1260,6 +1260,13 @@ impl EffectWindow {
                             };
                             let applies = match rel {
                                 crate::program::AffectedPlayers::BoundSlot(_) => false,
+                                crate::program::AffectedPlayers::ControllersTeam {
+                                    include_controller,
+                                } => self.seat_in_controllers_team(
+                                    perm_ctrl,
+                                    player,
+                                    *include_controller,
+                                ),
                                 crate::program::AffectedPlayers::One(
                                     crate::program::ResolvingPlayer::Controller,
                                 ) => player == perm_ctrl,
@@ -1334,6 +1341,7 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                 | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                                 | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -1429,6 +1437,13 @@ impl EffectWindow {
                     };
                     let applies = match rel {
                         crate::program::AffectedPlayers::BoundSlot(_) => false,
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.seat_in_controllers_team(
+                                active.controller,
+                                player,
+                                *include_controller,
+                            )
+                        }
                         crate::program::AffectedPlayers::One(
                             crate::program::ResolvingPlayer::Controller,
                         ) => player == active.controller,
@@ -1497,6 +1512,7 @@ impl EffectWindow {
                             ..
                         }
                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying

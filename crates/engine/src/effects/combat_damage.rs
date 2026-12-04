@@ -134,7 +134,14 @@ impl EffectWindow {
                     .filter_map(|blocker| evaluated.get(blocker.combatant().object())),
                 &self.name_rules,
             );
-            let chooser = if blocked_by_banding {
+            let defending_assigns = blocked_by_banding
+                || self.defending_player_assigns_attacker_damage(
+                    evaluated,
+                    source.object(),
+                    attacker.defender(),
+                    attacker.defending_planeswalker(),
+                );
+            let chooser = if defending_assigns {
                 attacker.defender()
             } else {
                 source.controller()
@@ -785,5 +792,55 @@ impl EffectWindow {
                 )
             )
         })
+    }
+
+    /// Returns `true` when a static `FlexibleCombatDamage { defending_player_assigns: true }`
+    /// ability controlled by `defender` lets `defender` assign combat damage of `attacker_id`
+    /// (CR 510.1c; e.g. Defensive Formation).
+    fn defending_player_assigns_attacker_damage(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker_id: ObjectId,
+        defender: SeatId,
+        defending_planeswalker: Option<ObjectId>,
+    ) -> bool {
+        if defending_planeswalker.is_some() {
+            return false;
+        }
+        for rule_perm in evaluated.objects.values() {
+            if rule_perm.zone != ObjectZone::Battlefield || rule_perm.controller != Some(defender) {
+                continue;
+            }
+            for ab in rule_perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::FlexibleCombatDamage {
+                    selector,
+                    defending_player_assigns: true,
+                    ..
+                } = ab
+                {
+                    // `attacker_id` is already verified to be attacking `defender` directly
+                    // (not a planeswalker), so satisfy `AttackingController` here since
+                    // `selector_matches_permanent` runs without `CombatState`.
+                    let mut effective_selector = selector.clone();
+                    if effective_selector.combat_role
+                        == Some(crate::characteristics::CombatSelector::AttackingController)
+                    {
+                        effective_selector.combat_role = None;
+                    }
+                    if crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        rule_perm.object,
+                        defender,
+                        &effective_selector,
+                        attacker_id,
+                        &self.name_rules,
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 }

@@ -1806,6 +1806,9 @@ impl EffectWindow {
                                         AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
                                         AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
                                         AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
+                                        AffectedPlayers::ControllersTeam { include_controller } => {
+                                            self.seat_in_controllers_team(ctrl, player, *include_controller)
+                                        }
                                         AffectedPlayers::EachPlayer
                                         | AffectedPlayers::One(_)
                                         | AffectedPlayers::BoundSlot(_) => true,

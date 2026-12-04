@@ -36,6 +36,7 @@ const BOB: SeatId = SeatId(1);
 fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members = vec![
         "Army".to_string(),
+        "Azra".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
         "Boar".to_string(),
@@ -118227,4 +118228,848 @@ fn wave_c57_megatron_destructive_force_excess_damage_overflow_and_convert_rider(
         object(&gc2, 1).transformed(),
         "Without excess damage, Megatron must NOT convert back to Megatron, Tyrant"
     );
+}
+
+#[test]
+fn wave_b67_team_member_selectors_live_gameplay() {
+    use spellwake_engine::variants::{TableVariant, TeamId};
+
+    let vocab = test_vocab();
+    let azra = compile_card(
+        &vocab,
+        "Azra Bladeseeker",
+        "Creature \u{2014} Azra Warrior",
+        Some("{2}{R}"),
+        Some(("3", "2")),
+        "When this creature enters, each player on your team may discard a card, then each player who discarded a card this way draws a card.",
+    );
+    let mask = compile_card(
+        &vocab,
+        "Imperial Mask",
+        "Enchantment",
+        Some("{4}{W}"),
+        None,
+        "When this enchantment enters, if it's not a token, each of your teammates creates a token that's a copy of this enchantment.\nYou have hexproof. (You can't be the target of spells or abilities your opponents control.)",
+    );
+
+    let filler = Program::artifact(None, vec![]);
+    let charlie = SeatId(2);
+    let dana = SeatId(3);
+
+    // Build a 4-seat Two-Headed Giant game: Team 0 = [ALICE, CHARLIE], Team 1 = [BOB, DANA].
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: mask,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: azra,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: filler.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: charlie,
+            destination: ObjectDestination::Hand,
+            program: filler.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: filler.clone(),
+        },
+        SeedCard {
+            card: CardId(6),
+            owner: dana,
+            destination: ObjectDestination::Hand,
+            program: filler.clone(),
+        },
+    ];
+    for (base, seat) in [(1000, ALICE), (2000, BOB), (3000, charlie), (4000, dana)] {
+        for i in 0..5u64 {
+            cards.push(SeedCard {
+                card: CardId(base + i),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            });
+        }
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "wave-b67-2hg".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "wave-b67-2hg-v1".into(),
+        "wave-b67-2hg".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed = GameSeed::with_uniform_life(
+        vec![ALICE, charlie, BOB, dana],
+        ALICE,
+        cards,
+        Vec::new(),
+        vec![
+            FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::White,
+                amount: 1.into(),
+            },
+            FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Red,
+                amount: 1.into(),
+            },
+            FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Colourless,
+                amount: 10.into(),
+            },
+        ],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed.table_variant = TableVariant::TwoHeadedGiant;
+    seed.seat_teams = BTreeMap::from([
+        (ALICE, TeamId(0)),
+        (charlie, TeamId(0)),
+        (BOB, TeamId(1)),
+        (dana, TeamId(1)),
+    ]);
+    let mut game = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("start 2hg")
+    .into_state();
+
+    // 1. Alice casts Imperial Mask -> Charlie (teammate) gets a token copy; Bob & Dana do NOT.
+    let mask_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: mask_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve spell + resolve ETB trigger
+    for _ in 0..16 {
+        if game.execution().window().entries().is_empty() && game.pending_decision().is_none() {
+            break;
+        }
+        game = pass(&game);
+    }
+    let eval_mask = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval mask");
+    let charlie_masks = eval_mask
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Battlefield && v.controller == Some(charlie))
+        .count();
+    let bob_masks = eval_mask
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Battlefield && v.controller == Some(BOB))
+        .count();
+    let dana_masks = eval_mask
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Battlefield && v.controller == Some(dana))
+        .count();
+    assert_eq!(
+        charlie_masks, 1,
+        "Teammate Charlie must receive 1 Imperial Mask token copy"
+    );
+    assert_eq!(
+        bob_masks, 0,
+        "Opponent Bob must NOT receive an Imperial Mask token"
+    );
+    assert_eq!(
+        dana_masks, 0,
+        "Opponent Dana must NOT receive an Imperial Mask token"
+    );
+
+    // 2. Alice casts Azra Bladeseeker -> Alice & Charlie may discard; Alice discards & draws, Charlie declines; Bob & Dana are NOT prompted.
+    let azra_id = object(&game, 2).id();
+    let alice_hand_before = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Hand(ALICE))
+        .count();
+    let charlie_hand_before = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Hand(charlie))
+        .count();
+    let bob_hand_before = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Hand(BOB))
+        .count();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: azra_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve spell + ETB trigger
+    let mut prompted_seats = Vec::new();
+    for _ in 0..24 {
+        if let Some(frame) = game.pending_decision().cloned() {
+            let dec_actor = frame.chooser();
+            prompted_seats.push(dec_actor);
+            assert!(
+                dec_actor == ALICE || dec_actor == charlie,
+                "Only Team 0 (Alice/Charlie) may be prompted by Azra Bladeseeker, got {dec_actor:?}"
+            );
+            match frame.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    let choice = if dec_actor == ALICE {
+                        OptionalEffectChoice::Take
+                    } else {
+                        OptionalEffectChoice::Decline
+                    };
+                    game = reply(&game, DecisionReply::OptionalEffect(choice));
+                }
+                RuleFrame::PromptChoice(_) => {
+                    let discard_id = object(&game, 3).id();
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![discard_id])),
+                    );
+                }
+                other => panic!("unexpected decision during Azra Bladeseeker: {other:?}"),
+            }
+        } else if !game.execution().window().entries().is_empty() {
+            game = pass(&game);
+        } else {
+            break;
+        }
+    }
+    assert!(prompted_seats.contains(&ALICE), "Alice must be prompted");
+    assert!(
+        prompted_seats.contains(&charlie),
+        "Charlie must be prompted"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's chosen card must be discarded"
+    );
+    let alice_hand_after = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Hand(ALICE))
+        .count();
+    let charlie_hand_after = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Hand(charlie))
+        .count();
+    let bob_hand_after = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Hand(BOB))
+        .count();
+    // Alice cast Azra (-1), discarded CardId(3) (-1), drew 1 (+1) => net -1 from before cast
+    assert_eq!(
+        alice_hand_after,
+        alice_hand_before - 1,
+        "Alice must draw 1 after discarding 1"
+    );
+    assert_eq!(
+        charlie_hand_after, charlie_hand_before,
+        "Charlie declined discard so hand size unchanged"
+    );
+    assert_eq!(bob_hand_after, bob_hand_before, "Bob must be unaffected");
+}
+
+#[test]
+fn wave_b67_displaced_dinosaurs_entry_type_pt_replacement_live_gameplay() {
+    use spellwake_engine::program::CardType;
+
+    let vocab = test_vocab();
+    let displaced = compile_card(
+        &vocab,
+        "Displaced Dinosaurs",
+        "Creature \u{2014} Dinosaur",
+        Some("{5}{G}{G}"),
+        Some(("7", "7")),
+        "As a historic permanent you control enters, it becomes a 7/7 Dinosaur creature in addition to its other types. (Artifacts, legendaries, and Sagas are historic.)",
+    );
+
+    let artifact_card = compile_card(&vocab, "Darksteel Relic", "Artifact", Some("{0}"), None, "");
+    let non_historic = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: displaced,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: artifact_card,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: non_historic,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 2),
+            (BOB, ManaType::Black, 2),
+            (BOB, ManaType::Colourless, 2),
+        ],
+    );
+
+    let dino_type = vocab.resolve_label("Dinosaur").expect("Dinosaur");
+
+    // 1. Alice casts Darksteel Relic (historic artifact) -> enters as 7/7 Dinosaur Artifact Creature!
+    let relic_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: relic_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    let relic_bf_id = object(&game, 2).id();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+
+    let eval1 = game.execution().evaluated_characteristics().expect("eval1");
+    let relic_view = eval1.objects.get(&relic_bf_id).expect("relic view");
+    assert!(
+        relic_view.has_type(CardType::Artifact),
+        "Relic must keep Artifact type"
+    );
+    assert!(
+        relic_view.has_type(CardType::Creature),
+        "Relic must become a Creature"
+    );
+    assert!(
+        relic_view.current_creature_subtypes.contains(&dino_type),
+        "Relic must gain Dinosaur subtype"
+    );
+    let pt1 = relic_view.power_toughness.as_ref().expect("relic pt");
+    assert_eq!(
+        (pt1.derived.power.clone(), pt1.derived.toughness.clone()),
+        (7.into(), 7.into()),
+        "Historic permanent entering under Alice's control must become 7/7"
+    );
+
+    // 2. Alice casts Grizzly Bears (non-historic) -> stays 2/2 Bear, NOT 7/7 Dinosaur!
+    let bears_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bears_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    let bears_bf_id = object(&game, 3).id();
+    let eval2 = game.execution().evaluated_characteristics().expect("eval2");
+    let bears_view = eval2.objects.get(&bears_bf_id).expect("bears view");
+    let bears_pt = bears_view.power_toughness.as_ref().expect("bears pt");
+    assert_eq!(
+        (
+            bears_pt.derived.power.clone(),
+            bears_pt.derived.toughness.clone()
+        ),
+        (2.into(), 2.into()),
+        "Non-historic creature must NOT be modified by Displaced Dinosaurs"
+    );
+    assert!(!bears_view.current_creature_subtypes.contains(&dino_type));
+
+    // 3. Bob destroys Displaced Dinosaurs -> Relic REMAINS a 7/7 Dinosaur creature (CR 611.2a)!
+    game = pass(&game);
+    let murder_id = object(&game, 4).id();
+    let dd_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: murder_id,
+            target: Some(TargetRef::Object(dd_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    let eval3 = game.execution().evaluated_characteristics().expect("eval3");
+    let relic_after = eval3.objects.get(&relic_bf_id).expect("relic after");
+    let pt_after = relic_after.power_toughness.as_ref().expect("pt after");
+    assert_eq!(
+        (
+            pt_after.derived.power.clone(),
+            pt_after.derived.toughness.clone()
+        ),
+        (7.into(), 7.into()),
+        "Relic must remain a 7/7 Dinosaur creature after Displaced Dinosaurs leaves the battlefield"
+    );
+    assert!(relic_after.current_creature_subtypes.contains(&dino_type));
+}
+
+#[test]
+fn wave_b67_defensive_formation_combat_damage_assignment_live_gameplay() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration, CombatDamageAssignment};
+    use spellwake_engine::damage::DamageRecipient;
+
+    let vocab = test_vocab();
+    let df = compile_card(
+        &vocab,
+        "Defensive Formation",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Rather than the attacking player, you assign the combat damage of each creature attacking you. You can divide that creature's combat damage as you choose among any of the creatures blocking it.",
+    );
+
+    let attacker_prog = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "Haste",
+    );
+    let blocker_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: df,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker_prog.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker_prog,
+            },
+        ],
+        &[],
+        6,
+        Step::BeginningCombat,
+    );
+
+    let attacker_id = object(&game, 2).id();
+    let blocker_a = object(&game, 3).id();
+    let blocker_b = object(&game, 4).id();
+
+    // Advance into DeclareAttackers
+    game = pass(&game);
+    game = pass(&game);
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: attacker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance into DeclareBlockers
+    game = pass(&game);
+    game = pass(&game);
+    game = reply(
+        &game,
+        DecisionReply::DeclareBlockers(vec![
+            BlockDeclaration {
+                blocker: blocker_a,
+                attacker: attacker_id,
+            },
+            BlockDeclaration {
+                blocker: blocker_b,
+                attacker: attacker_id,
+            },
+        ]),
+    );
+
+    // Advance into CombatDamage
+    game = pass(&game);
+    game = pass(&game);
+
+    // Defensive Formation: BOB (defending player) must be the one assigning the attacker's combat damage!
+    let frame = game.pending_decision().expect("combat damage decision");
+    assert_eq!(
+        frame.chooser(),
+        BOB,
+        "With Defensive Formation, defending player Bob must assign combat damage"
+    );
+    // Bob assigns all 4 damage from Alice's attacker to blocker_a (0 to blocker_b), plus blockers' 2+2 to attacker
+    game = reply(
+        &game,
+        DecisionReply::AssignCombatDamage(vec![
+            CombatDamageAssignment {
+                source: attacker_id,
+                target: DamageRecipient::Creature(blocker_a),
+                amount: 4.into(),
+            },
+            CombatDamageAssignment {
+                source: blocker_a,
+                target: DamageRecipient::Creature(attacker_id),
+                amount: 2.into(),
+            },
+            CombatDamageAssignment {
+                source: blocker_b,
+                target: DamageRecipient::Creature(attacker_id),
+                amount: 2.into(),
+            },
+        ]),
+    );
+
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Blocker A took 4 damage and died"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Battlefield,
+        "Blocker B took 0 damage and survived!"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Attacker took 4 damage and died"
+    );
+}
+
+#[test]
+fn wave_b67_dinosaur_headdress_craft_attach_copy_live_gameplay() {
+    use spellwake_engine::characteristics::KeywordAbility;
+
+    let vocab = test_vocab();
+    let pickaxe_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+        name: "Paleontologist's Pick-Axe // Dinosaur Headdress".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Paleontologist's Pick-Axe".to_string(),
+                type_line: Some("Artifact \u{2014} Equipment".to_string()),
+                oracle_text: Some(
+                    "Whenever equipped creature attacks, draw a card, then discard a card.\nEquip {1}\nCraft with one or more creatures {5} ({5}, Exile this artifact, Exile one or more creatures you control and/or creature cards from your graveyard: Return this card transformed under its owner's control. Craft only as a sorcery.)"
+                        .to_string(),
+                ),
+                mana_cost: Some("{1}".to_string()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "Dinosaur Headdress".to_string(),
+                type_line: Some("Artifact \u{2014} Equipment".to_string()),
+                oracle_text: Some(
+                    "When this Equipment enters, attach it to target creature you control.\nAs this Equipment becomes attached to a creature, choose an exiled creature card used to craft this Equipment.\nEquipped creature is a copy of the last chosen card.\nEquip {2}"
+                        .to_string(),
+                ),
+                mana_cost: None,
+                power: None,
+                toughness: None,
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let pickaxe = compile_v2_with_reason(&pickaxe_card, &vocab)
+        .unwrap_or_else(|e| panic!("failed to compile Paleontologist's Pick-Axe: {e:?}"));
+    pickaxe.validate(&vocab).expect("pickaxe valid");
+
+    let dragon = compile_card(
+        &vocab,
+        "Shivan Dragon",
+        "Creature \u{2014} Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Disenchant",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Destroy target artifact or enchantment.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pickaxe,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: dragon,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 6),
+            (BOB, ManaType::White, 1),
+            (BOB, ManaType::Colourless, 2),
+        ],
+    );
+
+    let pickaxe_id = object(&game, 1).id();
+    let dragon_gy_id = object(&game, 2).id();
+    let bears_id = object(&game, 3).id();
+    let dragon_type = vocab.resolve_label("Dragon").expect("Dragon");
+
+    // Find the Craft activated ability on Paleontologist's Pick-Axe (the one with SourceCost::Exile)
+    let craft_act_id = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .objects
+        .get(&pickaxe_id)
+        .expect("pickaxe view")
+        .printed_text
+        .activated
+        .iter()
+        .find(|ab| {
+            matches!(
+                ab.source_cost,
+                spellwake_engine::activated::SourceCost::Exile { .. }
+            )
+        })
+        .expect("craft ability")
+        .id;
+
+    // Activate Craft with Shivan Dragon exiled from graveyard
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: pickaxe_id,
+            ability: craft_act_id,
+            granting_effect: None,
+            target: None,
+            objects: vec![dragon_gy_id],
+            payment: pay_mana(&[(ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+    // Resolve Craft -> returns transformed as Dinosaur Headdress -> ETB trigger targets Grizzly Bears
+    game = pass(&game);
+    game = pass(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::TriggerTarget(TargetRef::Object(bears_id)),
+        );
+    }
+    // Resolve ETB attach trigger
+    game = pass(&game);
+    game = pass(&game);
+
+    let headdress_id = object(&game, 1).id();
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    assert!(
+        object(&game, 1).transformed(),
+        "Must be transformed into Dinosaur Headdress"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Shivan Dragon must be in exile"
+    );
+
+    // Equipped Grizzly Bears must now be a Layer 1 copy of Shivan Dragon (5/5 Flying Dragon)!
+    let eval1 = game.execution().evaluated_characteristics().expect("eval1");
+    let bears_view = eval1.objects.get(&bears_id).expect("bears view");
+    let pt1 = bears_view.power_toughness.as_ref().expect("bears pt1");
+    assert_eq!(
+        (pt1.derived.power.clone(), pt1.derived.toughness.clone()),
+        (5.into(), 5.into()),
+        "Equipped creature must copy Shivan Dragon's 5/5 stats"
+    );
+    assert!(
+        bears_view.keywords.contains(&KeywordAbility::Flying),
+        "Equipped creature must copy Shivan Dragon's Flying"
+    );
+    assert!(
+        bears_view.current_creature_subtypes.contains(&dragon_type),
+        "Equipped creature must copy Shivan Dragon's Dragon subtype"
+    );
+
+    // Bob destroys Dinosaur Headdress -> Grizzly Bears reverts to 2/2 Bear without Flying!
+    game = pass(&game);
+    let disenchant_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: disenchant_id,
+            target: Some(TargetRef::Object(headdress_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    let eval2 = game.execution().evaluated_characteristics().expect("eval2");
+    let bears_after = eval2.objects.get(&bears_id).expect("bears after");
+    let pt2 = bears_after.power_toughness.as_ref().expect("bears pt2");
+    assert_eq!(
+        (pt2.derived.power.clone(), pt2.derived.toughness.clone()),
+        (2.into(), 2.into()),
+        "After Dinosaur Headdress leaves, Grizzly Bears must revert to 2/2"
+    );
+    assert!(!bears_after.keywords.contains(&KeywordAbility::Flying));
 }

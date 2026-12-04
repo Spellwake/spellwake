@@ -1080,6 +1080,9 @@ impl EffectWindow {
                 }
                 let applies = match rel {
                     crate::program::AffectedPlayers::BoundSlot(_) => false,
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, player, *include_controller)
+                    }
                     crate::program::AffectedPlayers::One(
                         crate::program::ResolvingPlayer::Controller,
                     ) => player == ctrl,

@@ -979,6 +979,15 @@ pub enum StaticReplacementAction {
     ExchangeDieResultWithSourceBaseStat,
     /// Permanent enters the battlefield under this rule's controller's control instead (Gather Specimens).
     EnterUnderRuleController,
+    /// Permanent enters the battlefield as a creature with the specified card types, creature subtypes,
+    /// and base power/toughness via an indefinite Layer 4 + 7b continuous effect (CR 614.1c / 614.12;
+    /// e.g. Displaced Dinosaurs).
+    EnterAsCreatureTypesAndBasePt {
+        add_types: BTreeSet<CardType>,
+        add_subtypes: BTreeSet<CreatureTypeId>,
+        keep_existing_types: bool,
+        base_pt: (i32, i32),
+    },
     /// Permanent enters the battlefield, then if its controller controlled at least as many
     /// permanents matching `filter` as this rule's controller before the entry, its controller
     /// sacrifices a permanent matching `filter` (CR 614.1a, e.g. Land Equilibrium).
@@ -1715,10 +1724,12 @@ pub enum StaticContinuousAbility {
         inner: Vec<StaticContinuousAbility>,
     },
     /// As this Equipment/Aura becomes attached to a permanent, choose characteristic(s)
-    /// stored as the permanent's last chosen value (Sanctuary Blade, Psychic Paper).
+    /// stored as the permanent's last chosen value (Sanctuary Blade, Psychic Paper, Dinosaur Headdress).
     AsBecomesAttachedChoice {
         id: StaticAbilityId,
         choices: Vec<crate::land::EntryTap>,
+        /// When true, choose an exiled creature card used to craft this permanent (CR 607.2a).
+        choose_crafted_exile_creature: bool,
     },
     /// Controller gets `count` additional vote(s) while voting (Brago's Representative, Ballot Broker, Tivit).
     AdditionalVotes { id: StaticAbilityId, count: u8 },
@@ -1728,13 +1739,17 @@ pub enum StaticContinuousAbility {
         selector: PermanentSelector,
         rule: CombatTargetRule,
     },
-    /// Attacker may assign combat damage flexibly to defending player and/or creatures defending player controls (Cunning Giant, Butcher Orgg).
+    /// Attacker combat damage assignment override: flexible target division (Cunning Giant, Butcher Orgg)
+    /// or defending player assigning attacker's combat damage (CR 510.1c; Defensive Formation).
     FlexibleCombatDamage {
         id: StaticAbilityId,
         selector: PermanentSelector,
         target_filter: Box<crate::program::ObjectFilter>,
         divided_among_defending_and_creatures: bool,
         single_defending_creature: bool,
+        /// When true, the defending player assigns combat damage of matching attacking creatures
+        /// rather than the attacking player, dividing it freely among blocking creatures.
+        defending_player_assigns: bool,
     },
     /// While `chooser` is choosing targets for a spell or ability they control, they must choose
     /// at least one legal permanent matching `filter` if able (CR 115.9, Flagbearer).
@@ -1805,6 +1820,9 @@ pub enum DynamicCardCopySource {
     /// The top card of this permanent's controller's graveyard, if it is a creature card
     /// (e.g. Volrath's Shapeshifter).
     TopOfControllerGraveyardCreature,
+    /// The last exiled creature card chosen when this Equipment became attached to the creature
+    /// (CR 607.2a / 613.1a; e.g. Paleontologist's Pick-Axe // Dinosaur Headdress).
+    LastChosenCraftedCardOfAttachedEquipment,
 }
 
 /// Which characteristics [`StaticContinuousAbility::DynamicCardCopy`] copies from the donor card.
@@ -2327,6 +2345,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                     | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -2840,6 +2859,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                     | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying

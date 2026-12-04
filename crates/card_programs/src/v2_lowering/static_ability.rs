@@ -3276,6 +3276,20 @@ pub(crate) fn lower_static_into_program(
             }
             Ok(())
         }
+        v2::StaticAbility::IsCopyOf {
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::EquippedCreature),
+            source: v2::SubjectRef::LastChosenCard,
+        } => push_static_ability(
+            program,
+            StaticContinuousAbility::DynamicCardCopy {
+                id: ctx.alloc_static_id(),
+                source: spellwake_engine::characteristics::DynamicCardCopySource::LastChosenCraftedCardOfAttachedEquipment,
+                mode: spellwake_engine::characteristics::DynamicCardCopyMode::FullText {
+                    extra_activated: Vec::new(),
+                },
+            },
+            None,
+        ),
         v2::StaticAbility::IsCopyOf { .. } => {
             Err(LoweringError::Unsupported("v2:static-is-copy-of"))
         }
@@ -3387,30 +3401,45 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::AsBecomesAttached(effects) => {
             use spellwake_engine::land::EntryTap;
             let mut choices = Vec::new();
+            let mut choose_crafted_exile_creature = false;
             for eff in effects {
-                let v2::Effect::PromptChoice {
-                    chooser: v2::PlayerRef::You,
-                    kind: v2::ChoiceKind::ChooseCharacteristic(ch),
-                } = eff
-                else {
-                    return Err(LoweringError::Unsupported("v2:static-as-becomes-attached"));
-                };
-                let choice = match ch {
-                    v2::CharacteristicKind::Color => EntryTap::ChooseColor,
-                    v2::CharacteristicKind::CreatureType => EntryTap::ChooseCreatureType,
-                    v2::CharacteristicKind::CardType => EntryTap::ChooseCardType,
-                    v2::CharacteristicKind::CardName | v2::CharacteristicKind::CreatureCardName => {
-                        EntryTap::ChooseCardName
+                match eff {
+                    v2::Effect::PromptChoice {
+                        chooser: v2::PlayerRef::You,
+                        kind: v2::ChoiceKind::ChooseCharacteristic(ch),
+                    } => {
+                        let choice = match ch {
+                            v2::CharacteristicKind::Color => EntryTap::ChooseColor,
+                            v2::CharacteristicKind::CreatureType => EntryTap::ChooseCreatureType,
+                            v2::CharacteristicKind::CardType => EntryTap::ChooseCardType,
+                            v2::CharacteristicKind::CardName
+                            | v2::CharacteristicKind::CreatureCardName => EntryTap::ChooseCardName,
+                            v2::CharacteristicKind::NonlandCardName => {
+                                EntryTap::ChooseNonlandCardName
+                            }
+                            v2::CharacteristicKind::BasicLandType => EntryTap::ChooseBasicLandType,
+                            _ => {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-as-becomes-attached",
+                                ));
+                            }
+                        };
+                        choices.push(choice);
                     }
-                    v2::CharacteristicKind::NonlandCardName => EntryTap::ChooseNonlandCardName,
-                    v2::CharacteristicKind::BasicLandType => EntryTap::ChooseBasicLandType,
+                    v2::Effect::PromptChoice {
+                        chooser: v2::PlayerRef::You,
+                        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(flt)),
+                    } if (flt.any_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                        && flt.predicates.contains(&v2::FilterPredicate::UsedToCraft) =>
+                    {
+                        choose_crafted_exile_creature = true;
+                    }
                     _ => {
                         return Err(LoweringError::Unsupported("v2:static-as-becomes-attached"));
                     }
-                };
-                choices.push(choice);
+                }
             }
-            if choices.is_empty() {
+            if choices.is_empty() && !choose_crafted_exile_creature {
                 return Err(LoweringError::Unsupported("v2:static-as-becomes-attached"));
             }
             push_static_ability(
@@ -3418,6 +3447,7 @@ pub(crate) fn lower_static_into_program(
                 StaticContinuousAbility::AsBecomesAttachedChoice {
                     id: ctx.alloc_static_id(),
                     choices,
+                    choose_crafted_exile_creature,
                 },
                 None,
             )
@@ -3734,9 +3764,62 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::MayEnterTappedWithRider { .. } => Err(LoweringError::Unsupported(
             "v2:static-may-enter-tapped-with-rider",
         )),
-        v2::StaticAbility::AsFilterEntersMutate { .. } => Err(LoweringError::Unsupported(
-            "v2:static-as-filter-enters-mutate",
-        )),
+        v2::StaticAbility::AsFilterEntersMutate { filter, mutation } => {
+            if let v2::ObjectMutation::BecomeCreatureTypes {
+                subtypes,
+                add_types,
+                keep_existing_types,
+                base_pt: Some((p, t)),
+                keywords,
+            } = mutation
+                && keywords.is_empty()
+            {
+                let engine_filter = lower_object_filter(filter, ctx)?;
+                let mut engine_types = BTreeSet::new();
+                for (mask, ct) in [
+                    (AstCardTypeMask::ARTIFACT, CardType::Artifact),
+                    (AstCardTypeMask::CREATURE, CardType::Creature),
+                    (AstCardTypeMask::ENCHANTMENT, CardType::Enchantment),
+                    (AstCardTypeMask::LAND, CardType::Land),
+                    (AstCardTypeMask::PLANESWALKER, CardType::Planeswalker),
+                    (AstCardTypeMask::BATTLE, CardType::Battle),
+                ] {
+                    if (add_types.0 & mask.0) != 0 {
+                        engine_types.insert(ct);
+                    }
+                }
+                let mut engine_subtypes = BTreeSet::new();
+                for st in subtypes {
+                    let Some(cid) = ctx.vocab.resolve_label(st) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-as-filter-enters-mutate",
+                        ));
+                    };
+                    engine_subtypes.insert(cid);
+                }
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::EventReplacement {
+                        id: ctx.alloc_static_id(),
+                        event: spellwake_engine::characteristics::ReplaceableEvent::EnterBattlefield {
+                            filter: engine_filter,
+                            opponents_only: false,
+                        },
+                        condition: None,
+                        action: spellwake_engine::characteristics::StaticReplacementAction::EnterAsCreatureTypesAndBasePt {
+                            add_types: engine_types,
+                            add_subtypes: engine_subtypes,
+                            keep_existing_types: *keep_existing_types,
+                            base_pt: (*p, *t),
+                        },
+                    },
+                    None,
+                );
+            }
+            Err(LoweringError::Unsupported(
+                "v2:static-as-filter-enters-mutate",
+            ))
+        }
         v2::StaticAbility::AdditionalNonManaCost {
             subject,
             is_activation,
@@ -4219,6 +4302,26 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::LookAtSubjectAnyTime { .. } => Err(LoweringError::Unsupported(
             "v2:static-look-at-subject-any-time",
         )),
+        v2::StaticAbility::AssignAttackerDamage {
+            filter,
+            attacking_you_only: _,
+            divide_as_chosen: true,
+        } => {
+            let selector =
+                lower_subject_to_permanent_selector(&v2::SubjectRef::Group(Box::new(filter.clone())), ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::FlexibleCombatDamage {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    target_filter: Box::new(ObjectFilter::default()),
+                    divided_among_defending_and_creatures: false,
+                    single_defending_creature: false,
+                    defending_player_assigns: true,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::AssignAttackerDamage { .. } => Err(LoweringError::Unsupported(
             "v2:static-assign-attacker-damage",
         )),
@@ -4577,6 +4680,7 @@ pub(crate) fn lower_static_into_program(
                     target_filter: Box::new(tf),
                     divided_among_defending_and_creatures: *divided_among_defending_and_creatures,
                     single_defending_creature: *single_defending_creature,
+                    defending_player_assigns: false,
                 },
                 None,
             )

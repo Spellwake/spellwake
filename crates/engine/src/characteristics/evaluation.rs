@@ -167,6 +167,45 @@ pub(crate) fn evaluate(
                 }
             }
         }
+        if physical.zone() == ObjectZone::Battlefield && physical.face_down().is_none() {
+            for (&eq_id, &host) in &world.state.attachments {
+                if host != crate::targets::TargetRef::Object(physical.id()) {
+                    continue;
+                }
+                let Some(eq_card) = world.cards.get(eq_id) else {
+                    continue;
+                };
+                if eq_card.zone() != ObjectZone::Battlefield || eq_card.face_down().is_some() {
+                    continue;
+                }
+                let Some(eq_prog) = eq_card.base_program(world.programs) else {
+                    continue;
+                };
+                let has_attached_copy = eq_prog
+                    .continuous
+                    .iter()
+                    .chain(&eq_prog.additional_battlefield_abilities)
+                    .any(|ab| {
+                        matches!(
+                            ab,
+                            StaticContinuousAbility::DynamicCardCopy {
+                                source: crate::characteristics::DynamicCardCopySource::LastChosenCraftedCardOfAttachedEquipment,
+                                mode: crate::characteristics::DynamicCardCopyMode::FullText { .. },
+                                ..
+                            }
+                        )
+                    });
+                if has_attached_copy
+                    && let Some(&donor_id) = world.state.chosen_attached_copy_card.get(&eq_id)
+                    && let Some(donor_card) = world.cards.get(donor_id)
+                    && donor_card.zone() == ObjectZone::Exile
+                    && let Some(donor_program) = donor_card.base_program(world.programs)
+                {
+                    program = donor_program;
+                    break;
+                }
+            }
+        }
         let mut defined = defined(program);
         if physical.transformed()
             && physical.face_down().is_none()

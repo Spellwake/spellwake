@@ -957,6 +957,9 @@ impl EffectWindow {
             PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
                 out.extend(self.window.participants().iter().copied());
             }
+            PlayerSelector::Group(AffectedPlayers::ControllersTeam { include_controller }) => {
+                out.extend(self.controllers_team_seats(controller, *include_controller)?);
+            }
             PlayerSelector::Group(AffectedPlayers::EachOtherPlayer) => {
                 out.extend(
                     self.window

@@ -950,6 +950,9 @@ impl EffectWindow {
             if let Some(rel) = rel_opt {
                 let applies = match rel {
                     crate::program::AffectedPlayers::BoundSlot(_) => false,
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, player, *include_controller)
+                    }
                     crate::program::AffectedPlayers::One(
                         crate::program::ResolvingPlayer::Controller,
                     ) => player == ctrl,
@@ -992,6 +995,7 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                        | crate::characteristics::StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                                         | crate::characteristics::StaticReplacementAction::EnterThenSacrificeExcess { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying

@@ -2807,6 +2807,9 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -3013,6 +3016,9 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -3140,6 +3146,11 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().iter().copied().collect()
                         }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
+                                .into_iter()
+                                .collect()
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -3200,6 +3211,9 @@ impl EffectWindow {
                         }
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
                         }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
@@ -3801,6 +3815,9 @@ impl EffectWindow {
                         }
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
                         }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
@@ -4480,6 +4497,9 @@ impl EffectWindow {
                             .unwrap_or_default(),
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, *include_controller)?
                         }
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
@@ -5701,6 +5721,9 @@ impl EffectWindow {
                 }]
             }
             AffectedPlayers::EachPlayer => self.window.participants().to_vec(),
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.controllers_team_seats(controller, include_controller)?
+            }
             AffectedPlayers::EachOtherPlayer => self
                 .window
                 .participants()

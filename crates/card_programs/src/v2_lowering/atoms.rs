@@ -2838,6 +2838,23 @@ pub(crate) fn lower_affected_players(
 }
 
 /// Lower a [`v2::PlayerRef`] into a composable [`PlayerSelector`].
+/// Whether an initial multi-player action actor matches a trailing `EachPlayerWhoDoes` player group.
+pub(super) fn who_does_actor_matches(actor: v2::PlayerRef, does_player: v2::PlayerRef) -> bool {
+    actor == does_player
+        || (actor == v2::PlayerRef::EachPlayer
+            && matches!(
+                does_player,
+                v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachOtherPlayer
+                    | v2::PlayerRef::EachOtherOpponent
+            ))
+        || (does_player == v2::PlayerRef::EachPlayer
+            && matches!(
+                actor,
+                v2::PlayerRef::EachPlayerOnYourTeam | v2::PlayerRef::EachTeammate
+            ))
+}
+
 pub(crate) fn lower_player_ref(
     player: v2::PlayerRef,
     acc: &mut BodyAcc,
@@ -2848,6 +2865,16 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachOpponent => Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
+        }
+        v2::PlayerRef::EachPlayerOnYourTeam => {
+            Ok(PlayerSelector::Group(AffectedPlayers::ControllersTeam {
+                include_controller: true,
+            }))
+        }
+        v2::PlayerRef::EachTeammate => {
+            Ok(PlayerSelector::Group(AffectedPlayers::ControllersTeam {
+                include_controller: false,
+            }))
         }
         v2::PlayerRef::ThatPlayer if ctx.bindings.that_player_selector.is_some() => Ok(ctx
             .bindings
