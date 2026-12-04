@@ -2035,6 +2035,7 @@ pub enum StaticAbility {
     },
     AlternativeCost(Vec<Cost>),
     DynamicBasePT {
+        subject: Option<SubjectRef>,
         power: Option<ValueExpr>,
         toughness: Option<ValueExpr>,
     },

@@ -1747,6 +1747,19 @@ fn parse_effect_body_str_inner(
                         Err(e) => e,
                     };
                 }
+                if slice_has_creature_type_of_your_choice(slice)
+                    && !effects_already_prompt_creature_type(&effs)
+                {
+                    effs.insert(
+                        0,
+                        Effect::PromptChoice {
+                            chooser: PlayerRef::You,
+                            kind: crate::v2::ir::ChoiceKind::ChooseCharacteristic(
+                                crate::v2::ir::CharacteristicKind::CreatureType,
+                            ),
+                        },
+                    );
+                }
                 prev_sentence_start = out.len();
                 if let Some((expr, _)) = pending_count_x.take() {
                     if effs.is_empty() {
@@ -5740,4 +5753,27 @@ fn wrap_bind_var_x_preserving_prior_action(
         expr: x_expr,
         body,
     }]
+}
+
+fn slice_has_creature_type_of_your_choice(slice: &[Token<'_>]) -> bool {
+    const PHRASE: [&str; 7] = ["of", "the", "creature", "type", "of", "your", "choice"];
+    slice.windows(PHRASE.len()).any(|win| {
+        win.iter().zip(PHRASE.iter()).all(|(tok, expected)| {
+            matches!(tok.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case(expected))
+        })
+    })
+}
+
+fn effects_already_prompt_creature_type(effs: &[Effect]) -> bool {
+    effs.iter().any(|eff| {
+        matches!(
+            eff,
+            Effect::PromptChoice {
+                kind: crate::v2::ir::ChoiceKind::ChooseCharacteristic(
+                    crate::v2::ir::CharacteristicKind::CreatureType
+                ),
+                ..
+            }
+        )
+    })
 }

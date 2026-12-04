@@ -780,7 +780,9 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                 rule: v2::SubjectStaticRule::CopyActivatedAbilities(f),
                 ..
             } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
-            v2::StaticAbility::DynamicBasePT { power, toughness } => {
+            v2::StaticAbility::DynamicBasePT {
+                power, toughness, ..
+            } => {
                 power.as_ref().is_some_and(value_reads_exiled)
                     || toughness.as_ref().is_some_and(value_reads_exiled)
             }

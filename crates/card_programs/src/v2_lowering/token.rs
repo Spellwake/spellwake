@@ -837,6 +837,7 @@ fn build_custom_token_definition(
                             v2::StaticAbility::DynamicBasePT {
                                 power: Some(_),
                                 toughness: Some(_),
+                                ..
                             }
                         )
                     })
