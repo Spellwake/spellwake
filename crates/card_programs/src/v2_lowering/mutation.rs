@@ -8330,9 +8330,19 @@ fn lower_player_action(
         v2::PlayerActionKind::RerollStoredResults => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-reroll-stored-results",
         )),
-        v2::PlayerActionKind::HideAtLeastOneItem => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-hide-at-least-one-item",
-        )),
+        v2::PlayerActionKind::HideAtLeastOneItem => {
+            let players = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                players,
+                EnginePlayerMutation::KeywordAction(
+                    spellwake_engine::toolbox::PlayerKeywordAction::SecretChoice {
+                        domain: spellwake_engine::toolbox::SecretChoiceDomain::Number { min: 1 },
+                        include_target_player: false,
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::RevealChoicesSimultaneously
         | v2::PlayerActionKind::DetermineHighestAndLowest => Ok(()),
         v2::PlayerActionKind::DraftAdditionalCard => Err(LoweringError::Unsupported(

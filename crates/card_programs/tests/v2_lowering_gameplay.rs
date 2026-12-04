@@ -122865,3 +122865,294 @@ fn wave_b70_hogaak_cant_spend_mana_to_cast_self_convoke_delve() {
         );
     }
 }
+
+#[test]
+fn wave_a57_mana_web_taps_opponent_lands_sharing_producible_mana() {
+    let vocab = test_vocab();
+    let mana_web = compile_card(
+        &vocab,
+        "Mana Web",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Whenever a land an opponent controls is tapped for mana, tap all lands that player controls that could produce any type of mana that land could produce.",
+    );
+    assert_eq!(
+        mana_web.triggered.len(),
+        1,
+        "Mana Web must have exactly 1 triggered ability"
+    );
+    assert!(mana_web.activated.is_empty());
+    assert!(mana_web.mana.is_empty());
+
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "({T}: Add {U}.)",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "({T}: Add {G}.)",
+    );
+    let wastes = compile_card(&vocab, "Wastes", "Basic Land", None, None, "{T}: Add {C}.");
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mana_web,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wastes,
+            },
+        ],
+        &[],
+        0,
+    );
+
+    // Pass priority from Alice to Bob so Bob can tap his Island (#3) for blue mana.
+    g = pass(&g);
+    let bob_island_1 = object(&g, 3).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: bob_island_1,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Island,
+            ),
+        },
+    )
+    .into_state();
+
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Tapping opponent's Island for mana must put Mana Web's trigger on the stack"
+    );
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 3).tapped(),
+        Some(true),
+        "Bob's tapped Island #1 must be tapped"
+    );
+    assert_eq!(
+        object(&g, 4).tapped(),
+        Some(true),
+        "Bob's other Island #2 can produce blue mana and must be tapped by Mana Web"
+    );
+    assert_eq!(
+        object(&g, 5).tapped(),
+        Some(false),
+        "Bob's Forest only produces green mana and must stay untapped"
+    );
+    assert_eq!(
+        object(&g, 6).tapped(),
+        Some(false),
+        "Bob's Wastes only produces colorless mana and must stay untapped"
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(false),
+        "Alice's own Island must not be tapped by Mana Web"
+    );
+}
+
+#[test]
+fn wave_a57_mana_clash_coin_flip_repeat_until_both_heads() {
+    let vocab = test_vocab();
+    let mana_clash = compile_card(
+        &vocab,
+        "Mana Clash",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "You and target opponent each flip a coin. Mana Clash deals 1 damage to each player whose coin comes up tails. Repeat this process until both players' coins come up heads on the same flip.",
+    );
+    assert!(
+        matches!(
+            mana_clash.kind,
+            spellwake_engine::program::ProgramKind::Spell { .. }
+        ),
+        "Mana Clash must lower as a Spell program"
+    );
+    assert!(mana_clash.activated.is_empty());
+    assert!(mana_clash.triggered.is_empty());
+    assert!(mana_clash.mana.is_empty());
+
+    // Round 1: Alice=tails (0), Bob=heads (1) -> Alice takes 1 (19), Bob 20 -> repeat.
+    // Round 2: Alice=tails (0), Bob=tails (0) -> Alice takes 1 (18), Bob takes 1 (19) -> repeat.
+    // Round 3: Alice=heads (1), Bob=heads (1) -> both heads -> stop!
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: mana_clash,
+        }],
+        &[(ALICE, ManaType::Red, 1)],
+        vec![0, 1, 0, 0, 1, 1],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Alice flipped tails in rounds 1 and 2 and must be at 18 life"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        19.into(),
+        "Bob flipped tails only in round 2 and must be at 19 life"
+    );
+}
+
+#[test]
+fn wave_a57_goblin_game_secret_number_and_fewest_half_life() {
+    let vocab = test_vocab();
+    let goblin_game = compile_card(
+        &vocab,
+        "Goblin Game",
+        "Sorcery",
+        Some("{5}{R}{R}"),
+        None,
+        "Each player hides at least one item, then all players reveal them simultaneously. Each player loses life equal to the number of items they revealed. The player who revealed the fewest items then loses half their life, rounded up. If two or more players are tied for fewest, each loses half their life, rounded up.",
+    );
+    assert!(
+        matches!(
+            goblin_game.kind,
+            spellwake_engine::program::ProgramKind::Spell { .. }
+        ),
+        "Goblin Game must lower as a Spell program"
+    );
+    assert!(goblin_game.activated.is_empty());
+    assert!(goblin_game.triggered.is_empty());
+    assert!(goblin_game.mana.is_empty());
+
+    // Helper to cast Goblin Game with given secret positive integer choices for (ALICE, BOB).
+    let run_goblin_game = |alice_choice: u8, bob_choice: u8| {
+        let mut g = start_game_with_padding(
+            Arc::clone(&vocab),
+            vec![SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: goblin_game.clone(),
+            }],
+            &[(ALICE, ManaType::Red, 7)],
+            0,
+        );
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(&g, 1).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 7)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+
+        let mut safety = 0;
+        while safety < 32 {
+            safety += 1;
+            if let Some(dec) = g.pending_decision() {
+                let chooser = dec.chooser();
+                let chosen_num = if chooser == ALICE {
+                    alice_choice
+                } else {
+                    bob_choice
+                };
+                // Domain is "1", "2", ... (min = 1), so index is chosen_num - 1.
+                g = reply(&g, DecisionReply::OptionIndex(chosen_num - 1));
+            } else if g.execution().window().entries().is_empty() {
+                break;
+            } else {
+                g = pass(&g);
+            }
+        }
+        (life(&g, ALICE), life(&g, BOB))
+    };
+
+    // Scenario A: Alice hides 5 (20 -> 15), Bob hides 2 (20 -> 18, then fewest loses ceil(18/2)=9 -> 9).
+    let (alice_a, bob_a) = run_goblin_game(5, 2);
+    assert_eq!(
+        alice_a,
+        15.into(),
+        "Alice hid 5 items and was not fewest: 20 - 5 = 15"
+    );
+    assert_eq!(
+        bob_a,
+        9.into(),
+        "Bob hid 2 items (fewest): 20 - 2 = 18, then loses half rounded up (9) -> 9"
+    );
+
+    // Scenario B: Both Alice and Bob tie at 3 (20 -> 17, then each loses ceil(17/2)=9 ONCE -> 8).
+    let (alice_b, bob_b) = run_goblin_game(3, 3);
+    assert_eq!(
+        alice_b,
+        8.into(),
+        "Tied for fewest at 3: 20 - 3 = 17, then loses ceil(17/2)=9 once -> 8"
+    );
+    assert_eq!(
+        bob_b,
+        8.into(),
+        "Tied for fewest at 3: 20 - 3 = 17, then loses ceil(17/2)=9 once -> 8"
+    );
+}

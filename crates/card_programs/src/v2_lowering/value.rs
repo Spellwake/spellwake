@@ -2214,13 +2214,23 @@ pub(crate) fn lower_value_expr(
                 },
             )))
         }
+        v2::ValueExpr::ItemsRevealed(player) => {
+            let rp = super::atoms::lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "secret_number".to_owned(),
+                },
+            )))
+        }
         v2::ValueExpr::StickerStatTotal { .. }
         | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
         | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
-        | v2::ValueExpr::ItemsRevealed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {

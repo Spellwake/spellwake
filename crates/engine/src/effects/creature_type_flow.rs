@@ -6641,6 +6641,11 @@ impl EffectWindow {
                                     SharedObjectProperty::PairedWith => {
                                         a.paired_with == Some(b.object)
                                     }
+                                    SharedObjectProperty::ProducibleMana => {
+                                        crate::characteristics::world_eval::objects_share_producible_mana(
+                                            a, b,
+                                        )
+                                    }
                                     SharedObjectProperty::CanEnchant
                                     | SharedObjectProperty::CanBeEnchantedBy
                                     | SharedObjectProperty::AttackedTarget

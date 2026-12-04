@@ -2862,6 +2862,23 @@ pub(crate) fn lower_player_ref(
 ) -> LowerResult<PlayerSelector> {
     match player {
         v2::PlayerRef::EachPlayer => Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        v2::PlayerRef::EachPlayerWithFewest => Ok(PlayerSelector::Filtered {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            condition: Box::new(EngineConditionExpr::from_resolution(
+                spellwake_engine::program::ResolutionCondition {
+                    left: EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                                PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                            )),
+                            name: "secret_chose_min".to_owned(),
+                        },
+                    )),
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::literal(1),
+                },
+            )),
+        }),
         v2::PlayerRef::EachOpponent => Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
@@ -4326,6 +4343,34 @@ pub(crate) fn lower_subject_to_player_selector(
                                     )),
                                     comparison: cmp,
                                     right: EngineValueExpr::literal(rhs),
+                                },
+                            );
+                            return Ok(PlayerSelector::Filtered {
+                                base: Box::new(base),
+                                condition: Box::new(cond),
+                            });
+                        }
+                        [v2::FilterPredicate::PlayerCoinOutcome { heads }] => {
+                            let track_name = if *heads {
+                                "last_coin_flip_heads"
+                            } else {
+                                "last_coin_flip_tails"
+                            };
+                            let cond = EngineConditionExpr::from_resolution(
+                                spellwake_engine::program::ResolutionCondition {
+                                    left: EngineValueExpr::StateTrackInt(Box::new(
+                                        spellwake_engine::toolbox::StateTrackKeySpec {
+                                            scope:
+                                                spellwake_engine::toolbox::StateTrackScope::Player(
+                                                    Box::new(PlayerSelector::Resolving(
+                                                        ResolvingPlayer::LoopPlayer,
+                                                    )),
+                                                ),
+                                            name: track_name.to_owned(),
+                                        },
+                                    )),
+                                    comparison: Comparison::GreaterOrEqual,
+                                    right: EngineValueExpr::literal(1),
                                 },
                             );
                             return Ok(PlayerSelector::Filtered {

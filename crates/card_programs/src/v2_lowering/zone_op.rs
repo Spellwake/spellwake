@@ -4911,7 +4911,8 @@ pub(crate) fn value_expr_references_player_or_that_player(
         | v2::ValueExpr::PlayerStat { player, .. }
         | v2::ValueExpr::Speed(player)
         | v2::ValueExpr::CommanderCastCount(player)
-        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player)
+        | v2::ValueExpr::ItemsRevealed(player) => {
             *player == v2::PlayerRef::ThatPlayer || *player == target
         }
         v2::ValueExpr::EventCountThisTurn {
