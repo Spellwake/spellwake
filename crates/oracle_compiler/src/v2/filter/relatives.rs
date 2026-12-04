@@ -685,12 +685,17 @@ pub(super) fn try_parse_extended_post_modifier(
         ));
         return Ok(true);
     }
+    if ts.eat_phrase(&["revealed", "by", "the", "other", "player"]) {
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::RevealedByOtherPlayer,
+        ));
+        return Ok(true);
+    }
     if ts.eat_any_phrase(&[
         &["they", "revealed", "this", "way"],
         &["you", "revealed", "this", "way"],
         &["they", "revealed"],
         &["you", "revealed"],
-        &["revealed", "by", "the", "other", "player"],
         &["revealed", "by", "an", "opponent"],
     ]) {
         flt.predicates.push(FilterPredicate::AffectedByPriorAction(

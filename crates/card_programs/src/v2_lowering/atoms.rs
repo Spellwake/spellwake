@@ -1402,7 +1402,7 @@ fn single_color_from_mask(mask: ast::ColorMask) -> Option<Color> {
     }
 }
 
-fn single_card_type_from_filter(f: &v2::ObjectFilter) -> Option<CardType> {
+pub(crate) fn single_card_type_from_filter(f: &v2::ObjectFilter) -> Option<CardType> {
     let all = lower_card_type_set(f.all_types);
     let any = lower_card_type_set(f.any_types);
     if all.len() == 1 && any.is_empty() {
@@ -4367,6 +4367,51 @@ pub(crate) fn lower_subject_to_player_selector(
                                                     )),
                                                 ),
                                             name: track_name.to_owned(),
+                                        },
+                                    )),
+                                    comparison: Comparison::GreaterOrEqual,
+                                    right: EngineValueExpr::literal(1),
+                                },
+                            );
+                            return Ok(PlayerSelector::Filtered {
+                                base: Box::new(base),
+                                condition: Box::new(cond),
+                            });
+                        }
+                        [v2::FilterPredicate::PlayerDiscardedSharedCardType] => {
+                            let all_discarded = ctx
+                                .last_moved_binding
+                                .ok_or(LoweringError::Unsupported("v2:stage4c:filter:pred"))?;
+                            let your_discarded = ctx.alloc_binding()?;
+                            let mut bind_spec = spellwake_engine::toolbox::ZoneOpSpec::simple(
+                                ObjectQuery::BoundFiltered {
+                                    binding: all_discarded,
+                                    filter: Box::new(EngineObjectFilter::any().owned()),
+                                },
+                                ZoneSelection::All,
+                                EngineZoneDest::None,
+                            );
+                            bind_spec.bind_moved = Some(your_discarded);
+                            acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+
+                            let mut opp_filter = EngineObjectFilter::any();
+                            if let EngineObjectFilter::Clause(ref mut clause) = opp_filter {
+                                clause.flags = clause.flags.union(
+                                    spellwake_engine::program::ObjectFilterFlags::OWNED_BY_LOOP_PLAYER,
+                                );
+                                clause.bound_relation =
+                                    Some(spellwake_engine::program::BoundObjectRelation {
+                                        binding: your_discarded,
+                                        relation:
+                                            spellwake_engine::program::ObjectRelation::SharesCardType,
+                                    });
+                            }
+                            let cond = EngineConditionExpr::from_resolution(
+                                spellwake_engine::program::ResolutionCondition {
+                                    left: EngineValueExpr::QueryCount(Box::new(
+                                        ObjectQuery::BoundFiltered {
+                                            binding: all_discarded,
+                                            filter: Box::new(opp_filter),
                                         },
                                     )),
                                     comparison: Comparison::GreaterOrEqual,

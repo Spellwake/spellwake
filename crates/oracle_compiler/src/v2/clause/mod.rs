@@ -5071,10 +5071,14 @@ fn parse_single_clause(
                     {
                         let end_pos = ts.pos;
                         ts.restore(verb_cp);
-                        if let Ok((other_body, _)) =
+                        if let Ok((mut other_body, _)) =
                             try_parse(ts, |s| parse_player_verb_frame(s, other))
                             && ts.pos == end_pos
                         {
+                            if other != PlayerRef::You {
+                                let _ =
+                                    sentence_ext::substitute_you_in_effects(&mut other_body, other);
+                            }
                             if optional {
                                 you_all.extend(you_body);
                                 other_all.extend(other_body);
@@ -5203,8 +5207,10 @@ fn parse_single_clause(
     // Explicit player prefix + optional `each` + optional restrictive relative (`who can't`, `who didn't`, `with no cards in hand`) + optional `may` + verb frame
     {
         let cp = ts.checkpoint();
-        if let Ok(player) = try_parse(ts, parse_player_ref) {
-            let _ = ts.eat_word("each");
+        if let Ok(mut player) = try_parse(ts, parse_player_ref) {
+            if ts.eat_word("each") && player == PlayerRef::You {
+                player = PlayerRef::ThosePlayers;
+            }
             let _ = ts.eat_word("also");
             let _ = ts.eat_word("simultaneously");
             let _ = ts.eat_phrase(&["chosen", "at", "random"]);

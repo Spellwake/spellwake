@@ -2232,10 +2232,29 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
-        | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
         }
+        v2::ValueExpr::DamageDealtBySourceThisTurn {
+            source,
+            single_source: true,
+        } => {
+            let ct = super::atoms::single_card_type_from_filter(source)
+                .ok_or(LoweringError::Unsupported("v2:stage4c:value"))?;
+            let player = ctx
+                .last_player_target
+                .unwrap_or(ResolvingPlayer::Controller);
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                player,
+                spellwake_engine::program::TrackedPlayerStat::MaxDamageDealtBySpellOfTypeThisTurn(
+                    ct,
+                ),
+            )))
+        }
+        v2::ValueExpr::DamageDealtBySourceThisTurn {
+            single_source: false,
+            ..
+        } => Err(LoweringError::Unsupported("v2:stage4c:value")),
         v2::ValueExpr::NumberGuessed(_) => ctx
             .last_guessed_number_binding
             .map(|binding| EngineValueExpr::BoundCount {
@@ -2559,6 +2578,7 @@ fn lower_prior_action_count(
         | v2::PriorActionKind::SacrificedThisWay
         | v2::PriorActionKind::DiscardedThisWay
         | v2::PriorActionKind::RevealedThisWay
+        | v2::PriorActionKind::RevealedByOtherPlayer
         | v2::PriorActionKind::ReturnedThisWay
         | v2::PriorActionKind::MilledThisWay
         | v2::PriorActionKind::SearchedThisWay

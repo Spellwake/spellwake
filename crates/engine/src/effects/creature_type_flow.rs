@@ -1882,7 +1882,12 @@ impl EffectWindow {
                     let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
                         return Ok(0.into());
                     };
-                    let id = cur.env.target_objects(*slot).into_iter().next();
+                    let id = cur
+                        .env
+                        .objects(*slot)
+                        .first()
+                        .copied()
+                        .or_else(|| cur.env.target_objects(*slot).into_iter().next());
                     let snap = cur.env.snapshots(*slot).first();
                     let evaluated = self.evaluated_characteristics()?;
                     Ok(self

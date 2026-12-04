@@ -14982,6 +14982,20 @@ impl EffectWindow {
         }
         if clause
             .flags
+            .contains(ObjectFilterFlags::OWNED_BY_LOOP_PLAYER)
+        {
+            let loop_seat = self.resolution_cursor().and_then(|c| {
+                c.env
+                    .players(crate::toolbox::BindingId::LOOP_PLAYER)
+                    .first()
+                    .copied()
+            });
+            if loop_seat != Some(p.owner) {
+                return false;
+            }
+        }
+        if clause
+            .flags
             .contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
         {
             let has_single_target = self

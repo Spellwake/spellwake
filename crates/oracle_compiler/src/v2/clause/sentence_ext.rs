@@ -5420,7 +5420,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
     }
 }
 
-fn substitute_you_in_effects(effects: &mut [Effect], target_player: PlayerRef) -> bool {
+pub(super) fn substitute_you_in_effects(effects: &mut [Effect], target_player: PlayerRef) -> bool {
     let target_owner = player_to_zone_owner(target_player);
     let sub_player = |p: &mut PlayerRef| {
         if *p == PlayerRef::You {
