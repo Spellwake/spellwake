@@ -171,6 +171,7 @@ impl GameObjects {
             last_transformed_at: None,
             transformed: false,
             face_down: None,
+            turn_up_before_events: 0,
             control_history: Some(ControlHistory::new(revision)),
         };
         self.current.remove(&first);

@@ -4847,6 +4847,12 @@ fn apply_predicates_to_clause(
                 clause.draft_note =
                     Some(spellwake_engine::program::DraftNoteFilter::DraftChosenColors);
             }
+            v2::FilterPredicate::NotPhasedOutWithSelf => {
+                clause.source_relation = SourceRelation::NotPhasedOutWithAbilitySource;
+            }
+            v2::FilterPredicate::ManaCostPayableBySpentX => {
+                clause.source_relation = SourceRelation::ManaCostPayableBySpentX;
+            }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
@@ -4857,10 +4863,8 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(_)
             | v2::FilterPredicate::CycledOrDiscardedThisTurn(_)
             | v2::FilterPredicate::CausedGuessOrPileThisTurn
-            | v2::FilterPredicate::NotPhasedOutWithSelf
             | v2::FilterPredicate::NotAttackedBySelfLastCombat
             | v2::FilterPredicate::CanBlockAdditionalCreatures
-            | v2::FilterPredicate::ManaCostPayableBySpentX
             | v2::FilterPredicate::WithVotesAtLeast(_)
             | v2::FilterPredicate::ChosenForOpponent
             | v2::FilterPredicate::PlayerStatComparison { .. }

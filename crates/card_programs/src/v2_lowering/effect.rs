@@ -22594,18 +22594,14 @@ fn try_lower_copy_exiled_and_cast_up_to(
             BodyTarget::None,
             vec![Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
                 ImmediateCastSpec {
-                    query: ObjectQuery::Bound(bind_item),
-                    caster: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                    optional: false,
-                    without_paying_mana_cost: *free,
-                    allow_lands: false,
-                    extra_mana_cost: None,
-                    cost_reduction: None,
                     copy_card: true,
-                    pay_life_equal_to_mv: false,
-                    pay_suspend_cost: false,
-                    exile_if_would_go_to_graveyard: false,
-                    bind_succeeded: None,
+                    ..ImmediateCastSpec::new(
+                        ObjectQuery::Bound(bind_item),
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        false,
+                        *free,
+                        false,
+                    )
                 },
             )))],
         )),
@@ -41286,18 +41282,8 @@ fn try_lower_create_copy_of_card_with_name_pair(
         // the Magic Strings, where the face-down permanent on the battlefield IS the noted card).
         acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
             ImmediateCastSpec {
-                query: ObjectQuery::Source,
-                caster,
-                optional: cast_optional,
-                without_paying_mana_cost: free,
-                allow_lands: false,
-                extra_mana_cost: None,
-                cost_reduction: None,
                 copy_card: true,
-                pay_life_equal_to_mv: false,
-                pay_suspend_cost: false,
-                exile_if_would_go_to_graveyard: false,
-                bind_succeeded: None,
+                ..ImmediateCastSpec::new(ObjectQuery::Source, caster, cast_optional, free, false)
             },
         ))));
         ctx.cast_spell_in_body = true;

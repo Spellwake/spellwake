@@ -697,6 +697,8 @@ pub(super) fn matches_evaluated_permanent(
                         .shares_name(&candidate.current_names, &source.current_names)
             }
             crate::program::SourceRelation::MatchesNamedAgendaSlot
+            | crate::program::SourceRelation::NotPhasedOutWithAbilitySource
+            | crate::program::SourceRelation::ManaCostPayableBySpentX
             | crate::program::SourceRelation::OtherThanTriggerSubject
             | crate::program::SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
         };

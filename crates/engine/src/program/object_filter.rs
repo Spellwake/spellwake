@@ -881,6 +881,10 @@ pub enum SourceRelation {
     OtherThanAbilitySourceSharingName,
     /// Must share a name with a secret/face-up Conspiracy agenda slot on the source.
     MatchesNamedAgendaSlot,
+    /// Must not have been phased out with the ability's source permanent (e.g. Ferris Wheel).
+    NotPhasedOutWithAbilitySource,
+    /// Mana cost can be paid using some amount of, or all of, the mana spent on `{X}` (e.g. Illusionary Mask).
+    ManaCostPayableBySpentX,
 }
 
 /// Power or toughness bound on a creature.
@@ -4690,6 +4694,8 @@ impl ObjectFilter {
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
                 SourceRelation::MatchesNamedAgendaSlot
+                | SourceRelation::NotPhasedOutWithAbilitySource
+                | SourceRelation::ManaCostPayableBySpentX
                 | SourceRelation::OtherThanTriggerSubject
                 | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
             };

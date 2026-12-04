@@ -139684,3 +139684,500 @@ fn lane_b_wave_b86_psychic_battle_target_choosing_trigger_and_tie_guard() {
         "Bear B must remain untouched on tie"
     );
 }
+
+#[test]
+fn wave_b87_illusionary_mask_spent_x_payable_face_down_cast_and_turn_up_before_events() {
+    let vocab = test_vocab();
+    let mask = compile_card(
+        &vocab,
+        "Illusionary Mask",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{X}: You may choose a creature card in your hand whose mana cost could be paid by some amount of, or all of, the mana you spent on {X}. If you do, you may cast that card face down as a 2/2 creature spell without paying its mana cost. If the creature that spell becomes as it resolves has not been turned face up and would assign or deal damage, be dealt damage, or become tapped, instead it's turned face up and assigns or deals damage, is dealt damage, or becomes tapped. Activate only as a sorcery.",
+    );
+    assert_eq!(
+        mask.activated.len(),
+        1,
+        "Illusionary Mask must have 1 activated ability"
+    );
+
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let lions = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature — Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let small_elf = compile_card(
+        &vocab,
+        "Elvish Mystic",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let ping = compile_card(
+        &vocab,
+        "Spark Ping",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Spark Ping deals 1 damage to target creature.",
+    );
+
+    let g = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mask.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lions,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wurm,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: small_elf,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Green, 1)],
+        0,
+    );
+
+    let mask_id = object(&g, 1).id();
+    let bears_id = object(&g, 2).id();
+    let lions_id = object(&g, 3).id();
+    let wurm_id = object(&g, 4).id();
+    let ping_id = object(&g, 5).id();
+    let small_elf_id = object(&g, 6).id();
+    let ab_id = first_activated_id(&g, 1);
+
+    // Activate Illusionary Mask with X=2 spending {R}{G}.
+    let mut g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: mask_id,
+            ability: ab_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(2.into()),
+            payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Green, 1)]),
+            restricted_mana: vec![],
+        },
+    )
+    .into_state();
+
+    let mut saw_object_choice = false;
+    for _ in 0..25 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(pf) => match &pf.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, ..
+                    } => {
+                        saw_object_choice = true;
+                        assert!(
+                            candidates.contains(&bears_id),
+                            "Grizzly Bears ({{1}}{{G}}) must be payable by spent {{R}}{{G}}; candidates={candidates:?}"
+                        );
+                        assert!(
+                            candidates.contains(&small_elf_id),
+                            "Elvish Mystic ({{G}}) must be payable by some amount of spent {{R}}{{G}}; candidates={candidates:?}"
+                        );
+                        assert!(
+                            !candidates.contains(&lions_id),
+                            "Savannah Lions ({{W}}) must NOT be payable by spent {{R}}{{G}}"
+                        );
+                        assert!(
+                            !candidates.contains(&wurm_id),
+                            "Craw Wurm ({{4}}{{G}}{{G}}) must NOT be payable by spent {{R}}{{G}}"
+                        );
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(
+                                spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![
+                                    bears_id,
+                                ]),
+                            ),
+                        );
+                    }
+                    other => panic!("unexpected prompt domain: {other:?}"),
+                },
+                other => panic!("unexpected pending decision: {other:?}"),
+            }
+        } else if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+    assert!(
+        saw_object_choice,
+        "Illusionary Mask must prompt to choose a payable creature card from hand"
+    );
+
+    let bf_bears = object(&g, 2);
+    assert_eq!(bf_bears.zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        bf_bears.face_down(),
+        Some(spellwake_engine::face_down::FaceDownKind::Creature2x2),
+        "Cast creature must enter battlefield face down via Illusionary Mask"
+    );
+
+    // Deal 1 damage to the face-down creature -> must turn face up before being dealt damage!
+    let mut g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ping_id,
+            target: Some(TargetRef::Object(bf_bears.id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    for _ in 0..10 {
+        if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+    let bf_bears_after = object(&g, 2);
+    assert_eq!(bf_bears_after.zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        bf_bears_after.face_down(),
+        None,
+        "Face-down creature cast with Illusionary Mask must turn face up before being dealt damage"
+    );
+
+    // Test 2: Becoming tapped turns a face-down Mask creature face up!
+    let elves = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+    let tap_spell = compile_card(
+        &vocab,
+        "Tapper Spell",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Tap target creature.",
+    );
+    let g2 = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mask,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elves,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tap_spell,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1), (ALICE, ManaType::Blue, 1)],
+        0,
+    );
+    let mask2_id = object(&g2, 1).id();
+    let elves_id = object(&g2, 2).id();
+    let tap_id = object(&g2, 3).id();
+    let ab2_id = first_activated_id(&g2, 1);
+    let mut g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: mask2_id,
+            ability: ab2_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(1.into()),
+            payment: pay_mana(&[(ManaType::Green, 1)]),
+            restricted_mana: vec![],
+        },
+    )
+    .into_state();
+    for _ in 0..25 {
+        if let Some(pending) = g2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g2 = reply(
+                        &g2,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(pf) => match &pf.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects { .. } => {
+                        g2 = reply(
+                            &g2,
+                            DecisionReply::PromptChoice(
+                                spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![
+                                    elves_id,
+                                ]),
+                            ),
+                        );
+                    }
+                    other => panic!("unexpected prompt: {other:?}"),
+                },
+                other => panic!("unexpected pending decision: {other:?}"),
+            }
+        } else if !g2.execution().window().entries().is_empty() {
+            g2 = pass(&g2);
+        } else {
+            break;
+        }
+    }
+    let bf_elves = object(&g2, 2);
+    assert_eq!(
+        bf_elves.face_down(),
+        Some(spellwake_engine::face_down::FaceDownKind::Creature2x2)
+    );
+    let mut g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: tap_id,
+            target: Some(TargetRef::Object(bf_elves.id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    for _ in 0..10 {
+        if !g2.execution().window().entries().is_empty() {
+            g2 = pass(&g2);
+        } else {
+            break;
+        }
+    }
+    let bf_elves_after = object(&g2, 2);
+    assert_eq!(bf_elves_after.tapped(), Some(true));
+    assert_eq!(
+        bf_elves_after.face_down(),
+        None,
+        "Face-down creature cast with Illusionary Mask must turn face up before becoming tapped"
+    );
+}
+
+#[test]
+fn wave_b87_ferris_wheel_visit_phase_out_until_roll_at_most_3_and_not_phased_out_with_self() {
+    let vocab = test_vocab();
+    let mut ferris = compile_card(
+        &vocab,
+        "Ferris Wheel",
+        "Artifact — Attraction",
+        None,
+        None,
+        "Visit — Choose target creature that hasn't been phased out with this Attraction. That creature phases out until you roll a 3 or less while rolling to visit your Attractions.",
+    );
+    ferris.attraction_lights = (1 << 4) | (1 << 5) | (1 << 6);
+    assert_eq!(
+        ferris.triggered.len(),
+        1,
+        "Ferris Wheel must have 1 Visit trigger"
+    );
+
+    let bear_a = compile_card(
+        &vocab,
+        "Bear A",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_b = compile_card(
+        &vocab,
+        "Bear B",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ferris,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_b,
+            },
+        ],
+        &[],
+        0,
+    );
+
+    let bear_a_id = object(&g, 2).id();
+    let bear_b_id = object(&g, 3).id();
+
+    // 1. Roll 5 -> visits Ferris Wheel (light 5). Target Bear A.
+    let r5 = g.roll_to_visit_attractions(ALICE, Some(5)).expect("roll 5");
+    assert_eq!(r5, 5);
+    assert_eq!(g.execution().waiting_triggers().count(), 1);
+    g = pass(&g);
+    let mut targeted_a = false;
+    for _ in 0..10 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(tf) => {
+                    assert!(tf.domain().contains(&TargetRef::Object(bear_a_id)));
+                    assert!(tf.domain().contains(&TargetRef::Object(bear_b_id)));
+                    targeted_a = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear_a_id)),
+                    );
+                }
+                other => panic!("unexpected decision frame: {other:?}"),
+            }
+        } else if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+    assert!(
+        targeted_a,
+        "Ferris Wheel Visit trigger must prompt for target creature"
+    );
+    assert!(
+        g.execution().window().cards().get(bear_a_id).is_none(),
+        "Bear A must be phased out after Ferris Wheel resolves"
+    );
+
+    // 2. Roll 4 (> 3) -> Bear A must STAY phased out!
+    let r4 = g.roll_to_visit_attractions(ALICE, Some(4)).expect("roll 4");
+    assert_eq!(r4, 4);
+    assert!(
+        g.execution().window().cards().get(bear_a_id).is_none(),
+        "Bear A must stay phased out when rolling 4 (> 3) to visit Attractions"
+    );
+
+    // 3. Roll 3 (<= 3) -> Bear A must phase back IN!
+    let r3 = g.roll_to_visit_attractions(ALICE, Some(3)).expect("roll 3");
+    assert_eq!(r3, 3);
+    assert!(
+        g.execution().window().cards().get(bear_a_id).is_some(),
+        "Bear A must phase back in when rolling 3 (<= 3) to visit Attractions"
+    );
+
+    // 4. Flush the waiting trigger from roll 4 -> Bear A is back on battlefield,
+    //    but MUST NOT be a legal target because it was already phased out with this Ferris Wheel!
+    g = pass(&g);
+    let mut saw_second_target = false;
+    for _ in 0..10 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(tf) => {
+                    assert!(
+                        !tf.domain().contains(&TargetRef::Object(bear_a_id)),
+                        "Bear A was already phased out with this Ferris Wheel and must NOT be a legal target again"
+                    );
+                    assert!(
+                        tf.domain().contains(&TargetRef::Object(bear_b_id)),
+                        "Bear B has not been phased out with this Ferris Wheel and MUST be a legal target"
+                    );
+                    saw_second_target = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear_b_id)),
+                    );
+                }
+                other => panic!("unexpected decision frame: {other:?}"),
+            }
+        } else if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        } else {
+            break;
+        }
+    }
+    assert!(
+        saw_second_target,
+        "Second Ferris Wheel Visit trigger must prompt for target"
+    );
+    assert!(
+        g.execution().window().cards().get(bear_b_id).is_none(),
+        "Bear B must now be phased out"
+    );
+}

@@ -1300,6 +1300,7 @@ impl EffectWindow {
                 ctx.append,
             )?;
             self.payloads.remove(&entry.id());
+            self.ability_x_mana_spent.remove(&entry.id());
             self.pending_work = None;
             return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
         }

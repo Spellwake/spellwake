@@ -1461,6 +1461,10 @@ pub struct EffectWindow {
     forced_attack_targets: Vec<ForcedAttackTargetRule>,
     timed_skip_steps: Vec<TimedSkipStep>,
     phased_out_until_source_leaves: BTreeMap<ObjectId, Vec<(ObjectId, bool)>>,
+    /// Permanents phased out until `roller` rolls `<= max_roll` while rolling to visit Attractions (e.g. Ferris Wheel).
+    phased_out_until_visit_roll: Vec<(ObjectId, SeatId, u8)>,
+    /// Exact mana spent on `{X}` when activating an `{X}` ability, keyed by stack entry (e.g. Illusionary Mask).
+    ability_x_mana_spent: BTreeMap<StackEntryId, BTreeMap<ManaType, RulesInteger>>,
     entry_color_choices: BTreeMap<ObjectId, ManaType>,
     circled_colors: BTreeMap<ObjectId, BTreeSet<ManaType>>,
     entry_creature_type_choices:
@@ -2965,6 +2969,8 @@ impl EffectWindow {
             forced_attack_targets: Vec::new(),
             timed_skip_steps: Vec::new(),
             phased_out_until_source_leaves: BTreeMap::new(),
+            phased_out_until_visit_roll: Vec::new(),
+            ability_x_mana_spent: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
             circled_colors: BTreeMap::new(),
             entry_creature_type_choices: BTreeMap::new(),
@@ -11574,6 +11580,44 @@ impl EffectWindow {
         self.legal_target_kind_with_source(&body.target, target, controller, source, evaluated)
     }
 
+    fn card_mana_cost_payable_by_spent_x(&self, id: ObjectId) -> bool {
+        let Some(cursor) = self.resolution_cursor() else {
+            return false;
+        };
+        let Some(spent) = self.ability_x_mana_spent.get(&cursor.entry) else {
+            return false;
+        };
+        let Some(program) = self
+            .window
+            .cards()
+            .get(id)
+            .and_then(GameObject::card_id)
+            .and_then(|cid| self.programs.get(&cid))
+        else {
+            return false;
+        };
+        if matches!(
+            &program.kind,
+            crate::program::ProgramKind::Spell(s) if s.uncastable_mana_cost
+        ) {
+            return false;
+        }
+        let Some(cost) = program.printed_mana_cost() else {
+            return false;
+        };
+        let mut remaining_total = spent
+            .values()
+            .fold(RulesInteger::from(0), |acc, v| acc.plus(v));
+        for (mt, req) in &cost.required {
+            let have = spent.get(mt).cloned().unwrap_or_else(|| 0.into());
+            if have < *req {
+                return false;
+            }
+            remaining_total = remaining_total.minus(req);
+        }
+        remaining_total >= cost.generic
+    }
+
     fn ability_source_names<'a>(
         &'a self,
         source: ObjectId,
@@ -11797,6 +11841,14 @@ impl EffectWindow {
         }
         let source_ok = match clause.source_relation {
             SourceRelation::Any | SourceRelation::MatchesNamedAgendaSlot => true,
+            SourceRelation::NotPhasedOutWithAbilitySource => ability_source.is_none_or(|src| {
+                !self
+                    .characteristics
+                    .phased_out_with_source
+                    .get(&src)
+                    .is_some_and(|set| set.contains(&id))
+            }),
+            SourceRelation::ManaCostPayableBySpentX => self.card_mana_cost_payable_by_spent_x(id),
             SourceRelation::SharingNameWithAbilitySource => ability_source
                 .and_then(|src| self.ability_source_names(src, evaluated))
                 .or(source.names)

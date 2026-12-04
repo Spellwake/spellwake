@@ -4471,6 +4471,23 @@ impl EffectWindow {
                 append,
             ));
         }
+        if has_x_cost {
+            let mut spent_by_type: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+            for unit in &receipt.spend {
+                if unit.amount.is_positive() {
+                    let slot = spent_by_type
+                        .entry(unit.mana_type)
+                        .or_insert_with(|| 0.into());
+                    *slot = slot.plus(&unit.amount);
+                }
+            }
+            for (mt, req) in &receipt.cost.required {
+                if let Some(slot) = spent_by_type.get_mut(mt) {
+                    *slot = slot.minus(req).max(0.into());
+                }
+            }
+            next.ability_x_mana_spent.insert(entry, spent_by_type);
+        }
         next.debit_mana_at_cut(&receipt, false, None, &mut append)?;
         let complete = next.rules_snapshot(None)?;
         next.emit_from(
