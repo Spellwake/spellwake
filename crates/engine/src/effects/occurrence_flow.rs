@@ -1093,6 +1093,56 @@ impl EffectWindow {
         )
     }
     /// Draw inside the enclosing tentative call without allocating another executor revision.
+    /// Returns true if an active `StaticDrawRule::DrawFromBottom` applies to `player` (CR 121.1 / 614.1, River Song).
+    fn player_draws_from_bottom(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> Result<bool, EffectError> {
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), player)?;
+        let matches_affected =
+            |affected: crate::program::PlayerRelation, controller: SeatId| match affected {
+                crate::program::PlayerRelation::Controller => controller == player,
+                crate::program::PlayerRelation::Opponent => opponents.contains(&controller),
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            if perm.active_static_abilities().any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::DrawFromBottom {
+                            player: affected,
+                        },
+                        ..
+                    } if matches_affected(*affected, ctrl)
+                )
+            }) {
+                return Ok(true);
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::DrawRule {
+                rule: crate::characteristics::StaticDrawRule::DrawFromBottom { player: affected },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && matches_affected(*affected, active.controller)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn draw_at_cuts(
         &mut self,
         player: SeatId,
@@ -1615,6 +1665,27 @@ impl EffectWindow {
                             }
                         )
                     }) > 0
+                })
+                || context.evaluated.objects.values().any(|perm| {
+                    perm.zone == ObjectZone::Battlefield
+                        && perm.active_static_abilities().any(|rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticContinuousAbility::DrawRule {
+                                    rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                                    ..
+                                }
+                            )
+                        })
+                })
+                || self.temporary_rules.iter().any(|active| {
+                    matches!(
+                        self.active_temporary_static(active, &context.evaluated),
+                        Some(crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                            ..
+                        })
+                    )
                 });
             if capped {
                 if self.cards_drawn_this_turn.contains_key(&player) {
@@ -1624,11 +1695,14 @@ impl EffectWindow {
                 }
             }
         }
+        let from_bottom = self.player_draws_from_bottom(&context.evaluated, player)?;
         let mut before_evaluated = context.evaluated.clone();
-        let mut batch =
-            context
-                .window
-                .begin_draw_batch(context.window.revision(), player, amount)?;
+        let mut batch = context.window.begin_draw_batch_with_bottom(
+            context.window.revision(),
+            player,
+            amount,
+            from_bottom,
+        )?;
         loop {
             match batch.next_draw()? {
                 DrawBatchProgress::Drawn {

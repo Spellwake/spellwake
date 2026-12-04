@@ -7736,7 +7736,12 @@ impl EffectWindow {
                 if !self.window.participants().contains(&seat) {
                     continue;
                 }
-                if has_infect {
+                let (_, as_infect) = self.damage_dealt_as_though(
+                    &evaluated,
+                    DamageRecipient::Player(seat),
+                    Some(src_ctrl),
+                )?;
+                if has_infect || as_infect {
                     self.inline_add_player_counter(
                         seat,
                         CounterKind::Poison,
@@ -7831,7 +7836,12 @@ impl EffectWindow {
                     continue;
                 }
                 if target_view.is_creature() {
-                    if has_infect || has_wither {
+                    let (as_wither, as_infect) = self.damage_dealt_as_though(
+                        &evaluated,
+                        DamageRecipient::Creature(obj),
+                        Some(src_ctrl),
+                    )?;
+                    if has_infect || has_wither || as_wither || as_infect {
                         self.inline_put_permanent_counters(
                             &[obj],
                             None,

@@ -3906,7 +3906,10 @@ impl StaticAbility {
             },
             Self::OpponentsCannotGainLife { id } => StaticContinuousAbility::Restriction {
                 id: StaticAbilityId(id),
-                rule: StaticRestriction::OpponentsCannotGainLife,
+                rule: StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::Opponent),
+                    enchanted_player: false,
+                },
             },
             Self::DoubleCreatedTokens { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
@@ -9889,12 +9892,21 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"CombatDamageCannotBePrevented","id":id.0,"controlled_creatures_only":controlled_creatures_only})
                 }
+                StaticDamageRule::DealDamageAsThough { recipient, infect } => {
+                    json!({"tag":"DealDamageAsThough","id":id.0,"recipient":format!("{recipient:?}"),"infect":infect})
+                }
             };
         }
         StaticContinuousAbility::DrawRule { id, rule } => {
             return match rule {
                 StaticDrawRule::OpponentsAtMostOne => {
                     json!({"tag":"OpponentsDrawAtMostOne","id":id.0})
+                }
+                StaticDrawRule::PlayersAtMostOne => {
+                    json!({"tag":"PlayersDrawAtMostOne","id":id.0})
+                }
+                StaticDrawRule::DrawFromBottom { player } => {
+                    json!({"tag":"DrawFromBottom","id":id.0,"player":format!("{player:?}")})
                 }
                 StaticDrawRule::EmptyDrawWins => json!({"tag":"EmptyDrawWins","id":id.0}),
                 StaticDrawRule::EmptyDrawPutCounters { kind, amount } => {
@@ -10005,8 +10017,23 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ProhibitOpponentsCausingSacrifice { .. } => {
                     json!({"tag":"ProhibitOpponentsCausingSacrifice","id":id.0})
                 }
-                StaticRestriction::OpponentsCannotGainLife => {
+                StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::Opponent),
+                    enchanted_player: false,
+                } => {
                     json!({"tag":"OpponentsCannotGainLife","id":id.0})
+                }
+                StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::AnyParticipant),
+                    enchanted_player: false,
+                } => {
+                    json!({"tag":"PlayersCannotGainLife","id":id.0})
+                }
+                StaticRestriction::PlayersCannotGainLife {
+                    players,
+                    enchanted_player,
+                } => {
+                    json!({"tag":"PlayersCannotGainLife","id":id.0,"players":format!("{players:?}"),"enchanted_player":enchanted_player})
                 }
                 StaticRestriction::ControllerLifeTotalCantChange { damage_only } => {
                     json!({"tag":"ControllerLifeTotalCantChange","id":id.0,"damage_only":damage_only})
@@ -10031,9 +10058,6 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticRestriction::ControllerHasHexproof => {
                     json!({"tag":"ControllerHasHexproof","id":id.0})
-                }
-                StaticRestriction::PlayersCannotGainLife => {
-                    json!({"tag":"PlayersCannotGainLife","id":id.0})
                 }
                 StaticRestriction::OthersEnterTapped(selector) => {
                     json!({"tag":"OthersEnterTapped","id":id.0,"selector":format!("{selector:?}")})

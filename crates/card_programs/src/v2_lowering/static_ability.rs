@@ -13071,11 +13071,25 @@ fn lower_player_restriction_into_program(
         v2::PlayerRestrictionKind::CantGainLife => {
             let rule = match player {
                 v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
-                    StaticRestriction::OpponentsCannotGainLife
+                    StaticRestriction::PlayersCannotGainLife {
+                        players: Some(PlayerRelation::Opponent),
+                        enchanted_player: false,
+                    }
                 }
                 v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
-                    StaticRestriction::PlayersCannotGainLife
+                    StaticRestriction::PlayersCannotGainLife {
+                        players: Some(PlayerRelation::AnyParticipant),
+                        enchanted_player: false,
+                    }
                 }
+                v2::PlayerRef::You => StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::Controller),
+                    enchanted_player: false,
+                },
+                v2::PlayerRef::EnchantedPlayer => StaticRestriction::PlayersCannotGainLife {
+                    players: None,
+                    enchanted_player: true,
+                },
                 _ => {
                     return Err(LoweringError::Unsupported(
                         "v2:static-cant-gain-life-player",
@@ -13099,6 +13113,12 @@ fn lower_player_restriction_into_program(
                 StaticContinuousAbility::DrawRule {
                     id: ctx.alloc_static_id(),
                     rule: StaticDrawRule::OpponentsAtMostOne,
+                }
+            }
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                StaticContinuousAbility::DrawRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDrawRule::PlayersAtMostOne,
                 }
             }
             _ => {
@@ -13406,7 +13426,11 @@ fn lower_player_restriction_into_program(
             ));
         }
         v2::PlayerRestrictionKind::DrawFromBottom => {
-            return Err(LoweringError::Unsupported("v2:static-draw-from-bottom"));
+            let rel = lower_static_player_relation(player)?;
+            StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::DrawFromBottom { player: rel },
+            }
         }
         v2::PlayerRestrictionKind::PlayAnyNumberOfLands => {
             let rel = lower_static_player_relation(player)?;
@@ -18649,9 +18673,24 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::DevotionBonus(_) => {
             Err(LoweringError::Unsupported("v2:static-flag-devotion-bonus"))
         }
-        v2::StaticFlagKind::NotLegendaryIfToken => Err(LoweringError::Unsupported(
-            "v2:static-flag-not-legendary-if-token",
-        )),
+        v2::StaticFlagKind::NotLegendaryIfToken => push_static_ability(
+            program,
+            StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector {
+                    controller: ControllerSelector::SourceItself,
+                    token: Some(true),
+                    ..PermanentSelector::default()
+                },
+                parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
+                    land_subtypes: SubtypeOperation::Keep,
+                    supertypes: TypeOperation::Remove(BTreeSet::from([Supertype::Legendary])),
+                    types: TypeOperation::Keep,
+                    subtypes: SubtypeOperation::Keep,
+                })]),
+            },
+            None,
+        ),
         v2::StaticFlagKind::ControlOpponentsWhileSearching => push_static_ability(
             program,
             StaticContinuousAbility::EventReplacement {
@@ -18675,18 +18714,34 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::ChooseColorBeforeGame => Err(LoweringError::Unsupported(
             "v2:static-flag-choose-color-before-game",
         )),
-        v2::StaticFlagKind::DamageAsThoughWither => Err(LoweringError::Unsupported(
-            "v2:static-flag-damage-as-though-wither",
-        )),
+        v2::StaticFlagKind::DamageAsThoughWither => push_static_ability(
+            program,
+            StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDamageRule::DealDamageAsThough {
+                    recipient: StaticDamageRecipient::Creatures,
+                    infect: false,
+                },
+            },
+            None,
+        ),
         v2::StaticFlagKind::AttackingPlayerChoosesBlockers => Err(LoweringError::Unsupported(
             "v2:static-flag-attacking-player-chooses-blockers",
         )),
         v2::StaticFlagKind::DeckMaxCopies(_) => {
             Err(LoweringError::Unsupported("v2:static-flag-deck-max-copies"))
         }
-        v2::StaticFlagKind::DamageToYouAsInfect => Err(LoweringError::Unsupported(
-            "v2:static-flag-damage-to-you-as-infect",
-        )),
+        v2::StaticFlagKind::DamageToYouAsInfect => push_static_ability(
+            program,
+            StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDamageRule::DealDamageAsThough {
+                    recipient: StaticDamageRecipient::Controller,
+                    infect: true,
+                },
+            },
+            None,
+        ),
         v2::StaticFlagKind::MinimumSpellCost(_) => Err(LoweringError::Unsupported(
             "v2:static-flag-minimum-spell-cost",
         )),

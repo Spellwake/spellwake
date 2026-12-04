@@ -227,7 +227,7 @@ native!(StaticContinuousAbility, self, {
                 | StaticRestriction::ProhibitCastingChosenName(_)
                 | StaticRestriction::RestrictGraveyardAndLibrary
                 | StaticRestriction::RestrictOpponentsDuringOwnTurn
-                | StaticRestriction::OpponentsCannotGainLife
+                | StaticRestriction::PlayersCannotGainLife { .. }
         ),
         Self::Modifier { rule, .. } => matches!(
             rule,

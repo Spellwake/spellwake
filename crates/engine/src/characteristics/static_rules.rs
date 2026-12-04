@@ -743,6 +743,13 @@ pub enum StaticDamageRule {
     DamagedCreaturesCannotBeRegenerated,
     /// Damage this source would deal to permanents matching `filter` can't be prevented or redirected (Lava Burst).
     DamageToFilterCantBePreventedOrRedirected(Box<crate::program::ObjectFilter>),
+    /// Damage dealt to matching recipients is dealt as though its source had wither (`infect: false`)
+    /// or infect (`infect: true`), per CR 120.3b / 120.3d / 702.80a / 702.90b.
+    /// (Everlasting Torment, Phyrexian Unlife.)
+    DealDamageAsThough {
+        recipient: StaticDamageRecipient,
+        infect: bool,
+    },
 }
 
 /// Event kind intercepted by [`StaticContinuousAbility::EventReplacement`] (CR 614.1).
@@ -1067,6 +1074,12 @@ pub enum DieRollModifyCost {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticDrawRule {
     OpponentsAtMostOne,
+    /// Each player can't draw more than one card each turn (CR 101.2 / 121.2, Spirit of the Labyrinth).
+    PlayersAtMostOne,
+    /// Affected player(s) draw cards from the bottom of their library rather than the top (CR 121.1 / 614.1, River Song).
+    DrawFromBottom {
+        player: crate::program::PlayerRelation,
+    },
     EmptyDrawWins,
     /// Instead of drawing from an empty library, put `amount` counters of `kind` on source.
     EmptyDrawPutCounters {
@@ -1180,8 +1193,12 @@ pub enum StaticRestriction {
         affected_objects: Option<Box<crate::program::ObjectFilter>>,
         prohibit_exile: bool,
     },
-    OpponentsCannotGainLife,
-    PlayersCannotGainLife,
+    /// Players matching `players` (and/or the enchanted player when `enchanted_player` is true)
+    /// can't gain life (CR 119.7: Erebos, Sulfuric Vortex, Grievous Wound).
+    PlayersCannotGainLife {
+        players: Option<crate::program::PlayerRelation>,
+        enchanted_player: bool,
+    },
     OthersEnterTapped(Box<PermanentSelector>),
     PreventMatchingActivations {
         selector: Box<PermanentSelector>,
@@ -2141,6 +2158,8 @@ impl StaticContinuousAbility {
                         | StaticDrawRule::MaxHandSize(_)
                         | StaticDrawRule::MaxHandSizeExpr { .. }
                         | StaticDrawRule::OpponentsAtMostOne
+                        | StaticDrawRule::PlayersAtMostOne
+                        | StaticDrawRule::DrawFromBottom { .. }
                         | StaticDrawRule::SkipControllerDrawStep
                         | StaticDrawRule::ModifyDraw { .. }
                         | StaticDrawRule::EmptyDrawPutCounters { .. }
@@ -2157,8 +2176,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::PreventControlledTransform { .. }
                         | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
                         | StaticRestriction::ProhibitOpponentsCausingSacrifice { .. }
-                        | StaticRestriction::OpponentsCannotGainLife
-                        | StaticRestriction::PlayersCannotGainLife
+                        | StaticRestriction::PlayersCannotGainLife { .. }
                         | StaticRestriction::OthersEnterTapped(_)
                         | StaticRestriction::PreventMatchingActivations { .. }
                         | StaticRestriction::PreventMatchingNonManaActivations { .. }

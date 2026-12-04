@@ -1025,6 +1025,18 @@ impl GameObjects {
             .and_then(ZoneMoveOutcome::into_moved)
             .map(Some)
     }
+    /// Draws from the bottom of `player`'s library instead of the top (CR 121.1 / 614.1, River Song).
+    pub(crate) fn draw_bottom_card_in_place(
+        &mut self,
+        player: SeatId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        let Some(bottom) = self.library(player).last().copied() else {
+            return Ok(None);
+        };
+        self.apply_zone_move_in_place(self.revision(), bottom, ObjectDestination::Hand)
+            .and_then(ZoneMoveOutcome::into_moved)
+            .map(Some)
+    }
     /// Administrative native lookup only. Rules targets must retain ObjectId,
     /// never follow this stable bookkeeping key through a zone change.
     pub fn current_identity(&self, card: CardId) -> Option<ObjectId> {
