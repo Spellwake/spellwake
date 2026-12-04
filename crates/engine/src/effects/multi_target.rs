@@ -60,7 +60,7 @@ pub(super) fn extract_related_player_from_causes(
             return Some(seat);
         }
         match &member.related {
-            TriggerRelated::CardDrawn { player }
+            TriggerRelated::CardDrawn { player, .. }
             | TriggerRelated::PlayerLost(player)
             | TriggerRelated::SubtypeCombatDamage { player, .. }
             | TriggerRelated::DamageToOpponent { player, .. }

@@ -132,10 +132,16 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
             }
         }
         StaticRestriction::CantPlayLands {
-            player_condition: Some(cond),
+            player_condition,
+            filter,
             ..
         } => {
-            cond.rewrite_creature_type(change.from, change.to);
+            if let Some(cond) = player_condition {
+                cond.rewrite_creature_type(change.from, change.to);
+            }
+            if let Some(f) = filter {
+                f.rewrite_creature_type(change.from, change.to);
+            }
         }
         StaticRestriction::OthersEnterTapped(sel)
         | StaticRestriction::PreventControlledTransform { selector: sel, .. }

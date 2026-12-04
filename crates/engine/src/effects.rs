@@ -3777,23 +3777,53 @@ impl EffectWindow {
                 } => target.zone == ObjectZone::Graveyard(actor),
                 _ => false,
             }
-        }) || (matches!(target.zone, ObjectZone::Hand(_))
-            && self.static_cant_play_lands_matches(evaluated, actor, true))
+        }) || self.static_cant_play_lands_matches(evaluated, actor, Some(target))
     }
 
-    /// True if any active battlefield or temporary `StaticRestriction::CantPlayLands` with
-    /// `from_hand_only == require_from_hand_only` applies to `actor`.
+    /// True if any active battlefield or temporary `StaticRestriction::CantPlayLands` applies
+    /// to `actor`. When `target` is `None`, checks only blanket restrictions (unfiltered and not
+    /// `from_hand_only`); when `target` is `Some(land)`, checks per-land `from_hand_only` and
+    /// `filter` restrictions.
     fn static_cant_play_lands_matches(
         &self,
         current: &EvaluatedCharacteristics,
         actor: SeatId,
-        require_from_hand_only: bool,
+        target: Option<&crate::characteristics::ObjectCharacteristics>,
     ) -> bool {
         use crate::characteristics::StaticContinuousAbility;
         let eval_match = |rel: crate::program::PlayerRelation,
                           player_condition: Option<&crate::program::ResolutionCondition>,
+                          from_hand_only: bool,
+                          filter: Option<&crate::program::ObjectFilter>,
                           source: ObjectId,
                           ctrl: SeatId| {
+            match target {
+                None => {
+                    if from_hand_only || filter.is_some() {
+                        return false;
+                    }
+                }
+                Some(land_chars) => {
+                    if !from_hand_only && filter.is_none() {
+                        return false;
+                    }
+                    if from_hand_only && !matches!(land_chars.zone, ObjectZone::Hand(_)) {
+                        return false;
+                    }
+                    if let Some(f) = filter
+                        && !self.matches_object_filter(
+                            *f,
+                            land_chars,
+                            ctrl,
+                            Some(source),
+                            &BTreeSet::new(),
+                            current,
+                        )
+                    {
+                        return false;
+                    }
+                }
+            }
             let player_matches = match rel {
                 crate::program::PlayerRelation::Controller => actor == ctrl,
                 crate::program::PlayerRelation::Opponent => self
@@ -3837,12 +3867,19 @@ impl EffectWindow {
                     player: rel,
                     player_condition,
                     from_hand_only,
+                    filter,
                 } = rule
                 else {
                     return false;
                 };
-                *from_hand_only == require_from_hand_only
-                    && eval_match(*rel, player_condition.as_deref(), permanent.object, ctrl)
+                eval_match(
+                    *rel,
+                    player_condition.as_deref(),
+                    *from_hand_only,
+                    filter.as_deref(),
+                    permanent.object,
+                    ctrl,
+                )
             })
         }) || self.temporary_rules.iter().any(|active| {
             if active.consumed {
@@ -3854,19 +3891,21 @@ impl EffectWindow {
                         player: rel,
                         player_condition,
                         from_hand_only,
+                        filter,
                     },
                 ..
             }) = self.active_temporary_static(active, current)
             else {
                 return false;
             };
-            *from_hand_only == require_from_hand_only
-                && eval_match(
-                    *rel,
-                    player_condition.as_deref(),
-                    active.source_object.unwrap_or(ObjectId::SENTINEL),
-                    active.controller,
-                )
+            eval_match(
+                *rel,
+                player_condition.as_deref(),
+                *from_hand_only,
+                filter.as_deref(),
+                active.source_object.unwrap_or(ObjectId::SENTINEL),
+                active.controller,
+            )
         })
     }
 
@@ -7314,7 +7353,7 @@ impl EffectWindow {
     pub(crate) fn land_play_allowance(&self, actor: SeatId) -> Result<RulesInteger, EffectError> {
         use crate::characteristics::{CastPermissionRule, StaticContinuousAbility};
         let current = self.evaluated_characteristics()?;
-        let cant_play_land = self.static_cant_play_lands_matches(&current, actor, false)
+        let cant_play_land = self.static_cant_play_lands_matches(&current, actor, None)
             || self.temporary_rules.iter().any(|active| {
                 !active.consumed
                     && matches!(

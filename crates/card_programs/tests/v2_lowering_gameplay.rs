@@ -126783,3 +126783,270 @@ fn wave_b74_untap_step_chosen_type_storage_matrix() {
         "Plains (Land) must remain tapped when Creature was chosen"
     );
 }
+
+#[test]
+fn wave_c60_booby_trap_reveals_each_card_drawn_and_triggers_on_named_card() {
+    let vocab = test_vocab();
+
+    let booby_trap = compile_card(
+        &vocab,
+        "Booby Trap",
+        "Artifact",
+        Some("{6}"),
+        None,
+        "As this artifact enters, choose an opponent and a card name other than a basic land card name.\nThe chosen player reveals each card they draw.\nWhen the chosen player draws a card with the chosen name, sacrifice this artifact. If you do, this artifact deals 10 damage to that player.",
+    );
+    let inspiration = compile_card(
+        &vocab,
+        "Inspiration",
+        "Instant",
+        Some("{3}{U}"),
+        None,
+        "Target player draws two cards.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    // Seed Lightning Bolt as CardId(1) so Booby Trap's inline as-enters card name choice picks it,
+    // and seed Bob's library top-to-bottom: [Bears (1st draw), Lightning Bolt (2nd draw), Forest].
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: booby_trap,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: inspiration,
+            },
+        ],
+        &[(ALICE, ManaType::White, 6), (ALICE, ManaType::Blue, 4)],
+    );
+
+    // Alice casts and resolves Booby Trap, choosing Bob as the opponent.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    while let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::EntryChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Opponent(BOB)),
+                );
+            }
+            other => panic!("unexpected pending decision during Booby Trap entry: {other:?}"),
+        }
+    }
+
+    // Alice casts Inspiration targeting Bob (Bob draws Bears and Lightning Bolt on the same turn):
+    // BOTH draws must emit HandCardRevealed, and drawing Lightning Bolt must trigger Booby Trap
+    // to sacrifice itself and deal 10 damage to Bob.
+    let mut revealed_cards: Vec<CardId> = Vec::new();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    for _ in 0..2 {
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            game.execution().window().phase()
+        else {
+            panic!("expected priority");
+        };
+        let step_out = advance(&game, holder, GameCommand::Pass);
+        for rec in &step_out.rules_journal().records {
+            if let spellwake_engine::occurrence::RulesRecord::Event(ev) = rec {
+                for occ in &ev.occurrences {
+                    if let spellwake_engine::occurrence::RulesOccurrence::HandCardRevealed {
+                        object,
+                    } = &occ.value
+                        && let Some(cid) = object.card_id()
+                    {
+                        revealed_cards.push(cid);
+                    }
+                }
+            }
+        }
+        game = step_out.into_state();
+    }
+    assert!(
+        revealed_cards.contains(&CardId(4)) && revealed_cards.contains(&CardId(1)),
+        "Booby Trap must reveal EVERY card Bob draws (Bears + Lightning Bolt); revealed={revealed_cards:?}"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Booby Trap must be sacrificed when Bob draws the named card"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        10.into(),
+        "Booby Trap must deal 10 damage to Bob when sacrificed"
+    );
+}
+
+#[test]
+fn wave_c60_null_chamber_prohibits_playing_named_land() {
+    let vocab = test_vocab();
+
+    let null_chamber = compile_card(
+        &vocab,
+        "Null Chamber",
+        "World Enchantment",
+        Some("{3}{W}"),
+        None,
+        "As this enchantment enters, you and an opponent each choose a card name other than a basic land card name.\nSpells with the chosen names can't be cast and lands with the chosen names can't be played.",
+    );
+    let strip_mine = compile_card(
+        &vocab,
+        "Strip Mine",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{T}, Sacrifice this land: Destroy target land.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    // Seed Strip Mine as CardId(1) so Null Chamber's inline as-enters card name choice picks it.
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: strip_mine,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: null_chamber,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+    );
+
+    // Alice casts and resolves Null Chamber.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Playing Strip Mine (chosen name) must be prohibited.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::PlayLand {
+                land: object(&game, 1).id(),
+            },
+        })
+        .is_err(),
+        "Null Chamber must prohibit playing lands with a chosen name (Strip Mine)"
+    );
+
+    // Playing Forest (not chosen) must succeed.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&game, 3).id(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Battlefield,
+        "Null Chamber must still allow playing unnamed lands (Forest)"
+    );
+}

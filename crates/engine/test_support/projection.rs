@@ -1988,7 +1988,7 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::TargetingEntry(entry) => {
             json!({"tag":"TargetingEntry","entry":opaque(entry)})
         }
-        TriggerRelated::CardDrawn { player } => json!({"tag":"CardDrawn","player":player.0}),
+        TriggerRelated::CardDrawn { player, .. } => json!({"tag":"CardDrawn","player":player.0}),
         TriggerRelated::PlayerLost(player) => json!({"tag":"PlayerLost","player":player.0}),
         TriggerRelated::Planar { event, plane } => {
             json!({"tag":"Planar","event":format!("{event:?}"),"plane":opaque(plane)})

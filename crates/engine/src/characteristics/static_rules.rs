@@ -1144,6 +1144,10 @@ pub enum StaticDrawRule {
     OptionalSkipDraw {
         player: crate::program::AffectedPlayers,
     },
+    /// Affected player(s) reveal each card they draw (CR 701.16 / 121: Booby Trap).
+    RevealEachCardDrawn {
+        player: crate::program::TriggerPlayerScope,
+    },
 }
 
 /// Static untap-step modification rule.
@@ -1291,11 +1295,13 @@ pub enum StaticRestriction {
     /// Controller cannot win the game and opponents cannot lose the game (Abyssal Persecutor).
     ControllerCantWinOpponentsCantLose,
     /// Players matching this relation cannot play lands (optionally gated by a per-player
-    /// condition, and optionally restricted to lands played from hand when `from_hand_only` is true).
+    /// condition, optionally restricted to lands played from hand when `from_hand_only` is true,
+    /// and optionally restricted to lands matching `filter`, e.g. Null Chamber).
     CantPlayLands {
         player: crate::program::PlayerRelation,
         player_condition: Option<Box<crate::program::ResolutionCondition>>,
         from_hand_only: bool,
+        filter: Option<Box<crate::program::ObjectFilter>>,
     },
     /// Counters (optionally restricted to `counter_kind`) cannot be placed on (or removed from, when
     /// `prevent_removal` is true, or exceed `max_counters` on) matching permanents and/or players.
@@ -2249,7 +2255,8 @@ impl StaticContinuousAbility {
                         | StaticDrawRule::EmptyDrawPutCounters { .. }
                         | StaticDrawRule::PlayersCannotDraw
                         | StaticDrawRule::OpponentsCannotDraw
-                        | StaticDrawRule::RevealFirstCardDrawn { .. },
+                        | StaticDrawRule::RevealFirstCardDrawn { .. }
+                        | StaticDrawRule::RevealEachCardDrawn { .. },
                     ..
                 }
                 | Self::UntapRule { .. }
@@ -2514,10 +2521,16 @@ impl StaticContinuousAbility {
                     }
                 }
                 StaticRestriction::CantPlayLands {
-                    player_condition: Some(cond),
+                    player_condition,
+                    filter,
                     ..
                 } => {
-                    cond.rewrite_creature_type(change.from, change.to);
+                    if let Some(cond) = player_condition {
+                        cond.rewrite_creature_type(change.from, change.to);
+                    }
+                    if let Some(f) = filter {
+                        f.rewrite_creature_type(change.from, change.to);
+                    }
                 }
                 StaticRestriction::OthersEnterTapped(sel)
                 | StaticRestriction::PreventControlledTransform { selector: sel, .. }
@@ -3819,11 +3832,20 @@ fn validate_static_restriction(
             Ok(())
         }
         StaticRestriction::CantPlayLands {
-            player_condition: Some(cond),
+            player_condition,
+            filter,
             ..
-        } => cond
-            .validate_trigger_world(vocabulary)
-            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
+        } => {
+            if let Some(cond) = player_condition {
+                cond.validate_trigger_world(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
+            if let Some(f) = filter {
+                f.validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
+            Ok(())
+        }
         StaticRestriction::ProhibitCastingChosenName(names) => {
             if names.options().is_empty() {
                 return Err(CharacteristicDefinitionError::EmptyParts);

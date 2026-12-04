@@ -544,6 +544,7 @@ pub enum TriggerRelated {
     },
     CardDrawn {
         player: SeatId,
+        card: Option<ObjectId>,
     },
     PlayerLost(SeatId),
     LeftGame(ObjectId),
