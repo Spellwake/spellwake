@@ -3364,8 +3364,32 @@ pub(crate) fn lower_static_into_program(
             },
             None,
         ),
-        v2::StaticAbility::IsCopyOf { .. } => {
-            Err(LoweringError::Unsupported("v2:static-is-copy-of"))
+        v2::StaticAbility::IsCopyOf { subject, source } => {
+            if matches!(
+                subject,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                        | v2::AnaphoraRef::EquippedCreature
+                )
+            ) && matches!(
+                source,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget)
+            ) {
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::DynamicCardCopy {
+                        id: ctx.alloc_static_id(),
+                        source: spellwake_engine::characteristics::DynamicCardCopySource::EntryChosenPermanentOfAttachedSource,
+                        mode: spellwake_engine::characteristics::DynamicCardCopyMode::FullText {
+                            extra_activated: Vec::new(),
+                        },
+                    },
+                    None,
+                )
+            } else {
+                Err(LoweringError::Unsupported("v2:static-is-copy-of"))
+            }
         }
         v2::StaticAbility::HasAbilitiesOf {
             subject,
@@ -3864,9 +3888,42 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::MayEnterTappedWithRider { .. } => Err(LoweringError::Unsupported(
-            "v2:static-may-enter-tapped-with-rider",
-        )),
+        v2::StaticAbility::MayEnterTappedWithRider { rider } => {
+            if rider.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-may-enter-tapped-with-rider",
+                ));
+            }
+            let mut acc = BodyAcc::new();
+            super::effect::lower_effects_into(rider, &mut acc, ctx)?;
+            let rider_body = acc.into_body()?;
+            if rider_body.instructions.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-may-enter-tapped-with-rider",
+                ));
+            }
+            const LABELS: &[&str] = &["Enter untapped", "Enter tapped"];
+            let spellwake_engine::program::ProgramKind::Permanent(perm) = &mut program.kind else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-may-enter-tapped-with-rider",
+                ));
+            };
+            if perm.entry_tap.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-may-enter-tapped-with-rider",
+                ));
+            }
+            perm.entry_tap = Some(spellwake_engine::land::EntryTap::ChooseOptions(LABELS));
+            program.entry_counter_abilities.push(
+                spellwake_engine::program::EntryCounterAbility::OptionChoiceEffect(vec![
+                    spellwake_engine::program::EntryOptionEffect::EnterUntapped,
+                    spellwake_engine::program::EntryOptionEffect::EnterTappedWithEffects(
+                        Box::new(rider_body),
+                    ),
+                ]),
+            );
+            Ok(())
+        }
         v2::StaticAbility::AsFilterEntersMutate { filter, mutation } => {
             if let v2::ObjectMutation::BecomeCreatureTypes {
                 subtypes,
@@ -6477,7 +6534,8 @@ fn temporary_static_allowed_in_context(
             }
             StaticUntapRule::UntapCap { .. }
             | StaticUntapRule::PermanentsCannotPhaseIn
-            | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. } => true,
+            | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. }
+            | StaticUntapRule::OnlyUntapChosenType { .. } => true,
             _ => false,
         },
         StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -6502,7 +6560,7 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::BonusTokenOnCreate { .. }
                 | StaticModifierRule::HalveOpponentCounters
                 | StaticModifierRule::ModifyLifeGain { .. }
-                | StaticModifierRule::ConditionalModifyLifeGain { .. }
+                | StaticModifierRule::GainLifeFromRadiation
                 | StaticModifierRule::SbaExemption { .. }
                 | StaticModifierRule::ActivationLimitModifier(_)
                 | StaticModifierRule::AttachmentRestriction(_)
@@ -13712,10 +13770,46 @@ fn lower_player_restriction_into_program(
         v2::PlayerRestrictionKind::CantLoseLife => {
             return Err(LoweringError::Unsupported("v2:static-cant-lose-life"));
         }
-        v2::PlayerRestrictionKind::OnlyUntapChosenType(_) => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-only-untap-chosen-type",
-            ));
+        v2::PlayerRestrictionKind::OnlyUntapChosenType(mask) => {
+            let rel = lower_static_player_relation(player)?;
+            let mut allowed_types = Vec::new();
+            let bits = mask.0;
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::ARTIFACT.0) != 0 {
+                allowed_types.push(CardType::Artifact);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::BATTLE.0) != 0 {
+                allowed_types.push(CardType::Battle);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::CREATURE.0) != 0 {
+                allowed_types.push(CardType::Creature);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::ENCHANTMENT.0) != 0 {
+                allowed_types.push(CardType::Enchantment);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::INSTANT.0) != 0 {
+                allowed_types.push(CardType::Instant);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::LAND.0) != 0 {
+                allowed_types.push(CardType::Land);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::PLANESWALKER.0) != 0 {
+                allowed_types.push(CardType::Planeswalker);
+            }
+            if (bits & spellwake_oracle_compiler::ast::CardTypeMask::SORCERY.0) != 0 {
+                allowed_types.push(CardType::Sorcery);
+            }
+            if allowed_types.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-only-untap-chosen-type",
+                ));
+            }
+            StaticContinuousAbility::UntapRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticUntapRule::OnlyUntapChosenType {
+                    player: rel,
+                    allowed_types,
+                },
+            }
         }
         v2::PlayerRestrictionKind::RevealEachCardDrawn => {
             return Err(LoweringError::Unsupported(
@@ -19155,9 +19249,14 @@ fn lower_global_flag_into_program(
             },
             None,
         ),
-        v2::StaticFlagKind::GainLifeFromRadiation => Err(LoweringError::Unsupported(
-            "v2:static-flag-gain-life-from-radiation",
-        )),
+        v2::StaticFlagKind::GainLifeFromRadiation => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::GainLifeFromRadiation,
+            },
+            None,
+        ),
         v2::StaticFlagKind::ChangeAllColorWordsToChosen => push_static_ability(
             program,
             StaticContinuousAbility::Battlefield {

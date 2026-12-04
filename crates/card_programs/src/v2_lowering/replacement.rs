@@ -5765,6 +5765,7 @@ fn lower_replacement_to_static_ability_inner(
                     add: 0,
                     multiply: 1,
                     lose_instead: true,
+                    condition: None,
                 },
             })
         }
@@ -7245,6 +7246,7 @@ fn lower_player_replacement_static(
                         add: add_u8,
                         multiply,
                         lose_instead: false,
+                        condition: None,
                     },
                 })
             } else {

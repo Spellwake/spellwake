@@ -5757,7 +5757,10 @@ fn substitute_chosen_x_in_static(
             StaticModifierRule::OthersEnterWithCountersExpr { amount, .. } => {
                 substitute_chosen_x_in_expr(amount, resolved_x);
             }
-            StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
+            StaticModifierRule::ModifyLifeGain {
+                condition: Some(condition),
+                ..
+            } => {
                 substitute_chosen_x_in_condition(condition, resolved_x);
             }
             _ => {}

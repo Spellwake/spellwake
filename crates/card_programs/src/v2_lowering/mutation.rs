@@ -10565,7 +10565,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::BonusTokenOnCreate { .. }
                 | StaticModifierRule::HalveOpponentCounters
                 | StaticModifierRule::ModifyLifeGain { .. }
-                | StaticModifierRule::ConditionalModifyLifeGain { .. }
+                | StaticModifierRule::GainLifeFromRadiation
                 | StaticModifierRule::SbaExemption { .. }
                 | StaticModifierRule::ActivationLimitModifier(_)
                 | StaticModifierRule::AttachmentRestriction(_)

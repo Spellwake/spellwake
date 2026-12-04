@@ -10054,6 +10054,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"DrawDuringOtherPlayersDrawStep","id":id.0,"player":format!("{player:?}"),"opponents_only":opponents_only})
                 }
+                StaticUntapRule::OnlyUntapChosenType {
+                    player,
+                    allowed_types,
+                } => {
+                    json!({"tag":"OnlyUntapChosenType","id":id.0,"player":format!("{player:?}"),"allowed_types":format!("{allowed_types:?}")})
+                }
             };
         }
         StaticContinuousAbility::Restriction { id, rule } => {
@@ -10314,14 +10320,6 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::HalveOpponentCounters => {
                     json!({"tag":"HalveOpponentCounters","id":id.0})
                 }
-                StaticModifierRule::ConditionalModifyLifeGain {
-                    condition,
-                    player,
-                    add,
-                    multiply,
-                } => {
-                    json!({"tag":"ConditionalModifyLifeGain","id":id.0,"condition":format!("{condition:?}"),"player":format!("{player:?}"),"add":add,"multiply":multiply})
-                }
                 StaticModifierRule::BecomesDayIfNeither => {
                     json!({"tag":"BecomesDayIfNeither","id":id.0})
                 }
@@ -10330,8 +10328,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     add,
                     multiply,
                     lose_instead,
+                    condition,
                 } => {
-                    json!({"tag":"ModifyLifeGain","id":id.0,"player":format!("{player:?}"),"add":add,"multiply":multiply,"lose_instead":lose_instead})
+                    json!({"tag":"ModifyLifeGain","id":id.0,"player":format!("{player:?}"),"add":add,"multiply":multiply,"lose_instead":lose_instead,"condition":format!("{condition:?}")})
+                }
+                StaticModifierRule::GainLifeFromRadiation => {
+                    json!({"tag":"GainLifeFromRadiation","id":id.0})
                 }
                 StaticModifierRule::ExtraEntryLoyalty => {
                     json!({"tag":"ExtraEntryLoyalty","id":id.0})

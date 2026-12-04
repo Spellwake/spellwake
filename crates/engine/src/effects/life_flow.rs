@@ -235,6 +235,7 @@ impl EffectWindow {
                                     add,
                                     multiply,
                                     lose_instead: invert,
+                                    condition,
                                 },
                             ..
                         } if is_gain => {
@@ -248,7 +249,28 @@ impl EffectWindow {
                                     .contains(&player),
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
-                            if applies {
+                            let cond_ok = condition.as_ref().is_none_or(|cond| {
+                                let ctx = crate::characteristics::WorldEvalCtx {
+                                    active_player: self.window.active_player(),
+                                    step: self.current_step,
+                                    participants: self.window.participants(),
+                                    life: Some(&self.life),
+                                    combat: self.combat.as_ref(),
+                                    cards: self.window.cards(),
+                                    programs: &self.programs,
+                                    state: &self.characteristics,
+                                    objects: &current.objects,
+                                    source: active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                    controller: active.controller,
+                                    name_rules: &self.name_rules,
+                                    trigger_subject: None,
+                                    related_player: None,
+                                    defending_player: None,
+                                    mana: Some(&self.mana),
+                                };
+                                crate::characteristics::eval_world_condition(&ctx, cond)
+                            });
+                            if applies && cond_ok {
                                 if *multiply == 0 {
                                     skip_event = true;
                                 } else {
@@ -462,38 +484,7 @@ impl EffectWindow {
                                     add,
                                     multiply,
                                     lose_instead: invert,
-                                },
-                            ..
-                        } if is_gain => {
-                            let applies = match relation {
-                                crate::program::PlayerRelation::Controller => player == source_ctrl,
-                                crate::program::PlayerRelation::Opponent => self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), source_ctrl)?
-                                    .contains(&player),
-                                crate::program::PlayerRelation::AnyParticipant => true,
-                            };
-                            if applies {
-                                if *multiply == 0 {
-                                    skip_event = true;
-                                } else {
-                                    total_add = total_add.saturating_add(i64::from(*add));
-                                    if *multiply > 1 {
-                                        factors.push(*multiply);
-                                    }
-                                    if *invert {
-                                        lose_instead = true;
-                                    }
-                                }
-                            }
-                        }
-                        crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule:
-                                crate::characteristics::StaticModifierRule::ConditionalModifyLifeGain {
                                     condition,
-                                    player: relation,
-                                    add,
-                                    multiply,
                                 },
                             ..
                         } if is_gain => {
@@ -505,7 +496,7 @@ impl EffectWindow {
                                     .contains(&player),
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
-                            if applies {
+                            let cond_ok = condition.as_ref().is_none_or(|cond| {
                                 let ctx = crate::characteristics::WorldEvalCtx {
                                     active_player: self.window.active_player(),
                                     step: self.current_step,
@@ -524,10 +515,18 @@ impl EffectWindow {
                                     defending_player: None,
                                     mana: Some(&self.mana),
                                 };
-                                if crate::characteristics::eval_world_condition(&ctx, condition) {
+                                crate::characteristics::eval_world_condition(&ctx, cond)
+                            });
+                            if applies && cond_ok {
+                                if *multiply == 0 {
+                                    skip_event = true;
+                                } else {
                                     total_add = total_add.saturating_add(i64::from(*add));
                                     if *multiply > 1 {
                                         factors.push(*multiply);
+                                    }
+                                    if *invert {
+                                        lose_instead = true;
                                     }
                                 }
                             }

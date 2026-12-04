@@ -1171,6 +1171,12 @@ pub enum StaticUntapRule {
         player: crate::program::PlayerRelation,
         opponents_only: bool,
     },
+    /// CR 502.3: Players matching `player` choose one card type from `allowed_types` during their
+    /// untap step and can untap only permanents of the chosen type this step (e.g. Storage Matrix).
+    OnlyUntapChosenType {
+        player: crate::program::PlayerRelation,
+        allowed_types: Vec<CardType>,
+    },
 }
 
 /// Scope of triggers suppressed by [`StaticRestriction::SuppressEntersTriggers`].
@@ -1469,14 +1475,10 @@ pub enum StaticModifierRule {
         add: u8,
         multiply: u8,
         lose_instead: bool,
+        condition: Option<Box<crate::program::ResolutionCondition>>,
     },
-    /// Conditionally modify life gained by players matching `player` (Phial of Galadriel).
-    ConditionalModifyLifeGain {
-        condition: Box<crate::program::ResolutionCondition>,
-        player: crate::program::PlayerRelation,
-        add: u8,
-        multiply: u8,
-    },
+    /// Controller gains life rather than losing life from radiation (CR 725.1; Strong, the Brutish Thespian).
+    GainLifeFromRadiation,
     /// If it is neither day nor night as this permanent enters / is on battlefield, it becomes day.
     BecomesDayIfNeither,
     ExtraEntryLoyalty,
@@ -1937,6 +1939,9 @@ pub enum DynamicCardCopySource {
     /// The last exiled creature card chosen when this Equipment became attached to the creature
     /// (CR 607.2a / 613.1a; e.g. Paleontologist's Pick-Axe // Dinosaur Headdress).
     LastChosenCraftedCardOfAttachedEquipment,
+    /// The permanent chosen as this attached Aura/Equipment entered the battlefield
+    /// (CR 707.2 / 613.1a; e.g. Metamorphic Alteration).
+    EntryChosenPermanentOfAttachedSource,
 }
 
 /// Which characteristics [`StaticContinuousAbility::DynamicCardCopy`] copies from the donor card.
@@ -2306,7 +2311,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::ModifyTokenSubtype { .. }
                         | StaticModifierRule::BonusTokenOnCreate { .. }
                         | StaticModifierRule::ModifyLifeGain { .. }
-                        | StaticModifierRule::ConditionalModifyLifeGain { .. }
+                        | StaticModifierRule::GainLifeFromRadiation
                         | StaticModifierRule::UnspentMana(_)
                         | StaticModifierRule::ModifyTokensFiltered { .. }
                         | StaticModifierRule::BonusTokenFiltered { .. }
@@ -2573,7 +2578,10 @@ impl StaticContinuousAbility {
                 StaticModifierRule::AttachmentRestriction(filter) => {
                     filter.rewrite_creature_type(change.from, change.to);
                 }
-                StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
+                StaticModifierRule::ModifyLifeGain {
+                    condition: Some(condition),
+                    ..
+                } => {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
                 StaticModifierRule::ActivatedAbilityCost { scope, scale, .. } => {
@@ -3231,6 +3239,11 @@ impl StaticContinuousAbility {
                             .validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                     }
+                    StaticUntapRule::OnlyUntapChosenType { allowed_types, .. }
+                        if allowed_types.is_empty() =>
+                    {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
                     _ => {}
                 }
                 return Ok(());
@@ -3421,6 +3434,7 @@ impl StaticContinuousAbility {
                         add,
                         multiply,
                         lose_instead,
+                        condition,
                         ..
                     } => {
                         if (*multiply == 0 && (*add != 0 || *lose_instead))
@@ -3428,19 +3442,10 @@ impl StaticContinuousAbility {
                         {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
-                    }
-                    StaticModifierRule::ConditionalModifyLifeGain {
-                        condition,
-                        add,
-                        multiply,
-                        ..
-                    } => {
-                        if *multiply == 0 || (*add == 0 && *multiply == 1) {
-                            return Err(CharacteristicDefinitionError::EmptyParts);
+                        if let Some(cond) = condition {
+                            cond.validate_world(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                         }
-                        condition
-                            .validate_world(vocabulary)
-                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticModifierRule::AdditionalTrigger(mult) => {
                         if mult.additional == 0 {

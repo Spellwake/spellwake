@@ -727,6 +727,10 @@ pub struct UntapKeepTappedFrame {
     /// Active untap-cap constraints (`(candidates, max_allowed_to_untap)`): for each pair, at most
     /// `max_allowed_to_untap` of `candidates` may be omitted from the kept-tapped selection.
     pub(crate) untap_caps: Vec<(Vec<ObjectId>, usize)>,
+    /// Active chosen-type untap constraints (CR 502.3, e.g. Storage Matrix): each entry lists one
+    /// candidate subset per allowed `CardType`. A valid selection must correspond to choosing one
+    /// allowed type per constraint so every untapping permanent belongs to that type's subset.
+    pub(crate) untap_type_choices: Vec<Vec<Vec<ObjectId>>>,
 }
 
 impl UntapKeepTappedFrame {
