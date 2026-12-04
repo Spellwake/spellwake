@@ -137,6 +137,7 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
   uniform vec2 uHaloCenter;
   uniform vec2 uAnchors[6];
   uniform float uHasGlints;
+  uniform float uHover;
   uniform vec3 uNeonColor;
   uniform float uNeonRainbow;
   uniform int uPatternKind;
@@ -308,17 +309,17 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
     float r = length(d);
     if (r > size * 2.5) return vec3(0.0);
     float core = exp(-r * r / (size * size * 0.012));
-    float halo = exp(-r * r / (size * size * 0.080)) * 0.36;
-    float hSpike = exp(-abs(d.y) / (size * 0.020)) * exp(-abs(d.x) / (size * 1.02));
-    float vSpike = exp(-abs(d.x) / (size * 0.020)) * exp(-abs(d.y) / (size * 1.02));
+    float halo = exp(-r * r / (size * size * 0.070)) * 0.22;
+    float hSpike = exp(-abs(d.y) / (size * 0.018)) * exp(-abs(d.x) / (size * 0.86));
+    float vSpike = exp(-abs(d.x) / (size * 0.018)) * exp(-abs(d.y) / (size * 0.86));
     vec2 dr = vec2(d.x + d.y, d.x - d.y) * 0.7071;
     float diagSpike = (
-      exp(-abs(dr.y) / (size * 0.026)) * exp(-abs(dr.x) / (size * 0.44)) +
-      exp(-abs(dr.x) / (size * 0.026)) * exp(-abs(dr.y) / (size * 0.44))
-    ) * 0.46;
-    float armMask = (hSpike + vSpike) * 1.12 + diagSpike;
-    vec3 coreCol = mix(vec3(1.0, 0.99, 0.97), tint, 0.18) * (core * 1.75 + halo);
-    vec3 armCol = mix(vec3(1.0), tint, 0.48) * armMask;
+      exp(-abs(dr.y) / (size * 0.022)) * exp(-abs(dr.x) / (size * 0.36)) +
+      exp(-abs(dr.x) / (size * 0.022)) * exp(-abs(dr.y) / (size * 0.36))
+    ) * 0.32;
+    float armMask = ((hSpike + vSpike) * 0.78 + diagSpike) * 0.78;
+    vec3 coreCol = mix(vec3(1.0, 0.99, 0.97), tint, 0.24) * (core * 1.05 + halo);
+    vec3 armCol = mix(vec3(1.0), tint, 0.54) * armMask;
     return (coreCol + armCol) * intensity;
   }
 
@@ -930,20 +931,27 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // =========================================================================
-    // TAILORED CHROMATIC STAR-SPARKLE GLINTS (ALL 17 FOIL FINISHES!)
+    // RESTRAINED FINISH-AWARE & HOVER-DRIVEN STAR-SPARKLE GLINTS
     // =========================================================================
     if (uFinish > 0 && uHasGlints > 0.5) {
-      vec3 glintAccum = vec3(0.0);
-      float finishShift = float(uFinish) * 0.43;
-      float glintMul = (uFinish == 3 || uFinish == 10 || uFinish == 11) ? 1.24
-                     : (uFinish == 8 || uFinish == 16 || uFinish == 17) ? 1.15
-                     : (uFinish == 12 ? 0.85 : 1.02);
-      float glintScale = mix(0.95, 1.30, uStudioMode) * uEffectIntensity * glintMul;
-      for (int k = 0; k < 6; k++) {
-        float fk = float(k);
-        float peak = pow(max(0.0, cos(uTime + uLightSweep * 0.88 + fk * 1.05 - 1.50 + finishShift)), 4.4);
-        if (peak > 0.035) {
-          float gSize = (uFinish == 3 || uFinish == 10 || uFinish == 11) ? 0.098 : 0.084;
+      float hoverTilt = clamp(length(vec2(uTiltX, uTiltY)) * 1.35, 0.0, 1.0);
+      float finishGlint = (uFinish == 3) ? mix(0.42, 0.84, uHover)
+                        : (uFinish == 10 || uFinish == 11) ? mix(0.12, 0.48, uHover)
+                        : (uHover * mix(0.08, 0.28, hoverTilt));
+      if (finishGlint > 0.01) {
+        vec3 glintAccum = vec3(0.0);
+        float finishShift = float(uFinish) * 0.43;
+        float glintScale = mix(0.82, 1.04, uStudioMode) * uEffectIntensity * finishGlint;
+        float anglePhase = (uFinish == 3)
+          ? (uTime * 0.72 + uLightSweep * 1.15 + uTiltX * 1.4)
+          : (uLightSweep * 2.1 + uTiltX * 2.4 + uTiltY * 1.9 + uTime * 0.18);
+        float peakPow = (uFinish == 3) ? 5.2 : 7.5;
+        for (int k = 0; k < 6; k++) {
+          float fk = float(k);
+          float peak = pow(max(0.0, cos(anglePhase + fk * 1.12 - 1.40 + finishShift)), peakPow);
+          if (peak > 0.045) {
+            float gSize = (uFinish == 3) ? 0.068
+                        : (uFinish == 10 || uFinish == 11) ? 0.056 : 0.046;
           vec3 gTint = vec3(1.0, 0.99, 0.96);
           if (uFinish == 1)       gTint = mix(vec3(1.0), airyThinFilm(380.0 + fk * 140.0 + tiltAngle * 320.0, 0.95), 0.42);
           else if (uFinish == 2)  gTint = vec3(1.0, 0.92, 0.72);
@@ -962,10 +970,11 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
           else if (uFinish == 15) gTint = mix(vec3(0.74, 0.96, 1.0), airyThinFilm(420.0 + fk * 130.0 + tiltAngle * 300.0, 0.88), 0.45);
           else if (uFinish == 16) gTint = vec3(1.0, 0.92, 0.48);
           else if (uFinish == 17) gTint = vec3(0.92, 0.97, 1.0);
-          glintAccum += starGlintChromatic(uv, uAnchors[k], gSize, peak, gTint) * glintScale;
+            glintAccum += starGlintChromatic(uv, uAnchors[k], gSize, peak, gTint) * glintScale;
+          }
         }
+        col += glintAccum;
       }
-      col += glintAccum;
     }
 
     // Protected Serialized Plaque
@@ -1625,6 +1634,7 @@ export function mountFoilCardStage(
     uHaloCenter: { value: new THREE.Vector2(0.5, 0.67) },
     uAnchors: { value: DEFAULT_ANCHORS },
     uHasGlints: { value: currentFinish === "nonfoil" ? 0.0 : 1.0 },
+    uHover: { value: 0.0 },
     uNeonColor: { value: new THREE.Vector3(neonRgb[0], neonRgb[1], neonRgb[2]) },
     uNeonRainbow: {
       value:
@@ -1653,6 +1663,7 @@ export function mountFoilCardStage(
   const start = performance.now();
   let curX = 0;
   let curY = 0;
+  let curHover = 0;
 
   const renderFrame = (now: number, allowSchedule = true): void => {
     if (disposed) return;
@@ -1671,6 +1682,8 @@ export function mountFoilCardStage(
     const desiredY = hovering ? targetY : idleY;
     curX += (desiredX - curX) * (reducedMotion ? 0.5 : 0.12);
     curY += (desiredY - curY) * (reducedMotion ? 0.5 : 0.12);
+    curHover += ((hovering ? 1 : 0) - curHover) * (reducedMotion ? 0.5 : 0.14);
+    uniforms.uHover.value = curHover;
 
     mesh.rotation.x = curX * 0.22;
     mesh.rotation.y = curY * 0.28;
