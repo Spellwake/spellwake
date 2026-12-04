@@ -1687,6 +1687,7 @@ impl EffectWindow {
             | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
             | StaticReplacementAction::RollExtraDieIgnoreLowest
             | StaticReplacementAction::RollExtraDieIgnoreHighest
+            | StaticReplacementAction::RollExtraDieIgnoreChosen
             | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
             | StaticReplacementAction::RemoveAllMarkedDamage
@@ -1888,6 +1889,7 @@ impl EffectWindow {
                 }
                 StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::RollExtraDieIgnoreChosen
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage
@@ -2102,6 +2104,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::RollExtraDieIgnoreChosen
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage
@@ -2206,23 +2209,108 @@ impl EffectWindow {
         Ok(Some(amount))
     }
 
+    /// Count active battlefield and temporary `RollDice` replacement effects applying to
+    /// `roller` for regular (`planar = false`) or planar (`planar = true`) dice (CR 706.6 / 901.9)
+    /// without consuming one-shot temporary rules. Returns `(ignore_lowest, ignore_highest, ignore_chosen)`.
+    pub fn count_roll_dice_replacements_for(
+        &self,
+        roller: SeatId,
+        planar: bool,
+    ) -> Result<(usize, usize, usize), EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut ignore_lowest = 0usize;
+        let mut ignore_highest = 0usize;
+        let mut ignore_chosen = 0usize;
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                let StaticContinuousAbility::EventReplacement {
+                    event:
+                        ReplaceableEvent::RollDice {
+                            player,
+                            planar: rule_planar,
+                        },
+                    condition,
+                    action,
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                if *rule_planar != planar {
+                    continue;
+                }
+                let player_ok = match player {
+                    AffectedPlayers::One(ResolvingPlayer::Controller) => roller == ctrl,
+                    AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                        roller != ctrl
+                    }
+                    AffectedPlayers::EachPlayer
+                    | AffectedPlayers::One(_)
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_) => true,
+                    AffectedPlayers::BoundSlot(_) => false,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        &evaluated,
+                        cond,
+                        Some(perm.object),
+                        ctrl,
+                        Some(roller),
+                    )
+                {
+                    continue;
+                }
+                match action {
+                    StaticReplacementAction::RollExtraDieIgnoreLowest => {
+                        ignore_lowest = ignore_lowest.saturating_add(1);
+                    }
+                    StaticReplacementAction::RollExtraDieIgnoreHighest => {
+                        ignore_highest = ignore_highest.saturating_add(1);
+                    }
+                    StaticReplacementAction::RollExtraDieIgnoreChosen => {
+                        ignore_chosen = ignore_chosen.saturating_add(1);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok((ignore_lowest, ignore_highest, ignore_chosen))
+    }
+
     /// Count active battlefield and temporary `RollDice` + `RollExtraDieIgnoreLowest` /
-    /// `RollExtraDieIgnoreHighest` replacement effects applying to `roller` (CR 706.6),
-    /// consuming any one-shot temporary rules that apply.
+    /// `RollExtraDieIgnoreHighest` / `RollExtraDieIgnoreChosen` replacement effects applying
+    /// to `roller` (CR 706.6 / 901.9), consuming any one-shot temporary rules that apply.
     pub(super) fn count_roll_dice_replacements(
         &mut self,
         evaluated: &EvaluatedCharacteristics,
         roller: SeatId,
-    ) -> (usize, usize) {
+        planar: bool,
+    ) -> (usize, usize, usize) {
         let mut ignore_lowest = 0usize;
         let mut ignore_highest = 0usize;
+        let mut ignore_chosen = 0usize;
         let matches_rule = |src: Option<ObjectId>,
                             ctrl: SeatId,
                             target_player: Option<SeatId>,
                             ab: &StaticContinuousAbility|
-         -> Option<bool> {
+         -> Option<u8> {
             let StaticContinuousAbility::EventReplacement {
-                event: ReplaceableEvent::RollDice { player },
+                event:
+                    ReplaceableEvent::RollDice {
+                        player,
+                        planar: rule_planar,
+                    },
                 condition,
                 action,
                 ..
@@ -2230,9 +2318,13 @@ impl EffectWindow {
             else {
                 return None;
             };
-            let is_highest = match action {
-                StaticReplacementAction::RollExtraDieIgnoreLowest => false,
-                StaticReplacementAction::RollExtraDieIgnoreHighest => true,
+            if *rule_planar != planar {
+                return None;
+            }
+            let kind = match action {
+                StaticReplacementAction::RollExtraDieIgnoreLowest => 0,
+                StaticReplacementAction::RollExtraDieIgnoreHighest => 1,
+                StaticReplacementAction::RollExtraDieIgnoreChosen => 2,
                 _ => return None,
             };
             let player_ok = match player {
@@ -2255,7 +2347,7 @@ impl EffectWindow {
             {
                 return None;
             }
-            Some(is_highest)
+            Some(kind)
         };
         for perm in evaluated
             .objects
@@ -2264,11 +2356,11 @@ impl EffectWindow {
         {
             if let Some(ctrl) = perm.controller {
                 for ab in perm.active_battlefield_rules() {
-                    if let Some(is_highest) = matches_rule(Some(perm.object), ctrl, None, ab) {
-                        if is_highest {
-                            ignore_highest = ignore_highest.saturating_add(1);
-                        } else {
-                            ignore_lowest = ignore_lowest.saturating_add(1);
+                    if let Some(kind) = matches_rule(Some(perm.object), ctrl, None, ab) {
+                        match kind {
+                            0 => ignore_lowest = ignore_lowest.saturating_add(1),
+                            1 => ignore_highest = ignore_highest.saturating_add(1),
+                            _ => ignore_chosen = ignore_chosen.saturating_add(1),
                         }
                     }
                 }
@@ -2281,13 +2373,13 @@ impl EffectWindow {
                 _ => None,
             };
             if let Some(ab) = self.active_temporary_static(active, evaluated)
-                && let Some(is_highest) =
+                && let Some(kind) =
                     matches_rule(active.source_object, active.controller, target_player, ab)
             {
-                if is_highest {
-                    ignore_highest = ignore_highest.saturating_add(1);
-                } else {
-                    ignore_lowest = ignore_lowest.saturating_add(1);
+                match kind {
+                    0 => ignore_lowest = ignore_lowest.saturating_add(1),
+                    1 => ignore_highest = ignore_highest.saturating_add(1),
+                    _ => ignore_chosen = ignore_chosen.saturating_add(1),
                 }
                 if matches!(
                     active.rule,
@@ -2300,7 +2392,7 @@ impl EffectWindow {
         for idx in consumed_indices.into_iter().rev() {
             self.temporary_rules.remove(idx);
         }
-        (ignore_lowest, ignore_highest)
+        (ignore_lowest, ignore_highest, ignore_chosen)
     }
 
     /// Inspect active battlefield and temporary `FlipCoin` replacement effects applying to
@@ -2685,7 +2777,11 @@ impl EffectWindow {
             };
             for ab in perm.active_battlefield_rules() {
                 let StaticContinuousAbility::EventReplacement {
-                    event: ReplaceableEvent::RollDice { player },
+                    event:
+                        ReplaceableEvent::RollDice {
+                            player,
+                            planar: false,
+                        },
                     condition,
                     action:
                         StaticReplacementAction::ModifyDieRollResult {
@@ -2989,6 +3085,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::RollExtraDieIgnoreChosen
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage

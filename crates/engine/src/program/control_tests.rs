@@ -298,6 +298,7 @@ fn nested_continuous_effect_slot_reads_use_the_same_definite_join() {
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     };

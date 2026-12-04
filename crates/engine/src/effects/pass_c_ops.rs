@@ -3134,6 +3134,35 @@ impl EffectWindow {
                             self.suspend_for_random_resolution(roller)?;
                             return Ok(StepOutcome::Continue);
                         }
+                        if cursor_snap.results.die_roll_ignore_chosen > 0
+                            && cursor_snap.results.last_die_rolls.len() > 1
+                        {
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            let Some(idx) = chosen else {
+                                let labels = cursor_snap
+                                    .results
+                                    .last_die_rolls
+                                    .iter()
+                                    .map(|v| format!("Ignore {v}"))
+                                    .collect();
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    roller,
+                                    labels,
+                                )?));
+                            };
+                            let drop_idx =
+                                usize::from(idx).min(cursor_snap.results.last_die_rolls.len() - 1);
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_die_rolls.remove(drop_idx);
+                                cur.results.die_roll_ignore_chosen =
+                                    cur.results.die_roll_ignore_chosen.saturating_sub(1);
+                            }
+                            return Ok(StepOutcome::Continue);
+                        }
                         // CR 706.5: Offer optional after-die-roll result modifiers
                         // (e.g. Xenosquirrels, Night Shift of the Living Dead) before
                         // finalizing results or emitting DieRolled triggers.

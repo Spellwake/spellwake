@@ -10597,7 +10597,8 @@ impl ExecutableBody {
                     ability.as_ref()
                 {
                     let mut fam = players_fam;
-                    if let crate::characteristics::ReplaceableEvent::RollDice { player } = event {
+                    if let crate::characteristics::ReplaceableEvent::RollDice { player, .. } = event
+                    {
                         fam = toolbox_merge_family(
                             fam,
                             player.validate(
@@ -15468,6 +15469,7 @@ mod mega_wave_c2_tests {
                     one_shot: false,
                     as_emblem: None,
                     emblem_label: None,
+                    record_chosen_player: None,
                 },
             ))],
         );

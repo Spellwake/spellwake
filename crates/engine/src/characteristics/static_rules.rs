@@ -811,9 +811,10 @@ pub enum ReplaceableEvent {
         player: crate::program::AffectedPlayers,
         step: crate::turn::Step,
     },
-    /// Die-roll replacement for matching players (CR 706.6, e.g. Wyll, Barbarian Class, Pixie Guide).
+    /// Die-roll replacement for matching players (CR 706.6 / 901.9, e.g. Wyll, Barbarian Class, Pixie Guide, Ichor Elixir).
     RollDice {
         player: crate::program::AffectedPlayers,
+        planar: bool,
     },
     /// Coin-flip replacement for matching players (CR 705.1 / 614.1a, e.g. Krark's Thumb, Edgar, King of Figaro).
     FlipCoin {
@@ -945,6 +946,8 @@ pub enum StaticReplacementAction {
     RollExtraDieIgnoreLowest,
     /// Roll one additional die and ignore the highest result (Squid Fire Knight, Bamboozling Beeble).
     RollExtraDieIgnoreHighest,
+    /// Roll one additional die and choose one result to ignore (CR 706.5 / 901.9, e.g. Ichor Elixir, Krark's Other Thumb).
+    RollExtraDieIgnoreChosen,
     /// Permanent enters the battlefield under this rule's controller's control instead (Gather Specimens).
     EnterUnderRuleController,
     /// Instead of being destroyed, remove all damage marked on the permanent (Pyramids).
@@ -2203,6 +2206,7 @@ impl StaticContinuousAbility {
                     StaticReplacementAction::Skip
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
+                    | StaticReplacementAction::RollExtraDieIgnoreChosen
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::RemoveAllMarkedDamage
@@ -2708,6 +2712,7 @@ impl StaticContinuousAbility {
                     StaticReplacementAction::Skip
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
+                    | StaticReplacementAction::RollExtraDieIgnoreChosen
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::RemoveAllMarkedDamage

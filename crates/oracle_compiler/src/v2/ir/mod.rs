@@ -329,6 +329,7 @@ pub enum Cost {
         dest: ZoneDest,
     },
     ChooseObject(SubjectRef),
+    ChooseKeyword(Vec<KeywordKind>),
     Forage,
     PayAnyAmountLife,
     PayAnyAmountMana,

@@ -67,6 +67,7 @@ fn prevention(amount: i64) -> Instruction {
         one_shot: true,
         as_emblem: None,
         emblem_label: None,
+        record_chosen_player: None,
     }))
 }
 

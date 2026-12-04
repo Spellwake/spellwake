@@ -4088,7 +4088,7 @@ mod tests {
     condition: None,
     one_shot: true,
     as_emblem: None,
-    emblem_label: None,
+    emblem_label: None, record_chosen_player: None,
 })),
                                     Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
     selector: None,
@@ -4097,7 +4097,7 @@ mod tests {
     condition: None,
     one_shot: true,
     as_emblem: None,
-    emblem_label: None,
+    emblem_label: None, record_chosen_player: None,
 })),
                                     Instruction::DealDamage(Box::new(
                                         crate::toolbox::DealDamageSpec {
@@ -4204,6 +4204,7 @@ mod tests {
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             })),
             Instruction::ApplyContinuous(Box::new(
                 crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),

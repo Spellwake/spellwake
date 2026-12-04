@@ -1340,7 +1340,10 @@ pub(crate) fn lower_temporary_replacement(
                     TemporaryRuleKind::one_shot_event_replacement(
                         StaticContinuousAbility::EventReplacement {
                             id: ctx.alloc_static_id(),
-                            event: ReplaceableEvent::RollDice { player: affected },
+                            event: ReplaceableEvent::RollDice {
+                                player: affected,
+                                planar: false,
+                            },
                             condition: None,
                             action: StaticReplacementAction::RollExtraDieIgnoreHighest,
                         },
@@ -7095,7 +7098,10 @@ fn lower_player_replacement_static(
             let affected = lower_world_affected_players(player, ctx)?;
             Ok(StaticContinuousAbility::EventReplacement {
                 id: ctx.alloc_static_id(),
-                event: ReplaceableEvent::RollDice { player: affected },
+                event: ReplaceableEvent::RollDice {
+                    player: affected,
+                    planar: false,
+                },
                 condition: None,
                 action: StaticReplacementAction::RollExtraDieIgnoreLowest,
             })
@@ -7194,9 +7200,18 @@ fn lower_player_replacement_static(
                 },
             })
         }
-        v2::PlayerReplacementKind::RollDiceIgnoreOne { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-roll-dice-ignore-one",
-        )),
+        v2::PlayerReplacementKind::RollDiceIgnoreOne { planar } => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::RollDice {
+                    player: affected,
+                    planar: *planar,
+                },
+                condition: None,
+                action: StaticReplacementAction::RollExtraDieIgnoreChosen,
+            })
+        }
         v2::PlayerReplacementKind::SearchLibraryExileInstead {
             play_while_exiled,
             spend_as_any_color,

@@ -787,14 +787,15 @@ fn count(value: i64) -> RulesCount {
 #[ignore = "requires explicitly supplied source-qualified vocabulary; native adapter composition, not card qualification"]
 fn singleton_damage_effect_order_uses_only_current_offered_application() {
     use spellwake_engine::effects::DamageDecision;
-    let source = state(vec![
-        card(
-            1,
-            A,
-            ObjectDestination::Hand,
-            instant(
-                BodyTarget::SINGLE_CREATURE,
-                vec![Instruction::ApplyContinuous(Box::new(
+    let source =
+        state(vec![
+            card(
+                1,
+                A,
+                ObjectDestination::Hand,
+                instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::ApplyContinuous(Box::new(
                     spellwake_engine::toolbox::ApplyContinuousSpec {
                         selector: None,
                         payload:
@@ -806,18 +807,18 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
                         condition: None,
                         one_shot: true,
                         as_emblem: None,
-                        emblem_label: None,
+                        emblem_label: None, record_chosen_player: None,
                     },
                 ))],
+                ),
             ),
-        ),
-        card(
-            2,
-            A,
-            ObjectDestination::Hand,
-            instant(
-                BodyTarget::SINGLE_CREATURE,
-                vec![Instruction::ApplyContinuous(Box::new(
+            card(
+                2,
+                A,
+                ObjectDestination::Hand,
+                instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::ApplyContinuous(Box::new(
                     spellwake_engine::toolbox::ApplyContinuousSpec {
                         selector: None,
                         payload:
@@ -829,36 +830,36 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
                         condition: None,
                         one_shot: true,
                         as_emblem: None,
-                        emblem_label: None,
+                        emblem_label: None, record_chosen_player: None,
                     },
                 ))],
+                ),
             ),
-        ),
-        card(
-            3,
-            A,
-            ObjectDestination::Hand,
-            instant(
-                BodyTarget::SINGLE_CREATURE,
-                vec![Instruction::DealDamage(Box::new(
-                    spellwake_engine::toolbox::DealDamageSpec {
-                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
-                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
-                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
-                            spellwake_engine::program::ValueExpr::literal(3),
-                        ),
-                        exile_if_dies: false,
-                    },
-                ))],
+            card(
+                3,
+                A,
+                ObjectDestination::Hand,
+                instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec {
+                            source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                            recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                spellwake_engine::program::ValueExpr::literal(3),
+                            ),
+                            exile_if_dies: false,
+                        },
+                    ))],
+                ),
             ),
-        ),
-        card(
-            4,
-            B,
-            ObjectDestination::Battlefield { controller: B },
-            Program::creature(None, 1.into(), 10.into(), BTreeSet::new()),
-        ),
-    ]);
+            card(
+                4,
+                B,
+                ObjectDestination::Battlefield { controller: B },
+                Program::creature(None, 1.into(), 10.into(), BTreeSet::new()),
+            ),
+        ]);
     let mut current = source;
     for id in [1, 2, 3] {
         let cast = bridged(&current, viewer_a(), |view| PlayerAction::CastTargeted {
@@ -946,6 +947,7 @@ fn combat_declarations_damage_order_and_prevention_use_actual_simultaneous_frame
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))],
             ),

@@ -1141,21 +1141,72 @@ pub(super) fn try_parse_player_verb_ext(
                 }
                 let mut for_filters = Vec::new();
                 let mut ok = true;
-                loop {
-                    if let Ok(flt) = try_parse(ts, parse_object_filter)
-                        && !flt.is_empty()
-                    {
-                        for_filters.push(flt);
-                    } else {
-                        ok = false;
-                        break;
+                // First try a list of standalone card-type nouns (`artifacts and creatures`,
+                // `lands, artifacts, and creatures`) so `parse_object_filter` does not merge
+                // them into a single disjunctive filter.
+                {
+                    let tcp = ts.checkpoint();
+                    let mut type_filters = Vec::new();
+                    let mut type_ok = true;
+                    loop {
+                        let w = ts.peek_word().map(str::to_ascii_lowercase);
+                        let ct = match w.as_deref() {
+                            Some("land" | "lands") => Some(CardTypeMask::LAND),
+                            Some("artifact" | "artifacts") => Some(CardTypeMask::ARTIFACT),
+                            Some("creature" | "creatures") => Some(CardTypeMask::CREATURE),
+                            Some("enchantment" | "enchantments") => Some(CardTypeMask::ENCHANTMENT),
+                            Some("planeswalker" | "planeswalkers") => {
+                                Some(CardTypeMask::PLANESWALKER)
+                            }
+                            Some("battle" | "battles") => Some(CardTypeMask::BATTLE),
+                            _ => None,
+                        };
+                        if let Some(mask) = ct {
+                            ts.next_word();
+                            type_filters.push(ObjectFilter {
+                                any_types: mask,
+                                ..Default::default()
+                            });
+                        } else {
+                            type_ok = false;
+                            break;
+                        }
+                        let scp = ts.checkpoint();
+                        let had_comma = ts.eat_comma();
+                        let had_and = ts.eat_word("and");
+                        if !had_comma && !had_and {
+                            ts.restore(scp);
+                            break;
+                        }
                     }
-                    let scp = ts.checkpoint();
-                    let had_comma = ts.eat_comma();
-                    let had_and = ts.eat_word("and");
-                    if !had_comma && !had_and {
-                        ts.restore(scp);
-                        break;
+                    if type_ok
+                        && !type_filters.is_empty()
+                        && (ts.is_eof()
+                            || matches!(
+                                ts.peek().map(|t| &t.kind),
+                                Some(TokenKind::Period | TokenKind::Comma)
+                            ))
+                    {
+                        for_filters = type_filters;
+                    } else {
+                        ts.restore(tcp);
+                        loop {
+                            if let Ok(flt) = try_parse(ts, parse_object_filter)
+                                && !flt.is_empty()
+                            {
+                                for_filters.push(flt);
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                            let scp = ts.checkpoint();
+                            let had_comma = ts.eat_comma();
+                            let had_and = ts.eat_word("and");
+                            if !had_comma && !had_and {
+                                ts.restore(scp);
+                                break;
+                            }
+                        }
                     }
                 }
                 if ok && !for_filters.is_empty() {

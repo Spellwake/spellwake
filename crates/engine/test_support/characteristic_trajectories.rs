@@ -134,6 +134,7 @@ pub(crate) fn effect(parts: Vec<ResolvedPartSpec>, duration: ResolvedDuration) -
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     }
@@ -1652,6 +1653,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         )));
     }

@@ -3148,7 +3148,8 @@ fn lower_face_v2_inner(
                 match cost {
                     v2::Cost::RevealFromHand { .. }
                     | v2::Cost::Behold(_)
-                    | v2::Cost::ChooseObject(_) => true,
+                    | v2::Cost::ChooseObject(_)
+                    | v2::Cost::ChooseKeyword(_) => true,
                     v2::Cost::Or(a, b) => {
                         cost_has_reveal_or_choose(a) || cost_has_reveal_or_choose(b)
                     }

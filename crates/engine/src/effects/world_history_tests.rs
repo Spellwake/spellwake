@@ -36,6 +36,7 @@ fn world_history_snapshot_and_privileged_receipts_survive_later_loss_exit_and_dr
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     };

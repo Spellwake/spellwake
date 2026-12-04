@@ -930,13 +930,12 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         if let Some(kind) = try_eat_characteristic_kind(ts) {
             return Ok(Cost::ChooseCharacteristic(kind));
         }
-        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
-            let flt = ObjectFilter {
-                required_keywords: kws.into_iter().map(|k| k.kind).collect(),
-                keywords_match_any: is_or,
-                ..Default::default()
-            };
-            return Ok(Cost::ChooseObject(SubjectRef::Group(Box::new(flt))));
+        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list)
+            && (is_or || kws.len() == 1)
+        {
+            return Ok(Cost::ChooseKeyword(
+                kws.into_iter().map(|k| k.kind).collect(),
+            ));
         }
         {
             let col_cp = ts.checkpoint();

@@ -1378,6 +1378,7 @@ pub(crate) fn lower_static_into_program(
                     id,
                     event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
                         player: affected,
+                        planar: false,
                     },
                     condition: None,
                     action: spellwake_engine::characteristics::StaticReplacementAction::ModifyDieRollResult {
@@ -3795,6 +3796,7 @@ pub(crate) fn lower_static_into_program(
                     id,
                     event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
                         player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                        planar: false,
                     },
                     condition: None,
                     action: spellwake_engine::characteristics::StaticReplacementAction::ModifyDieRollResult {

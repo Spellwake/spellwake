@@ -453,15 +453,16 @@ impl EffectWindow {
             } else {
                 0
             };
-            let (extra_ignore_lowest, extra_ignore_highest) = if n > 0 {
+            let (extra_ignore_lowest, extra_ignore_highest, extra_ignore_chosen) = if n > 0 {
                 let current = self.evaluated_characteristics()?;
-                self.count_roll_dice_replacements(&current, player)
+                self.count_roll_dice_replacements(&current, player, false)
             } else {
-                (0, 0)
+                (0, 0, 0)
             };
             let total_rolls = n
                 .saturating_add(extra_ignore_lowest)
                 .saturating_add(extra_ignore_highest)
+                .saturating_add(extra_ignore_chosen)
                 .min(64);
             let side_count = usize::from(sides.get());
             let mut entropy = tape.clone();
@@ -494,6 +495,7 @@ impl EffectWindow {
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.last_die_rolls = rolls;
                 cur.results.die_roll_ready = true;
+                cur.results.die_roll_ignore_chosen = extra_ignore_chosen;
                 cur.results.die_roll_mod_done.clear();
             }
             return Ok((

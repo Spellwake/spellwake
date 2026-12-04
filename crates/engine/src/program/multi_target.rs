@@ -1331,7 +1331,7 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
                 collect_affected_players_bindings(p, out);
             }
             if let crate::characteristics::StaticContinuousAbility::EventReplacement {
-                event: crate::characteristics::ReplaceableEvent::RollDice { player },
+                event: crate::characteristics::ReplaceableEvent::RollDice { player, .. },
                 ..
             } = ability.as_ref()
             {
