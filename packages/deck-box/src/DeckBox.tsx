@@ -48,10 +48,15 @@ export function DeckBox({
   const [hasPainted, setHasPainted] = useState(false);
   const azimuth = view?.azimuth;
   const elevation = view?.elevation;
+  const appearanceKey = useMemo(
+    () => JSON.stringify(appearance),
+    [appearance],
+  );
+  const lastAppliedAppearanceKey = useRef<string | null>(null);
   const snapshotKey = useMemo(
     () =>
-      `deck|${modelUrl}|${azimuth ?? ""}|${elevation ?? ""}|${JSON.stringify(appearance)}`,
-    [modelUrl, azimuth, elevation, appearance],
+      `deck|${modelUrl}|${azimuth ?? ""}|${elevation ?? ""}|${appearanceKey}`,
+    [modelUrl, azimuth, elevation, appearanceKey],
   );
   const snapshotKeyRef = useRef(snapshotKey);
   snapshotKeyRef.current = snapshotKey;
@@ -108,7 +113,9 @@ export function DeckBox({
       },
       onReady: (handle) => {
         // Avoid a redundant full 1024x2048 texture repaint if appearance did not change during load.
-        if (JSON.stringify(appearanceRef.current) !== initialAppearanceKey) {
+        const currentKey = JSON.stringify(appearanceRef.current);
+        lastAppliedAppearanceKey.current = currentKey;
+        if (currentKey !== initialAppearanceKey) {
           handle.setAppearance(appearanceRef.current);
         }
         if (isOpen.current) handle.setOpen(true);
@@ -137,8 +144,12 @@ export function DeckBox({
   }, [modelUrl, artworkUrl, azimuth, elevation]);
 
   useEffect(() => {
-    lifetime.current?.current()?.setAppearance(appearance);
-  }, [appearance]);
+    if (lastAppliedAppearanceKey.current === appearanceKey) return;
+    const handle = lifetime.current?.current();
+    if (!handle) return;
+    lastAppliedAppearanceKey.current = appearanceKey;
+    handle.setAppearance(appearanceRef.current);
+  }, [appearanceKey]);
 
   function open(value: boolean): void {
     isOpen.current = value;

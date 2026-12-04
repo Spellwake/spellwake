@@ -1,27 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
-import { motion } from "motion/react";
-import { Play, Plus, Upload } from "@spellwake/ui/icons";
-import {
-  ActionButton,
-  EmptyState,
-  ObsidianButton,
-  SelectMenu,
-  TextField,
-  obsidianBrassTheme,
-  toast,
-} from "@spellwake/ui";
+import { ActionButton, EmptyState, SelectMenu, toast } from "@spellwake/ui";
 import { CubeBox, preloadCubeBoxModel } from "@spellwake/deck-box";
 import type { CubeMode, CubeSummary } from "@spellwake/application-contracts";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import {
+  ObjectShelfLayout,
+  ShelfTile,
+  shelfStyles,
+} from "../../components/stage";
 import { StageEmpty } from "../../components/StageEmpty";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ImportCubeDialog } from "./ImportCubeDialog";
-import * as s from "../collection/deck-shelf.css";
 
 const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
-const STAGGERED_TILES = 9;
 
 const ALL_KINDS = "all";
 type CubeKindFilter = "all" | "standard" | "commander";
@@ -73,8 +66,8 @@ function cubeSubtitle(cube: CubeSummary): string {
 }
 
 /**
- * Cube shelf for Open Play and Collection Play, sharing the exact toolbar,
- * 3D shelf grid, and quiet visual grammar of DeckShelfPage.
+ * Cube shelf for Open Play and Collection Play, built on the exact shared
+ * ObjectShelfLayout and ShelfTile primitives as DeckShelfPage.
  */
 export function CubeShelfPage({
   mode,
@@ -158,126 +151,76 @@ export function CubeShelfPage({
     return outcome;
   }
 
-  const tablesPath = mode === "open" ? "/open-play/tables" : "/collection/tables";
+  const tablesPath =
+    mode === "open" ? "/open-play/tables" : "/collection/tables";
   const isFiltered = query.trim() !== "" || activeKind !== "all";
 
   return (
-    <section
-      className={`${obsidianBrassTheme} ${s.page}`}
-      data-mode={mode}
-      aria-label="Cubes"
-    >
-      <div className={s.toolbar}>
-        <div className={s.search}>
-          <TextField
-            type="search"
-            label="Search cubes"
-            placeholder="Search cubes..."
-            value={query}
-            onValueChange={(value) => void setQuery(value || null)}
-            hideLabel
-          />
-        </div>
-        <div className={`${s.format} ${s.formatWide}`}>
-          <SelectMenu
-            label="Cube type"
-            value={activeKind}
-            options={KIND_OPTIONS}
-            onValueChange={(value) =>
-              void setKindFilter(value === ALL_KINDS ? null : value)
-            }
-          />
-        </div>
-        <ActionButton
-          icon={<Upload />}
-          disabled={!ready}
-          onClick={() => setIsImportOpen(true)}
-        >
-          Import cube
-        </ActionButton>
-        <ObsidianButton
-          variant="framedGold"
-          disabled={!ready || isCreating}
-          onClick={() => void handleCreate()}
-        >
-          <Plus size={19} aria-hidden="true" />
-          {isCreating ? "Creating…" : "Create cube"}
-        </ObsidianButton>
-      </div>
-
-      {source.status === "loading" ? (
+    <ObjectShelfLayout
+      mode={mode}
+      label="Cubes"
+      searchLabel="Search cubes"
+      searchPlaceholder="Search cubes..."
+      searchValue={query}
+      onSearchChange={(value) => void setQuery(value || null)}
+      filterControl={
+        <SelectMenu
+          label="Cube type"
+          value={activeKind}
+          options={KIND_OPTIONS}
+          onValueChange={(value) =>
+            void setKindFilter(value === ALL_KINDS ? null : value)
+          }
+        />
+      }
+      importLabel="Import cube"
+      importDisabled={!ready}
+      onImportClick={() => setIsImportOpen(true)}
+      createLabel={isCreating ? "Creating…" : "Create cube"}
+      createDisabled={!ready || isCreating}
+      onCreateClick={() => void handleCreate()}
+      scrollRef={scrollRef}
+      listLabel="Cube library"
+      hasItems={source.status === "ready" && visible.length > 0}
+      items={visible.map((cube, index) => (
+        <ShelfTile
+          key={cube.id}
+          index={index}
+          title={cube.name}
+          subtitle={cubeSubtitle(cube)}
+          actionLabel="Host"
+          actionAriaLabel={`Host ${cube.name}`}
+          onAction={() =>
+            void navigate(
+              `${tablesPath}?cube=${encodeURIComponent(cube.id)}`,
+            )
+          }
+          box={
+            <CubeBox
+              name={cube.name}
+              faceArt={
+                cube.faceDefinitionId
+                  ? (ready?.faceArtByDefinitionId?.get(
+                      cube.faceDefinitionId,
+                    ) ?? null)
+                  : null
+              }
+              modelUrl={CUBE_MODEL_URL}
+              className={shelfStyles.open}
+              stageClassName={shelfStyles.boxStage}
+              statusClassName={shelfStyles.boxStatus}
+              onInspect={() => void navigate(`/cubes/${cube.id}`)}
+            />
+          }
+        />
+      ))}
+      empty={
         <StageEmpty>
-          <EmblemLoader label="Loading cubes" />
-        </StageEmpty>
-      ) : source.status !== "ready" ? (
-        <StageEmpty>
-          <EmptyState {...GAP_COPY[source.status]} />
-        </StageEmpty>
-      ) : visible.length > 0 ? (
-        <div
-          ref={scrollRef}
-          className={s.scroll}
-          role="region"
-          aria-label="Cube library"
-          tabIndex={0}
-        >
-          <div className={s.grid}>
-            {visible.map((cube, index) => (
-              <motion.article
-                key={cube.id}
-                className={s.deck}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.28,
-                  ease: [0.22, 1, 0.36, 1],
-                  delay: Math.min(index, STAGGERED_TILES) * 0.032,
-                }}
-              >
-                <CubeBox
-                  name={cube.name}
-                  faceArt={
-                    cube.faceDefinitionId
-                      ? (ready?.faceArtByDefinitionId?.get(
-                          cube.faceDefinitionId,
-                        ) ?? null)
-                      : null
-                  }
-                  modelUrl={CUBE_MODEL_URL}
-                  className={s.open}
-                  stageClassName={s.boxStage}
-                  statusClassName={s.boxStatus}
-                  onInspect={() => void navigate(`/cubes/${cube.id}`)}
-                />
-                <div className={s.caption}>
-                  <div className={s.title}>
-                    <h2 className={s.name} title={cube.name}>
-                      {cube.name}
-                    </h2>
-                    <p className={s.formatLine}>{cubeSubtitle(cube)}</p>
-                  </div>
-                  <span className={s.play}>
-                    <ActionButton
-                      treatment="compact-form"
-                      icon={<Play fill="currentColor" />}
-                      aria-label={`Host ${cube.name}`}
-                      onClick={() =>
-                        void navigate(
-                          `${tablesPath}?cube=${encodeURIComponent(cube.id)}`,
-                        )
-                      }
-                    >
-                      Host
-                    </ActionButton>
-                  </span>
-                </div>
-              </motion.article>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <StageEmpty>
-          {isFiltered ? (
+          {source.status === "loading" ? (
+            <EmblemLoader label="Loading cubes" />
+          ) : source.status !== "ready" ? (
+            <EmptyState {...GAP_COPY[source.status]} />
+          ) : isFiltered ? (
             <EmptyState
               title="No matching cubes"
               action={
@@ -307,14 +250,14 @@ export function CubeShelfPage({
             />
           )}
         </StageEmpty>
-      )}
-
+      }
+    >
       {isImportOpen && ready && (
         <ImportCubeDialog
           onImport={handleImport}
           onClose={() => setIsImportOpen(false)}
         />
       )}
-    </section>
+    </ObjectShelfLayout>
   );
 }

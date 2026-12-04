@@ -229,8 +229,8 @@ export const tile = style({
 export const tileFace = style({
   position: "relative",
   display: "block",
-  padding: "4px",
-  borderRadius: "14px",
+  padding: 0,
+  borderRadius: "5.5% / 4%",
   border: "2px solid transparent",
   transform:
     "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",

@@ -533,16 +533,21 @@ export async function mountCubeBoxMotion(
   document.addEventListener("visibilitychange", visibilityChange);
   reducedMotion.addEventListener("change", scheduleTransition);
 
-  const resize = new ResizeObserver(() => {
-    if (disposed) return;
+  const applyHostSize = (): void => {
     const { width, height } = host.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
     surface.setSize(width, height);
     camera.aspect = width / Math.max(height, 1);
     framingScale = Math.max(1, 1.32 / camera.aspect);
     camera.updateProjectionMatrix();
+  };
+  const resize = new ResizeObserver(() => {
+    if (disposed) return;
+    applyHostSize();
     draw();
   });
   resize.observe(host);
+  applyHostSize();
 
   options.signal?.addEventListener("abort", dispose, { once: true });
 

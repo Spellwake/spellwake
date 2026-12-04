@@ -2,22 +2,17 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useNavigate } from "react-router-dom";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
-import { motion } from "motion/react";
-import { Play, Plus, Upload } from "@spellwake/ui/icons";
-import {
-  ActionButton,
-  EmptyState,
-  FeedbackMessages,
-  ObsidianButton,
-  TextField,
-  obsidianBrassTheme,
-  toast,
-} from "@spellwake/ui";
+import { ActionButton, EmptyState, toast } from "@spellwake/ui";
 import { DeckBox, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import {
   ALL_FORMATS_LABEL,
   FormatSelector,
 } from "../../components/FormatSelector";
+import {
+  ObjectShelfLayout,
+  ShelfTile,
+  shelfStyles,
+} from "../../components/stage";
 import { StageEmpty } from "../../components/StageEmpty";
 import {
   failed,
@@ -31,7 +26,6 @@ import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
 import { QuestStrip } from "./QuestStrip";
-import * as s from "./deck-shelf.css";
 
 const ALL_FORMATS = ALL_FORMATS_LABEL;
 /** What the shelf says when its source has no decks to give. Loading shows nothing. */
@@ -60,13 +54,10 @@ export type PlayProps = {
   onClose: () => void;
 };
 const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
-/** Tiles beyond this arrive together so a long shelf never keeps the eye waiting. */
-const STAGGERED_TILES = 9;
 
 /**
  * A mode's deck shelf. Collection and Open Play share this body inside
- * different navigation frames, as approved in the shared deck-library set.
- * The decks come from `source`, which is the account or the local preview.
+ * different navigation frames, built on the shared ObjectShelfLayout.
  */
 export function DeckShelfPage({
   mode,
@@ -87,7 +78,6 @@ export function DeckShelfPage({
   const [formatName, setFormatName] = useQueryState("format", parseAsString);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(scrollRef, `${query}|${formatName ?? ""}`);
-  const [createFailure, setCreateFailure] = useState<string | null>(null);
   const [playing, setPlaying] = useState<{
     id: string;
     name: string;
@@ -114,6 +104,13 @@ export function DeckShelfPage({
   );
   const isFiltered = needle !== "" || format !== null;
 
+  const standardFormatId = formats.find(
+    (choice) => choice.name.toLowerCase() === "standard",
+  )?.id;
+  /** The format a new deck starts in: the shelf's filter, then the last used, then Standard. */
+  const newDeckFormat = (): string | undefined =>
+    format?.id ?? shelf?.lastFormatId ?? standardFormatId ?? formats[0]?.id;
+
   function create(): void {
     const formatId = newDeckFormat();
     if (!shelf || formatId === undefined) return;
@@ -122,12 +119,7 @@ export function DeckShelfPage({
       `/decks/new?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(formatId)}`,
     );
   }
-  const standardFormatId = formats.find(
-    (choice) => choice.name.toLowerCase() === "standard",
-  )?.id;
-  /** The format a new deck starts in: the shelf's filter, then the last used, then Standard. */
-  const newDeckFormat = (): string | undefined =>
-    format?.id ?? shelf?.lastFormatId ?? standardFormatId ?? formats[0]?.id;
+
   async function importList(text: string, name?: string): Promise<Outcome> {
     const formatId = newDeckFormat();
     if (!shelf || formatId === undefined)
@@ -155,12 +147,14 @@ export function DeckShelfPage({
     void navigate(`/decks/${deckId}`);
     return succeeded(undefined);
   }
+
   async function resolveDeckLink(
     url: string,
   ): Promise<Outcome<{ name: string | null; text: string }>> {
     if (!shelf) return failed("Couldn’t open link. Paste or upload a list.");
     return shelf.resolveDeckLink(url);
   }
+
   function clearFilters(): void {
     void setQuery(null);
     void setFormatName(null);
@@ -168,113 +162,67 @@ export function DeckShelfPage({
   }
 
   return (
-    <section
-      className={`${obsidianBrassTheme} ${s.page}`}
-      data-mode={mode}
-      aria-label="Decks"
-    >
-      <div className={s.toolbar}>
-        <div className={s.search} ref={searchRegion}>
-          <TextField
-            type="search"
-            label="Search decks"
-            placeholder="Search decks..."
-            value={query}
-            onValueChange={(value) => void setQuery(value || null)}
-            hideLabel
-          />
-        </div>
-        <div className={`${s.format} ${s.formatWide}`}>
-          <FormatSelector
-            formats={formats}
-            valueMode="name"
-            includeAll
-            value={format?.name ?? ALL_FORMATS}
-            onValueChange={(value) => {
-              const chosen = formats.find((choice) => choice.name === value);
-              void setFormatName(chosen?.name ?? null);
-              if (chosen) shelf?.rememberFormat(chosen.id);
-            }}
-          />
-        </div>
-        <ActionButton
-          icon={<Upload />}
-          disabled={!shelf}
-          onClick={() => void setIsImporting(true)}
-        >
-          Import deck
-        </ActionButton>
-        <ObsidianButton
-          variant="framedGold"
-          disabled={!shelf}
-          onClick={() => void create()}
-        >
-          <Plus size={19} aria-hidden="true" />
-          Create deck
-        </ObsidianButton>
-      </div>
-
-      {visible.length > 0 ? (
-        <div
-          ref={scrollRef}
-          className={s.scroll}
-          role="region"
-          aria-label="Deck library"
-          tabIndex={0}
-        >
-          <div className={s.grid}>
-            {visible.map((deck, index) => (
-              <motion.article
-                key={deck.id}
-                className={s.deck}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.28,
-                  ease: [0.22, 1, 0.36, 1],
-                  delay: Math.min(index, STAGGERED_TILES) * 0.032,
-                }}
-              >
-                <DeckBox
-                  name={deck.name}
-                  appearance={deck.appearance}
-                  modelUrl={MODEL_URL}
-                  artworkUrl={import.meta.env.BASE_URL}
-                  className={s.open}
-                  stageClassName={s.boxStage}
-                  statusClassName={s.boxStatus}
-                  onInspect={() => void navigate(`/decks/${deck.id}`)}
-                />
-                <div className={s.caption}>
-                  <div className={s.title}>
-                    <h2 className={s.name} title={deck.name}>
-                      {deck.name}
-                    </h2>
-                    <p className={s.formatLine}>{deck.format.name}</p>
-                  </div>
-                  <span className={s.play}>
-                    <ActionButton
-                      treatment="compact-form"
-                      icon={<Play fill="currentColor" />}
-                      aria-label={`Play ${deck.name}`}
-                      onClick={() =>
-                        setPlaying({
-                          id: deck.id,
-                          name: deck.name,
-                          format: deck.format.name,
-                        })
-                      }
-                    >
-                      Play
-                    </ActionButton>
-                  </span>
-                </div>
-              </motion.article>
-            ))}
-          </div>
-          {quests && <QuestStrip source={quests} place="list" />}
-        </div>
-      ) : (
+    <ObjectShelfLayout
+      mode={mode}
+      label="Decks"
+      searchLabel="Search decks"
+      searchPlaceholder="Search decks..."
+      searchValue={query}
+      onSearchChange={(value) => void setQuery(value || null)}
+      searchRegionRef={searchRegion}
+      filterControl={
+        <FormatSelector
+          formats={formats}
+          valueMode="name"
+          includeAll
+          value={format?.name ?? ALL_FORMATS}
+          onValueChange={(value) => {
+            const chosen = formats.find((choice) => choice.name === value);
+            void setFormatName(chosen?.name ?? null);
+            if (chosen) shelf?.rememberFormat(chosen.id);
+          }}
+        />
+      }
+      importLabel="Import deck"
+      importDisabled={!shelf}
+      onImportClick={() => void setIsImporting(true)}
+      createLabel="Create deck"
+      createDisabled={!shelf}
+      onCreateClick={() => void create()}
+      scrollRef={scrollRef}
+      listLabel="Deck library"
+      hasItems={visible.length > 0}
+      items={visible.map((deck, index) => (
+        <ShelfTile
+          key={deck.id}
+          index={index}
+          title={deck.name}
+          subtitle={deck.format.name}
+          actionLabel="Play"
+          actionAriaLabel={`Play ${deck.name}`}
+          onAction={() =>
+            setPlaying({
+              id: deck.id,
+              name: deck.name,
+              format: deck.format.name,
+            })
+          }
+          box={
+            <DeckBox
+              name={deck.name}
+              appearance={deck.appearance}
+              modelUrl={MODEL_URL}
+              artworkUrl={import.meta.env.BASE_URL}
+              className={shelfStyles.open}
+              stageClassName={shelfStyles.boxStage}
+              statusClassName={shelfStyles.boxStatus}
+              onInspect={() => void navigate(`/decks/${deck.id}`)}
+            />
+          }
+        />
+      ))}
+      listFooter={quests && <QuestStrip source={quests} place="list" />}
+      empty={
         <StageEmpty>
           {source.status === "loading" ? null : source.status !== "ready" ? (
             <EmptyState {...GAP_COPY[source.status]} />
@@ -301,23 +249,8 @@ export function DeckShelfPage({
             />
           )}
         </StageEmpty>
-      )}
-
-      <FeedbackMessages
-        label="Deck library messages"
-        presentation="toast"
-        items={
-          createFailure === null
-            ? []
-            : [
-                {
-                  id: "create-failed",
-                  text: createFailure,
-                  onDismiss: () => setCreateFailure(null),
-                },
-              ]
-        }
-      />
+      }
+    >
       {quests && <QuestStrip source={quests} place="edge" />}
       {playing &&
         play({
@@ -333,6 +266,6 @@ export function DeckShelfPage({
           onClose={() => void setIsImporting(null)}
         />
       )}
-    </section>
+    </ObjectShelfLayout>
   );
 }

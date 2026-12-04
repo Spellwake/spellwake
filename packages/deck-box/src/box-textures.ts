@@ -1042,7 +1042,8 @@ function sharedMaps(inputs: SharedInputs): SharedMaps {
 }
 
 export type BoxTextures = {
-  repaint: (appearance: BoxAppearance) => void;
+  /** Returns true when the appearance changed and textures were repainted. */
+  repaint: (appearance: BoxAppearance) => boolean;
   /** Updates dynamic closed-flap contact shadow attenuation (`0` = closed, `1` = open). */
   setOpenProgress: (openProgress: number) => void;
   dispose: () => void;
@@ -1072,7 +1073,39 @@ export async function createBoxTextures(
   initialAppearance?: BoxAppearance,
 ): Promise<BoxTextures> {
   signal?.throwIfAborted();
-  const inputs = await sharedInputs(artworkUrl);
+  const initialFaceArt = initialAppearance?.faceArt ?? null;
+  const preloadInitialFace =
+    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
+      ? (() => {
+          let pending = faceImagePromises.get(initialFaceArt);
+          if (!pending) {
+            pending = image(initialFaceArt)
+              .catch((error: unknown) => {
+                console.warn(
+                  "Showing plain leather without the face card.",
+                  error,
+                );
+                return null;
+              })
+              .then((art) => {
+                faceImageLoaded.set(initialFaceArt, art);
+                return art;
+              });
+            faceImagePromises.set(initialFaceArt, pending);
+          }
+          // Wait up to 1.5s for initial face art in parallel with shared leather maps
+          // so the first rendered frame already has the artwork (zero emblem-to-art flicker).
+          return Promise.race([
+            pending,
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+          ]);
+        })()
+      : Promise.resolve(null);
+
+  const [inputs] = await Promise.all([
+    sharedInputs(artworkUrl),
+    preloadInitialFace,
+  ]);
   signal?.throwIfAborted();
   const { glyphs, grain, inkMask } = inputs;
   const {
@@ -1374,7 +1407,7 @@ export async function createBoxTextures(
     return `${ordered.join(",")}|${faceUrl}|${artState}`;
   }
 
-  function repaint(appearance: BoxAppearance): void {
+  function repaint(appearance: BoxAppearance): boolean {
     latest = appearance;
     const { faceArt } = appearance;
     if (
@@ -1409,9 +1442,10 @@ export async function createBoxTextures(
       });
     }
     const sig = appearanceSignature(appearance);
-    if (sig === lastPaintSignature) return;
+    if (sig === lastPaintSignature) return false;
     lastPaintSignature = sig;
     paint(appearance);
+    return true;
   }
 
   function paint({ colors, faceArt }: BoxAppearance): void {

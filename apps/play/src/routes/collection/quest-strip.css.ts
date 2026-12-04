@@ -91,7 +91,7 @@ export const medallion = style({
   position: "relative",
   flexShrink: 0,
   selectors: {
-    '&[aria-busy="true"]': { opacity: 0.55 },
+    '&[aria-busy="true"]:not([data-phoenix])': { opacity: 0.55 },
     [phone]: { scrollSnapAlign: "start" },
   },
 });
@@ -125,6 +125,16 @@ export const dial = style({
         "radial-gradient(circle at 50% 30%, rgba(66, 50, 24, 0.94) 0%, rgba(26, 22, 16, 0.96) 72%, rgba(14, 13, 12, 0.98) 100%)",
       boxShadow:
         "inset 0 1px 0 rgba(255, 248, 228, 0.28), inset 0 0 0 4px rgba(22, 18, 12, 0.84), inset 0 0 24px rgba(242, 200, 112, 0.26), 0 14px 32px rgba(0, 0, 0, 0.54), 0 0 28px rgba(242, 200, 112, 0.26)",
+    },
+    [`${medallion}[data-phoenix="burning"] &`]: {
+      borderColor: "rgba(244, 132, 48, 0.88)",
+      boxShadow:
+        "inset 0 0 26px rgba(224, 86, 24, 0.34), 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 24px rgba(242, 118, 36, 0.36)",
+    },
+    [`${medallion}[data-phoenix="rebirth"] &`]: {
+      borderColor: "rgba(255, 228, 152, 0.95)",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 250, 230, 0.36), inset 0 0 28px rgba(248, 204, 112, 0.34), 0 14px 34px rgba(0, 0, 0, 0.58), 0 0 32px rgba(248, 204, 112, 0.42)",
     },
   },
   "@media": {
@@ -255,7 +265,7 @@ export const coinSeal = style({
   bottom: "-12px",
   left: "50%",
   transform: "translateX(-50%)",
-  zIndex: 2,
+  zIndex: 4,
   minWidth: "42px",
   height: "26px",
   padding: "0 8px",
@@ -287,7 +297,7 @@ export const swap = style({
   position: "absolute",
   top: "4px",
   right: "4px",
-  zIndex: 3,
+  zIndex: 5,
   display: "grid",
   placeItems: "center",
   width: "28px",
