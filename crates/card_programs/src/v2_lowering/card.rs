@@ -574,21 +574,54 @@ fn infer_meld_partner_from_face(face: &CompiledFaceV2) -> Option<String> {
                 }
                 None
             }
+            v2::ConditionExpr::SubjectMatches { subject, .. }
+            | v2::ConditionExpr::ControlsSubject { subject, .. }
+            | v2::ConditionExpr::SubjectState { subject, .. } => {
+                fn from_subject(subj: &v2::SubjectRef) -> Option<String> {
+                    match subj {
+                        v2::SubjectRef::Group(f)
+                        | v2::SubjectRef::All(f)
+                        | v2::SubjectRef::Each(f) => f.predicates.iter().find_map(|p| match p {
+                            v2::FilterPredicate::Named(n) => Some(n.clone()),
+                            _ => None,
+                        }),
+                        v2::SubjectRef::Compound(parts) => parts.iter().find_map(from_subject),
+                        _ => None,
+                    }
+                }
+                from_subject(subject)
+            }
+            v2::ConditionExpr::Compare { lhs, .. } => match lhs.as_ref() {
+                v2::ValueExpr::Count(f) => f.predicates.iter().find_map(|p| match p {
+                    v2::FilterPredicate::Named(n) => Some(n.clone()),
+                    _ => None,
+                }),
+                _ => None,
+            },
             _ => None,
         }
     }
     fn from_effects(effects: &[v2::Effect]) -> Option<String> {
         for eff in effects {
-            if let v2::Effect::BranchCondition {
-                condition,
-                then_body,
-                else_body,
-            } = eff
-                && let Some(name) = from_cond(condition)
-                    .or_else(|| from_effects(then_body))
-                    .or_else(|| from_effects(else_body))
-            {
-                return Some(name);
+            match eff {
+                v2::Effect::BranchCondition {
+                    condition,
+                    then_body,
+                    else_body,
+                } => {
+                    if let Some(name) = from_cond(condition)
+                        .or_else(|| from_effects(then_body))
+                        .or_else(|| from_effects(else_body))
+                    {
+                        return Some(name);
+                    }
+                }
+                v2::Effect::BindVariable { body, .. } => {
+                    if let Some(name) = from_effects(body) {
+                        return Some(name);
+                    }
+                }
+                _ => {}
             }
         }
         None
