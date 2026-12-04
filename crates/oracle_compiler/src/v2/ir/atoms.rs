@@ -654,6 +654,7 @@ pub enum PriorActionKind {
     DestroyedThisWay,
     DiscardedThisWay,
     RevealedThisWay,
+    RevealedByOtherPlayer,
     ReturnedThisWay,
     MilledThisWay,
     TappedThisWay,

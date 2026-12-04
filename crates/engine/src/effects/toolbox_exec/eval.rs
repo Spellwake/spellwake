@@ -1862,9 +1862,25 @@ impl EffectWindow {
                 .unwrap_or_default(),
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
-                    let ids = c.env.objects(*binding).to_vec();
+                    let mut ids = c.env.objects(*binding).to_vec();
+                    let mut eff_filter = **filter;
+                    if let crate::program::ObjectFilter::Clause(ref mut clause) = eff_filter
+                        && clause
+                            .flags
+                            .contains(crate::program::ObjectFilterFlags::OWNED_BY_LOOP_PLAYER)
+                    {
+                        let loop_seat = c.env.players(BindingId::LOOP_PLAYER).first().copied();
+                        ids.retain(|id| {
+                            evaluated
+                                .get(*id)
+                                .is_some_and(|p| Some(p.owner) == loop_seat)
+                        });
+                        clause.flags = clause
+                            .flags
+                            .difference(crate::program::ObjectFilterFlags::OWNED_BY_LOOP_PLAYER);
+                    }
                     self.filter_query_candidates_with_extremum(
-                        ids, **filter, controller, source_id, &evaluated,
+                        ids, eff_filter, controller, source_id, &evaluated,
                     )
                 })
                 .unwrap_or_default(),

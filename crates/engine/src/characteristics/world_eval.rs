@@ -8736,6 +8736,15 @@ pub(crate) fn eval_tracked_player_stat(
         TrackedPlayerStat::MaxDamageDealtBySingleSourceThisTurn => {
             state.max_damage_dealt_by_single_source_this_turn.clone()
         }
+        TrackedPlayerStat::MaxDamageDealtBySpellOfTypeThisTurn(card_type) => {
+            let mut max_val = RulesInteger::from(0);
+            for (&(player, ct, _), amount) in &state.damage_dealt_by_spell_of_type_this_turn {
+                if player == seat && ct == card_type && *amount > max_val {
+                    max_val = amount.clone();
+                }
+            }
+            max_val
+        }
         TrackedPlayerStat::DealtCombatDamageSinceLastTurn => i64::from(
             state
                 .players_dealt_combat_damage_since_last_turn

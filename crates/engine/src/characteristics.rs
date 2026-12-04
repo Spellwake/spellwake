@@ -277,6 +277,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) players_dealt_combat_damage_by_name_this_game: BTreeSet<(SeatId, String)>,
     /// Greatest amount of damage dealt by a single source in a single damage event this turn.
     pub(crate) max_damage_dealt_by_single_source_this_turn: RulesInteger,
+    /// Cumulative damage dealt this turn by each spell on the stack, keyed by `(controller, card_type, source)`.
+    pub(crate) damage_dealt_by_spell_of_type_this_turn:
+        BTreeMap<(SeatId, CardType, ObjectId), RulesInteger>,
     /// Players under whose control a permanent entered the battlefield face down this turn.
     pub(crate) players_entered_face_down_this_turn: BTreeSet<SeatId>,
     /// Players who turned a permanent face up this turn.
@@ -716,6 +719,7 @@ impl Default for CharacteristicState {
             players_dealt_combat_damage_since_last_turn: BTreeSet::new(),
             players_dealt_combat_damage_by_name_this_game: BTreeSet::new(),
             max_damage_dealt_by_single_source_this_turn: 0.into(),
+            damage_dealt_by_spell_of_type_this_turn: BTreeMap::new(),
             players_entered_face_down_this_turn: BTreeSet::new(),
             players_turned_face_up_this_turn: BTreeSet::new(),
             players_bent_elements_this_turn: BTreeMap::new(),
@@ -1774,6 +1778,7 @@ impl CharacteristicState {
         self.forced_attackers_this_turn.clear();
         self.could_attack_this_turn.clear();
         self.max_damage_dealt_by_single_source_this_turn = 0.into();
+        self.damage_dealt_by_spell_of_type_this_turn.clear();
         self.players_entered_face_down_this_turn.clear();
         self.players_turned_face_up_this_turn.clear();
         self.players_bent_elements_this_turn.clear();

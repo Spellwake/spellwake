@@ -1397,6 +1397,8 @@ impl ObjectFilterFlags {
     pub const COULD_ATTACK_THIS_TURN: Self = Self::hi_bit(124);
     /// Object is the permanent recorded as the source permanent's chosen permanent (`entry_chosen_permanents`).
     pub const IS_SOURCE_CHOSEN_PERMANENT: Self = Self::hi_bit(125);
+    /// Object is owned by the current `BindingId::LOOP_PLAYER` seat.
+    pub const OWNED_BY_LOOP_PLAYER: Self = Self::hi_bit(126);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {

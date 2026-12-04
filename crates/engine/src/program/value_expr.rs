@@ -397,6 +397,8 @@ pub enum TrackedPlayerStat {
     PlayersLostGame,
     OpponentMaxTurnStat(OpponentTurnStat),
     MaxDamageDealtBySingleSourceThisTurn,
+    /// Greatest total damage dealt this turn by a single spell of `CardType` controlled by this player.
+    MaxDamageDealtBySpellOfTypeThisTurn(crate::characteristics::CardType),
     DealtCombatDamageSinceLastTurn,
     PermanentEnteredFaceDownThisTurn,
     TurnedPermanentFaceUpThisTurn,

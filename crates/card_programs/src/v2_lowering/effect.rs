@@ -1080,6 +1080,9 @@ pub(crate) fn lower_effects_into(
     if let Some(consumed) = try_lower_push_your_luck_coin_flip(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
+    if let Some(consumed) = try_lower_paired_reveal_and_cross_life_loss(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
     if let [
         first_dmg @ v2::Effect::DealDamage {
             source: orig_src,
@@ -23442,6 +23445,33 @@ fn lower_for_each_players_with_condition(
             ctx,
         );
     }
+    if let v2::ConditionExpr::SubjectMatches {
+        subject: cond_subj,
+        filter: cond_flt,
+    } = cond
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        )
+        && cond_flt.flags.is_empty()
+        && cond_flt.predicates.as_slice() == [v2::FilterPredicate::PlayerDiscardedSharedCardType]
+        && cond_flt.any_types.is_empty()
+        && cond_flt.all_types.is_empty()
+        && cond_flt.forbidden_types.is_empty()
+        && cond_flt.subtypes.is_empty()
+        && cond_flt.controller.is_none()
+        && cond_flt.zones.is_empty()
+    {
+        let selector = atoms::lower_subject_to_player_selector(
+            &v2::SubjectRef::PlayerWithCondition {
+                player,
+                condition: Box::new(cond.clone()),
+            },
+            acc,
+            ctx,
+        )?;
+        return lower_for_each_over_player_selector(player, selector, body, acc, ctx);
+    }
     if let Some(excl_player) = extract_excluded_player_from_condition(cond) {
         let Some(affected) = map_group_player_ref_to_affected(player) else {
             return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
@@ -41545,4 +41575,202 @@ fn try_fuse_tie_break_exile_duel(
         return Ok(Some(3));
     }
     Ok(None)
+}
+
+fn try_lower_paired_reveal_and_cross_life_loss(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let is_top_one = |from: &[v2::ZoneRef], count: &Option<v2::CountSpec>| {
+        from.len() == 1
+            && from[0].zone == v2::ZoneKind::Library
+            && matches!(
+                count,
+                Some(v2::CountSpec {
+                    count: v2::ValueExpr::Const(1),
+                    up_to: false,
+                    any_number: false,
+                })
+            )
+    };
+    let has_prior_action = |subj: &v2::SubjectRef, want: v2::PriorActionKind| match subj {
+        v2::SubjectRef::Group(flt) | v2::SubjectRef::Each(flt) | v2::SubjectRef::All(flt) => flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::AffectedByPriorAction(k) if *k == want)),
+        _ => false,
+    };
+
+    // Pattern A (`Keen Duelist`): `You` + `TargetOpponent`/`TargetPlayer` reveal top card,
+    // `ThosePlayers` lose life equal to MV of card revealed by the other player, optional move to hand.
+    // Pattern B (`Parker Luck`): `ForEach` over `TargetPlayer { count: Exact(2) }` reveal top card,
+    // `ThatPlayer`/`ThosePlayers` lose life equal to MV of card revealed by the other player, optional move to hand.
+    let (p1_sel, p2_sel, rest, mut consumed) = if let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op: v2::ZoneOpKind::LookTop { reveal: true },
+            from: from1,
+            to: None,
+            except: None,
+            count: count1,
+            ..
+        },
+        v2::Effect::ZoneOp {
+            actor: other_player @ (v2::PlayerRef::TargetOpponent | v2::PlayerRef::TargetPlayer),
+            op: v2::ZoneOpKind::LookTop { reveal: true },
+            from: from2,
+            to: None,
+            except: None,
+            count: count2,
+            ..
+        },
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::ThosePlayers,
+            amount:
+                v2::ValueExpr::ObjectStat {
+                    subject: life_subj,
+                    stat: ast::StatKind::ManaValue,
+                },
+            op: v2::LifeOp::Lose,
+        },
+        rest @ ..,
+    ] = effects
+        && is_top_one(from1, count1)
+        && is_top_one(from2, count2)
+        && has_prior_action(life_subj, v2::PriorActionKind::RevealedByOtherPlayer)
+    {
+        let other_sel = atoms::lower_player_ref(*other_player, acc, ctx)?;
+        let you_sel = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+        (you_sel, other_sel, rest, 3usize)
+    } else if let [
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::PlayersMatching(players_subj),
+            body: fe_body,
+        },
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::ThatPlayer | v2::PlayerRef::ThosePlayers,
+            amount:
+                v2::ValueExpr::ObjectStat {
+                    subject: life_subj,
+                    stat: ast::StatKind::ManaValue,
+                },
+            op: v2::LifeOp::Lose,
+        },
+        rest @ ..,
+    ] = effects
+        && let v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count: v2::TargetCount::Exact(2),
+        } = players_subj.as_ref()
+        && let [
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::ThatPlayer,
+                op: v2::ZoneOpKind::LookTop { reveal: true },
+                from,
+                to: None,
+                except: None,
+                count,
+                ..
+            },
+        ] = fe_body.as_slice()
+        && is_top_one(from, count)
+        && has_prior_action(life_subj, v2::PriorActionKind::RevealedByOtherPlayer)
+    {
+        let slot_1 = ctx.alloc_binding()?;
+        let slot_2 = ctx.alloc_binding()?;
+        acc.register_multi_slot(TargetSlotSpec::single(
+            SingleTargetKind::Player {
+                opponents_only: *opponent_only,
+            },
+            slot_1,
+        ))?;
+        acc.register_multi_slot(
+            TargetSlotSpec::single(
+                SingleTargetKind::Player {
+                    opponents_only: *opponent_only,
+                },
+                slot_2,
+            )
+            .with_relation(TargetSlotRelation::DistinctFromSlot(0)),
+        )?;
+        (
+            PlayerSelector::Bound(slot_1),
+            PlayerSelector::Bound(slot_2),
+            rest,
+            2usize,
+        )
+    } else {
+        return Ok(None);
+    };
+
+    let b_one = ctx.alloc_binding()?;
+    let b_two = ctx.alloc_binding()?;
+
+    let mut reveal_one = ZoneOpSpec::simple(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Library(Box::new(p1_sel.clone())),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(1))),
+        },
+        ZoneSelection::All,
+        EngineZoneDest::RevealOnly,
+    );
+    reveal_one.bind_moved = Some(b_one);
+    acc.push(Instruction::ZoneOp(Box::new(reveal_one)));
+
+    let mut reveal_two = ZoneOpSpec::simple(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Library(Box::new(p2_sel.clone())),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(1))),
+        },
+        ZoneSelection::All,
+        EngineZoneDest::RevealOnly,
+    );
+    reveal_two.bind_moved = Some(b_two);
+    acc.push(Instruction::ZoneOp(Box::new(reveal_two)));
+
+    acc.push(Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+        p1_sel,
+        EngineLifeOp::Lose(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::BoundObject(b_two),
+            stat: ObjectStatKind::ManaValue,
+        }),
+    ))));
+    acc.push(Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+        p2_sel,
+        EngineLifeOp::Lose(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::BoundObject(b_one),
+            stat: ObjectStatKind::ManaValue,
+        }),
+    ))));
+
+    if let Some(v2::Effect::ZoneOp {
+        actor: v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThatPlayer,
+        op: v2::ZoneOpKind::Move,
+        subject: move_subj,
+        to: Some(v2::ZoneDest {
+            zone: v2::ZoneKind::Hand,
+            ..
+        }),
+        ..
+    }) = rest.first()
+        && has_prior_action(move_subj, v2::PriorActionKind::RevealedThisWay)
+    {
+        acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+            ObjectQuery::Bound(b_one),
+            ZoneSelection::All,
+            EngineZoneDest::Hand,
+        ))));
+        acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+            ObjectQuery::Bound(b_two),
+            ZoneSelection::All,
+            EngineZoneDest::Hand,
+        ))));
+        consumed += 1;
+    }
+
+    ctx.last_moved_binding = Some(b_one);
+    Ok(Some(consumed))
 }

@@ -133050,3 +133050,508 @@ fn wave_b81_equinox_counters_spell_that_would_destroy_controlled_land() {
         "Alice's Mountain must survive after Equinox counters Armageddon"
     );
 }
+
+#[test]
+fn wave_a63_backdraft_deals_half_sorcery_damage_rounded_down() {
+    let vocab = Arc::new(test_vocab());
+    let backdraft = compile_card(
+        &vocab,
+        "Backdraft",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Choose a player who cast one or more sorcery spells this turn. Backdraft deals damage to that player equal to half the damage dealt by one of those sorcery spells this turn, rounded down.",
+    );
+    let flame_rift = compile_card(
+        &vocab,
+        "Flame Rift",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Flame Rift deals 4 damage to each player.",
+    );
+    let volcanic_hammer = compile_card(
+        &vocab,
+        "Volcanic Hammer",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Volcanic Hammer deals 3 damage to any target.",
+    );
+
+    // Program sanity audit: Backdraft has a spell effect body and no spurious triggers/activated abilities.
+    assert!(
+        backdraft
+            .card_types
+            .contains(&spellwake_engine::characteristics::CardType::Instant),
+        "Backdraft must lower as an Instant"
+    );
+    assert!(backdraft.triggered.is_empty());
+    assert!(backdraft.activated.is_empty());
+
+    // Scenario A: Alice casts Flame Rift (4 to Alice + 4 to Bob = 8 total sorcery damage).
+    // Bob casts Backdraft and chooses Alice -> floor(8 / 2) = 4 damage to Alice (16 -> 12).
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_rift,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: backdraft.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (BOB, ManaType::Red, 2)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 16.into());
+    assert_eq!(life(&g, BOB), 16.into());
+
+    // Alice passes priority so Bob casts Backdraft.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![ALICE])),
+        );
+    }
+    assert_eq!(
+        life(&g, ALICE),
+        12.into(),
+        "Backdraft must deal floor(8 / 2) = 4 damage to Alice (16 -> 12)"
+    );
+    assert_eq!(life(&g, BOB), 16.into());
+
+    // Scenario B: Odd damage rounding down - Alice casts Lava Spike (3 damage to Bob).
+    // Bob casts Backdraft choosing Alice -> floor(3 / 2) = 1 damage to Alice (20 -> 19).
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: volcanic_hammer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: backdraft,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (BOB, ManaType::Red, 2)],
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(life(&g2, BOB), 17.into());
+    assert_eq!(life(&g2, ALICE), 20.into());
+
+    g2 = pass(&g2);
+    g2 = advance(
+        &g2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    if g2.pending_decision().is_some() {
+        g2 = reply(
+            &g2,
+            DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![ALICE])),
+        );
+    }
+    assert_eq!(
+        life(&g2, ALICE),
+        19.into(),
+        "Backdraft must deal floor(3 / 2) = 1 damage to Alice (20 -> 19)"
+    );
+}
+
+#[test]
+fn wave_a63_keen_duelist_paired_upkeep_reveal_cross_life_loss_and_hand() {
+    let vocab = Arc::new(test_vocab());
+    let keen_duelist = compile_card(
+        &vocab,
+        "Keen Duelist",
+        "Creature — Human Wizard",
+        Some("{1}{B}"),
+        Some(("2", "2")),
+        "At the beginning of your upkeep, you and target opponent each reveal the top card of your library. You each lose life equal to the mana value of the card revealed by the other player. You each put the card you revealed into your hand.",
+    );
+    let angel = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature — Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Program sanity audit: Keen Duelist has 1 upkeep trigger targeting opponent.
+    assert_eq!(
+        keen_duelist.triggered.len(),
+        1,
+        "Keen Duelist must lower exactly 1 triggered ability"
+    );
+
+    // Scenario A: Alice reveals Serra Angel (MV 5), Bob reveals Grizzly Bears (MV 2).
+    // Alice loses 2 life (20 -> 18), Bob loses 5 life (20 -> 15), each puts their revealed card into hand.
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: keen_duelist.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: angel.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, ""),
+            },
+        ],
+        &[],
+        2,
+    );
+    for _ in 0..80 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::Upkeep
+            && (!g.execution().window().entries().is_empty() || g.pending_decision().is_some())
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+            break;
+        } else {
+            g = pass(&g);
+        }
+    }
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    }
+    assert!(
+        !g.execution().window().entries().is_empty(),
+        "Keen Duelist upkeep trigger must be on the stack"
+    );
+    g = resolve_top(&g);
+
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Alice must lose life equal to Bob's revealed card MV (2)"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        15.into(),
+        "Bob must lose life equal to Alice's revealed card MV (5)"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice must put the card Alice revealed into Alice's hand"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob must put the card Bob revealed into Bob's hand"
+    );
+
+    // Scenario B: Bob's library is empty on Turn 3 (1 card in Bob's library drawn on Turn 2).
+    // Alice reveals Serra Angel (MV 5) -> Alice loses 0 life, Bob loses 5 life, Serra Angel goes to Alice's hand.
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: keen_duelist,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[],
+        0,
+    );
+    for _ in 0..80 {
+        if g2.execution().window().active_player() == ALICE
+            && g2.turn().expect("turn").position().number >= 3
+            && g2.turn().expect("turn").position().step == Step::Upkeep
+            && (!g2.execution().window().entries().is_empty() || g2.pending_decision().is_some())
+        {
+            break;
+        }
+        if matches!(
+            g2.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else if g2.pending_decision().is_some() {
+            g2 = reply(&g2, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+            break;
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    if g2.pending_decision().is_some() {
+        g2 = reply(&g2, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    }
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        life(&g2, ALICE),
+        20.into(),
+        "Alice must lose 0 life when Bob's library is empty"
+    );
+    assert_eq!(
+        life(&g2, BOB),
+        15.into(),
+        "Bob must still lose 5 life equal to Alice's revealed card MV"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice must still put Serra Angel into hand"
+    );
+}
+
+#[test]
+fn wave_a63_creeping_dread_simultaneous_discard_shared_card_type() {
+    let vocab = Arc::new(test_vocab());
+    let creeping_dread = compile_card(
+        &vocab,
+        "Creeping Dread",
+        "Enchantment",
+        Some("{3}{B}"),
+        None,
+        "At the beginning of your upkeep, each player discards a card. Each opponent who discarded a card that shares a card type with the card you discarded loses 3 life.",
+    );
+    let bear1 = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear2 = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let thopter = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Artifact Creature — Thopter",
+        Some("{0}"),
+        Some(("0", "2")),
+        "Flying",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+
+    // Program sanity audit: Creeping Dread has 1 upkeep trigger.
+    assert_eq!(
+        creeping_dread.triggered.len(),
+        1,
+        "Creeping Dread must lower exactly 1 triggered ability"
+    );
+
+    let run_case = |alice_card: Program, bob_card: Program| {
+        let mut g = start_game_with_padding(
+            Arc::clone(&vocab),
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: creeping_dread.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: alice_card,
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: BOB,
+                    destination: ObjectDestination::Hand,
+                    program: bob_card,
+                },
+            ],
+            &[],
+            3,
+        );
+        for _ in 0..80 {
+            if g.execution().window().active_player() == ALICE
+                && g.turn().expect("turn").position().step == Step::Upkeep
+                && !g.execution().window().entries().is_empty()
+            {
+                break;
+            }
+            if matches!(
+                g.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(_))
+            ) {
+                g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            } else {
+                g = pass(&g);
+            }
+        }
+        assert!(
+            !g.execution().window().entries().is_empty(),
+            "Creeping Dread upkeep trigger must be on the stack"
+        );
+        g = resolve_top(&g);
+        for _ in 0..4 {
+            let Some(pending) = g.pending_decision() else {
+                break;
+            };
+            let target_id = if pending.chooser() == ALICE {
+                object(&g, 2).id()
+            } else {
+                object(&g, 3).id()
+            };
+            g = reply(
+                &g,
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![target_id])),
+            );
+        }
+        assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+        assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(BOB));
+        assert_eq!(
+            life(&g, ALICE),
+            20.into(),
+            "Alice never loses life to Creeping Dread"
+        );
+        life(&g, BOB)
+    };
+
+    // Case 1: Creature vs Creature -> shares Creature -> Bob loses 3 life (20 -> 17).
+    assert_eq!(
+        run_case(bear1.clone(), bear2),
+        17.into(),
+        "Opponent who discarded a card sharing Creature type must lose 3 life"
+    );
+    // Case 2: Creature vs Instant -> no shared card type -> Bob loses 0 life (stays 20).
+    assert_eq!(
+        run_case(bear1, bolt),
+        20.into(),
+        "Opponent who discarded a card with no shared card type must lose 0 life"
+    );
+    // Case 3: Artifact Creature vs Artifact -> shares Artifact -> Bob loses 3 life (20 -> 17).
+    assert_eq!(
+        run_case(thopter, sol_ring),
+        17.into(),
+        "Opponent who discarded an Artifact matching an Artifact Creature must lose 3 life"
+    );
+}

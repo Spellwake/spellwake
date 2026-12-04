@@ -4661,6 +4661,40 @@ impl EffectWindow {
                                 .max_damage_dealt_by_single_source_this_turn =
                                 damage.amount.clone();
                         }
+                        if let Some((ctrl, card_types, is_stack)) = before
+                            .evaluated
+                            .get(dealer)
+                            .and_then(|o| {
+                                o.controller.map(|c| {
+                                    (
+                                        c,
+                                        o.current_types.clone(),
+                                        o.zone == crate::effects::ObjectZone::Stack,
+                                    )
+                                })
+                            })
+                            .or_else(|| {
+                                self.departed_damage_sources.get(&dealer).and_then(|dep| {
+                                    dep.object.controller().map(|c| {
+                                        (
+                                            c,
+                                            dep.card_types.clone(),
+                                            dep.object.zone() == crate::effects::ObjectZone::Stack,
+                                        )
+                                    })
+                                })
+                            })
+                            && is_stack
+                        {
+                            for ct in card_types {
+                                let entry = self
+                                    .characteristics
+                                    .damage_dealt_by_spell_of_type_this_turn
+                                    .entry((ctrl, ct, dealer))
+                                    .or_insert_with(|| 0.into());
+                                *entry = entry.plus(&damage.amount);
+                            }
+                        }
                         if *kind == crate::damage::DamageKind::Combat {
                             self.characteristics
                                 .dealt_combat_damage_this_turn
