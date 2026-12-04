@@ -1307,7 +1307,7 @@ impl EffectWindow {
         if self.zone_cast_ext_land_play_grant(id, actor)?.0 {
             return Ok(true);
         }
-        if card.zone() != ObjectZone::Graveyard(actor) {
+        if !self.in_own_or_shared_graveyard(card.zone(), actor) {
             return Ok(false);
         }
         let evaluated = self.evaluated_characteristics()?;

@@ -368,11 +368,14 @@ pub enum CastPermissionRule {
         matching: SpellFilter,
         keyword: super::KeywordAbility,
     },
-    /// Grant `count` instances of cascade to matching spells cast by controller (or any player when `any_player` is true).
+    /// Grant `count` instances of cascade to matching spells cast by controller (or any player when `any_player` is true),
+    /// optionally gated on spending mana with `mana_source_trait` and/or being the first such spell each turn (CR 702.85, Rain of Riches).
     GrantSpellCascade {
         any_player: bool,
         matching: SpellFilter,
         count: NonZeroU8,
+        mana_source_trait: Option<crate::program::ManaSourceTrait>,
+        first_with_trait_each_turn: bool,
     },
     /// Play qualifying cards from the top of controller's library with optional per-turn and turn-ownership caps.
     PlayLibraryTopFiltered {
@@ -953,6 +956,12 @@ pub enum StaticReplacementAction {
     RollExtraDieIgnoreChosen,
     /// Permanent enters the battlefield under this rule's controller's control instead (Gather Specimens).
     EnterUnderRuleController,
+    /// Permanent enters the battlefield, then if its controller controlled at least as many
+    /// permanents matching `filter` as this rule's controller before the entry, its controller
+    /// sacrifices a permanent matching `filter` (CR 614.1a, e.g. Land Equilibrium).
+    EnterThenSacrificeExcess {
+        filter: Box<crate::program::ObjectFilter>,
+    },
     /// Instead of being destroyed, remove all damage marked on the permanent (Pyramids).
     RemoveAllMarkedDamage,
     /// After rolling a die, optionally pay `cost` to increase/decrease the result by `delta`
@@ -1169,10 +1178,12 @@ pub enum StaticRestriction {
     },
     /// Each player can't cast more than one spell each turn (CR 101.2 / Rule of Law).
     OneSpellPerTurn,
-    /// Matching permanents entering the battlefield don't cause abilities of matching permanents to trigger (Torpor Orb, Doorkeeper Thrull, Elesh Norn).
+    /// Matching permanents entering the battlefield don't cause abilities of matching permanents to trigger (Torpor Orb, Doorkeeper Thrull, Elesh Norn),
+    /// or when `ward_only` is true, ward abilities of permanents matching `entering` don't trigger (CR 702.21, Nowhere to Run).
     SuppressEntersTriggers {
         entering: Box<PermanentSelector>,
         source: Option<Box<PermanentSelector>>,
+        ward_only: bool,
     },
     /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition).
     ProhibitCasting {
@@ -1186,10 +1197,12 @@ pub enum StaticRestriction {
     ProhibitEntering(Box<PermanentSelector>),
     /// Controller may cast this spell as though it had flash; if cast any time a sorcery couldn't be cast, sacrifice it at the beginning of the next cleanup step.
     FlashSacrificeAtCleanup,
-    /// Permanents matching `selector` can be targeted by the source controller as though they didn't have hexproof (and shroud when `include_shroud` is true).
+    /// Permanents matching `selector` can be targeted by the source controller (or any player when `all_players` is true, e.g. Nowhere to Run)
+    /// as though they didn't have hexproof (and shroud when `include_shroud` is true).
     IgnoreOpponentsHexproof {
         selector: Box<PermanentSelector>,
         include_shroud: bool,
+        all_players: bool,
     },
     /// Controller may activate abilities of matching creatures as though those creatures had haste (Thousand-Year Elixir, Tyvar).
     ActivateAbilitiesAsThoughHaste(Box<PermanentSelector>),
@@ -2244,6 +2257,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RollExtraDieIgnoreChosen
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -2319,7 +2333,9 @@ impl StaticContinuousAbility {
                         }
                     }
                 }
-                StaticRestriction::SuppressEntersTriggers { entering, source } => {
+                StaticRestriction::SuppressEntersTriggers {
+                    entering, source, ..
+                } => {
                     crate::characteristics::text::rewrite_selector_creature_type(change, entering);
                     if let Some(src) = source {
                         crate::characteristics::text::rewrite_selector_creature_type(change, src);
@@ -2750,6 +2766,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RollExtraDieIgnoreChosen
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
@@ -3557,7 +3574,9 @@ fn validate_static_restriction(
             }
             Ok(())
         }
-        StaticRestriction::SuppressEntersTriggers { entering, source } => {
+        StaticRestriction::SuppressEntersTriggers {
+            entering, source, ..
+        } => {
             entering.validate(vocabulary)?;
             if let Some(src) = source {
                 src.validate(vocabulary)?;

@@ -3660,7 +3660,33 @@ impl EffectWindow {
         )
     }
 
-    /// True if an active filtered `CantPlayLands` temporary rule prohibits `actor` from playing `land`.
+    /// True if `actor` has an active temporary rule letting them play lands and cast spells
+    /// from other players' graveyards as though those cards were in their own graveyard.
+    pub(super) fn treats_other_graveyards_as_own(&self, actor: SeatId) -> bool {
+        self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && active.resolved_players.contains(&actor)
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind:
+                            crate::program::TempPlayerRestrictionKind::PlayFromOtherGraveyardsAsOwn,
+                        ..
+                    }
+                )
+        })
+    }
+
+    /// True if `zone` is `actor`'s graveyard, or another player's graveyard while `actor`
+    /// treats other players' graveyards as their own.
+    pub(super) fn in_own_or_shared_graveyard(&self, zone: ObjectZone, actor: SeatId) -> bool {
+        zone == ObjectZone::Graveyard(actor)
+            || (matches!(zone, ObjectZone::Graveyard(_))
+                && self.treats_other_graveyards_as_own(actor))
+    }
+
+    /// True if an active filtered `CantPlayLands` or graveyard land-play temporary rule prohibits
+    /// `actor` from playing `land`.
     pub(super) fn land_play_prohibited_by_temp_rule(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -3678,6 +3704,10 @@ impl EffectWindow {
                 crate::program::TemporaryRuleKind::CantPlayLands {
                     filter: Some(f), ..
                 } => self.matches_temp_rule_filter(active, *f, target, evaluated),
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantPlayLandsFromGraveyard,
+                    ..
+                } => target.zone == ObjectZone::Graveyard(actor),
                 _ => false,
             }
         })
@@ -4542,11 +4572,11 @@ impl EffectWindow {
                         card.zone() == ObjectZone::Hand(player)
                     }
                     crate::program::SourceZoneFilter::Graveyard => {
-                        card.zone() == ObjectZone::Graveyard(player)
+                        self.in_own_or_shared_graveyard(card.zone(), player)
                     }
                     crate::program::SourceZoneFilter::HandOrGraveyard => {
                         card.zone() == ObjectZone::Hand(player)
-                            || card.zone() == ObjectZone::Graveyard(player)
+                            || self.in_own_or_shared_graveyard(card.zone(), player)
                     }
                     crate::program::SourceZoneFilter::OpponentGraveyard => {
                         matches!(card.zone(), ObjectZone::Graveyard(owner) if owner != player)
@@ -6861,7 +6891,7 @@ impl EffectWindow {
             entry,
             &payment.restricted_mana,
         )?;
-        if let Some((x_allowed, x_symbols, chosen_x)) = self
+        if let Some((x_allowed, x_max_one_per_color, x_symbols, chosen_x)) = self
             .window
             .entries()
             .iter()
@@ -6869,18 +6899,33 @@ impl EffectWindow {
             .and_then(|e| {
                 let id = self.window.spell_object(e)?;
                 let prog = self.copiable_program(id)?;
-                let crate::program::ProgramKind::Spell(spell_def) = &prog.kind else {
-                    return None;
+                let (allowed, max_one) = match &prog.kind {
+                    crate::program::ProgramKind::Spell(spell_def) => (
+                        &spell_def.x_mana_allowed_types,
+                        spell_def.x_mana_max_one_per_color,
+                    ),
+                    crate::program::ProgramKind::Permanent(perm_def) => (
+                        &perm_def.x_mana_allowed_types,
+                        perm_def.x_mana_max_one_per_color,
+                    ),
                 };
-                if spell_def.x_mana_allowed_types.is_empty() || prog.x_mana_symbols == 0 {
+                if allowed.is_empty() && !max_one {
+                    return None;
+                }
+                let mut x_symbols = prog.x_mana_symbols;
+                for &idx in e.kicker_choices().keys() {
+                    if matches!(
+                        prog.additional_cast_costs.get(idx),
+                        Some(crate::program::AdditionalCastCost::KickerX(_))
+                    ) {
+                        x_symbols = x_symbols.saturating_add(1);
+                    }
+                }
+                if x_symbols == 0 {
                     return None;
                 }
                 let chosen_x = e.chosen_x().cloned().unwrap_or_else(|| 0.into());
-                Some((
-                    spell_def.x_mana_allowed_types.clone(),
-                    prog.x_mana_symbols,
-                    chosen_x,
-                ))
+                Some((allowed.clone(), max_one, x_symbols, chosen_x))
             })
             && chosen_x.is_positive()
         {
@@ -6890,19 +6935,50 @@ impl EffectWindow {
             } else {
                 unpaid_mana.generic.clone()
             };
-            let mut spend_allowed: RulesInteger = 0.into();
-            for unit in &spend {
-                if x_allowed.contains(&unit.mana_type) {
-                    spend_allowed = spend_allowed.plus(&unit.amount);
+            let available_for_x = if x_max_one_per_color {
+                let types_to_check: Vec<ManaType> = if x_allowed.is_empty() {
+                    vec![
+                        ManaType::White,
+                        ManaType::Blue,
+                        ManaType::Black,
+                        ManaType::Red,
+                        ManaType::Green,
+                    ]
+                } else {
+                    x_allowed.iter().copied().collect()
+                };
+                let mut cap_sum: RulesInteger = 0.into();
+                for mt in types_to_check {
+                    let spent_mt = spend
+                        .iter()
+                        .filter(|u| u.mana_type == mt)
+                        .fold(RulesInteger::from(0), |acc, u| acc.plus(&u.amount));
+                    let req_mt = unpaid_mana
+                        .required
+                        .get(&mt)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    let excess = spent_mt.minus(&req_mt).max(0.into());
+                    if excess.is_positive() {
+                        cap_sum = cap_sum.plus(&1.into());
+                    }
                 }
-            }
-            let mut required_allowed: RulesInteger = 0.into();
-            for (mt, amt) in &unpaid_mana.required {
-                if x_allowed.contains(mt) {
-                    required_allowed = required_allowed.plus(amt);
+                cap_sum
+            } else {
+                let mut spend_allowed: RulesInteger = 0.into();
+                for unit in &spend {
+                    if x_allowed.contains(&unit.mana_type) {
+                        spend_allowed = spend_allowed.plus(&unit.amount);
+                    }
                 }
-            }
-            let available_for_x = spend_allowed.minus(&required_allowed);
+                let mut required_allowed: RulesInteger = 0.into();
+                for (mt, amt) in &unpaid_mana.required {
+                    if x_allowed.contains(mt) {
+                        required_allowed = required_allowed.plus(amt);
+                    }
+                }
+                spend_allowed.minus(&required_allowed)
+            };
             if available_for_x < x_needed {
                 return Err(EffectError::InvalidManaPayment(
                     ManaPaymentError::MissingRequired,
@@ -8599,12 +8675,16 @@ impl EffectWindow {
                 },
             )?;
         }
-        record.after = next
-            .window
-            .cards()
-            .get(record.after.id())
-            .ok_or(EffectError::InconsistentProgram)?
-            .clone();
+        if record.after.zone() == ObjectZone::Battlefield {
+            next.apply_entry_excess_sacrifice_replacements(
+                &[record.after.id()],
+                crate::occurrence::EventCause::LandPlay { actor },
+                &mut append,
+            )?;
+        }
+        if let Some(updated) = next.window.cards().get(record.after.id()) {
+            record.after = updated.clone();
+        }
         Ok(RulesTransition::new(next, record, append))
     }
     fn land_play_entry_frame(
@@ -11231,6 +11311,18 @@ impl EffectWindow {
                         .is_ok_and(|opponents| p.controller.is_some_and(|c| opponents.contains(&c)))
                 })
             }
+            ControllerFilter::OtherOpponent => {
+                let excluded =
+                    self.excluded_opponent_for_other_opponent(controller, source, evaluated);
+                excluded.is_some_and(|ex| {
+                    self.combat_rules
+                        .opponents(self.window.participants(), controller)
+                        .is_ok_and(|opponents| {
+                            p.controller
+                                .is_some_and(|seat| seat != ex && opponents.contains(&seat))
+                        })
+                })
+            }
         };
         if !controller_ok {
             return false;
@@ -11302,6 +11394,15 @@ impl EffectWindow {
                     self.combat_rules
                         .opponents(self.window.participants(), seat)
                         .is_ok_and(|opponents| opponents.contains(&p.owner))
+                })
+            }
+            ControllerFilter::OtherOpponent => {
+                let excluded =
+                    self.excluded_opponent_for_other_opponent(controller, source, evaluated);
+                excluded.is_some_and(|ex| {
+                    self.combat_rules
+                        .opponents(self.window.participants(), controller)
+                        .is_ok_and(|opponents| p.owner != ex && opponents.contains(&p.owner))
                 })
             }
         };
@@ -11847,6 +11948,13 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::COULD_ATTACK_THIS_TURN)
             && !self.characteristics.could_attack_this_turn.contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::COULD_BE_TARGETED_BY_TRIGGERING_SPELL)
+            && !self.could_be_targeted_by_triggering_spell(id, evaluated)
         {
             return false;
         }
@@ -15856,6 +15964,80 @@ impl EffectWindow {
             })
     }
 
+    /// Look up the triggering spell's stack entry while resolving a spell-cast or targeting trigger.
+    fn triggering_spell_stack_entry(&self) -> Option<&crate::stack_window::StackEntry> {
+        let resolving = self.window.resolving()?;
+        let trigger = self.execution_bindings(resolving.id())?.trigger.as_ref()?;
+        let entry_id =
+            trigger
+                .causes
+                .members()
+                .iter()
+                .find_map(|member| match &member.related {
+                    crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                    crate::occurrence::TriggerRelated::TargetingEntry(id)
+                    | crate::occurrence::TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                    _ => None,
+                })?;
+        self.window.entries().iter().find(|e| e.id() == entry_id)
+    }
+
+    /// Opponent excluded by `ControllerFilter::OtherOpponent`: the opponent who controls the
+    /// triggering spell's target permanent (or the targeted/related opponent).
+    fn excluded_opponent_for_other_opponent(
+        &self,
+        controller: SeatId,
+        source: TargetSourceContext<'_>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<SeatId> {
+        let is_opp = |seat: SeatId| {
+            self.combat_rules
+                .opponents(self.window.participants(), controller)
+                .is_ok_and(|opps| opps.contains(&seat))
+        };
+        if let Some(spell_entry) = self.triggering_spell_stack_entry() {
+            for target in spell_entry.targets().targets() {
+                match target.choice().target {
+                    TargetRef::Object(obj_id) => {
+                        if let Some(ctrl) = evaluated.get(obj_id).and_then(|o| o.controller)
+                            && is_opp(ctrl)
+                        {
+                            return Some(ctrl);
+                        }
+                    }
+                    TargetRef::Player(seat) if is_opp(seat) => return Some(seat),
+                    _ => {}
+                }
+            }
+        }
+        source.related_player.filter(|&s| is_opp(s)).or_else(|| {
+            self.resolving_player(crate::program::ResolvingPlayer::UniqueRelatedPlayer)
+                .ok()
+                .filter(|&s| is_opp(s))
+        })
+    }
+
+    /// True if `candidate` could legally be targeted by the triggering spell on the stack.
+    fn could_be_targeted_by_triggering_spell(
+        &self,
+        candidate: ObjectId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let Some(spell_entry) = self.triggering_spell_stack_entry() else {
+            return false;
+        };
+        let Some(StackPayload::Instructions(payload)) = self.payloads.get(&spell_entry.id()) else {
+            return false;
+        };
+        let Some(first_target) = spell_entry.targets().targets().first() else {
+            return false;
+        };
+        let mut choice = first_target.choice();
+        choice.target = TargetRef::Object(candidate);
+        let prot = self.spell_or_ability_source(spell_entry, evaluated);
+        self.ability_copy_target_legal(spell_entry, payload, choice, evaluated, &prot)
+    }
+
     pub(super) fn matches_object_filter(
         &self,
         filter: crate::program::ObjectFilter,
@@ -16459,6 +16641,7 @@ impl EffectWindow {
                                         .is_ok_and(|opponents| opponents.contains(&owner))
                                 })
                             }
+                            ControllerFilter::OtherOpponent => false,
                         }
                     };
                     let owner_matches = filter.any_clause(|c| clause_owner_ok(c.owner));
@@ -17107,6 +17290,7 @@ impl EffectWindow {
                                 | crate::program::ControllerFilter::OwnerOpponent
                                 | crate::program::ControllerFilter::RelatedPlayer
                                 | crate::program::ControllerFilter::OpponentOf(None)
+                                | crate::program::ControllerFilter::OtherOpponent
                                 | crate::program::ControllerFilter::TargetPlayer
                                 | crate::program::ControllerFilter::TargetOpponent
                                 | crate::program::ControllerFilter::DefendingPlayer

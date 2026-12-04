@@ -4302,20 +4302,89 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::FirstCardForetellCost(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:static-first-card-foretell-cost",
         )),
-        v2::StaticAbility::FirstSpellWithManaSourceGainsKeyword { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:static-first-spell-with-mana-source-gains-keyword",
-            ))
+        v2::StaticAbility::FirstSpellWithManaSourceGainsKeyword { source, keyword } => {
+            if *keyword != v2::KeywordKind::Cascade {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-first-spell-with-mana-source-gains-keyword",
+                ));
+            }
+            let mana_trait = if source.subtypes.len() == 1
+                && source.subtypes[0].eq_ignore_ascii_case("Treasure")
+                && source.all_types.is_empty()
+                && source.any_types.is_empty()
+                && source.forbidden_types.is_empty()
+                && source.required_supertypes.is_empty()
+                && source.predicates.is_empty()
+            {
+                spellwake_engine::program::ManaSourceTrait::Treasure
+            } else if source.subtypes.len() == 1
+                && source.subtypes[0].eq_ignore_ascii_case("Cave")
+                && source.predicates.is_empty()
+            {
+                spellwake_engine::program::ManaSourceTrait::Cave
+            } else if source.subtypes.len() == 1
+                && source.subtypes[0].eq_ignore_ascii_case("Desert")
+                && source.predicates.is_empty()
+            {
+                spellwake_engine::program::ManaSourceTrait::Desert
+            } else if source.required_supertypes
+                == spellwake_oracle_compiler::ast::SupertypeMask::SNOW
+                && source.subtypes.is_empty()
+                && source.predicates.is_empty()
+            {
+                spellwake_engine::program::ManaSourceTrait::Snow
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-first-spell-with-mana-source-gains-keyword",
+                ));
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CastPermission {
+                    id: ctx.alloc_static_id(),
+                    permission: CastPermissionRule::GrantSpellCascade {
+                        any_player: false,
+                        matching: SpellFilter::any(),
+                        count: std::num::NonZeroU8::MIN,
+                        mana_source_trait: Some(mana_trait),
+                        first_with_trait_each_turn: true,
+                    },
+                },
+                None,
+            )
         }
         v2::StaticAbility::AsYouCascade(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:static-as-you-cascade",
         )),
-        v2::StaticAbility::SpendOnlyColoredManaOnX => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-spend-only-colored-mana-on-x",
-        )),
-        v2::StaticAbility::MaxOneManaPerColorSpentThisWay => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-max-one-mana-per-color-spent-this-way",
-        )),
+        v2::StaticAbility::SpendOnlyColoredManaOnX => {
+            let colored = [
+                spellwake_engine::mana::ManaType::White,
+                spellwake_engine::mana::ManaType::Blue,
+                spellwake_engine::mana::ManaType::Black,
+                spellwake_engine::mana::ManaType::Red,
+                spellwake_engine::mana::ManaType::Green,
+            ];
+            match &mut program.kind {
+                spellwake_engine::program::ProgramKind::Spell(spell_def) => {
+                    spell_def.x_mana_allowed_types.extend(colored);
+                }
+                spellwake_engine::program::ProgramKind::Permanent(perm_def) => {
+                    perm_def.x_mana_allowed_types.extend(colored);
+                }
+            }
+            Ok(())
+        }
+        v2::StaticAbility::MaxOneManaPerColorSpentThisWay => {
+            match &mut program.kind {
+                spellwake_engine::program::ProgramKind::Spell(spell_def) => {
+                    spell_def.x_mana_max_one_per_color = true;
+                }
+                spellwake_engine::program::ProgramKind::Permanent(perm_def) => {
+                    perm_def.x_mana_max_one_per_color = true;
+                }
+            }
+            Ok(())
+        }
         v2::StaticAbility::HasFullTextOf { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-has-full-text-of",
         )),
@@ -4584,6 +4653,7 @@ pub(crate) fn lower_temporary_static(
                             rule: StaticRestriction::IgnoreOpponentsHexproof {
                                 selector: Box::new(sel),
                                 include_shroud: false,
+                                all_players: false,
                             },
                         }),
                         duration.clone(),
@@ -4718,6 +4788,8 @@ pub(crate) fn lower_temporary_static(
                                 any_player,
                                 matching,
                                 count: NonZeroU8::MIN,
+                                mana_source_trait: None,
+                                first_with_trait_each_turn: false,
                             },
                         }
                     } else if let Some(grant) = try_lower_granted_spell_keyword(kw, ctx)? {
@@ -5565,6 +5637,7 @@ pub(crate) fn lower_temporary_static(
                         rule: StaticRestriction::SuppressEntersTriggers {
                             entering: Box::new(entering),
                             source,
+                            ward_only: false,
                         },
                     }),
                     duration,
@@ -7582,6 +7655,8 @@ fn lower_grant_keywords_into_program(
                             any_player,
                             matching,
                             count: NonZeroU8::MIN,
+                            mana_source_trait: None,
+                            first_with_trait_each_turn: false,
                         },
                     },
                     cond.clone(),
@@ -8946,6 +9021,7 @@ fn lower_temp_subject_rule(
                         rule: StaticRestriction::IgnoreOpponentsHexproof {
                             selector: Box::new(sel),
                             include_shroud: false,
+                            all_players: false,
                         },
                     }),
                     duration,
@@ -11163,6 +11239,7 @@ fn lower_rule_restriction_into_program(
                     rule: StaticRestriction::IgnoreOpponentsHexproof {
                         selector: Box::new(sel),
                         include_shroud: *shroud,
+                        all_players: false,
                     },
                 },
                 cond,
@@ -11983,6 +12060,7 @@ fn lower_rule_restriction_into_program(
                                 rule: StaticRestriction::IgnoreOpponentsHexproof {
                                     selector: Box::new(sel),
                                     include_shroud: false,
+                                    all_players: false,
                                 },
                             },
                             cond.clone(),
@@ -11999,6 +12077,7 @@ fn lower_rule_restriction_into_program(
                     rule: StaticRestriction::IgnoreOpponentsHexproof {
                         selector: Box::new(sel),
                         include_shroud: false,
+                        all_players: false,
                     },
                 },
                 cond,
@@ -12134,6 +12213,7 @@ fn lower_rule_restriction_into_program(
                                     rule: StaticRestriction::IgnoreOpponentsHexproof {
                                         selector: Box::new(sel),
                                         include_shroud: false,
+                                        all_players: false,
                                     },
                                 },
                                 cond.clone(),
@@ -12150,6 +12230,22 @@ fn lower_rule_restriction_into_program(
                         rule: StaticRestriction::IgnoreOpponentsHexproof {
                             selector: Box::new(sel),
                             include_shroud: false,
+                            all_players: false,
+                        },
+                    },
+                    cond,
+                )
+            } else if *by == v2::PlayerRef::EachPlayer && *hexproof {
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticRestriction::IgnoreOpponentsHexproof {
+                            selector: Box::new(sel),
+                            include_shroud: *shroud,
+                            all_players: true,
                         },
                     },
                     cond,
@@ -12857,6 +12953,12 @@ fn lower_player_restriction_into_program(
                     player_condition: None,
                 },
             }
+        }
+        v2::PlayerRestrictionKind::CantPlayLandsFromGraveyard
+        | v2::PlayerRestrictionKind::CantCastSpellsFromGraveyard => {
+            return Err(LoweringError::Unsupported(
+                "v2:static:player-restriction-graveyard",
+            ));
         }
         v2::PlayerRestrictionKind::LifeTotalCantChange => match player {
             v2::PlayerRef::You => StaticContinuousAbility::Restriction {
@@ -16809,6 +16911,7 @@ fn lower_trigger_modifier_into_program(
                     rule: StaticRestriction::SuppressEntersTriggers {
                         entering: Box::new(entering),
                         source,
+                        ward_only: false,
                     },
                 },
                 None,
@@ -17190,7 +17293,22 @@ fn lower_trigger_modifier_into_program(
             )
         }
         v2::TriggerModifierKind::WardDontTrigger => {
-            Err(LoweringError::Unsupported("v2:static-ward-dont-trigger"))
+            if permanent_filter.is_some() || extra_count != 0 {
+                return Err(LoweringError::Unsupported("v2:static-ward-dont-trigger"));
+            }
+            let sel = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::SuppressEntersTriggers {
+                        entering: Box::new(sel),
+                        source: None,
+                        ward_only: true,
+                    },
+                },
+                None,
+            )
         }
     }
 }
@@ -17570,6 +17688,7 @@ fn lower_subject_rule_into_program(
                         rule: StaticRestriction::IgnoreOpponentsHexproof {
                             selector: Box::new(sel),
                             include_shroud: false,
+                            all_players: false,
                         },
                     },
                     cond,
@@ -18950,6 +19069,7 @@ fn lower_temp_rule_restriction(
                                     rule: StaticRestriction::IgnoreOpponentsHexproof {
                                         selector: Box::new(sel),
                                         include_shroud: false,
+                                        all_players: false,
                                     },
                                 },
                             ),
@@ -19091,6 +19211,7 @@ fn lower_temp_rule_restriction(
                         rule: StaticRestriction::IgnoreOpponentsHexproof {
                             selector: Box::new(sel),
                             include_shroud: false,
+                            all_players: false,
                         },
                     }),
                     duration,
@@ -19697,6 +19818,19 @@ fn lower_temp_player_restriction(
             players,
             filter: None,
         },
+        v2::PlayerRestrictionKind::CantPlayLandsFromGraveyard => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantPlayLandsFromGraveyard,
+            }
+        }
+        v2::PlayerRestrictionKind::CantCastSpellsFromGraveyard => {
+            TemporaryRuleKind::CantCastSpells {
+                players,
+                zone: Some(spellwake_engine::program::SourceZoneFilter::Graveyard),
+                filter: None,
+            }
+        }
         v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities => {
             TemporaryRuleKind::TemporaryPlayerRestriction {
                 players,
@@ -22214,6 +22348,8 @@ fn lower_permanent_next_spell_modifier(
                                 any_player,
                                 matching,
                                 count: NonZeroU8::MIN,
+                                mana_source_trait: None,
+                                first_with_trait_each_turn: false,
                             },
                         },
                         Some(first_spell_cond.clone()),

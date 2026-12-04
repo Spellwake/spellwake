@@ -293,6 +293,7 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
                 cost: cost(&raw["kind"]["cost"]),
                 uncastable_mana_cost: false,
                 x_mana_allowed_types: Default::default(),
+                x_mana_max_one_per_color: false,
                 body: contract_body(&raw["kind"]["body"], vocabulary),
             }),
             _ => panic!("unlisted frozen program kind"),

@@ -2677,6 +2677,8 @@ fn innistrad_ravager_still_damages_its_creature_target_after_the_planeswalker_le
         ProgramKind::Permanent(spellwake_engine::program::PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,
@@ -3977,6 +3979,8 @@ fn innistrad_destruction_returns_only_cards_actually_put_into_graveyards() {
         ProgramKind::Permanent(spellwake_engine::program::PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

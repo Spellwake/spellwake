@@ -747,7 +747,8 @@ pub(super) fn matches_evaluated_permanent(
             crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
                 candidate.controller.is_some_and(|cand| cand != seat)
             }
-            crate::program::ControllerFilter::OpponentOf(None) => false,
+            crate::program::ControllerFilter::OpponentOf(None)
+            | crate::program::ControllerFilter::OtherOpponent => false,
         };
         if !controller_ok {
             return false;
@@ -773,7 +774,8 @@ pub(super) fn matches_evaluated_permanent(
             }
             crate::program::ControllerFilter::Player(seat) => candidate.owner == seat,
             crate::program::ControllerFilter::OpponentOf(Some(seat)) => candidate.owner != seat,
-            crate::program::ControllerFilter::OpponentOf(None) => false,
+            crate::program::ControllerFilter::OpponentOf(None)
+            | crate::program::ControllerFilter::OtherOpponent => false,
         };
         if !owner_ok {
             return false;
@@ -3616,7 +3618,10 @@ pub(super) fn match_trigger_event(
                     matches_evaluated_permanent(subject, source, controller, candidate, after)
                 })
             };
-            if watched {
+            if watched
+                && !(ability.body.is_ward_trigger()
+                    && ward_trigger_suppressed(after, source.object.id()))
+            {
                 let is_instant_or_sorcery_only = source_kind == TargetSourceKind::InstantOrSorcery;
                 let (related_player, related) = if (by_controller || is_instant_or_sorcery_only)
                     && !only_target
@@ -7606,6 +7611,62 @@ fn matches_cast_spell_filter(
     }
 }
 
+/// Returns `true` when an active battlefield `SuppressEntersTriggers { ward_only: true }`
+/// rule suppresses ward abilities of `trigger_source` (CR 702.21, e.g. Nowhere to Run).
+fn ward_trigger_suppressed(after: &RulesView<'_>, trigger_source: ObjectId) -> bool {
+    for (&suppressor_id, permanent) in &after.evaluated.objects {
+        if permanent.zone != ObjectZone::Battlefield {
+            continue;
+        }
+        let Some(suppressor_ctrl) = permanent.controller else {
+            continue;
+        };
+        let suppressed = permanent.has_battlefield_rule(|rule| {
+            let crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::SuppressEntersTriggers {
+                        entering,
+                        source,
+                        ward_only: true,
+                    },
+                ..
+            } = rule
+            else {
+                return false;
+            };
+            if !crate::characteristics::selector_matches_permanent(
+                after.cards,
+                &after.evaluated,
+                suppressor_id,
+                suppressor_ctrl,
+                entering.as_ref(),
+                trigger_source,
+                after.name_rules,
+            ) {
+                return false;
+            }
+            if let Some(source_sel) = source
+                && !crate::characteristics::selector_matches_permanent(
+                    after.cards,
+                    &after.evaluated,
+                    suppressor_id,
+                    suppressor_ctrl,
+                    source_sel.as_ref(),
+                    trigger_source,
+                    after.name_rules,
+                )
+            {
+                return false;
+            }
+            true
+        });
+        if suppressed {
+            return true;
+        }
+    }
+    false
+}
+
 /// Returns `true` when an active battlefield `SuppressEntersTriggers` rule suppresses
 /// an enters-the-battlefield trigger on `trigger_source` caused by `entering_id`.
 fn enters_trigger_suppressed(
@@ -7626,6 +7687,7 @@ fn enters_trigger_suppressed(
                     crate::characteristics::StaticRestriction::SuppressEntersTriggers {
                         entering,
                         source,
+                        ward_only: false,
                     },
                 ..
             } = rule

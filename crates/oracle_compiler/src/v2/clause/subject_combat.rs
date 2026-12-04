@@ -117,6 +117,36 @@ pub(super) fn parse_subject_cant(
                 duration,
             )]);
         }
+        {
+            let gy_cp = ts.checkpoint();
+            if ts.eat_phrase(&["play", "lands", "or", "cast", "spells", "from"])
+                && (ts.eat_phrase(&["their", "graveyards"])
+                    || ts.eat_phrase(&["their", "graveyard"])
+                    || ts.eat_phrase(&["your", "graveyard"])
+                    || ts.eat_word("graveyards"))
+            {
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                return Ok(vec![
+                    apply_continuous(
+                        StaticAbility::PlayerRestriction {
+                            player,
+                            restriction: PlayerRestrictionKind::CantPlayLandsFromGraveyard,
+                            condition: None,
+                        },
+                        duration.clone(),
+                    ),
+                    apply_continuous(
+                        StaticAbility::PlayerRestriction {
+                            player,
+                            restriction: PlayerRestrictionKind::CantCastSpellsFromGraveyard,
+                            condition: None,
+                        },
+                        duration,
+                    ),
+                ]);
+            }
+            ts.restore(gy_cp);
+        }
         const PLAYER_CANT_TABLE: &[(&[&str], PlayerRestrictionKind)] = &[
             (
                 &["cast", "additional", "spells"],

@@ -184,7 +184,7 @@ impl EffectWindow {
         self.validate_dependent_retarget(&source.entry, Some(&source.payload.body), changes)
     }
 
-    fn ability_copy_target_legal(
+    pub(super) fn ability_copy_target_legal(
         &self,
         entry: &StackEntry,
         payload: &InstructionPayload,

@@ -550,6 +550,8 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: Some(EntryTap::ChooseColor),
             attachment: None,
             printed_pt: Some(pt(7, 7).into()),
@@ -581,6 +583,8 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: Some(EntryTap::ChooseNonlandCardName),
             attachment: None,
             printed_pt: Some(pt(2, 2).into()),
@@ -898,6 +902,8 @@ fn create_token_copy_ext_enters_attacking_and_defender_scope_and_pair_pt() {
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

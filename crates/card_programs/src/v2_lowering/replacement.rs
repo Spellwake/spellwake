@@ -2049,9 +2049,35 @@ fn lower_replacement_with_condition(
         v2::Replacement::CyclingDrawInstead { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-cycling-draw-instead",
         )),
-        v2::Replacement::LandEnterWithExcessSacrifice { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-land-enter-with-excess-sacrifice",
-        )),
+        v2::Replacement::LandEnterWithExcessSacrifice { player } => {
+            if !matches!(
+                player,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-land-enter-with-excess-sacrifice",
+                ));
+            }
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::EnterBattlefield {
+                        filter: ObjectFilter::land(),
+                        opponents_only: true,
+                    },
+                    action: StaticReplacementAction::EnterThenSacrificeExcess {
+                        filter: Box::new(ObjectFilter::land()),
+                    },
+                    condition: cond.map(Box::new),
+                },
+                None,
+            )
+        }
         v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { filter } => {
             let ef = crate::v2_lowering::filter::lower_object_filter(filter, ctx)?;
             let cond = match condition {

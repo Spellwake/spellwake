@@ -1954,11 +1954,31 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zh2. Fuse paired extremal-permanent control exchange (e.g. Juxtapose):
+        //       `[ExchangeControl(Compound([Group(flt_a), Group(flt_b)])),
+        //         (MutatePlayer(RepeatProcessSameWay([ExchangeArtifacts])))?,
+        //         (BranchCondition(TiedForExtremeStat, [PromptChoice(ItsController, ChooseObject(OneOfThem(1)))]))?]`.
+        if let Some(next_i) = try_fuse_paired_extremal_control_exchange(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2zi. Fuse `[ForEach(ThatMany, [Optional([PromptChoice(ChooseObject(any_number, filter)), PayCost(Mana)])]),
         //              IfPrevious(true, [ForEach(Object(_), [CopyObject(ThatSpell, 1)])]),
         //              MutateObject(TheCopy, RetargetTo(ThatCreature))]`
         // (Feather, Radiant Arbiter-style choose any number + pay per chosen + copy targeting each).
         if let Some(next_i) = try_fuse_choose_pay_each_and_copy_retarget(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2zi2. Fuse `[PromptChoice(You, ChooseObject(OneOfThem(1))),
+        //               CopyObject(You, ThatSpell, 1),
+        //               MutateObject(TheCopy, RetargetTo(SameTarget | ThatPermanent | ...))]`
+        //       using the trigger's `intervening_if_object_filter` (e.g. Exterminator Magmarch).
+        if let Some(next_i) =
+            try_fuse_choose_from_intervening_if_and_copy_retarget(effects, i, acc, ctx)?
+        {
             i = next_i;
             continue;
         }
@@ -16806,7 +16826,9 @@ fn is_pure_permission_grant_effect(eff: &v2::Effect, inside_scoped: bool) -> boo
             ..
         } => true,
         v2::Effect::MutatePlayer {
-            mutation: v2::PlayerMutation::GrantPlayPermission { .. },
+            mutation:
+                v2::PlayerMutation::GrantPlayPermission { .. }
+                | v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn,
             duration,
             ..
         } => inside_scoped || !matches!(duration, v2::Duration::Instant),
@@ -28532,6 +28554,164 @@ fn lower_exchange_control(
     }
 }
 
+/// Fuse paired extremal-permanent control exchange between two players (e.g. Juxtapose):
+/// each player chooses one of their matching permanents with the greatest/least stat (auto-resolved
+/// when untied; controller breaks ties), then simultaneously exchange control of those two permanents
+/// if both exist (CR 701.10a). Optionally repeats for artifacts (`RepeatProcessSameWay([ExchangeArtifacts])`).
+fn try_fuse_paired_extremal_control_exchange(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::ExchangeControl {
+        subject: v2::SubjectRef::Compound(parts),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let [v2::SubjectRef::Group(flt_a), v2::SubjectRef::Group(flt_b)] = parts.as_slice() else {
+        return Ok(None);
+    };
+    let has_extremum = |flt: &v2::ObjectFilter| {
+        flt.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::GreatestStat { .. } | v2::FilterPredicate::LeastStat { .. }
+            )
+        })
+    };
+    if !has_extremum(flt_a) || !has_extremum(flt_b) {
+        return Ok(None);
+    }
+    let resolve_ctrl =
+        |ctrl: Option<ast::ControllerRelation>| -> Option<(ResolvingPlayer, Option<bool>)> {
+            match ctrl {
+                Some(ast::ControllerRelation::You) => Some((ResolvingPlayer::Controller, None)),
+                Some(ast::ControllerRelation::TargetPlayer) => {
+                    Some((ResolvingPlayer::TargetPlayer, Some(false)))
+                }
+                Some(ast::ControllerRelation::TargetOpponent) => {
+                    Some((ResolvingPlayer::TargetPlayer, Some(true)))
+                }
+                _ => None,
+            }
+        };
+    let (Some((rp_a, tgt_a)), Some((rp_b, tgt_b))) = (
+        resolve_ctrl(flt_a.controller),
+        resolve_ctrl(flt_b.controller),
+    ) else {
+        return Ok(None);
+    };
+    if let Some(opponents_only) = tgt_a.or(tgt_b) {
+        acc.register_target(
+            BodyTarget::Player { opponents_only },
+            v2::TargetCount::Exact(1),
+        )?;
+        sync_ctx_target_flags(acc, ctx);
+    }
+
+    let emit_pair = |fa: &v2::ObjectFilter,
+                     fb: &v2::ObjectFilter,
+                     acc: &mut BodyAcc,
+                     ctx: &mut LowerCtx<'_>|
+     -> LowerResult<()> {
+        let eng_a = filter::lower_object_filter(fa, ctx)?;
+        let eng_b = filter::lower_object_filter(fb, ctx)?;
+        let query_a = PromptChoiceSpec::objects_query_for_source_zone(
+            spellwake_engine::program::SourceZoneFilter::Battlefield,
+            PlayerSelector::Resolving(rp_a),
+            eng_a,
+        );
+        let query_b = PromptChoiceSpec::objects_query_for_source_zone(
+            spellwake_engine::program::SourceZoneFilter::Battlefield,
+            PlayerSelector::Resolving(rp_b),
+            eng_b,
+        );
+        let slot_a = ctx.alloc_binding()?;
+        let slot_b = ctx.alloc_binding()?;
+
+        let mut choose_a = PromptChoiceSpec::choose_objects(
+            PlayerSelector::Resolving(rp_a),
+            query_a,
+            EngineValueExpr::literal(1),
+            EngineValueExpr::literal(1),
+            false,
+            None,
+            None,
+        );
+        choose_a.bind_to = slot_a;
+        choose_a.auto_resolve_trivial = true;
+        acc.push(Instruction::PromptChoice(Box::new(choose_a)));
+
+        let mut choose_b = PromptChoiceSpec::choose_objects(
+            PlayerSelector::Resolving(rp_b),
+            query_b,
+            EngineValueExpr::literal(1),
+            EngineValueExpr::literal(1),
+            false,
+            None,
+            None,
+        );
+        choose_b.bind_to = slot_b;
+        choose_b.auto_resolve_trivial = true;
+        acc.push(Instruction::PromptChoice(Box::new(choose_b)));
+
+        let ok = ctx.alloc_binding()?;
+        let mutated = ctx.alloc_binding()?;
+        let mut exch = MutateObjectSpec::exchange_control(
+            ObjectQuery::Bound(slot_a),
+            ObjectQuery::Bound(slot_b),
+        );
+        exch.bind_mutated = Some(mutated);
+        exch.bind_succeeded = Some(ok);
+        ctx.last_moved_binding = Some(mutated);
+        ctx.last_succeeded_binding = Some(ok);
+        acc.push(Instruction::MutateObject(Box::new(exch)));
+        Ok(())
+    };
+
+    emit_pair(flt_a, flt_b, acc, ctx)?;
+
+    let mut next_i = i + 1;
+    if let Some(v2::Effect::MutatePlayer {
+        mutation: v2::PlayerMutation::RepeatProcessSameWay { actions },
+        ..
+    }) = effects.get(next_i)
+        && actions.as_slice() == [v2::SameWayKind::ExchangeArtifacts]
+    {
+        let mut art_a = (**flt_a).clone();
+        art_a.any_types = ast::CardTypeMask::ARTIFACT;
+        art_a.all_types = ast::CardTypeMask::EMPTY;
+        let mut art_b = (**flt_b).clone();
+        art_b.any_types = ast::CardTypeMask::ARTIFACT;
+        art_b.all_types = ast::CardTypeMask::EMPTY;
+        emit_pair(&art_a, &art_b, acc, ctx)?;
+        next_i += 1;
+    }
+
+    if let Some(v2::Effect::BranchCondition {
+        condition: v2::ConditionExpr::EventCheck(v2::EventCheckKind::TiedForExtremeStat { .. }),
+        then_body,
+        else_body,
+    }) = effects.get(next_i)
+        && else_body.is_empty()
+        && matches!(
+            then_body.as_slice(),
+            [v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::ItsController | v2::PlayerRef::ThatPlayer,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(
+                    v2::ValueExpr::Const(1)
+                )),
+            }]
+        )
+    {
+        next_i += 1;
+    }
+
+    Ok(Some(next_i))
+}
+
 fn normalize_double_pt_mutation(
     subject: &v2::SubjectRef,
     obj_mut: &v2::ObjectMutation,
@@ -38904,6 +39084,105 @@ fn try_fuse_per_player_target_shuffle_and_exile_cast(
 /// Fuse the reusable "you may choose any number of <filter> and pay <mana> for each of those;
 /// if you do, for each of those, copy that spell; the copy targets that creature/object"
 /// pattern (e.g. Feather, Radiant Arbiter).
+/// Fuse trigger-body `[PromptChoice(You, ChooseObject(OneOfThem(1))), CopyObject(You, ThatSpell, 1),
+/// MutateObject(TheCopy, RetargetTo(...))]` using the trigger's `intervening_if_object_filter`
+/// (e.g. Exterminator Magmarch).
+fn try_fuse_choose_from_intervening_if_and_copy_retarget(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(if_filter) = ctx.intervening_if_object_filter else {
+        return Ok(None);
+    };
+    if !ctx.in_trigger {
+        return Ok(None);
+    }
+    let v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::You,
+        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::CopyObject {
+        actor: v2::PlayerRef::You,
+        subject:
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject,
+            ),
+        count: v2::ValueExpr::Const(1),
+        modifiers,
+        exceptions,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if modifiers.tapped || modifiers.attacking || modifiers.face_down || !exceptions.is_empty() {
+        return Ok(None);
+    }
+    let Some(v2::Effect::MutateObject {
+        subject:
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell,
+            ),
+        mutation: v2::ObjectMutation::RetargetTo(dest_subj),
+        duration: v2::Duration::Instant | v2::Duration::Permanent,
+    }) = effects.get(i + 2)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        dest_subj.as_ref(),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::SameTarget
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::It
+        )
+    ) {
+        return Ok(None);
+    }
+
+    let query = PromptChoiceSpec::objects_query_for_source_zone(
+        spellwake_engine::program::SourceZoneFilter::AnyBattlefield,
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        if_filter,
+    );
+    let chosen_slot = ctx.alloc_binding()?;
+    let mut choose_spec = PromptChoiceSpec::choose_objects(
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        query,
+        EngineValueExpr::literal(1),
+        EngineValueExpr::literal(1),
+        false,
+        None,
+        None,
+    );
+    choose_spec.bind_to = chosen_slot;
+    choose_spec.auto_resolve_trivial = true;
+    acc.push(Instruction::PromptChoice(Box::new(choose_spec)));
+
+    acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+        target: StackTargetSelector::CopyTarget(
+            spellwake_engine::program::StackCopyTarget::TriggeringSpell,
+        ),
+        op: StackOpKind::Copy {
+            count: EngineValueExpr::literal(1),
+            may_choose_new_targets: false,
+            interactive_retarget: false,
+            ability_mode: false,
+            copy_controller: None,
+            exceptions: None,
+            forced_target: Some(Box::new(ObjectQuery::Bound(chosen_slot))),
+            forced_target_player: None,
+        },
+    })));
+    Ok(Some(i + 3))
+}
+
 fn try_fuse_choose_pay_each_and_copy_retarget(
     effects: &[v2::Effect],
     i: usize,

@@ -1939,6 +1939,11 @@ pub enum TempPlayerRestrictionKind {
         direction_binding: crate::toolbox::BindingId,
         resolved_direction: Option<crate::effects::AttackDirection>,
     },
+    /// Affected players can't play lands from their own graveyards while this rule lasts (e.g. Shaman's Trance).
+    CantPlayLandsFromGraveyard,
+    /// Affected players may play lands and cast spells from other players' graveyards as though
+    /// those cards were in their own graveyard (e.g. Shaman's Trance).
+    PlayFromOtherGraveyardsAsOwn,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -5092,6 +5097,24 @@ impl BodyTarget {
 }
 
 impl ExecutableBody {
+    /// Returns `true` when this body is a Ward triggered ability body (`Counter { ward_source: true }`).
+    #[must_use]
+    pub fn is_ward_trigger(&self) -> bool {
+        self.instructions.iter().any(|instruction| {
+            matches!(
+                instruction,
+                Instruction::StackOp(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::StackOpKind::Counter {
+                            ward_source: true,
+                            ..
+                        }
+                    )
+            )
+        })
+    }
+
     pub fn references_target(&self) -> bool {
         if self.target != BodyTarget::None {
             return true;
@@ -10968,6 +10991,11 @@ pub struct PermanentDefinition {
     /// Independent "you may pay N life; if you don't, this enters tapped" replacement
     /// alongside a primary `entry_tap` choice (e.g. Multiversal Passage).
     pub entry_tap_unless_pay_life: Option<u8>,
+    /// When non-empty, mana spent to pay for `{X}` in this permanent spell's cost or kicker cost
+    /// must be one of these mana types (e.g. Emblazoned Golem).
+    pub x_mana_allowed_types: BTreeSet<crate::mana::ManaType>,
+    /// When true, no more than one mana of each allowed color may be spent on `{X}` (e.g. Emblazoned Golem).
+    pub x_mana_max_one_per_color: bool,
 }
 /// Dynamic mode selection count for modal spells and modal option prompts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11015,6 +11043,8 @@ pub struct SpellDefinition {
     /// When non-empty, mana spent to pay for `{X}` in this spell's mana cost must be one of these
     /// mana types (e.g. Consume Spirit, Drain Life, Soul Burn).
     pub x_mana_allowed_types: BTreeSet<crate::mana::ManaType>,
+    /// When true, no more than one mana of each allowed color may be spent on `{X}`.
+    pub x_mana_max_one_per_color: bool,
     pub body: ExecutableBody,
 }
 // ProgramKind carries SpellDefinition and PermanentDefinition inline as the top-level program payload.
@@ -12394,6 +12424,8 @@ impl Program {
                 casting_cost,
                 as_enters_body: None,
                 entry_tap_unless_pay_life: None,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
             }),
         )
     }
@@ -12454,6 +12486,8 @@ impl Program {
                     casting_cost,
                     as_enters_body: None,
                     entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
                 }),
             )
         }
@@ -12578,6 +12612,8 @@ impl Program {
                 casting_cost,
                 as_enters_body: None,
                 entry_tap_unless_pay_life: None,
+                x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
             }),
         )
     }
@@ -12597,6 +12633,8 @@ impl Program {
                     casting_cost: None,
                     as_enters_body: None,
                     entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
                 }),
             )
         }
@@ -12610,6 +12648,7 @@ impl Program {
                 cost,
                 uncastable_mana_cost: false,
                 x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
                 body,
                 modes: None,
             }),
@@ -12624,6 +12663,7 @@ impl Program {
                 cost,
                 uncastable_mana_cost: false,
                 x_mana_allowed_types: BTreeSet::new(),
+                x_mana_max_one_per_color: false,
                 body,
                 modes: None,
             }),
@@ -15335,6 +15375,8 @@ mod mega_wave_c2_tests {
             casting_cost: None,
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: BTreeSet::new(),
+            x_mana_max_one_per_color: false,
         }
     }
 

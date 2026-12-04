@@ -275,6 +275,8 @@ pub struct CastOccurrence {
     cast_from_hand: bool,
     cast_from_library: Option<SeatId>,
     pub(crate) ordinal_this_turn: Option<RulesInteger>,
+    /// 1-based ordinal this turn among spells cast by `controller` that spent mana with each source trait.
+    pub(crate) mana_trait_ordinals_this_turn: BTreeMap<crate::program::ManaSourceTrait, u32>,
     mana_value: RulesInteger,
     pub(crate) copy_source: Option<Box<crate::effects::cast_copies::CastCopySource>>,
     cast_original_object: Option<ObjectId>,
@@ -2069,6 +2071,7 @@ impl RulesView<'_> {
             cast_from_hand: actual.cast_from_any_hand(),
             cast_original_object: actual.cast_original_object,
             ordinal_this_turn: None,
+            mana_trait_ordinals_this_turn: BTreeMap::new(),
             mana_value,
             copy_source: None,
             spent_for_increment: increment.then(|| {
@@ -3243,12 +3246,23 @@ impl TriggerState {
                                     any_player,
                                     matching,
                                     count,
+                                    mana_source_trait,
+                                    first_with_trait_each_turn,
                                 },
                         } => {
                             if (!*any_player && permanent.controller != Some(cast.controller()))
                                 || !matching.matches_spell_appearance(spell)
                             {
                                 continue;
+                            }
+                            if let Some(req_trait) = mana_source_trait {
+                                let Some(&ord) = cast.mana_trait_ordinals_this_turn.get(req_trait)
+                                else {
+                                    continue;
+                                };
+                                if *first_with_trait_each_turn && ord != 1 {
+                                    continue;
+                                }
                             }
                             (*id, *count)
                         }
@@ -4714,6 +4728,7 @@ fn additional_trigger_count_for(
             }
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::OpponentOf(None)
+            | crate::program::ControllerFilter::OtherOpponent
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
             | crate::program::ControllerFilter::ActivePlayer

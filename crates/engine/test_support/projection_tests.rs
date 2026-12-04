@@ -245,6 +245,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
             },
             uncastable_mana_cost: false,
             x_mana_allowed_types: Default::default(),
+            x_mana_max_one_per_color: false,
             body: ExecutableBody::new(
                 BodyTarget::None,
                 vec![

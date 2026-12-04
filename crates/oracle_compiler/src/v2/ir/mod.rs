@@ -1715,6 +1715,8 @@ pub enum PlayerRestrictionKind {
     CantVentureMoreThanOncePerTurn,
     CantGetPoisonCounters,
     CantPlayLands,
+    CantPlayLandsFromGraveyard,
+    CantCastSpellsFromGraveyard,
     CantLoseLife,
     OnlyUntapChosenType(CardTypeMask),
     RevealEachCardDrawn,

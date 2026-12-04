@@ -4297,9 +4297,20 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::PaySuspendCostInsteadOfManaCost => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-pay-suspend-cost-instead-of-mana-cost",
         )),
-        v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-play-from-other-graveyards-as-own",
-        )),
+        v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn => {
+            let players = atoms::lower_affected_players(player, acc, ctx)?;
+            let dur = atoms::lower_duration(duration)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryPlayerRestriction {
+                        players,
+                        kind: spellwake_engine::program::TempPlayerRestrictionKind::PlayFromOtherGraveyardsAsOwn,
+                    },
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::PlayerMutation::ControlPlayerDuring { target, duration } => {
             let scope = match duration {
                 v2::Duration::DuringNextCombatOf(_) => {
@@ -11689,6 +11700,8 @@ fn build_empower_jace_token_def(vocab: &CreatureTypeVocabulary) -> LowerResult<T
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
             entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

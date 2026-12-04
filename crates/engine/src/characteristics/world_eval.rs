@@ -1274,6 +1274,7 @@ fn matches_world_clause_with_loop(
             Some(TargetRef::Player(seat)) if p.controller == Some(*seat)
         ),
         ControllerFilter::FirstTargetController
+        | ControllerFilter::OtherOpponent
         | ControllerFilter::PlayerToLeft
         | ControllerFilter::PlayerToRight => false,
     };
@@ -1300,6 +1301,7 @@ fn matches_world_clause_with_loop(
             Some(TargetRef::Player(seat)) if p.owner == *seat
         ),
         ControllerFilter::FirstTargetController
+        | ControllerFilter::OtherOpponent
         | ControllerFilter::PlayerToLeft
         | ControllerFilter::PlayerToRight => false,
     };
