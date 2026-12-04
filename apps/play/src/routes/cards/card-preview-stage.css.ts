@@ -16,28 +16,35 @@ export const stage = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: "18px 22px",
+  padding: "14px 16px",
   boxSizing: "border-box",
   overflow: "visible",
 });
 
 export const stageCompact = style({
-  padding: "14px 18px",
+  padding: "12px 14px",
+});
+
+export const stageBuilder = style({
+  padding: "8px 10px",
 });
 
 export const frame = style({
   position: "relative",
-  width: "min(100%, 256px)",
+  width: "min(100%, 296px)",
   aspectRatio: "488 / 680",
   flexShrink: 0,
   marginInline: "auto",
   transition: `transform ${m.duration.settle}s ${arrive}`,
   selectors: {
+    '&[data-size="builder"]': {
+      width: "min(100%, 348px)",
+    },
     '&[data-size="compact"]': {
-      width: "min(100%, 224px)",
+      width: "min(100%, 236px)",
     },
     '&[data-size="dialog"]': {
-      width: "min(68%, 284px)",
+      width: "min(72%, 304px)",
     },
     '&[data-rotation="90"]': {
       transform: "rotate(90deg) scale(0.76)",

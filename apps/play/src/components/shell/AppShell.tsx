@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { FeedbackMessages, OverlayPresentation } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { backdropArt } from "../../lib/backdrop-art";
 import { useRandomNonbasicBackdrop } from "../../lib/random-backdrop-art";
 import {
@@ -102,8 +102,11 @@ export function AppShell(): ReactElement {
     );
   }, []);
   const previous = useRef(location.pathname);
+  const previousFrame = useRef(frame);
   const direction = travelDirection(previous.current, location.pathname);
+  const frameChanged = previousFrame.current !== frame;
   previous.current = location.pathname;
+  previousFrame.current = frame;
   const isCompact = useShellLayout() === "compact";
   // On a phone every dialog rises from the bottom edge as a drawer.
   const overlays = useDeviceClass() === "phone" ? "drawer" : "dialog";
@@ -200,49 +203,43 @@ export function AppShell(): ReactElement {
           )}
           <div className={s.workspace}>
             {/*
-              One rail stays mounted while any destination has one: it slides
-              in only when it first appears. Between destinations its sections
-              change in place with a short fade, so two rails never share the
-              width and nothing beside them jumps.
+              One rail stays mounted while any destination has one. Leaving
+              browse mode for a focused builder removes the rail on the same
+              frame as the route swap so the builder never mounts squeezed by
+              260px and snaps left after an exit fade.
             */}
-            <AnimatePresence initial={false}>
-              {hasRail && destination && (
-                <motion.div
-                  key="rail"
-                  className={s.railSlot}
-                  data-frame="rail"
-                  initial={{ opacity: 0, x: -m.travel }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{
-                    opacity: 0,
-                    transition: { duration: m.duration.feedback },
-                  }}
-                  transition={{
-                    duration: m.duration.scene,
-                    ease: m.ease.arrive,
-                  }}
-                >
-                  <div key={destination.id} className={s.railSections}>
-                    <SectionRail
-                      destination={destination}
-                      sectionNotifications={
-                        shellNotifications.sectionNotifications
-                      }
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {hasRail && destination && (
+              <motion.div
+                key="rail"
+                className={s.railSlot}
+                data-frame="rail"
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{
+                  duration: 0.18,
+                  ease: m.ease.arrive,
+                }}
+              >
+                <div key={destination.id} className={s.railSections}>
+                  <SectionRail
+                    destination={destination}
+                    sectionNotifications={
+                      shellNotifications.sectionNotifications
+                    }
+                  />
+                </div>
+              </motion.div>
+            )}
             <main
               className={hasDock ? `${s.stage} ${s.stageBesideDock}` : s.stage}
             >
               <motion.div
                 key={location.pathname}
                 className={s.page}
-                initial={{ opacity: 0, x: direction * 10 }}
+                initial={{ opacity: 0, x: frameChanged ? 0 : direction * 10 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{
-                  duration: 0.2,
+                  duration: 0.18,
                   ease: [0.22, 1, 0.36, 1],
                 }}
               >

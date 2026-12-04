@@ -1101,7 +1101,7 @@ export const inspectorCardMotion = style({
 export const faceWrap = style({
   position: "relative",
   width: "100%",
-  maxWidth: "296px",
+  maxWidth: "360px",
   "@container": {
     [ONE_PANE]: {
       maxWidth: "min(100%, max(320px, calc((100dvh - 330PX) * 488 / 680)))",
