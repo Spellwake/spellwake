@@ -42,36 +42,69 @@ export function SplitStageBackdrop({
 
   useEffect(() => {
     if (resolvedArtUrl === currentRef.current) return;
-    const oldUrl = currentRef.current;
-    currentRef.current = resolvedArtUrl;
+    let isCancelled = false;
+    let raf1: number | null = null;
+    let raf2: number | null = null;
+    let clearTimer: number | null = null;
 
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced || !oldUrl) {
-      setPrevUrl(null);
+    const commitSwap = (): void => {
+      if (isCancelled) return;
+      const oldUrl = currentRef.current;
+      currentRef.current = resolvedArtUrl;
+
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (prefersReduced || !oldUrl) {
+        setPrevUrl(null);
+        setCurrentUrl(resolvedArtUrl);
+        setIncomingVisible(true);
+        return;
+      }
+
+      setPrevUrl(oldUrl);
       setCurrentUrl(resolvedArtUrl);
-      setIncomingVisible(true);
-      return;
+      setIncomingVisible(false);
+
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setIncomingVisible(true);
+        });
+      });
+      clearTimer = window.setTimeout(() => {
+        setPrevUrl(null);
+      }, 320);
+    };
+
+    if (!resolvedArtUrl) {
+      commitSwap();
+    } else {
+      const loader = new Image();
+      loader.crossOrigin = "anonymous";
+      const finalize = async (): Promise<void> => {
+        if (typeof loader.decode === "function") {
+          await loader.decode().catch(() => undefined);
+        }
+        commitSwap();
+      };
+      loader.onload = () => {
+        void finalize();
+      };
+      loader.onerror = () => {
+        commitSwap();
+      };
+      loader.src = resolvedArtUrl;
+      if (loader.complete && loader.naturalWidth > 0) {
+        loader.onload = null;
+        void finalize();
+      }
     }
 
-    setPrevUrl(oldUrl);
-    setCurrentUrl(resolvedArtUrl);
-    setIncomingVisible(false);
-
-    let raf2: number | null = null;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        setIncomingVisible(true);
-      });
-    });
-    const clearTimer = window.setTimeout(() => {
-      setPrevUrl(null);
-    }, 380);
     return () => {
-      window.cancelAnimationFrame(raf1);
+      isCancelled = true;
+      if (raf1 !== null) window.cancelAnimationFrame(raf1);
       if (raf2 !== null) window.cancelAnimationFrame(raf2);
-      window.clearTimeout(clearTimer);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
     };
   }, [resolvedArtUrl]);
 
@@ -86,8 +119,8 @@ export function SplitStageBackdrop({
           alt=""
           draggable={false}
           style={{
-            opacity: incomingVisible && !currentUrl ? 0 : undefined,
-            transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+            opacity: incomingVisible ? 0 : undefined,
+            transition: "opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         />
       )}
@@ -101,7 +134,7 @@ export function SplitStageBackdrop({
           draggable={false}
           style={{
             opacity: incomingVisible ? undefined : 0,
-            transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+            transition: "opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         />
       )}
@@ -141,7 +174,7 @@ export function SplitStageDialog({
   title,
   onClose,
   busy = false,
-  showCloseButton = false,
+  showCloseButton = true,
   returnFocusRef,
   backdropArtUrl,
   showcaseBadge,

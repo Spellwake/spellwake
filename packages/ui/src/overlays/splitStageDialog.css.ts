@@ -30,11 +30,6 @@ globalStyle(`${dialog} [data-dialog-body]`, {
   overflow: "hidden",
 });
 
-export const noClose = style({});
-globalStyle(`${noClose} > header > button`, {
-  display: "none",
-});
-
 export const grid = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 44%) minmax(0, 56%)",
@@ -83,6 +78,7 @@ export const backdrop = style({
 
 export const backdropImage = style({
   position: "absolute",
+  zIndex: 0,
   inset: "-8%",
   width: "116%",
   height: "116%",
@@ -101,6 +97,7 @@ export const backdropImage = style({
 
 export const backdropVignette = style({
   position: "absolute",
+  zIndex: 1,
   inset: 0,
   background: [
     "radial-gradient(circle at 50% 38%, rgba(10, 14, 22, 0.12) 0%, rgba(7, 10, 16, 0.72) 66%, rgba(6, 9, 14, 0.94) 100%)",
