@@ -22,6 +22,7 @@ import {
   ActionButton,
   Dialog,
   SelectMenu,
+  SplitStageBackdrop,
   TextField,
   manaSymbolDataUrl,
   toast,
@@ -116,6 +117,7 @@ const ACCENT_LABELS: Record<CustomCardFrameAccent, string> = {
 };
 
 const NO_SET_VALUE = "__none__";
+const ADD_PRINTING_VALUE = "__add_printing__";
 
 export function CustomCardBuilderPage({
   source,
@@ -684,13 +686,14 @@ export function CustomCardBuilderPage({
 
       <div className={builderCss.workbench}>
         <div className={s.builderPanes}>
-          {/* Left Pane — exact DeckBuilderPage inspectorPane spotlight + 3D CardPreviewStage */}
+          {/* Left Pane — exact DeckBuilderPage / CubeBuilderPage inspector layout */}
           <aside
             className={`${builderCss.pane} ${builderCss.inspectorPane}`}
             aria-label="Card preview and printings"
           >
-            <div className={s.previewPaneBody}>
-              <div className={s.previewStageWrap}>
+            <SplitStageBackdrop artUrl={resolvedArtUrl} />
+            <div className={builderCss.inspector}>
+              <div className={builderCss.inspectorCardMotion}>
                 <CardPreviewStage
                   url={previewUrl}
                   name={activeFace.name || "Untitled Card"}
@@ -706,61 +709,53 @@ export function CustomCardBuilderPage({
                     {faceIndex === 0 ? "Show back face" : "Show front face"}
                   </ActionButton>
                 )}
-              </div>
-
-              <div style={{ width: "100%", maxWidth: "286px", marginInline: "auto" }}>
-                <div className={s.sectionHead}>
-                  <h2 className={s.sectionLabel}>
-                    Printings ({printings.length})
-                  </h2>
-                  <div className={s.quietInlineRow}>
-                    <ActionButton
-                      treatment="compact-form"
-                      icon={<Plus />}
-                      onClick={handleAddPrinting}
-                    >
-                      Add
-                    </ActionButton>
-                    {printings.length > 1 && (
-                      <ActionButton
-                        treatment="compact-form"
-                        aria-label={`Remove ${activePrinting.label}`}
-                        icon={<Trash2 />}
-                        onClick={() => handleRemovePrinting(activePrinting.id)}
-                      />
-                    )}
-                  </div>
+                <div style={{ width: "100%", maxWidth: "286px" }}>
+                  <SelectMenu
+                    label="Printing"
+                    size="compact"
+                    value={activePrinting.id}
+                    options={[
+                      ...printings.map((p) => {
+                        const pSet =
+                          customSets.find((entry) => entry.id === p.setId) ??
+                          null;
+                        const setPart = pSet ? pSet.name : p.label || "Original";
+                        const finishPart =
+                          p.finish !== "Nonfoil" ? p.finish : "Nonfoil";
+                        return {
+                          value: p.id,
+                          label: `${setPart} · ${finishPart}`,
+                          ...(pSet
+                            ? {
+                                leading: (
+                                  <img
+                                    src={customSetIconDataUrl(pSet)}
+                                    alt=""
+                                    width={16}
+                                    height={16}
+                                    style={{ objectFit: "contain" }}
+                                  />
+                                ),
+                              }
+                            : {}),
+                        };
+                      }),
+                      {
+                        value: ADD_PRINTING_VALUE,
+                        label: "Add new printing",
+                        leading: <Plus size={14} />,
+                        dividerBefore: true,
+                      },
+                    ]}
+                    onValueChange={(id) => {
+                      if (id === ADD_PRINTING_VALUE) {
+                        handleAddPrinting();
+                      } else {
+                        setActivePrintingId(id);
+                      }
+                    }}
+                  />
                 </div>
-                <SelectMenu
-                  label="Printing"
-                  size="compact"
-                  value={activePrinting.id}
-                  options={printings.map((p) => {
-                    const pSet =
-                      customSets.find((entry) => entry.id === p.setId) ?? null;
-                    const setPart = pSet ? pSet.name : p.label || "Original";
-                    const finishPart =
-                      p.finish !== "Nonfoil" ? p.finish : "Nonfoil";
-                    return {
-                      value: p.id,
-                      label: `${setPart} · ${finishPart}`,
-                      ...(pSet
-                        ? {
-                            leading: (
-                              <img
-                                src={customSetIconDataUrl(pSet)}
-                                alt=""
-                                width={16}
-                                height={16}
-                                style={{ objectFit: "contain" }}
-                              />
-                            ),
-                          }
-                        : {}),
-                    };
-                  })}
-                  onValueChange={(id) => setActivePrintingId(id)}
-                />
               </div>
             </div>
           </aside>
@@ -1034,9 +1029,20 @@ export function CustomCardBuilderPage({
                 <div className={s.editorScroll}>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
-                      <label className={s.fieldLabel} htmlFor="cc-print-label">
-                        Printing label
-                      </label>
+                      <div className={s.fieldLabelRow}>
+                        <label className={s.fieldLabel} htmlFor="cc-print-label">
+                          Printing label
+                        </label>
+                        {printings.length > 1 && (
+                          <ActionButton
+                            treatment="compact-form"
+                            icon={<Trash2 />}
+                            onClick={() => handleRemovePrinting(activePrinting.id)}
+                          >
+                            Remove
+                          </ActionButton>
+                        )}
+                      </div>
                       <TextField
                         id="cc-print-label"
                         label="Printing label"

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import * as Select from "@radix-ui/react-select";
 import { Check, ChevronDown } from "../icons";
 import * as s from "../controls.css";
@@ -9,6 +9,8 @@ export interface SelectOption {
   label: string;
   /** Optional leading icon rendered in the option row and in the trigger when selected. */
   leading?: ReactNode;
+  /** Optional hairline divider rendered immediately above this option in the menu. */
+  dividerBefore?: boolean;
   disabled?: boolean;
 }
 export interface SelectMenuProps {
@@ -94,55 +96,65 @@ export function SelectMenu({
         >
           <Select.Viewport className={s.viewport}>
             {options.map((option) => (
-              <Select.Item
-                key={option.value}
-                value={option.value}
-                disabled={option.disabled ?? false}
-                className={s.option}
-                data-size={isCompact ? "compact" : undefined}
-                title={option.label}
-              >
-                {option.leading ? (
-                  <span
+              <Fragment key={option.value}>
+                {option.dividerBefore && (
+                  <Select.Separator
                     style={{
-                      display: "flex",
-                      flex: "1 1 auto",
-                      alignItems: isCompact ? "flex-start" : "center",
-                      gap: "0.5em",
-                      minWidth: 0,
-                      ...(isCompact
-                        ? {
-                            whiteSpace: "normal",
-                            overflowWrap: "break-word",
-                          }
-                        : {
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          }),
+                      height: "1px",
+                      margin: "5px 4px",
+                      background: "rgba(255, 255, 255, 0.09)",
                     }}
-                  >
+                  />
+                )}
+                <Select.Item
+                  value={option.value}
+                  disabled={option.disabled ?? false}
+                  className={s.option}
+                  data-size={isCompact ? "compact" : undefined}
+                  title={option.label}
+                >
+                  {option.leading ? (
                     <span
-                      aria-hidden="true"
-                      className={s.icon}
                       style={{
-                        flexShrink: 0,
-                        marginTop: isCompact ? "2px" : undefined,
+                        display: "flex",
+                        flex: "1 1 auto",
+                        alignItems: isCompact ? "flex-start" : "center",
+                        gap: "0.5em",
+                        minWidth: 0,
+                        ...(isCompact
+                          ? {
+                              whiteSpace: "normal",
+                              overflowWrap: "break-word",
+                            }
+                          : {
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }),
                       }}
                     >
-                      {option.leading}
+                      <span
+                        aria-hidden="true"
+                        className={s.icon}
+                        style={{
+                          flexShrink: 0,
+                          marginTop: isCompact ? "2px" : undefined,
+                        }}
+                      >
+                        {option.leading}
+                      </span>
+                      <Select.ItemText>{option.label}</Select.ItemText>
                     </span>
+                  ) : (
                     <Select.ItemText>{option.label}</Select.ItemText>
-                  </span>
-                ) : (
-                  <Select.ItemText>{option.label}</Select.ItemText>
-                )}
-                <Select.ItemIndicator className={s.caret}>
-                  <Check
-                    size={isCompact ? designPixels(15) : designPixels(20)}
-                    aria-hidden="true"
-                  />
-                </Select.ItemIndicator>
-              </Select.Item>
+                  )}
+                  <Select.ItemIndicator className={s.caret}>
+                    <Check
+                      size={isCompact ? designPixels(15) : designPixels(20)}
+                      aria-hidden="true"
+                    />
+                  </Select.ItemIndicator>
+                </Select.Item>
+              </Fragment>
             ))}
           </Select.Viewport>
         </Select.Content>
