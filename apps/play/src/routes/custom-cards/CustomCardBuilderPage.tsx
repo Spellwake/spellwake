@@ -41,7 +41,6 @@ import {
 } from "@spellwake/application-contracts";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
-import { processFaceArtFile } from "../../custom-cards/art-processor";
 import {
   createEmptyDraftFace,
   type StudioDraftFace,
@@ -49,6 +48,7 @@ import {
 } from "../../custom-cards/studio-draft";
 import * as builderCss from "../builder/builder.css";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { CustomCardArtworkModal } from "./CustomCardArtworkModal";
 import { PatreonSupportModal } from "./PatreonSupportModal";
 import type { ImportedStudioCardPayload } from "./ImportCardModal";
 import {
@@ -160,7 +160,6 @@ export function CustomCardBuilderPage({
     existingCard?.id ?? navState?.cardId ?? null,
   );
   const [faceIndex, setFaceIndex] = useState<0 | 1>(0);
-  const [editorTab, setEditorTab] = useState<"rules" | "printing">("rules");
 
   const [printings, setPrintings] = useState<CustomCardPrinting[]>(() => {
     if (existingCard) {
@@ -238,6 +237,7 @@ export function CustomCardBuilderPage({
   const [compileReport, setCompileReport] =
     useState<CustomCardCompileResult | null>(null);
   const [patreonOpen, setPatreonOpen] = useState(false);
+  const [artworkModalOpen, setArtworkModalOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   // New Custom Set modal state
@@ -255,7 +255,6 @@ export function CustomCardBuilderPage({
 
   const rulesTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastFocusedFieldRef = useRef<"mana" | "rules">("rules");
-  const artFileInputRef = useRef<HTMLInputElement | null>(null);
   const setIconInputRef = useRef<HTMLInputElement | null>(null);
 
   const activePrinting =
@@ -430,31 +429,6 @@ export function CustomCardBuilderPage({
     toast.success("Standardized rules phrasing.");
   };
 
-  const handleArtUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    try {
-      const processed = await processFaceArtFile(file);
-      const nextUrls: [string | null, string | null] = [
-        ...activePrinting.artDataUrls,
-      ];
-      nextUrls[faceIndex] = processed.dataUrl;
-      updateActivePrinting({ artDataUrls: nextUrls });
-      updateFace({
-        artUrl: processed.dataUrl,
-        artMimeType: processed.mimeType,
-        artBase64: processed.base64,
-        copyFromRevisionId: null,
-      });
-      toast.success("Artwork updated.");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not process artwork file.",
-      );
-    }
-  };
-
   const handleSetIconUpload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -517,7 +491,6 @@ export function CustomCardBuilderPage({
     });
     setPrintings((prev) => [...prev, created]);
     setActivePrintingId(created.id);
-    setEditorTab("printing");
     setIsDirty(true);
   };
 
@@ -600,9 +573,32 @@ export function CustomCardBuilderPage({
     setCardId(res.cardId);
     setRevisionId(res.revisionId);
     setCompileReport(res.compile);
+    setFaces((prev) =>
+      prev.map((face) =>
+        face.artBase64 || face.copyFromRevisionId
+          ? {
+              ...face,
+              artBase64: null,
+              artMimeType: null,
+              copyFromRevisionId: res.revisionId,
+            }
+          : face,
+      ),
+    );
+    const sanitizedPrintings = printings.map((p) => ({
+      ...p,
+      artDataUrls: [
+        p.artDataUrls[0] && !p.artDataUrls[0].startsWith("blob:")
+          ? p.artDataUrls[0]
+          : null,
+        p.artDataUrls[1] && !p.artDataUrls[1].startsWith("blob:")
+          ? p.artDataUrls[1]
+          : null,
+      ] as [string | null, string | null],
+    }));
     setPrintingsMap((prev) => ({
       ...prev,
-      [res.cardId]: printings,
+      [res.cardId]: sanitizedPrintings,
     }));
     setIsDirty(false);
     toast.success("Custom card saved.");
@@ -685,7 +681,7 @@ export function CustomCardBuilderPage({
       </TaskHeader>
 
       <div className={builderCss.workbench}>
-        <div className={s.builderPanes}>
+        <div className={builderCss.panes}>
           {/* Left Pane — exact DeckBuilderPage / CubeBuilderPage inspector layout */}
           <aside
             className={`${builderCss.pane} ${builderCss.inspectorPane}`}
@@ -760,30 +756,11 @@ export function CustomCardBuilderPage({
             </div>
           </aside>
 
-          {/* Right Pane — Quiet hairline-divided Rules & Printing editor */}
-          <div className={builderCss.pane}>
+          {/* Center Pane — Rules editor (same width/proportions as Deck & Cube Builder center pane) */}
+          <section className={builderCss.pane} aria-label="Card rules">
             <div className={s.editorPaneBody}>
-              <div className={s.editorTabs}>
-                <div className={s.tabStrip} role="tablist" aria-label="Editor sections">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={editorTab === "rules"}
-                    className={s.tabButton}
-                    onClick={() => setEditorTab("rules")}
-                  >
-                    Rules
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={editorTab === "printing"}
-                    className={s.tabButton}
-                    onClick={() => setEditorTab("printing")}
-                  >
-                    Printing ({activePrinting.label})
-                  </button>
-                </div>
+              <div className={s.paneHead}>
+                <h2 className={s.paneTitle}>Rules</h2>
                 {isTwoFaced && (
                   <div className={s.quietInlineRow}>
                     <ActionButton
@@ -804,8 +781,7 @@ export function CustomCardBuilderPage({
                 )}
               </div>
 
-              {editorTab === "rules" ? (
-                <div className={s.editorScroll}>
+              <div className={s.editorScroll}>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <label className={s.fieldLabel} htmlFor="cc-name">
@@ -1025,24 +1001,31 @@ export function CustomCardBuilderPage({
                     )}
                   </div>
                 </div>
-              ) : (
-                <div className={s.editorScroll}>
+              </div>
+          </section>
+
+          {/* Right Pane — Printing & artwork editor (same width/proportions as Deck & Cube Builder right pane) */}
+          <section className={builderCss.pane} aria-label="Card printing">
+            <div className={s.editorPaneBody}>
+              <div className={s.paneHead}>
+                <h2 className={s.paneTitle}>Printing</h2>
+                {printings.length > 1 && (
+                  <ActionButton
+                    treatment="compact-form"
+                    icon={<Trash2 />}
+                    onClick={() => handleRemovePrinting(activePrinting.id)}
+                  >
+                    Remove
+                  </ActionButton>
+                )}
+              </div>
+
+              <div className={s.editorScroll}>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
-                      <div className={s.fieldLabelRow}>
-                        <label className={s.fieldLabel} htmlFor="cc-print-label">
-                          Printing label
-                        </label>
-                        {printings.length > 1 && (
-                          <ActionButton
-                            treatment="compact-form"
-                            icon={<Trash2 />}
-                            onClick={() => handleRemovePrinting(activePrinting.id)}
-                          >
-                            Remove
-                          </ActionButton>
-                        )}
-                      </div>
+                      <label className={s.fieldLabel} htmlFor="cc-print-label">
+                        Printing label
+                      </label>
                       <TextField
                         id="cc-print-label"
                         label="Printing label"
@@ -1196,22 +1179,7 @@ export function CustomCardBuilderPage({
                   </div>
 
                   <div className={s.fieldGroup}>
-                    <div className={s.fieldLabelRow}>
-                      <span className={s.fieldLabel}>Artwork</span>
-                      {resolvedArtUrl &&
-                        (activeFace.zoom !== 1 ||
-                          activeFace.cropX !== 0 ||
-                          activeFace.cropY !== 0) && (
-                          <ActionButton
-                            treatment="compact-form"
-                            onClick={() =>
-                              updateFace({ zoom: 1, cropX: 0, cropY: 0 })
-                            }
-                          >
-                            Reset framing
-                          </ActionButton>
-                        )}
-                    </div>
+                    <span className={s.fieldLabel}>Artwork</span>
                     <div className={s.quietInlineRow}>
                       {resolvedArtUrl && (
                         <img
@@ -1220,96 +1188,14 @@ export function CustomCardBuilderPage({
                           className={s.artThumb}
                         />
                       )}
-                      <input
-                        ref={artFileInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) => void handleArtUpload(e)}
-                      />
                       <ActionButton
                         treatment="compact-form"
                         icon={<ImagePlus />}
-                        onClick={() => artFileInputRef.current?.click()}
+                        onClick={() => setArtworkModalOpen(true)}
                       >
-                        {resolvedArtUrl ? "Replace artwork" : "Upload artwork"}
+                        Change artwork
                       </ActionButton>
-                      {resolvedArtUrl && (
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={() => {
-                            const nextUrls: [string | null, string | null] = [
-                              ...activePrinting.artDataUrls,
-                            ];
-                            nextUrls[faceIndex] = null;
-                            updateActivePrinting({ artDataUrls: nextUrls });
-                            updateFace({
-                              artUrl: null,
-                              artBase64: null,
-                              artMimeType: null,
-                              copyFromRevisionId: null,
-                            });
-                          }}
-                        >
-                          Remove art
-                        </ActionButton>
-                      )}
                     </div>
-                    {resolvedArtUrl && (
-                      <div className={s.artFramingGrid}>
-                        <label className={s.fieldGroup}>
-                          <span className={s.sliderLabelRow}>
-                            <span>Zoom</span>
-                            <span>{Math.round((activeFace.zoom || 1) * 100)}%</span>
-                          </span>
-                          <input
-                            type="range"
-                            min={1}
-                            max={2.4}
-                            step={0.05}
-                            value={activeFace.zoom || 1}
-                            className={s.rangeSlider}
-                            onChange={(e) =>
-                              updateFace({ zoom: Number(e.target.value) })
-                            }
-                          />
-                        </label>
-                        <label className={s.fieldGroup}>
-                          <span className={s.sliderLabelRow}>
-                            <span>Horizontal</span>
-                            <span>{Math.round((activeFace.cropX || 0) * 100)}%</span>
-                          </span>
-                          <input
-                            type="range"
-                            min={-1}
-                            max={1}
-                            step={0.05}
-                            value={activeFace.cropX || 0}
-                            className={s.rangeSlider}
-                            onChange={(e) =>
-                              updateFace({ cropX: Number(e.target.value) })
-                            }
-                          />
-                        </label>
-                        <label className={s.fieldGroup}>
-                          <span className={s.sliderLabelRow}>
-                            <span>Vertical</span>
-                            <span>{Math.round((activeFace.cropY || 0) * 100)}%</span>
-                          </span>
-                          <input
-                            type="range"
-                            min={-1}
-                            max={1}
-                            step={0.05}
-                            value={activeFace.cropY || 0}
-                            className={s.rangeSlider}
-                            onChange={(e) =>
-                              updateFace({ cropY: Number(e.target.value) })
-                            }
-                          />
-                        </label>
-                      </div>
-                    )}
                   </div>
 
                   <div className={s.fieldGroup}>
@@ -1332,11 +1218,39 @@ export function CustomCardBuilderPage({
                     />
                   </div>
                 </div>
-              )}
             </div>
-          </div>
+          </section>
         </div>
       </div>
+
+      <CustomCardArtworkModal
+        open={artworkModalOpen}
+        currentArtUrl={resolvedArtUrl}
+        initialCropX={activeFace.cropX}
+        initialCropY={activeFace.cropY}
+        initialZoom={activeFace.zoom}
+        onClose={() => setArtworkModalOpen(false)}
+        onConfirm={(art) => {
+          const nextUrls: [string | null, string | null] = [
+            ...activePrinting.artDataUrls,
+          ];
+          nextUrls[faceIndex] = art.dataUrl;
+          updateActivePrinting({
+            artDataUrls: nextUrls,
+            ...(art.artist ? { artist: art.artist } : {}),
+          });
+          updateFace({
+            artUrl: art.dataUrl,
+            artMimeType: art.mimeType,
+            artBase64: art.base64,
+            copyFromRevisionId: null,
+            cropX: art.cropX,
+            cropY: art.cropY,
+            zoom: art.zoom,
+            ...(art.artist ? { artist: art.artist } : {}),
+          });
+        }}
+      />
 
       {/* Create Custom Set Dialog (built-in icon picker OR SVG/PNG upload) */}
       <Dialog

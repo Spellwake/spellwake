@@ -254,8 +254,12 @@ export function buildCustomCardFrameInput(params: {
       ? (params.faces[params.faceIndex === 0 ? 1 : 0] ?? null)
       : null;
   const printing = params.printing;
-  const artUrl =
-    printing?.artDataUrls[params.faceIndex] ?? primary.artUrl ?? null;
+  const rawPrintingArt = printing?.artDataUrls[params.faceIndex] ?? null;
+  const safePrintingArt =
+    rawPrintingArt && !rawPrintingArt.startsWith("blob:")
+      ? rawPrintingArt
+      : null;
+  const artUrl = safePrintingArt ?? primary.artUrl ?? null;
   const flavorText =
     (printing?.flavorTexts[params.faceIndex] || primary.flavorText) || null;
   const artist = printing?.artist || primary.artist || null;

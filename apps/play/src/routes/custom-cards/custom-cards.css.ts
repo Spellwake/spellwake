@@ -168,33 +168,6 @@ export const inspectorIssueNote = style({
   color: "#e3a39a",
 });
 
-export const artFramingGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: "12px",
-  marginTop: "6px",
-  "@media": {
-    "(max-width: 680px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
-});
-
-export const sliderLabelRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "6px",
-  font: `500 11px/1.2 ${t.font.face}`,
-  color: t.color.muted,
-});
-
-export const rangeSlider = style({
-  width: "100%",
-  accentColor: t.color.gold,
-  cursor: "pointer",
-});
-
 export const inspectorActions = style({
   display: "flex",
   alignItems: "center",
@@ -223,37 +196,24 @@ export const galleryCardImg = style({
   display: "block",
 });
 
-/* Builder Layout (2-pane adaptation of DeckBuilderPage's exact tokens) ----- */
+/* Builder Pane Headers (sits inside shared builderCss.panes 3-pane layout) */
 
-export const builderPanes = style({
-  flex: 1,
-  minWidth: 0,
-  minHeight: 0,
-  display: "grid",
-  gridTemplateColumns: "370fr 1161fr",
-  gap: "12px",
-  "@media": {
-    "(max-width: 960px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
-});
-
-export const previewPaneBody = style({
-  flex: 1,
-  minHeight: 0,
-  overflowY: "auto",
-  padding: "18px 18px 20px",
+export const paneHead = style({
   display: "flex",
-  flexDirection: "column",
-  gap: "14px",
-});
-
-export const previewStageWrap = style({
-  display: "flex",
-  flexDirection: "column",
   alignItems: "center",
-  gap: "10px",
+  justifyContent: "space-between",
+  gap: "12px",
+  padding: "14px 20px 12px",
+  borderBottom: `1px solid ${t.color.edge}`,
+  flexShrink: 0,
+});
+
+export const paneTitle = style({
+  margin: 0,
+  font: `600 13px/1.2 ${t.font.face}`,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
+  color: shellTokens.ink,
 });
 
 export const editorPaneBody = style({
@@ -264,50 +224,11 @@ export const editorPaneBody = style({
   overflow: "hidden",
 });
 
-export const editorTabs = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "12px 20px 0",
-  borderBottom: `1px solid ${t.color.edge}`,
-  flexShrink: 0,
-});
-
-export const tabStrip = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "18px",
-});
-
-export const tabButton = style({
-  appearance: "none",
-  border: 0,
-  background: "transparent",
-  padding: "8px 2px 11px",
-  borderBottom: "2px solid transparent",
-  color: t.color.muted,
-  font: `500 14px/1.2 ${t.font.face}`,
-  cursor: "pointer",
-  transition: "color 120ms ease, border-color 120ms ease",
-  selectors: {
-    "&:hover": { color: shellTokens.ink },
-    '&[aria-selected="true"]': {
-      color: shellTokens.ink,
-      borderBottomColor: t.color.gold,
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
 export const editorScroll = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: "18px 22px 28px",
+  padding: "18px 20px 26px",
   display: "flex",
   flexDirection: "column",
   gap: "16px",
