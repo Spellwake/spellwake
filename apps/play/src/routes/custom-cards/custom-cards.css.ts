@@ -1,5 +1,5 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /* Gallery Inspector Extensions (sits cleanly inside shared InspectorStage) -- */
@@ -174,6 +174,7 @@ export const galleryCardImg = style({
 /* Builder Pane Headers (sits inside shared builderCss.panes 3-pane layout) */
 
 export const paneHead = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
@@ -181,8 +182,19 @@ export const paneHead = style({
   height: "60px",
   minHeight: "60px",
   padding: "0 20px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
   flexShrink: 0,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const paneTitle = style({
@@ -345,8 +357,10 @@ export const formSection = style({
 
 export const formSectionDivider = style({
   height: "1px",
-  background: "rgba(255, 255, 255, 0.07)",
-  marginBlock: "2px",
+  width: "100%",
+  background: dividerTokens.cutX,
+  marginBlock: "4px",
+  flexShrink: 0,
 });
 
 export const formSectionTitle = style({

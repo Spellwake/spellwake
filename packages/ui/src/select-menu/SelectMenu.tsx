@@ -101,11 +101,8 @@ export function SelectMenu({
               <Fragment key={option.value}>
                 {option.dividerBefore && (
                   <Select.Separator
-                    style={{
-                      height: "1px",
-                      margin: "5px 4px",
-                      background: "rgba(255, 255, 255, 0.09)",
-                    }}
+                    className={s.dividerLineHorizontal}
+                    style={{ marginBlock: "5px" }}
                   />
                 )}
                 <Select.Item
