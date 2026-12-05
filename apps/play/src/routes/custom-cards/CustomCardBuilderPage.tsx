@@ -25,6 +25,8 @@ import {
   TextField,
   manaSymbolDataUrl,
   toast,
+  type CardFrameBorder,
+  type CardFrameStyle,
 } from "@spellwake/ui";
 import {
   CUSTOM_CARD_FRAME_ACCENTS,
@@ -50,7 +52,9 @@ import { PatreonSupportModal } from "./PatreonSupportModal";
 import type { ImportedStudioCardPayload } from "./ImportCardModal";
 import {
   BUILTIN_SET_ICONS,
+  CUSTOM_BORDER_COLORS,
   CUSTOM_FOIL_FINISHES,
+  CUSTOM_FRAME_STYLES,
   buildCustomCardFrameInput,
   createDefaultPrinting,
   customCardPrintingsAtom,
@@ -500,6 +504,8 @@ export function CustomCardBuilderPage({
       collectorNumber: nextNum,
       finish: activePrinting.finish,
       frameAccent: activePrinting.frameAccent,
+      frameStyle: activePrinting.frameStyle ?? "modern",
+      borderColor: activePrinting.borderColor ?? "black",
       flavorTexts: [...activePrinting.flavorTexts] as [string, string],
       artist: activePrinting.artist,
       artDataUrls: [...activePrinting.artDataUrls] as [
@@ -1112,6 +1118,45 @@ export function CustomCardBuilderPage({
 
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
+                      <span className={s.fieldLabel}>Frame style</span>
+                      <SelectMenu
+                        label="Frame style"
+                        value={activePrinting.frameStyle ?? "modern"}
+                        options={CUSTOM_FRAME_STYLES.map((item) => ({
+                          value: item.value,
+                          label: item.label,
+                        }))}
+                        onValueChange={(val) =>
+                          updateActivePrinting({
+                            frameStyle: val as CardFrameStyle,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className={s.fieldGroup}>
+                      <span className={s.fieldLabel}>Border</span>
+                      <SelectMenu
+                        label="Border color"
+                        value={activePrinting.borderColor ?? "black"}
+                        disabled={
+                          activePrinting.frameStyle === "borderless" ||
+                          activePrinting.frameStyle === "full_art"
+                        }
+                        options={CUSTOM_BORDER_COLORS.map((item) => ({
+                          value: item.value,
+                          label: item.label,
+                        }))}
+                        onValueChange={(val) =>
+                          updateActivePrinting({
+                            borderColor: val as CardFrameBorder,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className={s.fieldRow2}>
+                    <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame accent</span>
                       <SelectMenu
                         label="Frame accent"
@@ -1146,7 +1191,22 @@ export function CustomCardBuilderPage({
                   </div>
 
                   <div className={s.fieldGroup}>
-                    <span className={s.fieldLabel}>Artwork</span>
+                    <div className={s.fieldLabelRow}>
+                      <span className={s.fieldLabel}>Artwork</span>
+                      {resolvedArtUrl &&
+                        (activeFace.zoom !== 1 ||
+                          activeFace.cropX !== 0 ||
+                          activeFace.cropY !== 0) && (
+                          <ActionButton
+                            treatment="compact-form"
+                            onClick={() =>
+                              updateFace({ zoom: 1, cropX: 0, cropY: 0 })
+                            }
+                          >
+                            Reset framing
+                          </ActionButton>
+                        )}
+                    </div>
                     <div className={s.quietInlineRow}>
                       {resolvedArtUrl && (
                         <img
@@ -1190,6 +1250,61 @@ export function CustomCardBuilderPage({
                         </ActionButton>
                       )}
                     </div>
+                    {resolvedArtUrl && (
+                      <div className={s.artFramingGrid}>
+                        <label className={s.fieldGroup}>
+                          <span className={s.sliderLabelRow}>
+                            <span>Zoom</span>
+                            <span>{Math.round((activeFace.zoom || 1) * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={2.4}
+                            step={0.05}
+                            value={activeFace.zoom || 1}
+                            className={s.rangeSlider}
+                            onChange={(e) =>
+                              updateFace({ zoom: Number(e.target.value) })
+                            }
+                          />
+                        </label>
+                        <label className={s.fieldGroup}>
+                          <span className={s.sliderLabelRow}>
+                            <span>Horizontal</span>
+                            <span>{Math.round((activeFace.cropX || 0) * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={-1}
+                            max={1}
+                            step={0.05}
+                            value={activeFace.cropX || 0}
+                            className={s.rangeSlider}
+                            onChange={(e) =>
+                              updateFace({ cropX: Number(e.target.value) })
+                            }
+                          />
+                        </label>
+                        <label className={s.fieldGroup}>
+                          <span className={s.sliderLabelRow}>
+                            <span>Vertical</span>
+                            <span>{Math.round((activeFace.cropY || 0) * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={-1}
+                            max={1}
+                            step={0.05}
+                            value={activeFace.cropY || 0}
+                            className={s.rangeSlider}
+                            onChange={(e) =>
+                              updateFace({ cropY: Number(e.target.value) })
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
 
                   <div className={s.fieldGroup}>

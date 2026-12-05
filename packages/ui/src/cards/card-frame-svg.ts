@@ -33,6 +33,16 @@ export type CardLayoutKind =
   | "planeswalker"
   | "saga";
 
+export type CardFrameStyle =
+  | "modern"
+  | "borderless"
+  | "extended"
+  | "retro"
+  | "showcase"
+  | "full_art";
+
+export type CardFrameBorder = "black" | "white" | "silver" | "gold";
+
 export type CardRarityKind = "common" | "uncommon" | "rare" | "mythic";
 
 export interface CardFaceRenderData {
@@ -58,6 +68,8 @@ export interface CardFaceFrameInput {
   layout: CardLayoutKind;
   rarity: CardRarityKind;
   frameAccent?: CardFrameAccent;
+  frameStyle?: CardFrameStyle;
+  borderColor?: CardFrameBorder;
   face: CardFaceRenderData;
   secondaryFace?: CardFaceRenderData | null;
   faceIndex?: 0 | 1;
@@ -623,6 +635,7 @@ function renderRulesBoxContent(
   boxW: number,
   boxH: number,
   ink: string,
+  flavorInk = "#3a352f",
 ): string {
   const padX = 28;
   const padY = 26;
@@ -687,7 +700,7 @@ function renderRulesBoxContent(
             cursorY,
             fSize,
             fSize * 1.22,
-            "#3a352f",
+            flavorInk,
           ),
         );
       }
@@ -813,19 +826,55 @@ function renderSagaBody(
   return `${chapterParts.join("")}${art}<rect x="${rightX}" y="${topY}" width="${rightW}" height="${totalH}" fill="none" stroke="${palette.pinlineEnd}" stroke-width="4"/>`;
 }
 
+const BORDER_COLORS: Record<CardFrameBorder, { fill: string; edge: string; footerInk: string; footerMuted: string }> = {
+  black: { fill: "#101114", edge: "#2c3039", footerInk: "#d5cfc5", footerMuted: "#9c9589" },
+  white: { fill: "#ece7dc", edge: "#c7c0b3", footerInk: "#221f1a", footerMuted: "#575148" },
+  silver: { fill: "#b8bec8", edge: "#dde2ea", footerInk: "#181b21", footerMuted: "#3b4049" },
+  gold: { fill: "#c6a355", edge: "#ebd18c", footerInk: "#1d1608", footerMuted: "#473717" },
+};
+
+const RETRO_FRAME_COLORS: Record<string, { outer: string; inner: string; box: string; bevelLight: string; bevelDark: string }> = {
+  W: { outer: "#ddd3bc", inner: "#c7b999", box: "#f3ecd8", bevelLight: "#f6f0e1", bevelDark: "#8f8164" },
+  U: { outer: "#1b4a78", inner: "#13365a", box: "#dce6ef", bevelLight: "#5998cf", bevelDark: "#0c2036" },
+  B: { outer: "#2d2a2e", inner: "#1e1c20", box: "#dbd6d0", bevelLight: "#655f68", bevelDark: "#121013" },
+  R: { outer: "#8e3a25", inner: "#6d2918", box: "#efe0d1", bevelLight: "#c86c4d", bevelDark: "#45170c" },
+  G: { outer: "#225333", inner: "#173b23", box: "#dfe9dc", bevelLight: "#559467", bevelDark: "#0d2415" },
+  gold: { outer: "#9b7b3c", inner: "#7a5e28", box: "#f1e7cd", bevelLight: "#dec078", bevelDark: "#4e3a15" },
+  artifact: { outer: "#8b6d52", inner: "#6e543d", box: "#e7ddd1", bevelLight: "#bda186", bevelDark: "#433122" },
+  colorless: { outer: "#6a6e75", inner: "#4e5259", box: "#e5e7ea", bevelLight: "#a3a8b0", bevelDark: "#2f3238" },
+  land: { outer: "#7a664b", inner: "#5d4c36", box: "#ebe2d2", bevelLight: "#b49f80", bevelDark: "#3a2e1f" },
+};
+
+function renderLegendaryCrown(pinGradId: string): string {
+  return `<g>
+    <path d="M 48 136 L 48 68 Q 48 44 74 44 L 166 44 Q 184 44 196 58 L 866 58 Q 878 44 896 44 L 988 44 Q 1014 44 1014 68 L 1014 136 L 988 118 L 988 76 Q 988 64 974 64 L 88 64 Q 74 64 74 76 L 74 118 Z" fill="url(#${pinGradId})" stroke="#0b0c0e" stroke-width="3.5"/>
+    <path d="M 74 64 L 178 64 L 198 76 L 864 76 L 884 64 L 988 64" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2.2"/>
+  </g>`;
+}
+
 function renderCardFaceSvg(input: CardFaceFrameInput): string {
   const { face, layout, rarity } = input;
+  const frameStyle: CardFrameStyle = input.frameStyle ?? "modern";
+  const borderColor: CardFrameBorder = input.borderColor ?? "black";
   const palette = resolveFramePalette(face, input.frameAccent ?? "auto");
   const prefix = input.idPrefix ?? "swcard";
   const clipId = `${prefix}-art-clip`;
   const frameGradId = `${prefix}-frame-grad`;
   const pinGradId = `${prefix}-pin-grad`;
+  const scrimGradId = `${prefix}-scrim-grad`;
   const faceIndex = input.faceIndex ?? 0;
 
   const isPlaneswalker = layout === "planeswalker";
   const isSaga = layout === "saga";
   const isAdventure = layout === "adventure" && Boolean(input.secondaryFace);
   const isSplit = layout === "split" && Boolean(input.secondaryFace);
+  const isLegendary = face.typeLine.toLowerCase().includes("legendary");
+
+  const isFullBleed = frameStyle === "borderless" || frameStyle === "full_art";
+  const isExtended = frameStyle === "extended";
+  const isRetro = frameStyle === "retro";
+  const isShowcase = frameStyle === "showcase";
+  const isDarkTextBox = isFullBleed || isShowcase;
 
   const manaBar = renderManaCostBar(face.manaCost, 962, 113, 42, 6);
   const hasDfcBadge = layout === "transform" || layout === "modal_dfc";
@@ -837,23 +886,69 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   const typeX = hasIndicator ? 142 : 102;
   const typeSize = face.typeLine.length > 36 ? 29 : 34;
 
-  const artY = 168;
-  const artH = isPlaneswalker ? 604 : 654;
-  const typeY = isSaga ? 1272 : artY + artH + 12;
+  const artY = isFullBleed ? 0 : 168;
+  const artH = isFullBleed
+    ? CARD_HEIGHT
+    : isPlaneswalker
+      ? 604
+      : 654;
+  const typeY = isSaga
+    ? 1272
+    : frameStyle === "full_art"
+      ? 964
+      : isPlaneswalker
+        ? 784
+        : 834;
   const rulesY = typeY + 84;
-  const rulesH = isPlaneswalker ? 492 : 434;
+  const rulesH = isPlaneswalker
+    ? 492
+    : frameStyle === "full_art"
+      ? 304
+      : 434;
 
   const ptPresent = Boolean(face.power?.trim() || face.toughness?.trim());
   const loyaltyPresent = Boolean(face.loyalty?.trim());
   const defensePresent = Boolean(face.defense?.trim());
 
+  const retroKey =
+    palette.key.length === 2
+      ? "gold"
+      : palette.key in RETRO_FRAME_COLORS
+        ? palette.key
+        : "colorless";
+  const retro = RETRO_FRAME_COLORS[retroKey] ?? RETRO_FRAME_COLORS.colorless!;
+
+  const barFill = isDarkTextBox
+    ? "rgba(13, 17, 25, 0.82)"
+    : isRetro
+      ? "transparent"
+      : palette.titleFill;
+  const barInk = isDarkTextBox
+    ? "#f6f1e6"
+    : isRetro
+      ? palette.key === "W"
+        ? "#181410"
+        : "#f7f1e3"
+      : palette.titleInk;
+  const boxFill = isDarkTextBox
+    ? isShowcase
+      ? "rgba(13, 17, 25, 0.92)"
+      : "rgba(12, 16, 24, 0.78)"
+    : isRetro
+      ? retro.box
+      : palette.boxFill;
+  const boxInk = isDarkTextBox ? "#f3ede2" : palette.boxInk;
+  const flavorInk = isDarkTextBox ? "#c7bfb0" : "#3a352f";
+
+  const borderSpec = BORDER_COLORS[borderColor];
+
   let mainBodySvg = "";
   if (isSaga) {
     mainBodySvg = `
       ${renderSagaBody(face, palette, clipId)}
-      <rect x="76" y="${typeY}" width="910" height="74" rx="18" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
+      <rect x="76" y="${typeY}" width="910" height="74" rx="18" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
       ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
-      <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${palette.titleInk}">${escapeXml(face.typeLine)}</text>
+      <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
       ${renderRarityEmblem(rarity, 946, typeY + 37)}
     `;
   } else if (isSplit && input.secondaryFace) {
@@ -889,37 +984,63 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
     let rulesAreaSvg = "";
     if (isPlaneswalker) {
       rulesAreaSvg = `
-        <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="10" fill="${palette.boxFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
+        <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="10" fill="${boxFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
         ${renderPlaneswalkerRules(face, 88, rulesY + 4, 886, rulesH - 8, palette)}
       `;
     } else if (isAdventure && input.secondaryFace) {
       const adv = input.secondaryFace;
       const advMana = renderManaCostBar(adv.manaCost, 514, rulesY + 34, 28, 4);
       rulesAreaSvg = `
-        <rect x="84" y="${rulesY}" width="440" height="${rulesH}" rx="8" fill="${palette.boxAltFill}" stroke="url(#${pinGradId})" stroke-width="4.5"/>
+        <rect x="84" y="${rulesY}" width="440" height="${rulesH}" rx="8" fill="${isDarkTextBox ? "rgba(18, 22, 32, 0.85)" : palette.boxAltFill}" stroke="url(#${pinGradId})" stroke-width="4.5"/>
         <rect x="88" y="${rulesY + 4}" width="432" height="58" fill="${palette.frameTop}" fill-opacity="0.92"/>
         <text x="104" y="${rulesY + 42}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="27" fill="#f7f0e2">${escapeXml(adv.name)}</text>
         ${advMana.svg}
-        <text x="104" y="${rulesY + 92}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="23" fill="${palette.boxInk}">${escapeXml(adv.typeLine)}</text>
+        <text x="104" y="${rulesY + 92}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="23" fill="${boxInk}">${escapeXml(adv.typeLine)}</text>
         <line x1="98" y1="${rulesY + 104}" x2="510" y2="${rulesY + 104}" stroke="${palette.pinlineEnd}" stroke-width="2"/>
-        ${renderRulesBoxContent(adv, 88, rulesY + 108, 432, rulesH - 114, palette.boxInk)}
-        <rect x="534" y="${rulesY}" width="444" height="${rulesH}" rx="8" fill="${palette.boxFill}" stroke="url(#${pinGradId})" stroke-width="4.5"/>
-        ${renderRulesBoxContent(face, 534, rulesY, 444, rulesH, palette.boxInk)}
+        ${renderRulesBoxContent(adv, 88, rulesY + 108, 432, rulesH - 114, boxInk, flavorInk)}
+        <rect x="534" y="${rulesY}" width="444" height="${rulesH}" rx="8" fill="${boxFill}" stroke="url(#${pinGradId})" stroke-width="4.5"/>
+        ${renderRulesBoxContent(face, 534, rulesY, 444, rulesH, boxInk, flavorInk)}
+      `;
+    } else if (isRetro) {
+      const retroRulesH = ptPresent ? rulesH - 34 : rulesH;
+      rulesAreaSvg = `
+        <rect x="92" y="${rulesY}" width="878" height="${retroRulesH}" rx="4" fill="${retro.box}" stroke="${retro.bevelDark}" stroke-width="5"/>
+        <rect x="98" y="${rulesY + 6}" width="866" height="${retroRulesH - 12}" rx="2" fill="none" stroke="${retro.bevelLight}" stroke-opacity="0.7" stroke-width="2.5"/>
+        ${renderRulesBoxContent(face, 96, rulesY + 4, 870, retroRulesH - 8, "#181410", "#3d352a")}
       `;
     } else {
       rulesAreaSvg = `
-        <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="8" fill="${palette.boxFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
-        ${renderRulesBoxContent(face, 84, rulesY, 894, rulesH, palette.boxInk)}
+        <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="${isShowcase ? 12 : 8}" fill="${boxFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
+        ${isShowcase ? `<rect x="92" y="${rulesY + 8}" width="878" height="${rulesH - 16}" rx="8" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.28" stroke-width="1.5"/>` : ""}
+        ${renderRulesBoxContent(face, 84, rulesY, 894, rulesH, boxInk, flavorInk)}
       `;
     }
 
+    const artSvg = isFullBleed
+      ? ""
+      : isExtended
+        ? `${renderArtWindow(face.artUrl, 0, artY, CARD_WIDTH, artH + 24, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
+           <rect x="0" y="${artY + artH - 40}" width="${CARD_WIDTH}" height="64" fill="url(#${scrimGradId})"/>`
+        : isRetro
+          ? `${renderArtWindow(face.artUrl, 96, artY + 6, 870, artH - 12, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
+             <rect x="92" y="${artY + 2}" width="878" height="${artH - 4}" fill="none" stroke="${retro.bevelDark}" stroke-width="6"/>
+             <rect x="98" y="${artY + 8}" width="866" height="${artH - 16}" fill="none" stroke="${retro.bevelLight}" stroke-opacity="0.65" stroke-width="2.5"/>`
+          : `${renderArtWindow(face.artUrl, 84, artY, 894, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
+             <rect x="84" y="${artY}" width="894" height="${artH}" fill="none" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>`;
+
+    const typeBarSvg = isRetro
+      ? `${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
+         <text x="${typeX + 2}" y="${typeY + 51}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="rgba(0,0,0,0.45)">${escapeXml(face.typeLine)}</text>
+         <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
+         ${renderRarityEmblem(rarity, 946, typeY + 37)}`
+      : `<rect x="76" y="${typeY}" width="910" height="74" rx="${isShowcase ? 10 : 18}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
+         ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
+         <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
+         ${renderRarityEmblem(rarity, 946, typeY + 37)}`;
+
     mainBodySvg = `
-      ${renderArtWindow(face.artUrl, 84, artY, 894, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
-      <rect x="84" y="${artY}" width="894" height="${artH}" fill="none" stroke="url(#${pinGradId})" stroke-width="5"/>
-      <rect x="76" y="${typeY}" width="910" height="74" rx="18" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
-      ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
-      <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${palette.titleInk}">${escapeXml(face.typeLine)}</text>
-      ${renderRarityEmblem(rarity, 946, typeY + 37)}
+      ${artSvg}
+      ${typeBarSvg}
       ${rulesAreaSvg}
     `;
   }
@@ -927,11 +1048,20 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   let badgeSvg = "";
   if (ptPresent) {
     const ptText = `${face.power?.trim() || "0"}/${face.toughness?.trim() || "0"}`;
-    badgeSvg = `<g>
-      <rect x="790" y="1302" width="198" height="90" rx="18" fill="${palette.ptFill}" stroke="url(#${pinGradId})" stroke-width="5.5"/>
-      <rect x="798" y="1310" width="182" height="74" rx="12" fill="none" stroke="#181512" stroke-opacity="0.24" stroke-width="2"/>
-      <text x="889" y="1364" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="50" fill="${palette.ptInk}">${escapeXml(ptText)}</text>
-    </g>`;
+    if (isRetro) {
+      badgeSvg = `<g>
+        <text x="958" y="1364" text-anchor="end" font-family="'Lora', Georgia, serif" font-weight="700" font-size="52" fill="rgba(0,0,0,0.5)">${escapeXml(ptText)}</text>
+        <text x="956" y="1361" text-anchor="end" font-family="'Lora', Georgia, serif" font-weight="700" font-size="52" fill="${barInk}">${escapeXml(ptText)}</text>
+      </g>`;
+    } else {
+      const ptBg = isDarkTextBox ? "rgba(13, 17, 25, 0.88)" : palette.ptFill;
+      const ptColor = isDarkTextBox ? "#f6f1e6" : palette.ptInk;
+      badgeSvg = `<g>
+        <rect x="790" y="1302" width="198" height="90" rx="${isShowcase ? 12 : 18}" fill="${ptBg}" stroke="url(#${pinGradId})" stroke-width="5.5"/>
+        <rect x="798" y="1310" width="182" height="74" rx="10" fill="none" stroke="${isDarkTextBox ? palette.accentGlow : "#181512"}" stroke-opacity="0.24" stroke-width="2"/>
+        <text x="889" y="1364" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="50" fill="${ptColor}">${escapeXml(ptText)}</text>
+      </g>`;
+    }
   } else if (loyaltyPresent) {
     badgeSvg = `<g>
       <path d="M 834 1300 L 964 1300 L 976 1350 L 899 1404 L 822 1350 Z" fill="#17191f" stroke="#d8c394" stroke-width="5"/>
@@ -945,7 +1075,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   }
 
   const holoStamp =
-    rarity === "rare" || rarity === "mythic"
+    !isRetro && (rarity === "rare" || rarity === "mythic")
       ? `<g>
           <ellipse cx="531" cy="1364" rx="46" ry="20" fill="#14161b" stroke="#c8a85c" stroke-width="2.5"/>
           <ellipse cx="531" cy="1364" rx="36" ry="13" fill="url(#${pinGradId})" opacity="0.88"/>
@@ -963,49 +1093,93 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
        <clipPath id="${clipId}-r"><rect x="561" y="266" width="405" height="420"/></clipPath>`
     : isSaga
       ? `<clipPath id="${clipId}"><rect x="532" y="168" width="446" height="1094"/></clipPath>`
-      : `<clipPath id="${clipId}"><rect x="84" y="${artY}" width="894" height="${artH}"/></clipPath>`;
+      : isFullBleed
+        ? `<clipPath id="${clipId}"><rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50"/></clipPath>`
+        : isExtended
+          ? `<clipPath id="${clipId}"><rect x="0" y="${artY}" width="${CARD_WIDTH}" height="${artH + 24}"/></clipPath>`
+          : isRetro
+            ? `<clipPath id="${clipId}"><rect x="96" y="${artY + 6}" width="870" height="${artH - 12}"/></clipPath>`
+            : `<clipPath id="${clipId}"><rect x="84" y="${artY}" width="894" height="${artH}"/></clipPath>`;
+
+  const footerInk = isFullBleed ? "#e5dfd4" : borderSpec.footerInk;
+  const footerMuted = isFullBleed ? "#b5aea2" : borderSpec.footerMuted;
+
+  const frameBackgroundSvg = isFullBleed
+    ? `<!-- Borderless / Full-Art full-bleed artwork -->
+  <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="#0d0f14"/>
+  ${renderArtWindow(face.artUrl, 0, 0, CARD_WIDTH, CARD_HEIGHT, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
+  <rect x="0" y="1240" width="${CARD_WIDTH}" height="242" rx="0" fill="url(#${scrimGradId})" clip-path="url(#${clipId})"/>
+  <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2.5"/>`
+    : isRetro
+      ? `<!-- Classic Retro Frame -->
+  <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="${borderSpec.fill}"/>
+  <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="${borderSpec.edge}" stroke-width="2.5"/>
+  <rect x="48" y="46" width="966" height="1340" rx="14" fill="${retro.outer}" stroke="#0b0c0e" stroke-width="3"/>
+  <rect x="60" y="58" width="942" height="1316" rx="8" fill="${retro.inner}" stroke="${retro.bevelLight}" stroke-opacity="0.55" stroke-width="3"/>
+  <rect x="64" y="62" width="934" height="1308" rx="6" fill="none" stroke="${retro.bevelDark}" stroke-width="2.5"/>`
+      : isShowcase
+        ? `<!-- Showcase Dark Obsidian + Gold Frame -->
+  <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="${borderSpec.fill}"/>
+  <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="${borderSpec.edge}" stroke-width="2.5"/>
+  <rect x="48" y="46" width="966" height="1320" rx="26" fill="url(#${frameGradId})" stroke="#0b0c0e" stroke-width="3"/>
+  <rect x="58" y="56" width="946" height="1300" rx="20" fill="none" stroke="url(#${pinGradId})" stroke-width="3"/>
+  <rect x="67" y="65" width="928" height="1282" rx="15" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.32" stroke-width="1.5"/>`
+        : `<!-- Outer Magic card border -->
+  <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="${borderSpec.fill}"/>
+  <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="${borderSpec.edge}" stroke-width="2.5"/>
+  <!-- Main card frame body -->
+  <rect x="48" y="46" width="966" height="1320" rx="28" fill="url(#${frameGradId})" stroke="#0b0c0e" stroke-width="3"/>
+  <rect x="58" y="56" width="946" height="1300" rx="22" fill="none" stroke="url(#${pinGradId})" stroke-opacity="0.55" stroke-width="2.5"/>`;
+
+  const crownSvg =
+    isLegendary && !isRetro && !isSplit ? renderLegendaryCrown(pinGradId) : "";
+
+  const headerSvg = isSplit
+    ? `<!-- Split Card Top Banner -->
+  <rect x="76" y="70" width="910" height="82" rx="18" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
+  <text x="531" y="124" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="38" fill="${barInk}">${escapeXml(face.name)} // ${escapeXml(input.secondaryFace?.name ?? "")}</text>`
+    : isRetro
+      ? `<!-- Retro Header -->
+  ${renderDfcBadge(layout, faceIndex)}
+  <text x="${titleX + 2}" y="130" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="rgba(0,0,0,0.45)">${escapeXml(face.name || "Untitled Card")}</text>
+  <text x="${titleX}" y="128" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${barInk}">${escapeXml(face.name || "Untitled Card")}</text>
+  ${manaBar.svg}`
+      : `<!-- Header Name + Mana Cost Bar -->
+  <rect x="76" y="70" width="910" height="86" rx="${isShowcase ? 12 : 20}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
+  ${renderDfcBadge(layout, faceIndex)}
+  <text x="${titleX}" y="128" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${barInk}">${escapeXml(face.name || "Untitled Card")}</text>
+  ${manaBar.svg}`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" style="display:block;width:100%;height:100%">
   <defs>
     <linearGradient id="${frameGradId}" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="${palette.frameTop}"/>
-      <stop offset="100%" stop-color="${palette.frameBottom}"/>
+      <stop offset="0%" stop-color="${isShowcase ? "#191d27" : palette.frameTop}"/>
+      <stop offset="100%" stop-color="${isShowcase ? "#0b0e14" : palette.frameBottom}"/>
     </linearGradient>
     <linearGradient id="${pinGradId}" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="${palette.pinlineStart}"/>
       <stop offset="100%" stop-color="${palette.pinlineEnd}"/>
     </linearGradient>
+    <linearGradient id="${scrimGradId}" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0b0d12" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#0b0d12" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#0b0d12" stop-opacity="0.96"/>
+    </linearGradient>
     ${clipDefs}
   </defs>
 
-  <!-- Outer Magic card black border -->
-  <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="#101114"/>
-  <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="#2c3039" stroke-width="2.5"/>
-
-  <!-- Main card frame body -->
-  <rect x="48" y="46" width="966" height="1320" rx="28" fill="url(#${frameGradId})" stroke="#0b0c0e" stroke-width="3"/>
-  <rect x="58" y="56" width="946" height="1300" rx="22" fill="none" stroke="url(#${pinGradId})" stroke-opacity="0.55" stroke-width="2.5"/>
-
-  ${
-    !isSplit
-      ? `<!-- Header Name + Mana Cost Bar -->
-  <rect x="76" y="70" width="910" height="86" rx="20" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
-  ${renderDfcBadge(layout, faceIndex)}
-  <text x="${titleX}" y="128" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${palette.titleInk}">${escapeXml(face.name || "Untitled Card")}</text>
-  ${manaBar.svg}`
-      : `<!-- Split Card Top Banner -->
-  <rect x="76" y="70" width="910" height="82" rx="18" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
-  <text x="531" y="124" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="38" fill="${palette.titleInk}">${escapeXml(face.name)} // ${escapeXml(input.secondaryFace?.name ?? "")}</text>`
-  }
+  ${frameBackgroundSvg}
+  ${crownSvg}
+  ${headerSvg}
 
   ${mainBodySvg}
   ${holoStamp}
   ${badgeSvg}
 
   <!-- Collector Footer -->
-  <text x="78" y="1410" font-family="'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="600" letter-spacing="1.2" fill="#d5cfc5">${escapeXml(noteLine)}</text>
-  <text x="78" y="1442" font-family="'Lora', Georgia, serif" font-size="23" fill="#b4ada2">${escapeXml(artistCredit)}</text>
-  <text x="984" y="1442" text-anchor="end" font-family="'Segoe UI', system-ui, sans-serif" font-size="20" letter-spacing="1.4" fill="#8b8478">SPELLWAKE</text>
+  <text x="78" y="1410" font-family="'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="600" letter-spacing="1.2" fill="${footerInk}">${escapeXml(noteLine)}</text>
+  <text x="78" y="1442" font-family="'Lora', Georgia, serif" font-size="23" fill="${footerMuted}">${escapeXml(artistCredit)}</text>
+  <text x="984" y="1442" text-anchor="end" font-family="'Segoe UI', system-ui, sans-serif" font-size="20" letter-spacing="1.4" fill="${footerMuted}">SPELLWAKE</text>
 </svg>`;
 }
 

@@ -161,8 +161,12 @@ export const button = style([
       [standardMotion]: {
         transition: `transform ${feedbackTransition}, background ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
         selectors: {
-          "&:enabled:hover": { transform: "translateY(-1.5px)" },
-          "&:enabled:active": { transform: "scale(.975) translateY(0)" },
+          "&:enabled:hover:not([aria-haspopup='menu'])": {
+            transform: "translateY(-1.5px)",
+          },
+          "&:enabled:active:not([aria-haspopup='menu'])": {
+            transform: "scale(.975) translateY(0)",
+          },
         },
       },
     },

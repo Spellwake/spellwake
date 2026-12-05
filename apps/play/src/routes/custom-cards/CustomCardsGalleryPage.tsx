@@ -37,6 +37,7 @@ import {
   EmptyState,
   FilterChip,
   ObsidianButton,
+  SelectMenu,
   TextField,
   obsidianBrassTheme,
   toast,
@@ -124,6 +125,11 @@ const queryParsers = {
   rarity: parseAsArrayOf(parseAsStringLiteral(RARITIES)).withDefault([]),
   mvmin: parseAsInteger,
   mvmax: parseAsInteger,
+  playability: parseAsStringLiteral([
+    "all",
+    "playable",
+    "unplayable",
+  ] as const).withDefault("all"),
   card: parseAsString,
   printing: parseAsString,
 };
@@ -183,6 +189,14 @@ function CustomGalleryTile({
             name={card.currentRevision.name}
             finish={printing.finish}
           />
+          <span
+            className={s.tilePlayabilityTag}
+            data-state={card.currentRevision.stage2Playable ? "playable" : "blocked"}
+            aria-hidden="true"
+          >
+            <span className={s.engineDot} />
+            {card.currentRevision.stage2Playable ? "Playable" : "Not playable"}
+          </span>
         </span>
         <span className={cardsCss.caption} aria-hidden="true">
           <span className={cardsCss.name}>{card.currentRevision.name}</span>
@@ -296,6 +310,17 @@ function CustomCardInspector({
             <h2 className={stageStyles.inspectorTitle}>
               {card.currentRevision.name}
             </h2>
+            <span
+              className={s.inspectorPlayabilityBadge}
+              data-state={engineState}
+            >
+              <span className={s.engineDot} aria-hidden="true" />
+              {isCompiling
+                ? "Checking…"
+                : playable
+                  ? "Playable"
+                  : "Not playable"}
+            </span>
           </div>
           {activeSet && (
             <p className={s.setSubtitle}>
@@ -308,6 +333,28 @@ function CustomCardInspector({
                 {activeSet.name} · {activeSet.code.toUpperCase()}
               </span>
             </p>
+          )}
+          {!isCompiling && !playable && diagnostics[0] && (
+            <p className={s.inspectorIssueNote}>{diagnostics[0].message}</p>
+          )}
+        </div>
+      )}
+
+      {inDialog && (
+        <div>
+          <span
+            className={s.inspectorPlayabilityBadge}
+            data-state={engineState}
+          >
+            <span className={s.engineDot} aria-hidden="true" />
+            {isCompiling
+              ? "Checking…"
+              : playable
+                ? "Playable"
+                : "Not playable"}
+          </span>
+          {!isCompiling && !playable && diagnostics[0] && (
+            <p className={s.inspectorIssueNote}>{diagnostics[0].message}</p>
           )}
         </div>
       )}
@@ -370,29 +417,6 @@ function CustomCardInspector({
             </button>
           );
         })}
-      </div>
-
-      <div className={s.engineCard} data-state={engineState}>
-        <div className={s.engineCardHead}>
-          <h3 className={s.engineTitle}>Rules engine</h3>
-          <span className={s.engineStatus} data-state={engineState}>
-            <span className={s.engineDot} aria-hidden="true" />
-            {isCompiling
-              ? "Checking…"
-              : playable
-                ? "Playable"
-                : "Not playable"}
-          </span>
-        </div>
-        {!isCompiling && !playable && diagnostics.length > 0 && (
-          <div className={s.engineIssues}>
-            {diagnostics.slice(0, 2).map((d, idx) => (
-              <p key={`${d.code}-${idx}`} className={s.engineIssueText}>
-                {d.message}
-              </p>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className={s.inspectorActions}>
@@ -554,6 +578,8 @@ export function CustomCardsGalleryPage({
       const mv = deriveManaValueFromCost(front?.manaCost ?? null);
       if (q.manaMin !== null && mv < q.manaMin) return false;
       if (q.manaMax !== null && mv > q.manaMax) return false;
+      if (params.playability === "playable" && !rev.stage2Playable) return false;
+      if (params.playability === "unplayable" && rev.stage2Playable) return false;
       return true;
     });
 
@@ -572,7 +598,7 @@ export function CustomCardsGalleryPage({
       }
     });
     return filtered;
-  }, [activeCards, deferredQueryKey, getCardPrintings]);
+  }, [activeCards, deferredQueryKey, getCardPrintings, params.playability]);
 
   const chosen =
     matches.find((card) => card.id === params.card) ?? matches[0] ?? null;
@@ -645,14 +671,17 @@ export function CustomCardsGalleryPage({
     [setParams],
   );
 
-  const reset = () =>
+  const reset = () => {
+    void setParams({ playability: null });
     update({
       ...NEUTRAL_QUERY,
       search: query.search,
       sort: query.sort,
     });
+  };
 
-  const filterCount = activeFilterCount(query);
+  const filterCount =
+    activeFilterCount(query) + (params.playability !== "all" ? 1 : 0);
   const customSetOptions = useMemo(
     () =>
       customSets.map((set) => ({
@@ -665,6 +694,16 @@ export function CustomCardsGalleryPage({
   );
 
   const chips = [
+    ...(params.playability !== "all"
+      ? [
+          {
+            key: `playability-${params.playability}`,
+            label:
+              params.playability === "playable" ? "Playable" : "Not playable",
+            remove: () => void setParams({ playability: null }),
+          },
+        ]
+      : []),
     ...query.sets.map((setId) => {
       const found = customSets.find((s) => s.id === setId);
       return {
@@ -1145,20 +1184,42 @@ export function CustomCardsGalleryPage({
           }}
           onReset={reset}
         >
-          <CardFilters
-            query={query}
-            facets={{
-              formats: null,
-              color: true,
-              type: true,
-              rarity: true,
-              manaValue: true,
-            }}
-            sets={customSetOptions}
-            customSetsOnly
-            setsHeading="Custom Set"
-            onChange={update}
-          />
+          <>
+            <div className={s.customFilterGroup}>
+              <h3 className={s.customFilterHeading}>Playability</h3>
+              <SelectMenu
+                label="Playability"
+                value={params.playability}
+                options={[
+                  { value: "all", label: "All cards" },
+                  { value: "playable", label: "Playable" },
+                  { value: "unplayable", label: "Not playable" },
+                ]}
+                onValueChange={(val) =>
+                  void setParams({
+                    playability:
+                      val === "all"
+                        ? null
+                        : (val as "playable" | "unplayable"),
+                  })
+                }
+              />
+            </div>
+            <CardFilters
+              query={query}
+              facets={{
+                formats: null,
+                color: true,
+                type: true,
+                rarity: true,
+                manaValue: true,
+              }}
+              sets={customSetOptions}
+              customSetsOnly
+              setsHeading="Custom Set"
+              onChange={update}
+            />
+          </>
         </FilterPanel>
       )}
 
@@ -1196,6 +1257,23 @@ export function CustomCardsGalleryPage({
           title="Filters"
           onClose={() => setIsFilterOpen(false)}
         >
+          <div className={s.customFilterGroup}>
+            <h3 className={s.customFilterHeading}>Playability</h3>
+            <SelectMenu
+              label="Playability"
+              value={params.playability}
+              options={[
+                { value: "all", label: "All cards" },
+                { value: "playable", label: "Playable" },
+                { value: "unplayable", label: "Not playable" },
+              ]}
+              onValueChange={(val) =>
+                void setParams({
+                  playability: val === "all" ? null : (val as "playable" | "unplayable"),
+                })
+              }
+            />
+          </div>
           <CardFilters
             query={query}
             facets={{

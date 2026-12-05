@@ -118,6 +118,110 @@ export const artThumb = style({
   flexShrink: 0,
 });
 
+export const tilePlayabilityTag = style({
+  position: "absolute",
+  bottom: "8px",
+  left: "8px",
+  zIndex: 2,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  padding: "2px 8px 3px",
+  borderRadius: "999px",
+  background: "rgba(9, 13, 20, 0.8)",
+  backdropFilter: "blur(6px)",
+  WebkitBackdropFilter: "blur(6px)",
+  font: `600 10px/1.2 ${t.font.face}`,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  pointerEvents: "none",
+  selectors: {
+    '&[data-state="playable"]': {
+      border: "1px solid rgba(138, 215, 164, 0.42)",
+      color: "#9ce0b2",
+    },
+    '&[data-state="blocked"]': {
+      border: "1px solid rgba(227, 163, 154, 0.45)",
+      color: "#ebb0a7",
+    },
+  },
+});
+
+export const inspectorPlayabilityBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  flexShrink: 0,
+  padding: "4px 10px",
+  borderRadius: "999px",
+  background: "rgba(255, 255, 255, 0.04)",
+  font: `600 11px/1.2 ${t.font.face}`,
+  letterSpacing: "0.04em",
+  whiteSpace: "nowrap",
+  selectors: {
+    '&[data-state="playable"]': {
+      border: "1px solid rgba(138, 215, 164, 0.34)",
+      color: "#9ce0b2",
+    },
+    '&[data-state="blocked"]': {
+      border: "1px solid rgba(227, 163, 154, 0.38)",
+      color: "#ebb0a7",
+    },
+    '&[data-state="compiling"]': {
+      border: "1px solid rgba(255, 255, 255, 0.12)",
+      color: t.color.muted,
+    },
+  },
+});
+
+export const inspectorIssueNote = style({
+  margin: "6px 0 0",
+  font: `400 ${t.font.hint}/1.4 ${t.font.face}`,
+  color: "#e3a39a",
+});
+
+export const customFilterGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  marginBottom: "18px",
+});
+
+export const customFilterHeading = style({
+  margin: 0,
+  font: `600 11px/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: t.color.muted,
+});
+
+export const artFramingGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "12px",
+  marginTop: "6px",
+  "@media": {
+    "(max-width: 680px)": {
+      gridTemplateColumns: "minmax(0, 1fr)",
+    },
+  },
+});
+
+export const sliderLabelRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "6px",
+  font: `500 11px/1.2 ${t.font.face}`,
+  color: t.color.muted,
+});
+
+export const rangeSlider = style({
+  width: "100%",
+  accentColor: t.color.gold,
+  cursor: "pointer",
+});
+
 export const inspectorActions = style({
   display: "flex",
   alignItems: "center",

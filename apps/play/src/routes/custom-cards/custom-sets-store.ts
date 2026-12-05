@@ -8,6 +8,8 @@ import type {
 import {
   renderCardFrameToPngBytes,
   type CardFaceFrameInput,
+  type CardFrameBorder,
+  type CardFrameStyle,
 } from "@spellwake/ui";
 import type { StudioDraftFace, VaultCard } from "../../custom-cards/studio-draft";
 import { useAuthenticatedCustomArt } from "../../data/custom-art-cache";
@@ -111,6 +113,28 @@ export interface CustomSet {
   uploadedIconDataUrl: string | null;
 }
 
+export const CUSTOM_FRAME_STYLES: readonly {
+  value: CardFrameStyle;
+  label: string;
+}[] = [
+  { value: "modern", label: "Modern" },
+  { value: "borderless", label: "Borderless" },
+  { value: "extended", label: "Extended Art" },
+  { value: "retro", label: "Retro (Old Border)" },
+  { value: "showcase", label: "Showcase" },
+  { value: "full_art", label: "Full Art" },
+];
+
+export const CUSTOM_BORDER_COLORS: readonly {
+  value: CardFrameBorder;
+  label: string;
+}[] = [
+  { value: "black", label: "Black" },
+  { value: "white", label: "White" },
+  { value: "silver", label: "Silver" },
+  { value: "gold", label: "Gold" },
+];
+
 export interface CustomCardPrinting {
   id: string;
   label: string;
@@ -118,6 +142,8 @@ export interface CustomCardPrinting {
   collectorNumber: string;
   finish: string;
   frameAccent: CustomCardFrameAccent;
+  frameStyle?: CardFrameStyle;
+  borderColor?: CardFrameBorder;
   flavorTexts: [string, string];
   artist: string;
   artDataUrls: [string | null, string | null];
@@ -144,6 +170,8 @@ export function createDefaultPrinting(
     collectorNumber: overrides.collectorNumber ?? "001",
     finish: overrides.finish ?? "Nonfoil",
     frameAccent: overrides.frameAccent ?? "auto",
+    frameStyle: overrides.frameStyle ?? "modern",
+    borderColor: overrides.borderColor ?? "black",
     flavorTexts: overrides.flavorTexts ?? ["", ""],
     artist: overrides.artist ?? "",
     artDataUrls: overrides.artDataUrls ?? [null, null],
@@ -241,6 +269,8 @@ export function buildCustomCardFrameInput(params: {
     layout: params.layout,
     rarity: params.rarity,
     frameAccent: printing?.frameAccent ?? primary.frameAccent,
+    frameStyle: printing?.frameStyle ?? "modern",
+    borderColor: printing?.borderColor ?? "black",
     faceIndex: params.faceIndex,
     collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,
     face: {
