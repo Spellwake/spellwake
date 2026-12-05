@@ -50,42 +50,60 @@ export function CardPreviewStage({
 }): ReactElement {
   const [displayedUrl, setDisplayedUrl] = useState(url);
   const [displayedName, setDisplayedName] = useState(name);
-  const [flipPhase, setFlipPhase] = useState<"idle" | "out" | "in">("idle");
+  const [flipPhase, setFlipPhase] = useState<"idle" | "out" | "prep" | "in">(
+    "idle",
+  );
   const prevFlippedRef = useRef(flipped);
+  const flippingRef = useRef(false);
   const latestPropsRef = useRef({ url, name });
   latestPropsRef.current = { url, name };
 
   useEffect(() => {
-    if (prevFlippedRef.current === flipped) {
-      if (flipPhase === "idle") {
-        setDisplayedUrl(url);
-        setDisplayedName(name);
-      }
-      return;
+    if (!flippingRef.current) {
+      setDisplayedUrl(url);
+      setDisplayedName(name);
     }
+  }, [url, name]);
+
+  useEffect(() => {
+    if (prevFlippedRef.current === flipped) return;
     prevFlippedRef.current = flipped;
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReduced) {
-      setDisplayedUrl(url);
-      setDisplayedName(name);
+      setDisplayedUrl(latestPropsRef.current.url);
+      setDisplayedName(latestPropsRef.current.name);
       return;
     }
+
+    flippingRef.current = true;
     setFlipPhase("out");
+    let rafId: number | null = null;
     const midTimer = window.setTimeout(() => {
       setDisplayedUrl(latestPropsRef.current.url);
       setDisplayedName(latestPropsRef.current.name);
-      setFlipPhase("in");
-    }, 150);
+      setFlipPhase("prep");
+      rafId = window.requestAnimationFrame(() => {
+        rafId = window.requestAnimationFrame(() => {
+          setFlipPhase("in");
+        });
+      });
+    }, 155);
     const endTimer = window.setTimeout(() => {
+      flippingRef.current = false;
       setFlipPhase("idle");
-    }, 340);
+      setDisplayedUrl(latestPropsRef.current.url);
+      setDisplayedName(latestPropsRef.current.name);
+    }, 390);
     return () => {
       window.clearTimeout(midTimer);
       window.clearTimeout(endTimer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      flippingRef.current = false;
+      setFlipPhase("idle");
     };
-  }, [flipped, url, name, flipPhase]);
+  }, [flipped]);
 
   const flipStyle =
     flipPhase === "out"
@@ -93,12 +111,17 @@ export function CardPreviewStage({
           transform: "perspective(1200px) rotateY(90deg) scale(1.03)",
           transition: "transform 150ms cubic-bezier(0.4, 0, 1, 1)",
         }
-      : flipPhase === "in"
+      : flipPhase === "prep"
         ? {
-            transform: "perspective(1200px) rotateY(0deg) scale(1)",
-            transition: "transform 190ms cubic-bezier(0, 0, 0.2, 1)",
+            transform: "perspective(1200px) rotateY(-90deg) scale(1.03)",
+            transition: "none",
           }
-        : undefined;
+        : flipPhase === "in"
+          ? {
+              transform: "perspective(1200px) rotateY(0deg) scale(1)",
+              transition: "transform 190ms cubic-bezier(0, 0, 0.2, 1)",
+            }
+          : undefined;
 
   return (
     <div
