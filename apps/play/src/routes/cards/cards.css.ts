@@ -64,8 +64,26 @@ export const toolbar = style({
 export const search = style({
   flex: "1 1 280px",
   minWidth: "220px",
-  maxWidth: "432px",
+  maxWidth: "440px",
   "@container": { [TOOLBAR_TWO_ROWS]: { flex: "1 1 100%", maxWidth: "none" } },
+});
+globalStyle(`${search} > div > div`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "12px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  boxShadow: "none",
+});
+globalStyle(`${search} input`, {
+  height: "100%",
+  border: 0,
+  backgroundColor: "transparent",
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  boxShadow: "none",
 });
 export const toolbarSpacer = style({
   flex: "1 1 0",

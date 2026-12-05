@@ -159,6 +159,7 @@ export function CosmeticsDialog({
               spellCheck={false}
               value={query}
               onValueChange={setQuery}
+              data-autofocus=""
             />
             <TileGrid
               kind={kind}

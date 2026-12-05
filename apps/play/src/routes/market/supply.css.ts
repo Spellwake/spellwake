@@ -242,12 +242,30 @@ export const toolbar = style({
   margin: 0,
 });
 export const search = style({
-  flex: "1 1 260px",
-  maxWidth: "400px",
-  minWidth: 0,
+  flex: "1 1 280px",
+  minWidth: "220px",
+  maxWidth: "440px",
   "@container": {
     [ONE]: { flex: "1 1 100%", maxWidth: "none" },
   },
+});
+globalStyle(`${search} > div > div`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "12px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  boxShadow: "none",
+});
+globalStyle(`${search} input`, {
+  height: "100%",
+  border: 0,
+  backgroundColor: "transparent",
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  boxShadow: "none",
 });
 export const filterControls = style({
   display: "flex",
@@ -261,16 +279,28 @@ export const filterControls = style({
   },
 });
 export const filterSelect = style({
-  minWidth: "216px",
+  minWidth: "200px",
   "@container": {
     [ONE]: { flex: "1 1 100%", minWidth: 0 },
   },
 });
 export const productTypeSelect = style({
-  minWidth: "260px",
+  minWidth: "220px",
   "@container": {
     [ONE]: { flex: "1 1 100%", minWidth: 0 },
   },
+});
+globalStyle(`${filterSelect} button, ${productTypeSelect} button`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  boxShadow: "none",
 });
 
 export const gallery = style({

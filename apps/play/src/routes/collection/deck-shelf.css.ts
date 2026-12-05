@@ -53,10 +53,41 @@ export const toolbar = style({
 });
 export const search = style({
   minWidth: 0,
-  "@container": { [TOOLBAR_TWO_ROWS]: { gridColumn: "1 / -1" } },
+  maxWidth: "440px",
+  "@container": { [TOOLBAR_TWO_ROWS]: { gridColumn: "1 / -1", maxWidth: "none" } },
+});
+globalStyle(`${search} > div > div`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "12px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  boxShadow: "none",
+});
+globalStyle(`${search} input`, {
+  height: "100%",
+  border: 0,
+  backgroundColor: "transparent",
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  boxShadow: "none",
 });
 export const format = style({ minWidth: 0 });
-globalStyle(`${format} > button`, { width: "100%" });
+globalStyle(`${format} > button`, {
+  width: "100%",
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  boxShadow: "none",
+});
 globalStyle(`${toolbar} button`, { whiteSpace: "nowrap" });
 globalStyle(`${toolbar} > button`, { width: "100%" });
 export const formatWide = style({

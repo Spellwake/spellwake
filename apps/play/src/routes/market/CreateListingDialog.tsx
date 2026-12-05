@@ -447,6 +447,7 @@ export function CreateListingDialog({
                 treatment="compact-form"
                 value={query}
                 onValueChange={setQuery}
+                data-autofocus=""
               />
             </div>
 

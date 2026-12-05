@@ -1,4 +1,4 @@
-import { useId, useRef, type InputHTMLAttributes } from "react";
+import { useEffect, useId, useRef, type InputHTMLAttributes } from "react";
 import { Search, X } from "../icons";
 import * as s from "../controls.css";
 import { designPixels } from "../design-pixels";
@@ -42,6 +42,16 @@ export function TextField({
     .join(" ");
   const input = useRef<HTMLInputElement>(null);
   const search = type === "search";
+  const wantsAutoFocus =
+    Boolean(props.autoFocus) ||
+    (props as Record<string, unknown>)["data-autofocus"] !== undefined;
+  useEffect(() => {
+    if (!wantsAutoFocus || disabled) return;
+    const raf = window.requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [wantsAutoFocus, disabled]);
   return (
     <div className={[s.field, className].filter(Boolean).join(" ")} style={style}>
       <label className={hideLabel ? s.hidden : s.label} htmlFor={inputId}>

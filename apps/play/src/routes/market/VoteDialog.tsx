@@ -326,6 +326,7 @@ export function VoteDialog({
               placeholder={`Search ${BALLOT_BUCKET_META[activeBucket].shortLabel} sets…`}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              data-autofocus=""
             />
           </div>
         ) : undefined

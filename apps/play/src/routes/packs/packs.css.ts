@@ -54,14 +54,33 @@ export const toolbar = style({
 });
 globalStyle(`${toolbar} > *`, { minWidth: 0 });
 export const search = style({
-  flex: "1 1 260px",
-  maxWidth: "432px",
+  flex: "1 1 280px",
+  minWidth: "220px",
+  maxWidth: "440px",
   "@container": {
     [TOOLBAR_STACKED]: {
       flex: "1 1 100%",
       maxWidth: "none",
     },
   },
+});
+globalStyle(`${search} > div > div`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "12px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  boxShadow: "none",
+});
+globalStyle(`${search} input`, {
+  height: "100%",
+  border: 0,
+  backgroundColor: "transparent",
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  boxShadow: "none",
 });
 export const filterControls = style({
   marginLeft: "auto",
@@ -83,6 +102,18 @@ export const filterSelect = style({
       flex: "1 1 140px",
     },
   },
+});
+globalStyle(`${filterSelect} button`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(14, 15, 20, 0.74)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  borderColor: "rgba(255, 255, 255, 0.11)",
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  boxShadow: "none",
 });
 
 export const scroll = style({
