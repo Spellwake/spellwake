@@ -430,7 +430,7 @@ export function LobbyPage({
         </Dialog>
       )}
       {lobby.phase === "started" && (
-        <EmptyState title="Game started" description="Opening the table…" />
+        <EmptyState title="Game started" />
       )}
     </section>
   );

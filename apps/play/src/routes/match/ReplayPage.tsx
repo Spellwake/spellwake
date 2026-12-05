@@ -430,14 +430,7 @@ export function ReplayPage({
     );
   return (
     <section className={s.empty} aria-label="Replay unavailable">
-      <EmptyState
-        title="Replay unavailable"
-        description={
-          source.status === "missing"
-            ? "This match has no game to replay."
-            : "Sign in to replay your matches."
-        }
-      />
+      <EmptyState title="Replay unavailable" />
     </section>
   );
 }

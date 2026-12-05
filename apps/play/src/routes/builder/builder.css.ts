@@ -1095,7 +1095,7 @@ export const inspectorCardMotion = style({
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
-  gap: "18px",
+  gap: "24px",
   padding: "8px 0 18px",
 });
 export const faceWrap = style({

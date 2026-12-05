@@ -3,6 +3,7 @@ import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
+import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
 /**
@@ -859,12 +860,24 @@ export const panelFoot = style({
 globalStyle(`${panelFoot} > button`, { width: "100%" });
 
 export const facet = style({
+  position: "relative",
   display: "flex",
   flexDirection: "column",
   gap: "12px",
   padding: "18px 0",
-  borderBottom: `1px solid ${rule}`,
-  selectors: { "&:last-child": { borderBottom: 0 } },
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+    "&:last-child::after": { display: "none" },
+  },
 });
 export const facetHead = style({
   display: "flex",

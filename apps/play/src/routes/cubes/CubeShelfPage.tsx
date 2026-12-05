@@ -4,7 +4,6 @@ import { parseAsString, useQueryState } from "nuqs";
 import { ActionButton, EmptyState, SelectMenu, toast } from "@spellwake/ui";
 import { CubeBox, preloadCubeBoxModel } from "@spellwake/deck-box";
 import type { CubeMode, CubeSummary } from "@spellwake/application-contracts";
-import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ObjectShelfLayout,
   ShelfTile,
@@ -26,18 +25,9 @@ const KIND_OPTIONS = [
 ] as const;
 
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to see your cubes",
-    description: "Your cubes are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start building cubes.",
-  },
-  unavailable: {
-    title: "Couldn’t load your cubes",
-    description: "Check your connection, then reload.",
-  },
+  "signed-out": { title: "Sign in to see your cubes" },
+  unregistered: { title: "Finish creating your account" },
+  unavailable: { title: "Couldn’t load your cubes" },
 } as const;
 
 export type CubeShelfSource =
@@ -82,8 +72,8 @@ export function CubeShelfPage({
     "kind",
     parseAsString.withDefault(ALL_KINDS),
   );
-  const [isCreating, setIsCreating] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const searchRegion = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useScrollTopOnChange(scrollRef, `${query}|${kindFilter}`);
@@ -112,22 +102,12 @@ export function CubeShelfPage({
     });
   }, [ready, query, activeKind]);
 
-  async function handleCreate(): Promise<void> {
-    if (!ready || isCreating) return;
-    setIsCreating(true);
-    try {
-      const outcome = await ready.createCube({
-        name: "Untitled Cube",
-        isCommanderCube: activeKind === "commander",
-      });
-      if (outcome.ok) {
-        void navigate(`/cubes/${outcome.cubeId}`);
-      } else {
-        toast.error(outcome.message);
-      }
-    } finally {
-      setIsCreating(false);
-    }
+  function handleCreate(): void {
+    if (!ready) return;
+    const kind = activeKind === "commander" ? "commander" : "standard";
+    void navigate(
+      `/cubes/new?mode=${encodeURIComponent(mode)}&kind=${encodeURIComponent(kind)}`,
+    );
   }
 
   async function handleImport(
@@ -163,6 +143,7 @@ export function CubeShelfPage({
       searchPlaceholder="Search cubes..."
       searchValue={query}
       onSearchChange={(value) => void setQuery(value || null)}
+      searchRegionRef={searchRegion}
       filterControl={
         <SelectMenu
           label="Cube type"
@@ -176,9 +157,9 @@ export function CubeShelfPage({
       importLabel="Import cube"
       importDisabled={!ready}
       onImportClick={() => setIsImportOpen(true)}
-      createLabel={isCreating ? "Creating…" : "Create cube"}
-      createDisabled={!ready || isCreating}
-      onCreateClick={() => void handleCreate()}
+      createLabel="Create cube"
+      createDisabled={!ready}
+      onCreateClick={() => handleCreate()}
       scrollRef={scrollRef}
       listLabel="Cube library"
       hasItems={source.status === "ready" && visible.length > 0}
@@ -216,9 +197,7 @@ export function CubeShelfPage({
       ))}
       empty={
         <StageEmpty>
-          {source.status === "loading" ? (
-            <EmblemLoader label="Loading cubes" />
-          ) : source.status !== "ready" ? (
+          {source.status === "loading" ? null : source.status !== "ready" ? (
             <EmptyState {...GAP_COPY[source.status]} />
           ) : isFiltered ? (
             <EmptyState
@@ -229,6 +208,7 @@ export function CubeShelfPage({
                   onClick={() => {
                     void setQuery(null);
                     void setKindFilter(null);
+                    searchRegion.current?.querySelector("input")?.focus();
                   }}
                 >
                   Clear filters
@@ -241,8 +221,7 @@ export function CubeShelfPage({
               action={
                 <ActionButton
                   treatment="compact-form"
-                  pending={isCreating}
-                  onClick={() => void handleCreate()}
+                  onClick={() => handleCreate()}
                 >
                   Create cube
                 </ActionButton>

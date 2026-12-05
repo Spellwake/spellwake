@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
-import { ScanLine, Upload } from "@spellwake/ui/icons";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type ReactElement,
+} from "react";
+import { Upload } from "@spellwake/ui/icons";
 import { ActionButton, Dialog } from "@spellwake/ui";
 import type {
   CustomCardCompileResult,
@@ -17,7 +24,7 @@ import {
   processFaceArtFile,
 } from "../../custom-cards/art-processor";
 import type { StudioDraftFace } from "../../custom-cards/studio-draft";
-import * as s from "./custom-cards-studio.css";
+import * as s from "../import/import.css";
 
 export interface ImportedStudioCardPayload {
   sourceLabel: string;
@@ -39,11 +46,12 @@ export interface ImportCardModalProps {
     imageDataUrl: string;
     fileName: string;
   }) => Promise<VisionImportResult | null>;
-  /** Optional preview-only demo state for inspecting Vision OCR loading visuals cleanly. */
-  initialPreviewMode?: "idle" | "vision-progress";
 }
 
-function fileToDraftPayload(card: CustomCardFileV1, sourceLabel: string): ImportedStudioCardPayload {
+function fileToDraftPayload(
+  card: CustomCardFileV1,
+  sourceLabel: string,
+): ImportedStudioCardPayload {
   return {
     sourceLabel,
     layout: card.layout,
@@ -83,440 +91,282 @@ function fileToDraftPayload(card: CustomCardFileV1, sourceLabel: string): Import
   };
 }
 
+/**
+ * Import card: uses the exact shared `import.css` shell, dropzone, typography,
+ * and footer actions as `ImportDeckDialog` and `ImportCubeDialog`.
+ */
 export function ImportCardModal({
   open,
   onClose,
   onImport,
   onRunVisionOcr,
-  initialPreviewMode = "idle",
 }: ImportCardModalProps): ReactElement | null {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [phase, setPhase] = useState<"idle" | "reading-vision" | "ready" | "error">("idle");
-  const [modeKind, setModeKind] = useState<"lossless" | "vision" | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [previewThumb, setPreviewThumb] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [staged, setStaged] = useState<ImportedStudioCardPayload | null>(null);
 
-  const importSeq = useRef(0);
-  const isBusy = phase === "reading-vision";
+  useEffect(() => {
+    return () => {
+      if (previewImageUrl) URL.revokeObjectURL(previewImageUrl);
+    };
+  }, [previewImageUrl]);
 
   useEffect(() => {
     if (!open) {
-      importSeq.current += 1;
       setPhase("idle");
-      setModeKind(null);
       setFileName(null);
-      setPreviewThumb(null);
-      setProgress(0);
+      setPreviewImageUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
       setErrorMsg(null);
       setStaged(null);
-      return;
+      setDragging(false);
     }
-    if (initialPreviewMode === "vision-progress") {
-      setPhase("reading-vision");
-      setModeKind("vision");
-      setFileName("external_card.png");
-      setProgress(68);
-    }
-  }, [open, initialPreviewMode]);
+  }, [open]);
 
-  useEffect(() => {
-    return () => {
-      if (previewThumb?.startsWith("blob:")) {
-        URL.revokeObjectURL(previewThumb);
-      }
-    };
-  }, [previewThumb]);
+  if (!open) return null;
 
-  async function processFile(file: File): Promise<void> {
-    if (phase === "reading-vision") return;
-    const token = ++importSeq.current;
+  const handleFile = async (file: File) => {
     setErrorMsg(null);
     setStaged(null);
     setFileName(file.name);
-
     const lower = file.name.toLowerCase();
-    const isJson =
-      lower.endsWith(".swcard.json") ||
-      lower.endsWith(".json") ||
-      file.type === "application/json";
-
-    if (isJson) {
-      setModeKind("lossless");
-      const text = await file.text();
-      if (importSeq.current !== token) return;
-      const decoded = decodeSwcardJson(text);
-      if (!decoded.ok) {
-        setPhase("error");
-        setErrorMsg(decoded.error);
-        return;
-      }
-      const payload = fileToDraftPayload(decoded.card, "Spellwake .swcard.json (lossless)");
-      setPreviewThumb(payload.faces[0]?.artUrl ?? null);
-      setStaged(payload);
-      setPhase("ready");
-      return;
-    }
-
-    const isRaster =
+    const isImageFile =
       file.type === "image/png" ||
       file.type === "image/jpeg" ||
       file.type === "image/webp" ||
-      /\.(png|jpe?g|webp)$/i.test(lower);
+      lower.endsWith(".png") ||
+      lower.endsWith(".jpg") ||
+      lower.endsWith(".jpeg") ||
+      lower.endsWith(".webp");
+    setPreviewImageUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return isImageFile ? URL.createObjectURL(file) : null;
+    });
 
-    if (!isRaster) {
-      setPhase("error");
-      setErrorMsg(
-        "Unsupported file type. Drop a Spellwake PNG, .swcard.json, or a PNG/JPEG/WebP card image.",
-      );
-      return;
-    }
-
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (importSeq.current !== token) return;
-    const localThumb = URL.createObjectURL(file);
-    setPreviewThumb(localThumb);
-
-    if (file.type === "image/png" || lower.endsWith(".png")) {
-      const embedded = extractMetadataFromPng(bytes);
-      if (embedded.kind === "embedded") {
-        setModeKind("lossless");
-        const payload = fileToDraftPayload(
-          embedded.card,
-          "Spellwake PNG iTXt metadata (lossless)",
-        );
-        setStaged(payload);
+    try {
+      if (lower.endsWith(".swcard.json") || lower.endsWith(".json")) {
+        const text = await file.text();
+        const decoded = decodeSwcardJson(text);
+        if (!decoded.ok) {
+          setErrorMsg(decoded.error);
+          setPhase("error");
+          return;
+        }
+        setStaged(fileToDraftPayload(decoded.card, "Spellwake .swcard.json"));
         setPhase("ready");
         return;
       }
-      if (embedded.kind === "invalid") {
-        setPhase("error");
-        setErrorMsg(embedded.error);
-        return;
-      }
-    }
 
-    // Fallback to Vision OCR for external PNG/JPEG/WebP images without Spellwake iTXt metadata.
-    setModeKind("vision");
-    setPhase("reading-vision");
-    setProgress(24);
-    try {
-      const prepared = await prepareVisionOcrUpload(file);
-      if (importSeq.current !== token) return;
-      setProgress(52);
-      const result = await onRunVisionOcr({
-        sourceKind:
-          file.type === "image/png" || lower.endsWith(".png")
-            ? "external_png"
-            : "external_image",
-        imageDataUrl: `data:${prepared.mimeType};base64,${prepared.base64}`,
-        fileName: file.name,
-      });
-      if (importSeq.current !== token) return;
-      setProgress(86);
-      const extracted = result?.cards[0];
-      if (!extracted) {
-        setPhase("error");
-        setErrorMsg(
-          "Vision OCR could not read card fields from this image. Try a clearer crop or import a Spellwake PNG/JSON.",
-        );
+      if (lower.endsWith(".png")) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const extracted = extractMetadataFromPng(bytes);
+        if (extracted.kind === "embedded") {
+          setStaged(fileToDraftPayload(extracted.card, "Spellwake PNG"));
+          setPhase("ready");
+          return;
+        }
+        if (extracted.kind === "invalid") {
+          setErrorMsg(extracted.error);
+          setPhase("error");
+          return;
+        }
+      }
+
+      if (
+        file.type === "image/png" ||
+        file.type === "image/jpeg" ||
+        file.type === "image/webp" ||
+        lower.endsWith(".png") ||
+        lower.endsWith(".jpg") ||
+        lower.endsWith(".jpeg") ||
+        lower.endsWith(".webp")
+      ) {
+        setPhase("reading-vision");
+        const prepared = await prepareVisionOcrUpload(file);
+        const vision = await onRunVisionOcr({
+          sourceKind: lower.endsWith(".png") ? "external_png" : "external_image",
+          imageDataUrl: `data:${prepared.mimeType};base64,${prepared.base64}`,
+          fileName: file.name,
+        });
+        const firstCard = vision?.cards[0];
+        if (!vision || !firstCard) {
+          setErrorMsg("Vision OCR is unavailable right now.");
+          setPhase("error");
+          return;
+        }
+        const cropped = await processFaceArtFile(file);
+        const faces: StudioDraftFace[] = firstCard.faces.map((face, idx) => ({
+          name: face.name,
+          manaCost: face.manaCost,
+          typeLine: face.typeLine,
+          oracleText: face.oracleText,
+          power: face.power,
+          toughness: face.toughness,
+          loyalty: face.loyalty,
+          defense: face.defense,
+          colorIndicator: face.colorIndicator ?? null,
+          flavorText: firstCard.flavorTexts[idx] ?? "",
+          frameAccent: "auto",
+          artist: "",
+          artUrl: idx === 0 ? cropped.dataUrl : null,
+          artMimeType: idx === 0 ? cropped.mimeType : null,
+          artBase64: idx === 0 ? cropped.base64 : null,
+          copyFromRevisionId: null,
+          cropX: 0,
+          cropY: 0,
+          zoom: 1,
+        }));
+        setStaged({
+          sourceLabel: "Vision OCR",
+          layout: firstCard.layout,
+          rarity: firstCard.rarity,
+          collectorNote: firstCard.collectorNote ?? null,
+          faces,
+          compile: firstCard.compiled,
+          warnings: vision.warnings,
+        });
+        setPhase("ready");
         return;
       }
-      let croppedArt = null;
-      try {
-        croppedArt = await processFaceArtFile(file, extracted.artCropBox ?? null);
-      } catch {
-        croppedArt = null;
-      }
-      if (importSeq.current !== token) return;
-      setProgress(100);
-      const faces: StudioDraftFace[] = extracted.faces.map((face, idx) => ({
-        name: face.name,
-        manaCost: face.manaCost,
-        typeLine: face.typeLine,
-        oracleText: face.oracleText,
-        power: face.power,
-        toughness: face.toughness,
-        loyalty: face.loyalty,
-        defense: face.defense,
-        colorIndicator: face.colorIndicator ?? null,
-        flavorText: extracted.flavorTexts[idx] ?? "",
-        frameAccent: "auto",
-        artist: idx === 0 ? (extracted.artist ?? "") : "",
-        artUrl: idx === 0 && croppedArt ? croppedArt.dataUrl : null,
-        artMimeType: idx === 0 && croppedArt ? croppedArt.mimeType : null,
-        artBase64: idx === 0 && croppedArt ? croppedArt.base64 : null,
-        copyFromRevisionId: null,
-        cropX: 0,
-        cropY: 0,
-        zoom: 1,
-      }));
-      setStaged({
-        sourceLabel: "Vision OCR import",
-        layout: extracted.layout,
-        rarity: extracted.rarity,
-        collectorNote: extracted.collectorNote,
-        faces,
-        compile: extracted.compiled,
-        warnings: result.warnings,
-      });
-      setPhase("ready");
-    } catch (err) {
-      if (importSeq.current !== token) return;
+
+      setErrorMsg("Choose a .swcard.json, .png, .jpg, or .webp file.");
       setPhase("error");
-      setErrorMsg(err instanceof Error ? err.message : "Vision OCR import failed.");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not read that card file.",
+      );
+      setPhase("error");
     }
-  }
+  };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (isBusy) return;
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (file) void processFile(file);
+    if (file) void handleFile(file);
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
-    if (isBusy) return;
     const file = event.dataTransfer.files?.[0];
-    if (file) void processFile(file);
+    if (file) void handleFile(file);
   };
+
+  const isBusy = phase === "reading-vision";
 
   return (
     <Dialog
       open={open}
-      title="Import Custom Card"
-      subtitle="Drop a Spellwake PNG, .swcard.json, or any custom card image."
-      size="standard"
+      title="Import card"
+      className={s.shell}
       busy={isBusy}
       onClose={onClose}
       actions={
         <>
-          <ActionButton disabled={isBusy} onClick={onClose}>
+          <ActionButton
+            className={s.action}
+            disabled={isBusy}
+            onClick={onClose}
+          >
             Cancel
           </ActionButton>
           <ActionButton
+            className={s.action}
             emphasis="primary"
-            disabled={!staged || phase !== "ready"}
+            pending={isBusy}
+            disabled={phase !== "ready" || !staged}
             onClick={() => {
-              if (staged) {
-                onImport(staged);
-                onClose();
-              }
+              if (staged) onImport(staged);
             }}
           >
-            Import to Studio
+            Import card
           </ActionButton>
         </>
       }
     >
-      <div className={s.importModalStack}>
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".swcard.json,.json,.png,.jpg,.jpeg,.webp,application/json,image/png,image/jpeg,image/webp"
-          style={{ display: "none" }}
-          onChange={handleFileChange}
-        />
-
-        <div
-          role="button"
-          tabIndex={isBusy ? -1 : 0}
-          aria-disabled={isBusy || undefined}
-          aria-label="Drop a card file here or press Enter to browse"
-          className={s.dropzone}
-          data-drag={dragging ? "true" : "false"}
-          onClick={() => {
-            if (!isBusy) inputRef.current?.click();
-          }}
-          onKeyDown={(event) => {
-            if (!isBusy && (event.key === "Enter" || event.key === " ")) {
+      <div className={s.body}>
+        <div className={s.panel}>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".swcard.json,.json,.png,.jpg,.jpeg,.webp,application/json,image/png,image/jpeg,image/webp"
+            className={s.hiddenInput}
+            onChange={handleFileChange}
+          />
+          <div
+            role="button"
+            tabIndex={isBusy ? -1 : 0}
+            aria-disabled={isBusy || undefined}
+            aria-label="Upload card file here"
+            className={s.dropClickable}
+            data-over={dragging ? "true" : undefined}
+            data-scanning={phase === "reading-vision" ? "true" : undefined}
+            aria-invalid={phase === "error" || undefined}
+            onClick={() => {
+              if (!isBusy) inputRef.current?.click();
+            }}
+            onKeyDown={(event) => {
+              if (!isBusy && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            onDragOver={(event) => {
               event.preventDefault();
-              inputRef.current?.click();
-            }
-          }}
-          onDragOver={(event) => {
-            event.preventDefault();
-            if (!isBusy) setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-        >
-          {phase === "idle" && (
-            <>
-              <Upload size={28} color="#d4b57c" />
-              <div style={{ fontSize: "14.5px", color: "#f4eee4", fontWeight: 500 }}>
-                Drop a card file here or click to browse
-              </div>
-              <div style={{ fontSize: "12.5px", color: "#9e978a" }}>
-                Spellwake PNGs & .swcard.json load instantly. External PNG/JPG/WebP cards use Vision OCR.
-              </div>
-            </>
-          )}
-
-          {phase === "reading-vision" && (
-            <div className={s.visionPreviewRow}>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                {previewThumb ? (
-                  <img
-                    src={previewThumb}
-                    alt="Uploaded card preview"
-                    style={{
-                      width: "92px",
-                      height: "128px",
-                      objectFit: "cover",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(228, 208, 160, 0.42)",
-                      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "92px",
-                      height: "128px",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(228, 208, 160, 0.42)",
-                      background:
-                        "linear-gradient(155deg, #1d3550 0%, #101621 56%, #312117 100%)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
-                    }}
-                  >
-                    <ScanLine size={30} color="#e2c282" />
-                  </div>
-                )}
-                <span style={{ fontSize: "12px", color: "#aba293" }}>
-                  {fileName ?? "external_card.png"}
-                </span>
-              </div>
-
-              <div
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: "10px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "16px",
-                    fontWeight: 500,
-                    color: "#f8eed9",
-                  }}
-                >
-                  <ScanLine size={18} color="#d4b57c" />
-                  <span>Reading card with Vision OCR...</span>
-                </div>
-                <div className={s.progressTrack}>
-                  <div className={s.progressFill} style={{ width: `${progress}%` }} />
-                </div>
-                <div style={{ fontSize: "13px", color: "#b7ae9f" }}>
-                  Cropping artwork and verifying rules against Spellwake&apos;s engine
+              if (!isBusy) setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+          >
+            {phase === "reading-vision" || (phase === "ready" && previewImageUrl) ? (
+              <div className={s.scanFrameWrap} aria-hidden="true">
+                {phase === "reading-vision" && <span className={s.scanReticle} />}
+                <div className={s.scanFrame}>
+                  {previewImageUrl && (
+                    <img
+                      src={previewImageUrl}
+                      alt=""
+                      className={s.scanThumb}
+                      data-scanning={phase === "reading-vision" ? "true" : undefined}
+                    />
+                  )}
+                  {phase === "reading-vision" && <span className={s.scanBeam} />}
                 </div>
               </div>
-            </div>
-          )}
-
-          {phase === "ready" && staged && (
-            <div className={s.visionPreviewRow}>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                {previewThumb ? (
-                  <img
-                    src={previewThumb}
-                    alt={staged.faces[0]?.name || "Imported card"}
-                    style={{
-                      width: "96px",
-                      height: "134px",
-                      objectFit: "cover",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(228, 208, 160, 0.45)",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "96px",
-                      height: "134px",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(228, 208, 160, 0.35)",
-                      background: "rgba(25, 32, 44, 0.9)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "12px",
-                      color: "#d4b57c",
-                    }}
-                  >
-                    .swcard.json
-                  </div>
-                )}
-                <span style={{ fontSize: "11px", color: "#9e978a" }}>{fileName}</span>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <div style={{ fontSize: "11px", color: "#d4b57c", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                  {staged.sourceLabel}
-                </div>
-                <div style={{ fontSize: "18px", fontFamily: '"Lora", Georgia, serif', color: "#f8eed9" }}>
-                  {staged.faces.map((f) => f.name).join(" // ")}
-                </div>
-                <div style={{ fontSize: "12.5px", color: "#bfb7a8" }}>
-                  {staged.faces[0]?.typeLine} {staged.faces[0]?.manaCost ? `(${staged.faces[0].manaCost})` : ""}
-                </div>
-                {staged.warnings.length > 0 && (
-                  <div style={{ fontSize: "12px", color: "#e8c486", marginTop: "4px" }}>
-                    {staged.warnings[0]}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {phase === "error" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" }}>
-              <div style={{ fontSize: "14px", color: "#f5b8b8", fontWeight: 500 }}>
-                {errorMsg}
-              </div>
-              <div style={{ fontSize: "12px", color: "#9e978a" }}>
-                Click here to choose another PNG or .swcard.json file
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className={s.modeBadgesRow}>
-          <div className={s.modeBadge} data-active={modeKind === "lossless" ? "true" : "false"}>
-            Spellwake PNG / JSON &rarr; Instant lossless
+            ) : (
+              <Upload
+                size={38}
+                strokeWidth={1.5}
+                className={s.dropIcon}
+                aria-hidden="true"
+              />
+            )}
+            <p className={s.dropTitle}>
+              {phase === "reading-vision"
+                ? "Reading card…"
+                : phase === "ready" && staged
+                  ? staged.faces.map((f) => f.name).join(" // ")
+                  : "Upload card file here"}
+            </p>
+            <p className={s.dropTypes}>
+              {phase === "reading-vision"
+                ? "Extracting rules & artwork"
+                : phase === "ready" && fileName
+                  ? `${fileName} · ${staged?.sourceLabel ?? ""}`
+                  : ".swcard.json, .png, .jpg, .webp"}
+            </p>
           </div>
-          <div className={s.modeBadge} data-active={modeKind === "vision" ? "true" : "false"}>
-            External PNG / JPG / WebP &rarr; Vision OCR
-          </div>
+          {phase === "error" && errorMsg && (
+            <p className={s.errorMessage} role="alert">
+              {errorMsg}
+            </p>
+          )}
         </div>
       </div>
     </Dialog>

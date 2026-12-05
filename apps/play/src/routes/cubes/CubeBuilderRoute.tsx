@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactElement } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CardMetadata,
@@ -165,6 +165,12 @@ function parseDetail(
 /** Connected Cube Builder route backed by `/v1/cubes/:cubeId` and real card search. */
 export function CubeBuilderRoute(): ReactElement {
   const { cubeId } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const isNew = cubeId === "new";
+  const newMode: CubeMode =
+    searchParams.get("mode") === "collection" ? "collection" : "open";
+  const newIsCommander = searchParams.get("kind") === "commander";
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
 
@@ -230,7 +236,7 @@ export function CubeBuilderRoute(): ReactElement {
 
   const detailQuery = useQuery({
     queryKey: ["cube-detail", cubeId, owner?.accountId, owner?.sessionId],
-    enabled: Boolean(owner && services && cubeId),
+    enabled: Boolean(owner && services && cubeId && !isNew),
     queryFn: async ({ signal }) => {
       if (!owner || !services || !cubeId) {
         throw new Error("Sign in to load this cube.");
@@ -283,7 +289,21 @@ export function CubeBuilderRoute(): ReactElement {
     },
   });
 
+  const newDraftCube = useMemo(
+    (): CubeBuilderData => ({
+      id: "new",
+      mode: newMode,
+      name: "Untitled",
+      description: null,
+      faceDefinitionId: null,
+      rules: newIsCommander ? DEFAULT_COMMANDER_RULES : DEFAULT_STANDARD_RULES,
+      entries: [],
+    }),
+    [newMode, newIsCommander],
+  );
+
   const hydratedCube = useMemo((): CubeBuilderData | null => {
+    if (isNew) return newDraftCube;
     const base = detailQuery.data;
     if (!base) return null;
     const metaByDefId = entryMetadataQuery.data;
@@ -295,7 +315,7 @@ export function CubeBuilderRoute(): ReactElement {
         return card ? { ...entry, card } : entry;
       }),
     };
-  }, [detailQuery.data, entryMetadataQuery.data]);
+  }, [isNew, newDraftCube, detailQuery.data, entryMetadataQuery.data]);
 
   const save = useCallback(
     async (draft: {
@@ -309,7 +329,25 @@ export function CubeBuilderRoute(): ReactElement {
         return { ok: false as const, message: "Sign in to save this cube." };
       }
       const token = await ownerBearer(services, owner);
-      const res = await services.api.saveCubeRevision(token, cubeId, {
+      let targetCubeId = cubeId;
+      if (isNew) {
+        const created = await services.api.createCube(token, {
+          mode: newMode,
+          name: draft.name,
+          isCommanderCube: draft.rules.isCommanderCube,
+        });
+        if (created.status !== "success") {
+          return {
+            ok: false as const,
+            message:
+              created.status === "error"
+                ? created.message
+                : "Couldn’t create this cube.",
+          };
+        }
+        targetCubeId = created.data.cubeId;
+      }
+      const res = await services.api.saveCubeRevision(token, targetCubeId, {
         name: draft.name,
         description: draft.description,
         faceDefinitionId: draft.faceDefinitionId,
@@ -331,13 +369,19 @@ export function CubeBuilderRoute(): ReactElement {
         };
       }
       await queryClient.invalidateQueries({ queryKey: ["cubes"] });
-      await queryClient.invalidateQueries({ queryKey: ["cube-detail", cubeId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["cube-detail", targetCubeId],
+      });
+      if (isNew) {
+        void navigate(`/cubes/${targetCubeId}`, { replace: true });
+      }
       return { ok: true as const };
     },
-    [owner, services, cubeId, queryClient],
+    [owner, services, cubeId, isNew, newMode, queryClient, navigate],
   );
 
   const archive = useCallback(async () => {
+    if (isNew) return { ok: true as const };
     if (!owner || !services || !cubeId) {
       return { ok: false as const, message: "Sign in to archive this cube." };
     }
@@ -354,7 +398,7 @@ export function CubeBuilderRoute(): ReactElement {
     }
     await queryClient.invalidateQueries({ queryKey: ["cubes"] });
     return { ok: true as const };
-  }, [owner, services, cubeId, queryClient]);
+  }, [isNew, owner, services, cubeId, queryClient]);
 
   const importText = useCallback(
     async (text: string) => {
@@ -387,10 +431,10 @@ export function CubeBuilderRoute(): ReactElement {
 
   const source: CubeBuilderSource = useMemo(() => {
     if (!cubeId) return { status: "missing" };
-    if (state.status === "loading" || detailQuery.isPending) {
+    if (state.status === "loading" || (!isNew && detailQuery.isPending)) {
       return { status: "loading" };
     }
-    if (detailQuery.isError || !hydratedCube) {
+    if ((!isNew && detailQuery.isError) || !hydratedCube) {
       return { status: "unavailable" };
     }
     return {
@@ -419,6 +463,7 @@ export function CubeBuilderRoute(): ReactElement {
     };
   }, [
     cubeId,
+    isNew,
     state.status,
     detailQuery.isPending,
     detailQuery.isError,

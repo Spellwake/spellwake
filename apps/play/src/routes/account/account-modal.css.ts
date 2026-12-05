@@ -1,5 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t, splitStageTokens as stage } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTop,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -510,12 +515,14 @@ export const frameLabel = style({
 
 /* Overview: Hairline-divided settings rows -------------------------------- */
 
-export const rowList = style({
-  marginTop: "12px",
-  display: "flex",
-  flexDirection: "column",
-  borderTop: `1px solid ${hairline}`,
-});
+export const rowList = style([
+  dividerTop,
+  {
+    marginTop: "12px",
+    display: "flex",
+    flexDirection: "column",
+  },
+]);
 
 const baseRow = {
   display: "flex",
@@ -524,20 +531,23 @@ const baseRow = {
   gap: "16px",
   minHeight: "56px",
   padding: "8px 6px",
-  borderBottom: `1px solid ${hairline}`,
 } as const;
 
-export const staticRow = style({
-  ...baseRow,
-});
+export const staticRow = style([
+  dividerBottom,
+  {
+    ...baseRow,
+  },
+]);
 
-export const interactiveRow = style({
-  ...baseRow,
-  appearance: "none",
-  width: "100%",
-  borderInline: 0,
-  borderTop: 0,
-  borderRadius: "6px",
+export const interactiveRow = style([
+  dividerBottom,
+  {
+    ...baseRow,
+    appearance: "none",
+    width: "100%",
+    border: 0,
+    borderRadius: "6px",
   background: "transparent",
   color: shellTokens.ink,
   textAlign: "start",
@@ -557,7 +567,8 @@ export const interactiveRow = style({
       transition: `background-color ${m.duration.feedback}s ${arrive}, color ${m.duration.feedback}s ${arrive}`,
     },
   },
-});
+  },
+]);
 
 export const dangerRow = style({
   selectors: {

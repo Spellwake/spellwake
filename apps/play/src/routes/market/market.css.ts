@@ -2,6 +2,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t, splitStageTokens as stage } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
+import { stageEmpty } from "../../components/stage-empty.css";
 
 /**
  * Market Listings, as approved (ML-01 to ML-11). The page frame, filter panel
@@ -320,6 +321,13 @@ export const splitGridSolo = style({
   gridTemplateColumns: "minmax(0, 1fr)",
   gap: "24px",
   alignItems: "stretch",
+});
+/** Cancel `ledgerPage`'s flex gap (20px/14px) + `productScroll`'s 2px top pad so Market & Season empty states match Decks/Cubes. */
+globalStyle(`${splitGridSolo} ${stageEmpty}`, {
+  marginTop: "-22px",
+});
+globalStyle(`:root[data-device="phone"] ${splitGridSolo} ${stageEmpty}`, {
+  marginTop: "-16px",
 });
 
 export const foilPill = style({

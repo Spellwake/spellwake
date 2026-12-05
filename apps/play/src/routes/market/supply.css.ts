@@ -2,6 +2,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
+import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 /**
  * Market Supply, as approved (SP-01 to SP-10): the vote banner, search and
@@ -412,13 +413,25 @@ export const remaining = style({
   },
 });
 export const footerRow = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
   marginTop: "6px",
   paddingTop: "12px",
-  borderTop: `1px solid ${rule}`,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 export const price = style({
   margin: 0,
@@ -527,14 +540,26 @@ export const buyCopy = style({
 globalStyle(`${buyCopy} p`, { margin: 0 });
 export const buyName = style({ fontSize: "32px" });
 export const row = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "16px",
   padding: "12px 4px",
-  borderTop: `1px solid ${rule}`,
   font: `26px/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 export const rowLabel = style({ flex: "none" });
 export const rowControl = style({ minWidth: 0 });
@@ -544,11 +569,23 @@ export const rowError = style({
   color: "#ff9d7a",
 });
 export const changed = style({
+  position: "relative",
   margin: "0 4px",
   padding: "8px 0 0",
-  borderTop: `1px solid ${rule}`,
   font: `italic 21px/1.25 ${shellTokens.serif}`,
   color: champagne,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 export const total = style({
   display: "flex",

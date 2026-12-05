@@ -36,7 +36,10 @@ import {
 } from "./entry/EntryRoutes";
 import type { FrameHandle } from "./frame-mode";
 import { PatreonReturnRoute } from "./patreon/PatreonReturnRoute";
-import { CustomCardsStudioRoute } from "./custom-cards/CustomCardsStudioRoute";
+import {
+  CustomCardBuilderRoute,
+  CustomCardsStudioRoute,
+} from "./custom-cards/CustomCardsStudioRoute";
 import { CubeBuilderRoute } from "./cubes/CubeBuilderRoute";
 import { CubeShelfRoute } from "./cubes/CubeShelfRoute";
 import { UnifiedEventLobbyRoute } from "./events/UnifiedEventLobbyRoute";
@@ -105,6 +108,16 @@ const router = createBrowserRouter(
         {
           path: "open-play/custom-cards",
           element: gated(<CustomCardsStudioRoute />),
+        },
+        {
+          path: "open-play/custom-cards/new",
+          element: gated(<CustomCardBuilderRoute />),
+          handle: { frame: "focus" },
+        },
+        {
+          path: "open-play/custom-cards/:cardId",
+          element: gated(<CustomCardBuilderRoute />),
+          handle: { frame: "focus" },
         },
         {
           path: "open-play/tables",

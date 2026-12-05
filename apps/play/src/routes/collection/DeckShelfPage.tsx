@@ -29,22 +29,10 @@ import { QuestStrip } from "./QuestStrip";
 
 const ALL_FORMATS = ALL_FORMATS_LABEL;
 /** What the shelf says when its source has no decks to give. Loading shows nothing. */
-const GAP_COPY: Record<
-  Exclude<SourceGap, "loading">,
-  { title: string; description: string }
-> = {
-  "signed-out": {
-    title: "Sign in to see your decks",
-    description: "Your decks are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start building decks.",
-  },
-  unavailable: {
-    title: "Couldn’t load your decks",
-    description: "Check your connection, then reload.",
-  },
+const GAP_COPY: Record<Exclude<SourceGap, "loading">, { title: string }> = {
+  "signed-out": { title: "Sign in to see your decks" },
+  unregistered: { title: "Finish creating your account" },
+  unavailable: { title: "Couldn’t load your decks" },
 };
 /** The deck Play was pressed for, and the two ways out of what it opens. */
 export type PlayProps = {
@@ -107,9 +95,9 @@ export function DeckShelfPage({
   const standardFormatId = formats.find(
     (choice) => choice.name.toLowerCase() === "standard",
   )?.id;
-  /** The format a new deck starts in: the shelf's filter, then the last used, then Standard. */
+  /** The format a new deck starts in: the shelf's active filter, otherwise Standard. */
   const newDeckFormat = (): string | undefined =>
-    format?.id ?? shelf?.lastFormatId ?? standardFormatId ?? formats[0]?.id;
+    format?.id ?? standardFormatId ?? formats[0]?.id;
 
   function create(): void {
     const formatId = newDeckFormat();

@@ -18,7 +18,28 @@ export const strip = style({
   position: "relative",
   selectors: {
     '&[data-place="edge"]': {
-      padding: "10px 0 28px",
+      position: "absolute",
+      left: "50%",
+      bottom: 0,
+      transform: "translateX(-50%)",
+      zIndex: 3,
+      width: "max-content",
+      maxWidth: "calc(100% - 32px)",
+      padding: "24px 40px 26px",
+      pointerEvents: "none",
+    },
+    '&[data-place="edge"]::before': {
+      content: '""',
+      position: "absolute",
+      inset: "-18px -36px 0 -36px",
+      zIndex: -1,
+      pointerEvents: "none",
+      backdropFilter: "blur(16px) saturate(1.06)",
+      WebkitBackdropFilter: "blur(16px) saturate(1.06)",
+      WebkitMaskImage:
+        "radial-gradient(64% 88% at 50% 62%, #000 46%, rgba(0, 0, 0, 0.6) 68%, transparent 100%)",
+      maskImage:
+        "radial-gradient(64% 88% at 50% 62%, #000 46%, rgba(0, 0, 0, 0.6) 68%, transparent 100%)",
     },
     [`${compact}[data-place="edge"]`]: { display: "none" },
     '&[data-place="list"]': { margin: "8px 0 150px" },
@@ -73,6 +94,7 @@ export const list = style({
   margin: 0,
   padding: "6px 8px 20px",
   listStyle: "none",
+  pointerEvents: "auto",
   selectors: {
     [phone]: {
       flexWrap: "nowrap",

@@ -79,14 +79,8 @@ const KINDS = Object.keys(KIND_LABELS) as ListingKind[];
 const FINISHES = Object.keys(FINISH_LABELS) as Finish[];
 const SORTS = Object.keys(SORT_LABELS) as ListingSort[];
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to use the market",
-    description: "Listings belong to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start trading.",
-  },
+  "signed-out": { title: "Sign in to use the market" },
+  unregistered: { title: "Finish creating your account" },
 } as const;
 
 /** Everything Listings is narrowed and ordered by lives in the address, so returning restores it. */

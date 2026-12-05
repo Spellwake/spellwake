@@ -258,7 +258,6 @@ function FormatCard({
   const tone = tierToneOf(row, tier);
   const step = divisionStepProgress(row, tier);
   const reward = rewardOf(row.rating, row.record, row.tier);
-  const isLimited = row.format.category === "limited";
 
   return (
     <button
@@ -286,16 +285,10 @@ function FormatCard({
                 Peak
               </span>
             )}
-            {isLimited && (
-              <span className={s.formatBadge} data-tone="limited">
-                Limited
-              </span>
-            )}
-            {!isPeakFormat && !isLimited && unplayed && (
-              <span className={s.formatBadge}>Unranked</span>
-            )}
           </span>
-          {!unplayed && (
+          {unplayed ? (
+            <span className={s.formatBadge}>Unranked</span>
+          ) : (
             <span className={s.ratingBadge}>{ratingText(row.rating)}</span>
           )}
         </span>
@@ -460,22 +453,32 @@ function FormatInspector({
             )}
 
             <div className={s.ladderMetaStrip}>
-              <span>
-                Record{" "}
-                <span className={s.ladderMetaStrong}>
+              <div className={s.ladderMetaCell}>
+                <span className={s.ladderMetaLabel}>Record</span>
+                <span
+                  className={s.ladderMetaStrong}
+                  data-muted={played === 0 ? "true" : undefined}
+                >
                   {recordShort(row.record)}
                 </span>
-              </span>
-              <span>
-                Streaks{" "}
-                <span className={s.ladderMetaStrong}>
-                  {tier.winStreakBonus ? "2x" : "Off"}
+              </div>
+              <div className={s.ladderMetaCell}>
+                <span className={s.ladderMetaLabel}>Win Streak</span>
+                <span
+                  className={s.ladderMetaStrong}
+                  data-accent={tier.winStreakBonus ? "true" : undefined}
+                  data-muted={!tier.winStreakBonus ? "true" : undefined}
+                >
+                  {tier.winStreakBonus ? "2× bonus" : "Off"}
                 </span>
-              </span>
+              </div>
             </div>
           </div>
 
-          <div className={m.bidAskCard}>
+          <div
+            className={s.rewardCard}
+            data-qualified={isQualified ? "true" : undefined}
+          >
             <div className={m.bidAskHead}>
               <span className={m.bidAskLabel}>
                 {isQualified ? "Season Close Payout" : "Season Reward"}
@@ -496,6 +499,11 @@ function FormatInspector({
                 amount={isQualified ? seasonCloseCoins : displayCoins}
                 iconSrc={COIN}
               />
+              {!isQualified && (
+                <span className={s.rewardQualRatio}>
+                  {played ?? 0} / {tier.requiredMatches}
+                </span>
+              )}
             </div>
 
             {isQualified ? (
@@ -506,10 +514,32 @@ function FormatInspector({
                 </span>
               </div>
             ) : (
-              <span className={m.bidAskSub}>
-                Play {tier.requiredMatches - (played ?? 0)} more matches to
-                qualify
-              </span>
+              <div className={s.qualBlock}>
+                <div className={s.qualHead}>
+                  <span>Qualification</span>
+                  <span className={s.qualValue}>
+                    {tier.requiredMatches - (played ?? 0)}{" "}
+                    {tier.requiredMatches - (played ?? 0) === 1
+                      ? "match"
+                      : "matches"}{" "}
+                    left
+                  </span>
+                </div>
+                <div className={s.qualTrack}>
+                  <div
+                    className={s.qualFill}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((played ?? 0) / Math.max(1, tier.requiredMatches)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
             )}
           </div>
         </>

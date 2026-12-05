@@ -2142,20 +2142,14 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   if (source.status === "idle") {
     return (
       <section className={s.emptyShell} aria-label="No active match">
-        <EmptyState
-          title="No active match"
-          description="Start a game from Open Play, Collection, or League."
-        />
+        <EmptyState title="No active match" />
       </section>
     );
   }
   if (source.status !== "ready") {
     return (
       <section className={s.emptyShell} aria-label="Match unavailable">
-        <EmptyState
-          title="Match unavailable"
-          description="Sign in to join or resume a match."
-        />
+        <EmptyState title="Match unavailable" />
       </section>
     );
   }

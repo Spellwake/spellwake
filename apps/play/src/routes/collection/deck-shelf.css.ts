@@ -14,6 +14,10 @@ const TOOLBAR_THREE_ROWS = "shelf (inline-size < 35rem)";
 
 export const page = style({
   // The shelf lays itself out by its own width, wherever the frame places it.
+  // `isolation: isolate` creates a backdrop root so Daily Quests' backdrop-filter
+  // blurs ONLY the scrolling deck layer and leaves the app backdrop art sharp.
+  position: "relative",
+  isolation: "isolate",
   containerName: "shelf",
   containerType: "inline-size",
   flex: 1,
@@ -74,6 +78,12 @@ export const scroll = style({
   maskImage:
     "linear-gradient(180deg,transparent 0,#000 34px,#000 calc(100% - 28px),transparent 100%)",
   selectors: {
+    [`${page}:has([data-place="edge"]) &`]: {
+      WebkitMaskImage:
+        "linear-gradient(180deg,transparent 0,#000 34px,#000 100%)",
+      maskImage: "linear-gradient(180deg,transparent 0,#000 34px,#000 100%)",
+      paddingBottom: "210px",
+    },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "-2px",

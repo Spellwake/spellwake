@@ -338,8 +338,8 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
     float holoStamp = mask.a;
 
     vec2 edgeBox = min(uv, 1.0 - uv);
-    float innerCard = smoothstep(0.036, 0.048, edgeBox.x) * smoothstep(0.028, 0.040, edgeBox.y);
-    float bottomCollector = smoothstep(0.056, 0.072, uv.y);
+    float innerCard = smoothstep(0.004, 0.016, edgeBox.x) * smoothstep(0.004, 0.014, edgeBox.y);
+    float bottomCollector = smoothstep(0.006, 0.018, uv.y);
     float innerPlayfield = innerCard * bottomCollector;
     float outerBorder = 1.0 - innerPlayfield;
 
@@ -1456,9 +1456,9 @@ function buildCardTextures(
         Math.max(rulesBoxM, titleTextM * 0.72, typeTextM * 0.72),
       );
 
-      const innerFrameArea = rectMask(u, vTop, 0.041, 0.959, 0.03, 0.932, 0.007);
+      const innerFrameArea = rectMask(u, vTop, 0.006, 0.994, 0.006, 0.994, 0.006);
       const setSymbolM = rectMask(u, vTop, 0.855, 0.935, 0.566, 0.618, 0.008);
-      const bottomCut = 1 - smoothstep(0.922, 0.936, vTop);
+      const bottomCut = 1;
       let frameM =
         innerFrameArea * bottomCut * (1 - artM) * (1 - rulesBoxM * 0.97);
       frameM = Math.max(frameM, setSymbolM * 0.95);

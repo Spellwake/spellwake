@@ -27,12 +27,15 @@ export type PrintingChoice = {
 export function PrintingPicker({
   definitionId,
   selectedPrintingId,
+  currentFaceUrl,
   mode,
   onSelect,
   onResolveActive,
 }: {
   definitionId: string | null | undefined;
   selectedPrintingId: string | null | undefined;
+  /** Currently rendered face URL, used as a tie-breaker when selectedPrintingId is null. */
+  currentFaceUrl?: string | null;
   mode: "collection" | "open";
   onSelect: (choice: PrintingChoice) => void;
   /** Optional callback invoked when the currently selected printing resolves from the catalogue. */
@@ -131,9 +134,12 @@ export function PrintingPicker({
       (selectedPrintingId
         ? choices.find((c) => c.printingId === selectedPrintingId)
         : null) ??
+      (currentFaceUrl
+        ? choices.find((c) => c.faceUrl === currentFaceUrl)
+        : null) ??
       choices[0] ??
       null,
-    [choices, selectedPrintingId],
+    [choices, selectedPrintingId, currentFaceUrl],
   );
 
   const onResolveActiveRef = useRef(onResolveActive);
@@ -156,7 +162,7 @@ export function PrintingPicker({
   };
 
   return (
-    <div style={{ width: "100%" }}>
+    <div style={{ width: "100%", maxWidth: "286px", marginInline: "auto" }}>
       <SelectMenu
         label="Printing"
         size="compact"

@@ -1,6 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
+import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 const champagne = "#e7cf9f";
 const mutedGold = "#d7b77c";
@@ -384,15 +385,27 @@ export const tileType = style({
 });
 
 export const tileFoot = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "6px",
   marginTop: "auto",
   paddingTop: "4px",
-  borderTop: "1px solid rgba(255, 255, 255, 0.06)",
   font: `500 11px/1 ${t.font.face}`,
   color: champagne,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const rarityDot = style({
@@ -663,14 +676,29 @@ export const selfTr = style({
 });
 
 export const kvRow = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
   padding: "8px 0",
-  borderBottom: `1px solid ${quietRule}`,
   font: `400 13px/1.3 ${t.font.face}`,
   color: "rgba(238, 231, 219, 0.86)",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+    "&:last-child::after": {
+      display: "none",
+    },
+  },
 });
 
 /* --- Boot-Time Active Session Resume Bar --- */

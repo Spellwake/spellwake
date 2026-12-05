@@ -64,14 +64,8 @@ import * as s from "./cards.css";
 
 const ART_FAILED = "Couldn’t load card artwork.";
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to see your cards",
-    description: "Your cards are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start collecting.",
-  },
+  "signed-out": { title: "Sign in to see your cards" },
+  unregistered: { title: "Finish creating your account" },
 } as const;
 
 /** Everything the gallery is narrowed and ordered by lives in the address, so returning restores it. */

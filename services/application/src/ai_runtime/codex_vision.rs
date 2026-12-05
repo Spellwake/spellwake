@@ -184,7 +184,7 @@ impl CodexVisionConfig {
             .ok()
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| "gpt-5.4".to_owned());
+            .unwrap_or_else(|| "gpt-6.1-terra".to_owned());
 
         let effort = std::env::var("SPELLWAKE_VISION_EFFORT")
             .ok()

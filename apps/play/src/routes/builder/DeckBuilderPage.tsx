@@ -139,24 +139,12 @@ type ReadySource = Extract<DeckBuilderSource, { status: "ready" }>;
 /** What the builder says when its source has no deck to give. Loading shows nothing. */
 const GAP_COPY: Record<
   Exclude<SourceGap, "loading"> | "missing",
-  { title: string; description: string }
+  { title: string }
 > = {
-  missing: {
-    title: "Deck not found",
-    description: "It may have been deleted.",
-  },
-  "signed-out": {
-    title: "Sign in to open this deck",
-    description: "Your decks are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start building decks.",
-  },
-  unavailable: {
-    title: "Couldn’t load this deck",
-    description: "Check your connection, then reload.",
-  },
+  missing: { title: "Deck not found" },
+  "signed-out": { title: "Sign in to open this deck" },
+  unregistered: { title: "Finish creating your account" },
+  unavailable: { title: "Couldn’t load this deck" },
 };
 /** A deck row and a search result are inspected separately, so the origin travels with the selection. */
 type Selection =
@@ -279,9 +267,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
   const [quantityError, setQuantityError] = useState<string | null>(null);
   const [activePrinting, setActivePrinting] = useState<{
-    entryId: string;
+    key: string;
     choice: PrintingChoice;
   } | null>(null);
+  const [printingFaces, setPrintingFaces] = useState<Record<string, string>>(
+    {},
+  );
   /** Set once the deck is being left on purpose, so the unsaved-changes dialog stays out of the way. */
   const isLeaving = useRef(false);
 
@@ -344,6 +335,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const deckScrollRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
   const searchListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isCompact) return;
+    searchWrapRef.current
+      ?.querySelector<HTMLInputElement>("input")
+      ?.focus({ preventScroll: true });
+  }, [isCompact]);
   useEffect(() => {
     setHighlightedIndex(0);
   }, [source.search.query, source.search.results.length]);
@@ -1052,7 +1049,18 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           >
             <SplitStageBackdrop
               artUrl={toArtCropUrl(
-                selectedCard?.artUrl ?? selectedCard?.faceUrl,
+                (activePrinting &&
+                ((selectedEntry &&
+                  activePrinting.key === `deck:${selectedEntry.id}`) ||
+                  (selection?.origin === "search" &&
+                    activePrinting.key === `search:${selection.name}`))
+                  ? activePrinting.choice.faceUrl
+                  : null) ??
+                  (selectedEntry?.card?.printingId
+                    ? printingFaces[selectedEntry.card.printingId]
+                    : null) ??
+                  selectedCard?.artUrl ??
+                  selectedCard?.faceUrl,
               )}
             />
             {selectedEntry && faceCardBadge(selectedEntry.name)}
@@ -1072,34 +1080,34 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   transition={{ duration: 0.11, ease: [0.22, 1, 0.36, 1] }}
                 >
                     {selectedCard ? (
-                      <CardPreviewStage
-                        url={
-                          (selectedEntry &&
-                          activePrinting?.entryId === selectedEntry.id
-                            ? activePrinting.choice.faceUrl
-                            : null) ?? selectedCard.faceUrl
-                        }
-                        name={selectedCard.name}
-                        finish={
-                          selectedEntry &&
-                          activePrinting?.entryId === selectedEntry.id
-                            ? activePrinting.choice.finish
-                            : "Nonfoil"
-                        }
-                        promoTypes={
-                          selectedEntry &&
-                          activePrinting?.entryId === selectedEntry.id
-                            ? activePrinting.choice.promoTypes
-                            : null
-                        }
-                        hideFinishTag={
-                          !(
-                            selectedEntry &&
-                            activePrinting?.entryId === selectedEntry.id
-                          )
-                        }
-                        size="builder"
-                      />
+                      (() => {
+                        const selectionKey =
+                          selection.origin === "deck"
+                            ? `deck:${selection.entryId}`
+                            : `search:${selection.name}`;
+                        const matchedPrinting =
+                          activePrinting?.key === selectionKey
+                            ? activePrinting.choice
+                            : null;
+                        const cardUrl =
+                          matchedPrinting?.faceUrl ??
+                          (selectedEntry?.card?.printingId
+                            ? printingFaces[selectedEntry.card.printingId]
+                            : null) ??
+                          selectedCard.faceUrl;
+                        return (
+                          <div style={{ width: "100%", marginTop: "-14px" }}>
+                            <CardPreviewStage
+                              url={cardUrl}
+                              name={selectedCard.name}
+                              finish={matchedPrinting?.finish ?? "Nonfoil"}
+                              promoTypes={matchedPrinting?.promoTypes ?? null}
+                              hideFinishTag={!matchedPrinting}
+                              size="builder"
+                            />
+                          </div>
+                        );
+                      })()
                     ) : (
                       <EmptyState
                         treatment="quiet"
@@ -1253,9 +1261,34 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               <ActionButton
                                 key={target}
                                 treatment="compact-form"
-                                onClick={() =>
-                                  add(selection.name, target, selection.card)
-                                }
+                                onClick={() => {
+                                  const searchKey = `search:${selection.name}`;
+                                  const chosenPrinting =
+                                    activePrinting?.key === searchKey
+                                      ? activePrinting.choice
+                                      : null;
+                                  const cardRef =
+                                    selection.card && chosenPrinting
+                                      ? {
+                                          definitionId:
+                                            selection.card.definitionId,
+                                          printingId: chosenPrinting.printingId,
+                                        }
+                                      : selection.card;
+                                  if (chosenPrinting?.faceUrl) {
+                                    setPrintingFaces((prev) =>
+                                      prev[chosenPrinting.printingId] ===
+                                      chosenPrinting.faceUrl
+                                        ? prev
+                                        : {
+                                            ...prev,
+                                            [chosenPrinting.printingId]:
+                                              chosenPrinting.faceUrl!,
+                                          },
+                                    );
+                                  }
+                                  add(selection.name, target, cardRef);
+                                }}
                               >
                                 Add to {SECTION_LABEL[target]}
                               </ActionButton>
@@ -1265,41 +1298,76 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                         </div>
                       )
                     )}
-                    {selectedEntry && (
-                      <PrintingPicker
-                        definitionId={selectedEntry.card?.definitionId ?? null}
-                        selectedPrintingId={selectedEntry.card?.printingId ?? null}
-                        mode={deck.mode === "open" ? "open" : "collection"}
-                        onResolveActive={(choice) => {
-                          setActivePrinting(
-                            choice
-                              ? { entryId: selectedEntry.id, choice }
-                              : null,
-                          );
-                        }}
-                        onSelect={(choice) => {
-                          setActivePrinting({
-                            entryId: selectedEntry.id,
-                            choice,
-                          });
-                          const defId = selectedEntry.card?.definitionId;
-                          if (!defId) return;
-                          editEntries((entries) =>
-                            entries.map((entry) =>
-                              entry.id === selectedEntry.id
-                                ? {
-                                    ...entry,
-                                    card: {
-                                      definitionId: defId,
-                                      printingId: choice.printingId,
+                    {(() => {
+                      const selectionKey =
+                        selection.origin === "deck"
+                          ? `deck:${selection.entryId}`
+                          : `search:${selection.name}`;
+                      const defId =
+                        selectedEntry?.card?.definitionId ??
+                        (selection.origin === "search"
+                          ? selection.card?.definitionId
+                          : null) ??
+                        null;
+                      if (!defId) return null;
+                      const currentPrintingId = selectedEntry
+                        ? selectedEntry.card?.printingId ?? null
+                        : activePrinting?.key === selectionKey
+                          ? activePrinting.choice.printingId
+                          : selection.origin === "search"
+                            ? (selection.card?.printingId ?? null)
+                            : null;
+                      return (
+                        <PrintingPicker
+                          definitionId={defId}
+                          selectedPrintingId={currentPrintingId}
+                          currentFaceUrl={selectedCard?.faceUrl ?? null}
+                          mode={deck.mode === "open" ? "open" : "collection"}
+                          onResolveActive={(choice) => {
+                            setActivePrinting(
+                              choice ? { key: selectionKey, choice } : null,
+                            );
+                            if (choice?.faceUrl) {
+                              setPrintingFaces((prev) =>
+                                prev[choice.printingId] === choice.faceUrl
+                                  ? prev
+                                  : {
+                                      ...prev,
+                                      [choice.printingId]: choice.faceUrl!,
                                     },
-                                  }
-                                : entry,
-                            ),
-                          );
-                        }}
-                      />
-                    )}
+                              );
+                            }
+                          }}
+                          onSelect={(choice) => {
+                            setActivePrinting({ key: selectionKey, choice });
+                            if (choice.faceUrl) {
+                              setPrintingFaces((prev) =>
+                                prev[choice.printingId] === choice.faceUrl
+                                  ? prev
+                                  : {
+                                      ...prev,
+                                      [choice.printingId]: choice.faceUrl!,
+                                    },
+                              );
+                            }
+                            if (!selectedEntry) return;
+                            editEntries((entries) =>
+                              entries.map((entry) =>
+                                entry.id === selectedEntry.id
+                                  ? {
+                                      ...entry,
+                                      card: {
+                                        definitionId: defId,
+                                        printingId: choice.printingId,
+                                      },
+                                    }
+                                  : entry,
+                              ),
+                            );
+                          }}
+                        />
+                      );
+                    })()}
                 </motion.div>
               )}
             </div>
@@ -1561,7 +1629,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                         {card ? (
                                           <img
                                             className={s.stackCardImg}
-                                            src={card.faceUrl}
+                                            src={
+                                              (entry.card?.printingId
+                                                ? printingFaces[
+                                                    entry.card.printingId
+                                                  ]
+                                                : null) ?? card.faceUrl
+                                            }
                                             alt={entry.name}
                                             loading="eager"
                                             decoding="async"
@@ -1738,7 +1812,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                       {card ? (
                                         <img
                                           className={s.thumb}
-                                          src={card.artUrl}
+                                          src={
+                                            (entry.card?.printingId &&
+                                            printingFaces[entry.card.printingId]
+                                              ? toArtCropUrl(
+                                                  printingFaces[
+                                                    entry.card.printingId
+                                                  ],
+                                                )
+                                              : null) ?? card.artUrl
+                                          }
                                           alt=""
                                         />
                                       ) : (

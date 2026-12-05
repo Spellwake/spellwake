@@ -42,14 +42,8 @@ import * as cards from "../cards/cards.css";
 const ALL_SETS = "All sets";
 const LOADING_TILES = 4;
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to see your packs",
-    description: "Your packs are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start collecting.",
-  },
+  "signed-out": { title: "Sign in to see your packs" },
+  unregistered: { title: "Finish creating your account" },
 } as const;
 
 const PACK_SORTS = ["name-asc", "name-desc", "owned-desc", "set-asc"] as const;
