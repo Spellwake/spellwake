@@ -455,7 +455,7 @@ export function useCustomCardPreviewUrl(
     }
     let alive = true;
     const timer = window.setTimeout(() => {
-      void renderCardFrameToPngBytes(input, { width: 520 })
+      void renderCardFrameToPngBytes(input, { width: 745 })
         .then((bytes) => {
           if (!alive) return;
           const copy = new Uint8Array(bytes.byteLength);

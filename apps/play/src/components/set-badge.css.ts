@@ -4,15 +4,19 @@ import { controlTokens as t } from "@spellwake/ui/tokens";
 export const root = style({
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
   gap: "6px",
   minWidth: 0,
+  lineHeight: 1,
   verticalAlign: "middle",
 });
 
 export const icon = style({
+  display: "block",
   width: "16px",
   height: "16px",
   objectFit: "contain",
+  objectPosition: "center",
   flexShrink: 0,
   filter: "brightness(0) invert(0.86) sepia(0.18) saturate(0.75)",
   opacity: 0.88,

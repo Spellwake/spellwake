@@ -901,3 +901,48 @@ pub(super) async fn fill_buy_order(
         })
         .await
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartMilestoneBody {
+    milestone_id: String,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    request_id: Uuid,
+}
+
+/// `POST /v1/league/milestones/start`: debit the canonical milestone buy-in from the caller's coin wallet.
+pub(super) async fn start_milestone_questline(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    let (token, input) = match parse_json_body::<StartMilestoneBody>(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let milestone_id = input.milestone_id.trim().to_string();
+    if input.request_id.is_nil() || milestone_id.is_empty() || milestone_id.len() > 64 {
+        return fail(StatusCode::BAD_REQUEST, "milestone", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            let actor = match resolve_actor(config, &token) {
+                Ok(a) => a,
+                Err(resp) => return resp,
+            };
+            let Some(account_id) = actor.account() else {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            };
+            call_service_rpc(
+                config,
+                "start_milestone_questline",
+                &json!({
+                    "p_actor": account_id,
+                    "p_milestone_id": milestone_id,
+                    "p_request": input.request_id,
+                }),
+                &["milestone"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}

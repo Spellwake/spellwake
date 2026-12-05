@@ -19,6 +19,7 @@ import {
 } from "@spellwake/ui/icons";
 import {
   ActionButton,
+  ActionMenu,
   Dialog,
   SelectMenu,
   SplitStageBackdrop,
@@ -72,18 +73,18 @@ import {
 } from "./custom-cards-types";
 import * as s from "./custom-cards.css";
 
-const QUICK_SYMBOLS = [
-  "{W}",
-  "{U}",
-  "{B}",
-  "{R}",
-  "{G}",
-  "{C}",
-  "{X}",
-  "{T}",
-  "{Q}",
-  "{E}",
-] as const;
+const QUICK_SYMBOLS: readonly { token: string; label: string }[] = [
+  { token: "{W}", label: "White {W}" },
+  { token: "{U}", label: "Blue {U}" },
+  { token: "{B}", label: "Black {B}" },
+  { token: "{R}", label: "Red {R}" },
+  { token: "{G}", label: "Green {G}" },
+  { token: "{C}", label: "Colorless {C}" },
+  { token: "{X}", label: "Variable {X}" },
+  { token: "{T}", label: "Tap {T}" },
+  { token: "{Q}", label: "Untap {Q}" },
+  { token: "{E}", label: "Energy {E}" },
+];
 
 const LAYOUT_LABELS: Record<CustomCardLayout, string> = {
   normal: "Normal",
@@ -232,7 +233,9 @@ export function CustomCardBuilderPage({
   }, [existingCard, printingsMap]);
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
-  const [isStandardizing, setIsStandardizing] = useState(false);
+  const [standardizedOracleTexts, setStandardizedOracleTexts] = useState<
+    string[] | null
+  >(null);
   const [compileReport, setCompileReport] =
     useState<CustomCardCompileResult | null>(null);
   const [artworkModalState, setArtworkModalState] = useState<{
@@ -418,36 +421,52 @@ export function CustomCardBuilderPage({
     }
   };
 
-  const handleStandardize = async () => {
-    setIsStandardizing(true);
-    const res = await source.standardize(
-      faces.map((f) => ({
-        name: f.name || "Untitled Card",
-        manaCost: f.manaCost,
-        typeLine: f.typeLine || "Card",
-        oracleText: f.oracleText,
-        power: f.power,
-        toughness: f.toughness,
-        loyalty: f.loyalty,
-        defense: f.defense,
-        colorIndicator: f.colorIndicator,
-      })),
-    );
-    setIsStandardizing(false);
-    if (!res) {
-      toast.error("Could not standardize phrasing right now.");
+  useEffect(() => {
+    const hasOracleText = faces.some((f) => f.oracleText.trim().length > 0);
+    if (!hasOracleText) {
+      setStandardizedOracleTexts(null);
       return;
     }
-    if (!res.changed) {
-      toast.success("Phrasing already matches canonical MTG wording.");
-      return;
-    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      const payload = JSON.parse(compileKey) as {
+        faces: Parameters<typeof source.standardize>[0];
+      };
+      void source
+        .standardize(payload.faces)
+        .then((res) => {
+          if (!alive) return;
+          if (!res || !res.changed) {
+            setStandardizedOracleTexts(null);
+            return;
+          }
+          const nextTexts = res.faces.map(
+            (f, idx) => f.oracleText ?? payload.faces[idx]?.oracleText ?? "",
+          );
+          const differs = nextTexts.some(
+            (txt, idx) => txt !== (payload.faces[idx]?.oracleText ?? ""),
+          );
+          setStandardizedOracleTexts(differs ? nextTexts : null);
+        })
+        .catch(() => {
+          if (alive) setStandardizedOracleTexts(null);
+        });
+    }, 450);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [compileKey, source, faces]);
+
+  const handleStandardize = () => {
+    if (!standardizedOracleTexts) return;
     setFaces((prev) =>
       prev.map((face, idx) => ({
         ...face,
-        oracleText: res.faces[idx]?.oracleText ?? face.oracleText,
+        oracleText: standardizedOracleTexts[idx] ?? face.oracleText,
       })),
     );
+    setStandardizedOracleTexts(null);
     setIsDirty(true);
     toast.success("Standardized rules phrasing.");
   };
@@ -827,36 +846,6 @@ export function CustomCardBuilderPage({
                     </div>
                   </div>
 
-                  <div className={s.fieldGroup}>
-                    <span className={s.fieldLabel}>Insert symbol</span>
-                    <div className={s.symbolBar}>
-                      {QUICK_SYMBOLS.map((sym) => {
-                        const iconSrc = manaSymbolDataUrl(sym.slice(1, -1));
-                        return (
-                          <button
-                            key={sym}
-                            type="button"
-                            className={s.symbolBtn}
-                            title={`Insert ${sym}`}
-                            aria-label={`Insert ${sym}`}
-                            onClick={() => insertSymbol(sym)}
-                          >
-                            {iconSrc ? (
-                              <img
-                                src={iconSrc}
-                                alt={sym}
-                                className={s.symbolImg}
-                                draggable={false}
-                              />
-                            ) : (
-                              <span>{sym.slice(1, -1)}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
                   <div className={s.fieldRow3}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Layout</span>
@@ -959,17 +948,46 @@ export function CustomCardBuilderPage({
                       <label className={s.fieldLabel} htmlFor="cc-rules">
                         Rules text
                       </label>
-                      <ActionButton
-                        treatment="compact-form"
-                        icon={<Sparkles />}
-                        pending={isStandardizing}
-                        disabled={
-                          isStandardizing || !activeFace.oracleText.trim()
-                        }
-                        onClick={() => void handleStandardize()}
-                      >
-                        Standardize phrasing
-                      </ActionButton>
+                      <div className={s.quietInlineRow}>
+                        <ActionMenu
+                          label="Insert symbol"
+                          commands={QUICK_SYMBOLS.map(({ token, label }) => {
+                            const iconSrc = manaSymbolDataUrl(token.slice(1, -1));
+                            return {
+                              id: token,
+                              label,
+                              ...(iconSrc
+                                ? {
+                                    leading: (
+                                      <img
+                                        src={iconSrc}
+                                        alt=""
+                                        width={16}
+                                        height={16}
+                                        style={{ display: "block" }}
+                                      />
+                                    ),
+                                  }
+                                : {}),
+                            };
+                          })}
+                          onCommand={(token) => insertSymbol(token)}
+                          trigger={
+                            <ActionButton treatment="compact-form">
+                              Insert symbol
+                            </ActionButton>
+                          }
+                        />
+                        {standardizedOracleTexts && (
+                          <ActionButton
+                            treatment="compact-form"
+                            icon={<Sparkles />}
+                            onClick={handleStandardize}
+                          >
+                            Standardize phrasing
+                          </ActionButton>
+                        )}
+                      </div>
                     </div>
                     <textarea
                       ref={rulesTextareaRef}
@@ -1212,23 +1230,6 @@ export function CustomCardBuilderPage({
                       >
                         Change artwork
                       </ActionButton>
-                      {resolvedArtUrl && (
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={() =>
-                            setArtworkModalState({
-                              open: true,
-                              previewUrl: resolvedArtUrl,
-                              sourceBlob: null,
-                              initialCropX: activeFace.cropX,
-                              initialCropY: activeFace.cropY,
-                              initialZoom: activeFace.zoom,
-                            })
-                          }
-                        >
-                          Reframe
-                        </ActionButton>
-                      )}
                     </div>
                   </div>
 

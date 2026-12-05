@@ -4160,6 +4160,27 @@ export class ApplicationApi {
     );
   }
 
+  /** Debit the canonical coin buy-in to start a League Milestone questline. */
+  startMilestone(
+    bearer: string,
+    input: { milestoneId: string; requestId: string },
+    signal?: AbortSignal,
+  ) {
+    const startSchema = z.object({
+      operationId: z.string(),
+      milestoneId: z.string(),
+      chargedCoins: z.string(),
+      remainingAvailableCoins: z.string(),
+    });
+    return this.request(
+      "/v1/league/milestones/start",
+      bearer,
+      startSchema,
+      input,
+      signal,
+    );
+  }
+
   /** Join a player-hosted event lobby (with optional pack subsidization, team, or invite code). */
   joinEventLobby(
     bearer: string,

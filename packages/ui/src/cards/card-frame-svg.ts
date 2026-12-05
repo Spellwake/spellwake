@@ -845,7 +845,7 @@ function renderSagaBody(
 }
 
 const BORDER_COLORS: Record<CardFrameBorder, { fill: string; edge: string; footerInk: string; footerMuted: string }> = {
-  black: { fill: "#101114", edge: "#2c3039", footerInk: "#d5cfc5", footerMuted: "#9c9589" },
+  black: { fill: "#0b0c0e", edge: "#16181d", footerInk: "#cbc5bb", footerMuted: "#878178" },
   white: { fill: "#ece7dc", edge: "#c7c0b3", footerInk: "#221f1a", footerMuted: "#575148" },
   silver: { fill: "#b8bec8", edge: "#dde2ea", footerInk: "#181b21", footerMuted: "#3b4049" },
   gold: { fill: "#c6a355", edge: "#ebd18c", footerInk: "#1d1608", footerMuted: "#473717" },
@@ -879,6 +879,8 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   const clipId = `${prefix}-art-clip`;
   const frameGradId = `${prefix}-frame-grad`;
   const pinGradId = `${prefix}-pin-grad`;
+  const barGradId = `${prefix}-bar-grad`;
+  const boxGradId = `${prefix}-box-grad`;
   const scrimGradId = `${prefix}-scrim-grad`;
   const faceIndex = input.faceIndex ?? 0;
 
@@ -937,10 +939,10 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   const retro = RETRO_FRAME_COLORS[retroKey] ?? RETRO_FRAME_COLORS.colorless!;
 
   const barFill = isDarkTextBox
-    ? "rgba(13, 17, 25, 0.82)"
+    ? "rgba(13, 17, 25, 0.84)"
     : isRetro
       ? "transparent"
-      : palette.titleFill;
+      : `url(#${barGradId})`;
   const barInk = isDarkTextBox
     ? "#f6f1e6"
     : isRetro
@@ -951,10 +953,10 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   const boxFill = isDarkTextBox
     ? isShowcase
       ? "rgba(13, 17, 25, 0.92)"
-      : "rgba(12, 16, 24, 0.78)"
+      : "rgba(12, 16, 24, 0.80)"
     : isRetro
       ? retro.box
-      : palette.boxFill;
+      : `url(#${boxGradId})`;
   const boxInk = isDarkTextBox ? "#f3ede2" : palette.boxInk;
   const flavorInk = isDarkTextBox ? "#c7bfb0" : "#3a352f";
 
@@ -1028,8 +1030,8 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       `;
     } else {
       rulesAreaSvg = `
-        <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="${isShowcase ? 12 : 8}" fill="${boxFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
-        ${isShowcase ? `<rect x="92" y="${rulesY + 8}" width="878" height="${rulesH - 16}" rx="8" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.28" stroke-width="1.5"/>` : ""}
+        <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="${isShowcase ? 10 : 6}" fill="${boxFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 3.2 : 3.5}"/>
+        <rect x="87" y="${rulesY + 3}" width="888" height="${rulesH - 6}" rx="${isShowcase ? 8 : 4}" fill="none" stroke="${isDarkTextBox ? palette.accentGlow : "#15120e"}" stroke-opacity="${isDarkTextBox ? "0.24" : "0.18"}" stroke-width="1.5"/>
         ${renderRulesBoxContent(face, 84, rulesY, 894, rulesH, boxInk, flavorInk)}
       `;
     }
@@ -1044,14 +1046,17 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
              <rect x="92" y="${artY + 2}" width="878" height="${artH - 4}" fill="none" stroke="${retro.bevelDark}" stroke-width="6"/>
              <rect x="98" y="${artY + 8}" width="866" height="${artH - 16}" fill="none" stroke="${retro.bevelLight}" stroke-opacity="0.65" stroke-width="2.5"/>`
           : `${renderArtWindow(face.artUrl, 84, artY, 894, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
-             <rect x="84" y="${artY}" width="894" height="${artH}" fill="none" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>`;
+             <rect x="84" y="${artY}" width="894" height="${artH}" fill="none" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 3.2 : 3.5}"/>
+             <rect x="86" y="${artY + 2}" width="890" height="${artH - 4}" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="1.5"/>`;
 
     const typeBarSvg = isRetro
       ? `${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
          <text x="${typeX + 2}" y="${typeY + 51}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="rgba(0,0,0,0.45)">${escapeXml(face.typeLine)}</text>
          <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
          ${renderRarityEmblem(rarity, 946, typeY + 37, input.setSymbolPath, input.setSymbolUrl)}`
-      : `<rect x="76" y="${typeY}" width="910" height="74" rx="${isShowcase ? 10 : 18}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
+      : `<rect x="76" y="${typeY + 3}" width="910" height="74" rx="${isShowcase ? 10 : 12}" fill="rgba(0,0,0,0.34)"/>
+         <rect x="76" y="${typeY}" width="910" height="74" rx="${isShowcase ? 10 : 12}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 3.2 : 3.5}"/>
+         <rect x="79" y="${typeY + 3}" width="904" height="68" rx="${isShowcase ? 8 : 9}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.2"/>
          ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
          <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
          ${renderRarityEmblem(rarity, 946, typeY + 37, input.setSymbolPath, input.setSymbolUrl)}`;
@@ -1163,7 +1168,9 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   <text x="${titleX}" y="128" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${barInk}">${escapeXml(face.name || "Untitled Card")}</text>
   ${manaBar.svg}`
       : `<!-- Header Name + Mana Cost Bar -->
-  <rect x="76" y="70" width="910" height="86" rx="${isShowcase ? 12 : 20}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
+  <rect x="76" y="73" width="910" height="86" rx="${isShowcase ? 10 : 12}" fill="rgba(0,0,0,0.34)"/>
+  <rect x="76" y="70" width="910" height="86" rx="${isShowcase ? 10 : 12}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 3.2 : 3.5}"/>
+  <rect x="79" y="73" width="904" height="80" rx="${isShowcase ? 8 : 9}" fill="none" stroke="rgba(255,255,255,0.30)" stroke-width="1.2"/>
   ${renderDfcBadge(layout, faceIndex)}
   <text x="${titleX}" y="128" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${barInk}">${escapeXml(face.name || "Untitled Card")}</text>
   ${manaBar.svg}`;
@@ -1177,6 +1184,14 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
     <linearGradient id="${pinGradId}" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="${palette.pinlineStart}"/>
       <stop offset="100%" stop-color="${palette.pinlineEnd}"/>
+    </linearGradient>
+    <linearGradient id="${barGradId}" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="${palette.boxFill}"/>
+      <stop offset="100%" stop-color="${palette.titleFill}"/>
+    </linearGradient>
+    <linearGradient id="${boxGradId}" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="${palette.boxFill}"/>
+      <stop offset="100%" stop-color="${palette.boxAltFill}"/>
     </linearGradient>
     <linearGradient id="${scrimGradId}" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#0b0d12" stop-opacity="0"/>
@@ -1195,9 +1210,9 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   ${badgeSvg}
 
   <!-- Collector Footer -->
-  <text x="78" y="1410" font-family="'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="600" letter-spacing="1.2" fill="${footerInk}">${escapeXml(noteLine)}</text>
-  <text x="78" y="1442" font-family="'Lora', Georgia, serif" font-size="23" fill="${footerMuted}">${escapeXml(artistCredit)}</text>
-  <text x="984" y="1442" text-anchor="end" font-family="'Segoe UI', system-ui, sans-serif" font-size="20" letter-spacing="1.4" fill="${footerMuted}">SPELLWAKE</text>
+  <text x="78" y="1414" font-family="'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="600" letter-spacing="1" fill="${footerInk}" opacity="0.88">${escapeXml(noteLine)}</text>
+  <text x="78" y="1439" font-family="'Lora', Georgia, serif" font-size="17" fill="${footerMuted}" opacity="0.86">${escapeXml(artistCredit)}</text>
+  <text x="984" y="1439" text-anchor="end" font-family="'Segoe UI', system-ui, sans-serif" font-size="15" letter-spacing="1.2" fill="${footerMuted}" opacity="0.72">SPELLWAKE</text>
 </svg>`;
 }
 

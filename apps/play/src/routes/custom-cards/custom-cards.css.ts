@@ -262,44 +262,6 @@ export const rulesTextarea = style({
   },
 });
 
-export const symbolBar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "6px",
-  flexWrap: "wrap",
-});
-
-export const symbolBtn = style({
-  appearance: "none",
-  width: "28px",
-  height: "28px",
-  padding: 0,
-  borderRadius: "999px",
-  border: `1px solid ${t.color.edge}`,
-  background: "rgba(18, 22, 31, 0.72)",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-  transition: "transform 100ms ease, border-color 120ms ease",
-  selectors: {
-    "&:hover": {
-      borderColor: t.color.gold,
-      transform: "translateY(-1px)",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
-export const symbolImg = style({
-  width: "18px",
-  height: "18px",
-  display: "block",
-});
-
 export const iconPickerGrid = style({
   display: "flex",
   flexWrap: "wrap",

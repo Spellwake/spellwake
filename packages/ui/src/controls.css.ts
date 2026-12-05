@@ -250,12 +250,23 @@ export const icon = style({
   flexShrink: 0,
   alignItems: "center",
   justifyContent: "center",
+  lineHeight: 0,
 });
 
 globalStyle(`${icon} svg`, {
   width: t.size.icon,
   height: t.size.icon,
   strokeWidth: 1.8,
+  display: "block",
+});
+
+globalStyle(`${icon}[data-size="compact"] svg`, {
+  width: "16px",
+  height: "16px",
+});
+
+globalStyle(`${icon} img`, {
+  display: "block",
 });
 
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });

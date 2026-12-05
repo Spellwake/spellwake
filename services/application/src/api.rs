@@ -1153,6 +1153,10 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/market/buy-orders/{order}/fill",
             post(feature_routes::fill_buy_order),
         )
+        .route(
+            "/v1/league/milestones/start",
+            post(feature_routes::start_milestone_questline),
+        )
         .route("/v1/webhooks/stripe", post(stripe_webhook))
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))
         .route("/v1/internal/reconcile", post(reconcile_routes::reconcile))

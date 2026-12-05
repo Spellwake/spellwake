@@ -56,9 +56,11 @@ export function SelectMenu({
               <span
                 aria-hidden="true"
                 className={s.icon}
+                data-size={isCompact ? "compact" : undefined}
                 style={{
                   opacity: usesOptionLeading ? 1 : 0.72,
                   flexShrink: 0,
+                  lineHeight: 0,
                 }}
               >
                 {triggerLeading}
@@ -118,8 +120,8 @@ export function SelectMenu({
                       style={{
                         display: "flex",
                         flex: "1 1 auto",
-                        alignItems: isCompact ? "flex-start" : "center",
-                        gap: "0.5em",
+                        alignItems: "center",
+                        gap: "0.55em",
                         minWidth: 0,
                         ...(isCompact
                           ? {
@@ -135,14 +137,17 @@ export function SelectMenu({
                       <span
                         aria-hidden="true"
                         className={s.icon}
+                        data-size={isCompact ? "compact" : undefined}
                         style={{
                           flexShrink: 0,
-                          marginTop: isCompact ? "2px" : undefined,
+                          lineHeight: 0,
                         }}
                       >
                         {option.leading}
                       </span>
-                      <Select.ItemText>{option.label}</Select.ItemText>
+                      <span style={{ minWidth: 0, flex: "1 1 auto" }}>
+                        <Select.ItemText>{option.label}</Select.ItemText>
+                      </span>
                     </span>
                   ) : (
                     <Select.ItemText>{option.label}</Select.ItemText>
