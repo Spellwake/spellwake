@@ -159,13 +159,22 @@ export function customSetIconDataUrl(set: CustomSet): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+export const DEFAULT_CUSTOM_SET: CustomSet = {
+  id: "default-custom-set",
+  name: "Custom Set",
+  code: "CST",
+  iconKind: "builtin",
+  builtinIconId: "sparkles",
+  uploadedIconDataUrl: null,
+};
+
 export function createDefaultPrinting(
   overrides: Partial<CustomCardPrinting> = {},
 ): CustomCardPrinting {
   return {
     id: overrides.id ?? crypto.randomUUID(),
     label: overrides.label ?? "Original",
-    setId: overrides.setId ?? null,
+    setId: overrides.setId !== undefined ? overrides.setId : DEFAULT_CUSTOM_SET.id,
     collectorNumber: overrides.collectorNumber ?? "001",
     finish: overrides.finish ?? "Nonfoil",
     frameAccent: overrides.frameAccent ?? "auto",
@@ -179,7 +188,7 @@ export function createDefaultPrinting(
 
 export const customSetsAtom = atomWithStorage<CustomSet[]>(
   "spellwake:custom-card-sets:v1",
-  [],
+  [DEFAULT_CUSTOM_SET],
 );
 
 export const customCardPrintingsAtom = atomWithStorage<
@@ -333,6 +342,7 @@ export function buildCustomCardFrameInput(params: {
   faceIndex: 0 | 1;
   printing?: CustomCardPrinting | null;
   setCode?: string | null;
+  customSet?: CustomSet | null;
 }): CardFaceFrameInput {
   const primary = params.faces[params.faceIndex] ?? params.faces[0]!;
   const secondary =
@@ -349,10 +359,20 @@ export function buildCustomCardFrameInput(params: {
   const flavorText =
     (printing?.flavorTexts[params.faceIndex] || primary.flavorText) || null;
   const artist = printing?.artist || primary.artist || null;
+  const effectiveSetCode = params.customSet?.code ?? params.setCode ?? null;
   const collectorParts = [
-    params.setCode ? params.setCode.toUpperCase() : null,
+    effectiveSetCode ? effectiveSetCode.toUpperCase() : null,
     printing?.collectorNumber ? `#${printing.collectorNumber}` : null,
   ].filter(Boolean);
+  const setSymbolPath =
+    params.customSet && params.customSet.iconKind === "builtin"
+      ? (BUILTIN_SET_ICONS.find((i) => i.id === params.customSet?.builtinIconId)
+          ?.svgPath ?? null)
+      : null;
+  const setSymbolUrl =
+    params.customSet && params.customSet.iconKind === "upload"
+      ? params.customSet.uploadedIconDataUrl
+      : null;
 
   return {
     kind: "card_face",
@@ -363,6 +383,8 @@ export function buildCustomCardFrameInput(params: {
     borderColor: printing?.borderColor ?? "black",
     faceIndex: params.faceIndex,
     collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,
+    setSymbolPath,
+    setSymbolUrl,
     face: {
       name: primary.name || "Untitled Card",
       manaCost: primary.manaCost,

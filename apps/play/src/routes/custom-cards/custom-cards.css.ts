@@ -37,59 +37,34 @@ export const sectionLabel = style({
   color: t.color.muted,
 });
 
-export const engineCard = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  padding: "11px 14px",
-  marginTop: "12px",
-  borderRadius: "10px",
-  background: "rgba(255, 255, 255, 0.03)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  selectors: {
-    '&[data-state="playable"]': {
-      borderColor: "rgba(138, 215, 164, 0.22)",
-    },
-    '&[data-state="blocked"]': {
-      borderColor: "rgba(227, 163, 154, 0.24)",
-    },
-  },
-});
-
-export const engineCardHead = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-});
-
-export const engineTitle = style({
-  margin: 0,
-  font: `500 12px/1.2 ${t.font.face}`,
-  color: t.color.muted,
-});
-
-export const engineStatus = style({
+export const headerPlayabilityBadge = style({
   display: "inline-flex",
   alignItems: "center",
-  font: `600 12px/1.2 ${t.font.face}`,
+  height: "32px",
+  padding: "0 12px",
+  borderRadius: "999px",
+  background: "rgba(9, 13, 20, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  font: `600 12px/1 ${t.font.face}`,
+  letterSpacing: "0.02em",
+  whiteSpace: "nowrap",
+  userSelect: "none",
   selectors: {
-    '&[data-state="playable"]': { color: "#8ad7a4" },
-    '&[data-state="blocked"]': { color: "#e3a39a" },
-    '&[data-state="compiling"]': { color: t.color.muted },
+    '&[data-state="playable"]': {
+      borderColor: "rgba(138, 215, 164, 0.36)",
+      background: "rgba(138, 215, 164, 0.1)",
+      color: "#9ce0b2",
+    },
+    '&[data-state="blocked"]': {
+      borderColor: "rgba(227, 163, 154, 0.4)",
+      background: "rgba(227, 163, 154, 0.1)",
+      color: "#ebb0a7",
+    },
+    '&[data-state="compiling"]': {
+      borderColor: "rgba(255, 255, 255, 0.12)",
+      color: t.color.muted,
+    },
   },
-});
-
-export const engineIssues = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-});
-
-export const engineIssueText = style({
-  margin: 0,
-  font: `400 ${t.font.hint}/1.4 ${t.font.face}`,
-  color: "#e3a39a",
 });
 
 export const fieldLabelRow = style({

@@ -2,22 +2,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from "re
 import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer, useOwnProfile } from "../../data/account";
+import { ownerBearer } from "../../data/account";
 import { CustomCardBuilderPage } from "./CustomCardBuilderPage";
 import { CustomCardsGalleryPage } from "./CustomCardsGalleryPage";
 import type { CustomCardsStudioSource } from "./custom-cards-types";
 
-const CUSTOM_CARD_TIERS = new Set(["adept", "mage", "archmage", "benefactor"]);
-
-function hasCustomCardsTier(supporterTier: string | null | undefined): boolean {
-  if (!supporterTier) return false;
-  return CUSTOM_CARD_TIERS.has(supporterTier.trim().toLowerCase());
-}
-
 function useCustomCardsSource(): CustomCardsStudioSource {
   const { state, services } = useAccount();
   const queries = useQueryClient();
-  const profile = useOwnProfile();
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
 
@@ -70,7 +62,6 @@ function useCustomCardsSource(): CustomCardsStudioSource {
       mode: "connected",
       apiOrigin: services?.api.origin ?? "",
       bearer,
-      isPatron: hasCustomCardsTier(profile.data?.supporterTier),
       cards: vaultQuery.data?.items ?? [],
       activeCount: vaultQuery.data?.activeCount ?? 0,
       activeLimit: vaultQuery.data?.activeLimit ?? 250,
@@ -174,31 +165,10 @@ function useCustomCardsSource(): CustomCardsStudioSource {
           return null;
         }
       },
-      quickTest: async (revisionId, aiPlaysCustomCard) => {
-        if (!services) return { ok: false, message: "Application API unavailable." };
-        try {
-          const res = await services.api.quickTestCustomCard(await getToken(), {
-            requestId: crypto.randomUUID(),
-            customCardRevisionId: revisionId,
-            aiPlaysCustomCard,
-          });
-          if (res.status === "success") {
-            return { ok: true, roomId: res.data.roomId };
-          }
-          const msg =
-            res.status === "fail"
-              ? Object.values(res.data)[0] ?? "Could not start Quick Test."
-              : res.message;
-          return { ok: false, message: msg };
-        } catch {
-          return { ok: false, message: "Could not start Quick Test room." };
-        }
-      },
     }),
     [
       services,
       bearer,
-      profile.data?.supporterTier,
       vaultQuery.data,
       vaultQuery.isLoading,
       getToken,

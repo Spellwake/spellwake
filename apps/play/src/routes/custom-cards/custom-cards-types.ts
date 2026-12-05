@@ -15,7 +15,6 @@ export interface CustomCardsStudioSource {
   mode: "connected" | "preview";
   apiOrigin: string;
   bearer: string | null;
-  isPatron: boolean;
   cards: VaultCard[];
   activeCount: number;
   activeLimit: number;
@@ -52,10 +51,6 @@ export interface CustomCardsStudioSource {
     imageDataUrl: string;
     fileName: string;
   }) => Promise<VisionImportResult | null>;
-  quickTest: (
-    revisionId: string,
-    aiPlaysCustomCard: boolean,
-  ) => Promise<{ ok: true; roomId: string } | { ok: false; message: string }>;
 }
 
 export function vaultCardToDraftFaces(card: VaultCard): StudioDraftFace[] {

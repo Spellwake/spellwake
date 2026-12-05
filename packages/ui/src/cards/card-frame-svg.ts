@@ -74,6 +74,10 @@ export interface CardFaceFrameInput {
   secondaryFace?: CardFaceRenderData | null;
   faceIndex?: 0 | 1;
   collectorNote?: string | null;
+  /** Optional 24x24 SVG path for a custom set symbol (tinted by card rarity). */
+  setSymbolPath?: string | null;
+  /** Optional uploaded custom set icon data URL rendered on the type bar. */
+  setSymbolUrl?: string | null;
   /** Optional suffix for unique SVG `<defs>` IDs when multiple cards render in one DOM. */
   idPrefix?: string;
 }
@@ -557,8 +561,22 @@ function renderColorIndicatorDot(colors: string[] | null | undefined, cx: number
   return `<g>${slices.join("")}<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1a1714" stroke-width="2.5"/></g>`;
 }
 
-function renderRarityEmblem(rarity: CardRarityKind, cx: number, cy: number): string {
+function renderRarityEmblem(
+  rarity: CardRarityKind,
+  cx: number,
+  cy: number,
+  setSymbolPath?: string | null,
+  setSymbolUrl?: string | null,
+): string {
+  if (setSymbolUrl) {
+    return `<image href="${escapeXml(setSymbolUrl)}" x="${cx - 22}" y="${cy - 22}" width="44" height="44" preserveAspectRatio="xMidYMid meet"/>`;
+  }
   const st = RARITY_STYLES[rarity];
+  if (setSymbolPath) {
+    return `<g transform="translate(${cx - 22},${cy - 22}) scale(1.8333)">
+      <path d="${setSymbolPath}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="1.6" stroke-linejoin="round"/>
+    </g>`;
+  }
   return `<g transform="translate(${cx},${cy})">
     <path d="M 0 -22 L 17 -6 L 11 20 L 0 13 L -11 20 L -17 -6 Z" fill="${st.fill}" stroke="${st.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
     <path d="M 0 -14 L 8 -4 L 0 9 L -8 -4 Z" fill="${st.glint}" opacity="0.65"/>
@@ -949,7 +967,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       <rect x="76" y="${typeY}" width="910" height="74" rx="18" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
       ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
       <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
-      ${renderRarityEmblem(rarity, 946, typeY + 37)}
+      ${renderRarityEmblem(rarity, 946, typeY + 37, input.setSymbolPath, input.setSymbolUrl)}
     `;
   } else if (isSplit && input.secondaryFace) {
     const left = face;
@@ -1032,11 +1050,11 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       ? `${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
          <text x="${typeX + 2}" y="${typeY + 51}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="rgba(0,0,0,0.45)">${escapeXml(face.typeLine)}</text>
          <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
-         ${renderRarityEmblem(rarity, 946, typeY + 37)}`
+         ${renderRarityEmblem(rarity, 946, typeY + 37, input.setSymbolPath, input.setSymbolUrl)}`
       : `<rect x="76" y="${typeY}" width="910" height="74" rx="${isShowcase ? 10 : 18}" fill="${barFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 4 : 5}"/>
          ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
          <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${barInk}">${escapeXml(face.typeLine)}</text>
-         ${renderRarityEmblem(rarity, 946, typeY + 37)}`;
+         ${renderRarityEmblem(rarity, 946, typeY + 37, input.setSymbolPath, input.setSymbolUrl)}`;
 
     mainBodySvg = `
       ${artSvg}

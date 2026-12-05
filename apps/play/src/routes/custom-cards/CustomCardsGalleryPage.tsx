@@ -23,7 +23,6 @@ import {
   Copy,
   Download,
   MoreVertical,
-  Play,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -36,10 +35,8 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
-  ObsidianButton,
   SelectMenu,
   TextField,
-  obsidianBrassTheme,
   toast,
 } from "@spellwake/ui";
 import type {
@@ -88,7 +85,6 @@ import {
   ImportCardModal,
   type ImportedStudioCardPayload,
 } from "./ImportCardModal";
-import { PatreonSupportModal } from "./PatreonSupportModal";
 import {
   buildCustomCardFrameInput,
   createDefaultPrinting,
@@ -219,12 +215,10 @@ function CustomCardInspector({
   inDialog = false,
   onChoosePrinting,
   onEdit,
-  onQuickTest,
   onDuplicate,
   onExportJson,
   onExportPng,
   onDelete,
-  isLaunchingTest,
 }: {
   card: VaultCard;
   printings: readonly CustomCardPrinting[];
@@ -237,12 +231,10 @@ function CustomCardInspector({
   inDialog?: boolean;
   onChoosePrinting: (printing: CustomCardPrinting) => void;
   onEdit: () => void;
-  onQuickTest: () => void;
   onDuplicate: () => void;
   onExportJson: () => void;
   onExportPng: () => void;
   onDelete: () => void;
-  isLaunchingTest: boolean;
 }): ReactElement {
   const [isBack, setIsBack] = useState(false);
   useEffect(() => {
@@ -407,15 +399,6 @@ function CustomCardInspector({
         >
           Edit card
         </ActionButton>
-        <ActionButton
-          treatment="compact-form"
-          icon={<Play />}
-          pending={isLaunchingTest}
-          disabled={!playable || isLaunchingTest}
-          onClick={onQuickTest}
-        >
-          Quick test
-        </ActionButton>
         <ActionMenu
           label="Custom card actions"
           commands={[
@@ -466,8 +449,6 @@ export function CustomCardsGalleryPage({
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [patreonOpen, setPatreonOpen] = useState(false);
-  const [isLaunchingTest, setIsLaunchingTest] = useState(false);
 
   const [customSets] = useAtom(customSetsAtom);
   const [printingsMap, setPrintingsMap] = useAtom(customCardPrintingsAtom);
@@ -770,21 +751,6 @@ export function CustomCardsGalleryPage({
     }
   };
 
-  const handleQuickTest = async (card: VaultCard) => {
-    if (!source.isPatron) {
-      setPatreonOpen(true);
-      return;
-    }
-    setIsLaunchingTest(true);
-    const res = await source.quickTest(card.currentRevision.revisionId, false);
-    setIsLaunchingTest(false);
-    if (res.ok) {
-      void navigate(`/match/${res.roomId}`);
-    } else {
-      toast.error(res.message);
-    }
-  };
-
   const handleDuplicate = async (card: VaultCard) => {
     const rev = card.currentRevision;
     const artItems: Array<{
@@ -951,51 +917,10 @@ export function CustomCardsGalleryPage({
     }
   };
 
-  const patreonPreviewCard = useMemo(() => {
-    const target = chosen ?? activeCards[0] ?? null;
-    if (!target) {
-      return buildCustomCardFrameInput({
-        layout: "normal",
-        rarity: "rare",
-        faces: [
-          {
-            name: "Custom Card",
-            manaCost: "{1}{U}",
-            typeLine: "Creature — Wizard",
-            oracleText: "Flying",
-            power: "2",
-            toughness: "1",
-            loyalty: null,
-            defense: null,
-            colorIndicator: null,
-            flavorText: "",
-            frameAccent: "auto",
-            artist: "",
-            artUrl: null,
-            artMimeType: null,
-            artBase64: null,
-            copyFromRevisionId: null,
-            cropX: 0,
-            cropY: 0,
-            zoom: 1,
-          },
-        ],
-        faceIndex: 0,
-      });
-    }
-    return buildCustomCardFrameInput({
-      layout: target.currentRevision.layout,
-      rarity: target.currentRevision.rarity,
-      faces: vaultCardToDraftFaces(target),
-      faceIndex: 0,
-      printing: chosenPrinting,
-    });
-  }, [chosen, activeCards, chosenPrinting]);
-
   if (source.isLoading) {
     return (
       <section
-        className={`${obsidianBrassTheme} ${stageStyles.page}`}
+        className={stageStyles.page}
         aria-label="Custom cards"
       >
         <StageEmpty>
@@ -1009,7 +934,7 @@ export function CustomCardsGalleryPage({
 
   return (
     <section
-      className={`${obsidianBrassTheme} ${stageStyles.page}`}
+      className={stageStyles.page}
       aria-label="Custom cards"
     >
       <div className={cardsCss.toolbar}>
@@ -1050,14 +975,14 @@ export function CustomCardsGalleryPage({
         >
           Import card
         </ActionButton>
-        <ObsidianButton
-          variant="framedGold"
+        <ActionButton
+          emphasis="primary"
+          icon={<Plus />}
           style={{ minWidth: "196px" }}
           onClick={() => void navigate("/open-play/custom-cards/new")}
         >
-          <Plus size={19} aria-hidden="true" />
           Create card
-        </ObsidianButton>
+        </ActionButton>
       </div>
 
       {chips.length > 0 && (
@@ -1173,12 +1098,10 @@ export function CustomCardsGalleryPage({
                   bearer={source.bearer}
                   compileReport={compileReport}
                   isCompiling={isCompiling}
-                  isLaunchingTest={isLaunchingTest}
                   onChoosePrinting={(p) => void setParams({ printing: p.id })}
                   onEdit={() =>
                     void navigate(`/open-play/custom-cards/${chosen.id}`)
                   }
-                  onQuickTest={() => void handleQuickTest(chosen)}
                   onDuplicate={() => void handleDuplicate(chosen)}
                   onExportJson={() => handleExportJson(chosen)}
                   onExportPng={() => void handleExportPng(chosen, chosenPrinting)}
@@ -1254,11 +1177,9 @@ export function CustomCardsGalleryPage({
             bearer={source.bearer}
             compileReport={compileReport}
             isCompiling={isCompiling}
-            isLaunchingTest={isLaunchingTest}
             inDialog
             onChoosePrinting={(p) => void setParams({ printing: p.id })}
             onEdit={() => void navigate(`/open-play/custom-cards/${chosen.id}`)}
-            onQuickTest={() => void handleQuickTest(chosen)}
             onDuplicate={() => void handleDuplicate(chosen)}
             onExportJson={() => handleExportJson(chosen)}
             onExportPng={() => void handleExportPng(chosen, chosenPrinting)}
@@ -1314,16 +1235,6 @@ export function CustomCardsGalleryPage({
         onClose={() => setImportOpen(false)}
         onImport={(payload) => void handleImport(payload)}
         onRunVisionOcr={source.importVision}
-      />
-
-      <PatreonSupportModal
-        open={patreonOpen}
-        previewCard={patreonPreviewCard}
-        onClose={() => setPatreonOpen(false)}
-        onConnectPatreon={async () => {
-          setPatreonOpen(false);
-          void navigate("/collection/decks?account=supporter");
-        }}
       />
     </section>
   );

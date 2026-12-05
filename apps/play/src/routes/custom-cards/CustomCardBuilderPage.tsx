@@ -11,7 +11,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAtom } from "jotai";
 import {
   ImagePlus,
-  Play,
   Plus,
   RefreshCw,
   Sparkles,
@@ -49,13 +48,13 @@ import {
 import * as builderCss from "../builder/builder.css";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { CustomCardArtworkModal } from "./CustomCardArtworkModal";
-import { PatreonSupportModal } from "./PatreonSupportModal";
 import type { ImportedStudioCardPayload } from "./ImportCardModal";
 import {
   BUILTIN_SET_ICONS,
   CUSTOM_BORDER_COLORS,
   CUSTOM_FOIL_FINISHES,
   CUSTOM_FRAME_STYLES,
+  DEFAULT_CUSTOM_SET,
   buildCustomCardFrameInput,
   createDefaultPrinting,
   customCardPrintingsAtom,
@@ -117,6 +116,7 @@ const ACCENT_LABELS: Record<CustomCardFrameAccent, string> = {
 };
 
 const NO_SET_VALUE = "__none__";
+const CREATE_SET_VALUE = "__create_set__";
 const ADD_PRINTING_VALUE = "__add_printing__";
 
 export function CustomCardBuilderPage({
@@ -233,11 +233,23 @@ export function CustomCardBuilderPage({
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
   const [isStandardizing, setIsStandardizing] = useState(false);
-  const [isLaunchingTest, setIsLaunchingTest] = useState(false);
   const [compileReport, setCompileReport] =
     useState<CustomCardCompileResult | null>(null);
-  const [patreonOpen, setPatreonOpen] = useState(false);
-  const [artworkModalOpen, setArtworkModalOpen] = useState(false);
+  const [artworkModalState, setArtworkModalState] = useState<{
+    open: boolean;
+    previewUrl: string | null;
+    sourceBlob: Blob | null;
+    initialCropX: number;
+    initialCropY: number;
+    initialZoom: number;
+  }>({
+    open: false,
+    previewUrl: null,
+    sourceBlob: null,
+    initialCropX: 0,
+    initialCropY: 0,
+    initialZoom: 1,
+  });
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   // New Custom Set modal state
@@ -255,12 +267,19 @@ export function CustomCardBuilderPage({
 
   const rulesTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastFocusedFieldRef = useRef<"mana" | "rules">("rules");
+  const artUploadInputRef = useRef<HTMLInputElement | null>(null);
   const setIconInputRef = useRef<HTMLInputElement | null>(null);
 
+  const availableSets = useMemo(
+    () => (customSets.length > 0 ? customSets : [DEFAULT_CUSTOM_SET]),
+    [customSets],
+  );
   const activePrinting =
     printings.find((p) => p.id === activePrintingId) ?? printings[0]!;
   const activeSet =
-    customSets.find((entry) => entry.id === activePrinting.setId) ?? null;
+    availableSets.find((entry) => entry.id === activePrinting.setId) ??
+    availableSets[0] ??
+    null;
 
   const isTwoFaced = TWO_FACE_CUSTOM_CARD_LAYOUTS.has(layout);
   const activeFace = faces[faceIndex] ?? faces[0]!;
@@ -371,6 +390,7 @@ export function CustomCardBuilderPage({
         faceIndex,
         printing: activePrinting,
         setCode: activeSet?.code ?? null,
+        customSet: activeSet,
       }),
     [layout, rarity, resolvedFaces, faceIndex, activePrinting, activeSet],
   );
@@ -465,7 +485,10 @@ export function CustomCardBuilderPage({
       builtinIconId: newSetBuiltinIcon,
       uploadedIconDataUrl: newSetUploadedIcon,
     };
-    setCustomSets((prev) => [...prev, created]);
+    setCustomSets((prev) => {
+      const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+      return [...base, created];
+    });
     updateActivePrinting({ setId: created.id });
     setNewSetName("");
     setNewSetCode("");
@@ -611,26 +634,6 @@ export function CustomCardBuilderPage({
     return res.revisionId;
   };
 
-  const handleQuickTest = async () => {
-    if (!source.isPatron) {
-      setPatreonOpen(true);
-      return;
-    }
-    let revToTest = revisionId;
-    if (isDirty || !revToTest) {
-      revToTest = await handleSave();
-      if (!revToTest) return;
-    }
-    setIsLaunchingTest(true);
-    const res = await source.quickTest(revToTest, false);
-    setIsLaunchingTest(false);
-    if (res.ok) {
-      void navigate(`/match/${res.roomId}`);
-    } else {
-      toast.error(res.message);
-    }
-  };
-
   const leave = () => {
     if (isDirty) setLeaveConfirmOpen(true);
     else void navigate("/open-play/custom-cards");
@@ -662,15 +665,18 @@ export function CustomCardBuilderPage({
           setIsDirty(true);
         }}
       >
-        <ActionButton
-          treatment="compact-form"
-          icon={<Play />}
-          pending={isLaunchingTest}
-          disabled={!playable || isLaunchingTest}
-          onClick={() => void handleQuickTest()}
+        <span
+          className={s.headerPlayabilityBadge}
+          data-state={engineState}
+          role="status"
+          aria-live="polite"
         >
-          Quick test
-        </ActionButton>
+          {isCompiling
+            ? "Checking…"
+            : playable
+              ? "Playable"
+              : "Not playable"}
+        </span>
         <ActionButton
           treatment="compact-form"
           emphasis="primary"
@@ -978,30 +984,10 @@ export function CustomCardBuilderPage({
                         updateFace({ oracleText: e.target.value })
                       }
                     />
-                  </div>
-
-                  <div className={s.engineCard} data-state={engineState}>
-                    <div className={s.engineCardHead}>
-                      <span className={s.engineTitle}>Rules engine</span>
-                      <span className={s.engineStatus} data-state={engineState}>
-                        {isCompiling
-                          ? "Checking…"
-                          : playable
-                            ? "Playable"
-                            : "Not playable"}
-                      </span>
-                    </div>
-                    {!isCompiling && !playable && diagnostics.length > 0 && (
-                      <div className={s.engineIssues}>
-                        {diagnostics.slice(0, 2).map((d, idx) => (
-                          <p
-                            key={`${d.code}-${idx}`}
-                            className={s.engineIssueText}
-                          >
-                            {d.message}
-                          </p>
-                        ))}
-                      </div>
+                    {!isCompiling && !playable && diagnostics[0] && (
+                      <p className={s.inspectorIssueNote}>
+                        {diagnostics[0].message}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1063,33 +1049,40 @@ export function CustomCardBuilderPage({
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Custom Set</span>
-                      <div className={s.quietInlineRow}>
-                        <div style={{ flex: 1, minWidth: 160 }}>
-                          <SelectMenu
-                            label="Custom Set"
-                            value={activePrinting.setId ?? NO_SET_VALUE}
-                            options={[
-                              { value: NO_SET_VALUE, label: "No set" },
-                              ...customSets.map((set) => ({
-                                value: set.id,
-                                label: `${set.name} (${set.code.toUpperCase()})`,
-                              })),
-                            ]}
-                            onValueChange={(val) =>
-                              updateActivePrinting({
-                                setId: val === NO_SET_VALUE ? null : val,
-                              })
-                            }
-                          />
-                        </div>
-                        <ActionButton
-                          treatment="compact-form"
-                          icon={<Plus />}
-                          onClick={() => setNewSetOpen(true)}
-                        >
-                          New set
-                        </ActionButton>
-                      </div>
+                      <SelectMenu
+                        label="Custom Set"
+                        value={activePrinting.setId ?? activeSet?.id ?? NO_SET_VALUE}
+                        options={[
+                          ...availableSets.map((set) => ({
+                            value: set.id,
+                            label: `${set.name} (${set.code.toUpperCase()})`,
+                            leading: (
+                              <img
+                                src={customSetIconDataUrl(set)}
+                                alt=""
+                                width={16}
+                                height={16}
+                                style={{ objectFit: "contain" }}
+                              />
+                            ),
+                          })),
+                          {
+                            value: CREATE_SET_VALUE,
+                            label: "Create new set",
+                            leading: <Plus size={14} />,
+                            dividerBefore: true,
+                          },
+                        ]}
+                        onValueChange={(val) => {
+                          if (val === CREATE_SET_VALUE) {
+                            setNewSetOpen(true);
+                          } else {
+                            updateActivePrinting({
+                              setId: val === NO_SET_VALUE ? null : val,
+                            });
+                          }
+                        }}
+                      />
                     </div>
 
                     <div className={s.fieldGroup}>
@@ -1192,13 +1185,50 @@ export function CustomCardBuilderPage({
                           className={s.artThumb}
                         />
                       )}
+                      <input
+                        ref={artUploadInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          const previewUrl = URL.createObjectURL(file);
+                          setArtworkModalState({
+                            open: true,
+                            previewUrl,
+                            sourceBlob: file,
+                            initialCropX: 0,
+                            initialCropY: 0,
+                            initialZoom: 1,
+                          });
+                        }}
+                      />
                       <ActionButton
                         treatment="compact-form"
                         icon={<ImagePlus />}
-                        onClick={() => setArtworkModalOpen(true)}
+                        onClick={() => artUploadInputRef.current?.click()}
                       >
                         Change artwork
                       </ActionButton>
+                      {resolvedArtUrl && (
+                        <ActionButton
+                          treatment="compact-form"
+                          onClick={() =>
+                            setArtworkModalState({
+                              open: true,
+                              previewUrl: resolvedArtUrl,
+                              sourceBlob: null,
+                              initialCropX: activeFace.cropX,
+                              initialCropY: activeFace.cropY,
+                              initialZoom: activeFace.zoom,
+                            })
+                          }
+                        >
+                          Reframe
+                        </ActionButton>
+                      )}
                     </div>
                   </div>
 
@@ -1228,21 +1258,48 @@ export function CustomCardBuilderPage({
       </div>
 
       <CustomCardArtworkModal
-        open={artworkModalOpen}
-        currentArtUrl={resolvedArtUrl}
-        initialCropX={activeFace.cropX}
-        initialCropY={activeFace.cropY}
-        initialZoom={activeFace.zoom}
-        onClose={() => setArtworkModalOpen(false)}
+        open={artworkModalState.open}
+        previewUrl={artworkModalState.previewUrl}
+        sourceBlob={artworkModalState.sourceBlob}
+        initialCropX={artworkModalState.initialCropX}
+        initialCropY={artworkModalState.initialCropY}
+        initialZoom={artworkModalState.initialZoom}
+        onReplaceFile={(file) => {
+          if (
+            artworkModalState.previewUrl &&
+            artworkModalState.previewUrl.startsWith("blob:")
+          ) {
+            URL.revokeObjectURL(artworkModalState.previewUrl);
+          }
+          setArtworkModalState({
+            open: true,
+            previewUrl: URL.createObjectURL(file),
+            sourceBlob: file,
+            initialCropX: 0,
+            initialCropY: 0,
+            initialZoom: 1,
+          });
+        }}
+        onClose={() => {
+          if (
+            artworkModalState.previewUrl &&
+            artworkModalState.previewUrl.startsWith("blob:")
+          ) {
+            URL.revokeObjectURL(artworkModalState.previewUrl);
+          }
+          setArtworkModalState((prev) => ({
+            ...prev,
+            open: false,
+            previewUrl: null,
+            sourceBlob: null,
+          }));
+        }}
         onConfirm={(art) => {
           const nextUrls: [string | null, string | null] = [
             ...activePrinting.artDataUrls,
           ];
           nextUrls[faceIndex] = art.dataUrl;
-          updateActivePrinting({
-            artDataUrls: nextUrls,
-            ...(art.artist ? { artist: art.artist } : {}),
-          });
+          updateActivePrinting({ artDataUrls: nextUrls });
           updateFace({
             artUrl: art.dataUrl,
             artMimeType: art.mimeType,
@@ -1251,7 +1308,6 @@ export function CustomCardBuilderPage({
             cropX: art.cropX,
             cropY: art.cropY,
             zoom: art.zoom,
-            ...(art.artist ? { artist: art.artist } : {}),
           });
         }}
       />
@@ -1385,16 +1441,6 @@ export function CustomCardBuilderPage({
               : setLeaveConfirmOpen(false),
           )
         }
-      />
-
-      <PatreonSupportModal
-        open={patreonOpen}
-        previewCard={frameInput}
-        onClose={() => setPatreonOpen(false)}
-        onConnectPatreon={async () => {
-          setPatreonOpen(false);
-          void navigate("/collection/decks?account=supporter");
-        }}
       />
     </section>
   );
