@@ -105,34 +105,76 @@ export const closeButton = style({
   },
 });
 
-globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button]`, {
-  position: "static",
-  transform: "none",
-  border: "none",
-  background: "transparent",
-  color: "#d4cec2",
-});
-globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button]:hover`, {
-  border: "none",
-  background: "rgba(255, 255, 255, 0.1)",
-  color: "#f6f2e8",
-});
+globalStyle(
+  `${topLayerHost} [data-sonner-toaster] [data-sonner-toast] [data-close-button], ${topLayerHost} [data-sonner-toaster][data-sonner-theme="dark"] [data-sonner-toast] [data-close-button]`,
+  {
+    appearance: "none",
+    position: "static",
+    transform: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "24px",
+    height: "24px",
+    padding: 0,
+    borderRadius: "6px",
+    border: "none",
+    borderColor: "transparent",
+    background: "transparent",
+    backgroundColor: "transparent",
+    color: "#cfc9bc",
+    cursor: "pointer",
+    flexShrink: 0,
+    transition: "background-color 140ms ease, color 140ms ease",
+  },
+);
+globalStyle(
+  `${topLayerHost} [data-sonner-toaster] [data-sonner-toast] [data-close-button]:hover, ${topLayerHost} [data-sonner-toaster][data-sonner-theme="dark"] [data-sonner-toast] [data-close-button]:hover`,
+  {
+    border: "none",
+    borderColor: "transparent",
+    background: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    color: "#f6f2e8",
+  },
+);
 globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button] svg`, {
+  display: "block",
   color: "currentColor",
   stroke: "currentColor",
   width: "14px",
   height: "14px",
 });
 
-globalStyle(`[data-sonner-toast] [data-icon]`, {
-  flexShrink: 0,
+globalStyle(`${topLayerHost} [data-sonner-toast] [data-content]`, {
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+  gap: "2px",
+  flex: 1,
+  minWidth: 0,
 });
-globalStyle(`[data-sonner-toast][data-type="success"] [data-icon]`, {
+
+globalStyle(`${topLayerHost} [data-sonner-toast] [data-icon]`, {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "18px",
+  height: "18px",
+  flexShrink: 0,
+  lineHeight: 0,
+});
+globalStyle(`${topLayerHost} [data-sonner-toast] [data-icon] svg`, {
+  display: "block",
+  width: "18px",
+  height: "18px",
+});
+globalStyle(`${topLayerHost} [data-sonner-toast][data-type="success"] [data-icon]`, {
   color: "#8cd4a0",
 });
-globalStyle(`[data-sonner-toast][data-type="warning"] [data-icon]`, {
+globalStyle(`${topLayerHost} [data-sonner-toast][data-type="warning"] [data-icon]`, {
   color: "#e6c37a",
 });
-globalStyle(`[data-sonner-toast][data-type="error"] [data-icon]`, {
+globalStyle(`${topLayerHost} [data-sonner-toast][data-type="error"] [data-icon]`, {
   color: "#e98a7a",
 });
