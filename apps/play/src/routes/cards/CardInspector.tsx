@@ -61,6 +61,7 @@ export function CardInspector({
           borderColor={printing.borderColor}
           squareCorners={printing.squareCorners}
           rotation={activeRotation}
+          flipped={isBack}
           size={inDialog ? "dialog" : "default"}
           reportStatus
           {...(onArtState ? { onStateChange: onArtState } : {})}

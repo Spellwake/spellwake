@@ -697,6 +697,7 @@ export function CustomCardBuilderPage({
                   url={previewUrl}
                   name={activeFace.name || "Untitled Card"}
                   finish={activePrinting.finish}
+                  flipped={faceIndex === 1}
                   size="builder"
                 />
                 {isTwoFaced && (
@@ -705,7 +706,7 @@ export function CustomCardBuilderPage({
                     icon={<RefreshCw />}
                     onClick={() => setFaceIndex((idx) => (idx === 0 ? 1 : 0))}
                   >
-                    {faceIndex === 0 ? "Show back face" : "Show front face"}
+                    Flip card
                   </ActionButton>
                 )}
                 <div style={{ width: "100%", maxWidth: "286px" }}>

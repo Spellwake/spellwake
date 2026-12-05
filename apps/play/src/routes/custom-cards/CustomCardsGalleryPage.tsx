@@ -287,6 +287,7 @@ function CustomCardInspector({
           url={previewUrl}
           name={card.currentRevision.name}
           finish={activePrinting.finish}
+          flipped={isBack}
           size={inDialog ? "dialog" : "default"}
         />
       </InspectorArtStage>
@@ -419,8 +420,8 @@ function CustomCardInspector({
           label="Custom card actions"
           commands={[
             { id: "duplicate", label: "Duplicate", leading: <Copy /> },
-            { id: "export-json", label: "Export .swcard", leading: <Download /> },
             { id: "export-png", label: "Export PNG", leading: <Download /> },
+            { id: "export-json", label: "Export JSON", leading: <Download /> },
             {
               id: "delete",
               label: "Delete",

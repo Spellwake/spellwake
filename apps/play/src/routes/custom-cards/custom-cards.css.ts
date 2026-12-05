@@ -203,16 +203,17 @@ export const paneHead = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  padding: "14px 20px 12px",
-  borderBottom: `1px solid ${t.color.edge}`,
+  height: "60px",
+  minHeight: "60px",
+  padding: "0 20px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
   flexShrink: 0,
 });
 
 export const paneTitle = style({
   margin: 0,
-  font: `600 13px/1.2 ${t.font.face}`,
-  letterSpacing: "0.04em",
-  textTransform: "uppercase",
+  font: `500 20px/1.2 ${shellTokens.serif}`,
+  letterSpacing: "0.005em",
   color: shellTokens.ink,
 });
 
