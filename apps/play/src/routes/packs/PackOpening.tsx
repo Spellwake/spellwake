@@ -160,7 +160,6 @@ export function PackOpening({
       className={s.stage}
       aria-labelledby="pack-opening-title"
       aria-busy={!isResolved || !isLanded || undefined}
-      onPointerDown={skip}
       onKeyDown={(event) => {
         if (!isLanded && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
@@ -329,11 +328,12 @@ export function PackOpening({
                   );
                 })}
               </ul>
-              <div
-                className={isLanded ? s.actions : s.actionsDealing}
-                inert={!isLanded}
-              >
-                {!isAllRevealed ? (
+              <div className={s.actions}>
+                {!isLanded ? (
+                  <ActionButton treatment="compact-form" onClick={skip}>
+                    Skip
+                  </ActionButton>
+                ) : !isAllRevealed ? (
                   <ActionButton treatment="compact-form" onClick={revealAll}>
                     Reveal all
                   </ActionButton>
