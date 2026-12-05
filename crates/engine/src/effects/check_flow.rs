@@ -746,10 +746,19 @@ impl EffectWindow {
         let expiring = self
             .characteristics
             .effects()
-            .any(|effect| effect.duration.expires_at_cleanup(active, number));
+            .any(|effect| effect.duration.expires_at_cleanup(active, number))
+            || self
+                .characteristics
+                .temporary_statics
+                .values()
+                .any(|temp| temp.duration.expires_at_cleanup(active, number));
         self.floating_mana.end_turn_effects();
         self.state_tracks
             .clear_player_key_prefix("rolled_die_this_turn:");
+        self.state_tracks
+            .clear_player_key_prefix("visited_attractions_this_turn");
+        self.characteristics
+            .clear_player_state_track_key("visited_attractions_this_turn");
         self.state_tracks.clear_object_key("noted_number_this_turn");
         self.characteristics
             .clear_object_state_track_key("noted_number_this_turn");
@@ -764,6 +773,7 @@ impl EffectWindow {
         self.turn_attacking_chooser = None;
         self.turn_blocking_chooser = None;
         self.turn_vote_chooser = None;
+        self.turn_randomize_blocker_piles = false;
         self.damage_exile_until_cleanup.clear();
         self.temporary_rules
             .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
@@ -2641,6 +2651,11 @@ impl EffectWindow {
                     .loyalty
                     .get(&object)
                     .is_some_and(RulesInteger::is_positive)
+                && !self.permanent_sba_exempt(
+                    &current,
+                    crate::characteristics::SbaExemptionKind::ZeroLoyalty,
+                    object,
+                )
             {
                 dead.entry(object)
                     .and_modify(|causes| causes.insert(StateBasedMoveReason::ZeroLoyalty))

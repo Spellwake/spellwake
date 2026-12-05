@@ -1440,10 +1440,37 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::FirstExtraDrawEachTurnInstead { .. }
         | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
         | v2::Replacement::SpellResolvesToHandInstead { .. }
-        | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. }
-        | v2::Replacement::TurnFaceUpBeforeEvents { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:temp-replacement-unsupported",
-        )),
+        | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. } => Err(
+            LoweringError::Unsupported("v2:stage4c:temp-replacement-unsupported"),
+        ),
+        v2::Replacement::TurnFaceUpBeforeEvents {
+            on_damage,
+            on_dealt_damage,
+            on_tapped,
+            ..
+        } => {
+            let mut patched = false;
+            for ins in acc.instructions.iter_mut().rev() {
+                if let Instruction::StackOp(spec) = ins
+                    && let spellwake_engine::toolbox::StackOpKind::ImmediateCast(cast) =
+                        &mut spec.op
+                    && let Some(fd) = &mut cast.face_down
+                {
+                    fd.turn_up_on_damage = *on_damage;
+                    fd.turn_up_on_dealt_damage = *on_dealt_damage;
+                    fd.turn_up_on_tapped = *on_tapped;
+                    patched = true;
+                    break;
+                }
+            }
+            if patched {
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:temp-replacement-unsupported",
+                ))
+            }
+        }
     }
 }
 
@@ -2057,9 +2084,23 @@ fn lower_replacement_with_condition(
                 ))
             }
         }
-        v2::Replacement::AssembleContraptionMultiply { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-assemble-contraption-multiply",
-        )),
+        v2::Replacement::AssembleContraptionMultiply { filter, count } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            let multiply = *count;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::AssembleContraption { filter: ef },
+                    condition: None,
+                    action: StaticReplacementAction::ModifyAmount {
+                        add: Box::new(EngineValueExpr::literal(0)),
+                        multiply,
+                    },
+                },
+                None,
+            )
+        }
         v2::Replacement::RollDiceWithRider { sides, rider } => {
             let is_base_stat_exchange = matches!(
                 rider.as_slice(),
@@ -5765,6 +5806,7 @@ fn lower_replacement_to_static_ability_inner(
                     add: 0,
                     multiply: 1,
                     lose_instead: true,
+                    condition: None,
                 },
             })
         }
@@ -7245,6 +7287,7 @@ fn lower_player_replacement_static(
                         add: add_u8,
                         multiply,
                         lose_instead: false,
+                        condition: None,
                     },
                 })
             } else {
@@ -8657,7 +8700,7 @@ fn is_supported_inline_condition_with(
         | Ce::ControlsSameNameCount { .. }
         | Ce::AnyOpponentLostLifeAtLeast(_) => true,
         Ce::TargetIsPlayer => true,
-        Ce::HasTag { .. } | Ce::PlayerCount { .. } => false,
+        Ce::HasTag { .. } | Ce::PlayerCount { .. } | Ce::SpellWouldDestroy { .. } => false,
     }
 }
 
@@ -10519,11 +10562,13 @@ fn try_lower_event_replacement_static(
         && condition.is_none()
         && matches!(
             body_slice.first(),
-            Some(v2::Effect::PromptChoice {
-                chooser: v2::PlayerRef::You,
-                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(f)),
-            }) if f.any_types == spellwake_oracle_compiler::ast::CardTypeMask::LAND
-                && f.forbidden_types == spellwake_oracle_compiler::ast::CardTypeMask::LAND
+            Some(v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::ChooseFromNamedOptions { options, .. },
+                ..
+            }) if options.len() == 2
+                && options[0].eq_ignore_ascii_case("land")
+                && options[1].eq_ignore_ascii_case("nonland")
         )
     {
         return Ok(Some(StaticContinuousAbility::DrawRule {
@@ -11472,6 +11517,8 @@ pub(crate) fn try_fuse_cycled_enough_times_enter_battlefield(
         blocking_attacker: None,
         append_bindings: false,
         conditional_entering_counters: Vec::new(),
+        emit_elementbend: None,
+        enter_with_noted_counters: false,
     })));
     let jump_pc = acc.instructions.len();
     acc.push(Instruction::Jump { destination: 0 });
@@ -11496,6 +11543,8 @@ pub(crate) fn try_fuse_cycled_enough_times_enter_battlefield(
         blocking_attacker: None,
         append_bindings: false,
         conditional_entering_counters: Vec::new(),
+        emit_elementbend: None,
+        enter_with_noted_counters: false,
     })));
     let end_pc = acc.instructions.len();
     if let Instruction::Jump { destination } = &mut acc.instructions[jump_pc] {

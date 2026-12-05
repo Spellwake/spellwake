@@ -167,6 +167,67 @@ pub(crate) fn evaluate(
                 }
             }
         }
+        if physical.zone() == ObjectZone::Battlefield && physical.face_down().is_none() {
+            for (&eq_id, &host) in &world.state.attachments {
+                if host != crate::targets::TargetRef::Object(physical.id()) {
+                    continue;
+                }
+                let Some(eq_card) = world.cards.get(eq_id) else {
+                    continue;
+                };
+                if eq_card.zone() != ObjectZone::Battlefield || eq_card.face_down().is_some() {
+                    continue;
+                }
+                let Some(eq_prog) = eq_card.base_program(world.programs) else {
+                    continue;
+                };
+                let has_attached_copy = eq_prog
+                    .continuous
+                    .iter()
+                    .chain(&eq_prog.additional_battlefield_abilities)
+                    .any(|ab| {
+                        matches!(
+                            ab,
+                            StaticContinuousAbility::DynamicCardCopy {
+                                source: crate::characteristics::DynamicCardCopySource::LastChosenCraftedCardOfAttachedEquipment,
+                                mode: crate::characteristics::DynamicCardCopyMode::FullText { .. },
+                                ..
+                            }
+                        )
+                    });
+                if has_attached_copy
+                    && let Some(&donor_id) = world.state.chosen_attached_copy_card.get(&eq_id)
+                    && let Some(donor_card) = world.cards.get(donor_id)
+                    && donor_card.zone() == ObjectZone::Exile
+                    && let Some(donor_program) = donor_card.base_program(world.programs)
+                {
+                    program = donor_program;
+                    break;
+                }
+                let has_entry_chosen_copy = eq_prog
+                    .continuous
+                    .iter()
+                    .chain(&eq_prog.additional_battlefield_abilities)
+                    .any(|ab| {
+                        matches!(
+                            ab,
+                            StaticContinuousAbility::DynamicCardCopy {
+                                source: crate::characteristics::DynamicCardCopySource::EntryChosenPermanentOfAttachedSource,
+                                mode: crate::characteristics::DynamicCardCopyMode::FullText { .. },
+                                ..
+                            }
+                        )
+                    });
+                if has_entry_chosen_copy
+                    && let Some(donor_id) = world.state.entry_chosen_permanent(eq_id)
+                    && let Some(donor_card) = world.cards.get(donor_id)
+                    && let Some(donor_program) = donor_card.base_program(world.programs)
+                {
+                    program = donor_program;
+                    break;
+                }
+            }
+        }
         let mut defined = defined(program);
         if physical.transformed()
             && physical.face_down().is_none()
@@ -409,6 +470,7 @@ pub(crate) fn evaluate(
             cannot_be_enchanted: false,
             cannot_be_equipped: false,
             protection_exempt_attachments: BTreeSet::new(),
+            attachment_retention_rules: BTreeSet::new(),
             hexproof_ignored_by: BTreeSet::new(),
             shroud_ignored_by: BTreeSet::new(),
             power_toughness,
@@ -828,7 +890,10 @@ pub(crate) fn evaluate(
     for instance in instances.values() {
         if matches!(
             instance.origin,
-            InstanceOrigin::Static { .. } | InstanceOrigin::Emblem(_)
+            InstanceOrigin::Static { .. }
+                | InstanceOrigin::Emblem(_)
+                | InstanceOrigin::EmblemStatic { .. }
+                | InstanceOrigin::TemporaryStatic(_)
         ) {
             trace
                 .bindings
@@ -1077,6 +1142,34 @@ pub(crate) fn evaluate(
             }
         }
         if bucket == CharacteristicBucket::Abilities {
+            for &id in &battlefield {
+                if world.state.ability_stickers.contains_key(&id) {
+                    let own_stickers = super::inheritance::inherit_ability_stickers(
+                        id,
+                        StaticAbilityId(0),
+                        std::iter::once(id),
+                        world.state,
+                    );
+                    if let Some(obj) = objects.get_mut(&id) {
+                        let self_key = EffectInstanceKey::Static {
+                            source: id,
+                            ability: StaticAbilityId(0),
+                        };
+                        for (k, (definition, terms)) in own_stickers.activated {
+                            obj.granted_activated.insert(k, definition);
+                            obj.inherited_activation_terms.insert(k, terms);
+                        }
+                        obj.inherited_mana.extend(own_stickers.mana);
+                        if !own_stickers.triggered.is_empty() {
+                            obj.granted_triggers
+                                .entry(self_key)
+                                .or_default()
+                                .extend(own_stickers.triggered);
+                        }
+                        obj.keywords.extend(own_stickers.keywords);
+                    }
+                }
+            }
             for &id in &battlefield {
                 let Some(obj) = objects.get(&id) else {
                     continue;
@@ -1816,6 +1909,19 @@ fn apply_definitions(
                         subtypes: SubtypeOperation::Set(values),
                     })
                 }
+                DefiningPart::LandTypes {
+                    types,
+                    keep_existing,
+                } => ResolvedPart::Type(TypeChange {
+                    land_subtypes: if *keep_existing {
+                        SubtypeOperation::Add(types.clone())
+                    } else {
+                        SubtypeOperation::Set(types.clone())
+                    },
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Keep,
+                    subtypes: SubtypeOperation::Keep,
+                }),
                 DefiningPart::PowerToughness { power, toughness } => {
                     let physical = world
                         .cards
@@ -2130,6 +2236,44 @@ pub(super) fn select_affected(
                     || state
                         .and_then(|s| s.entry_land_types.get(&source))
                         .is_some_and(|lt| object.current_land_subtypes.contains(lt)))
+                && selector
+                    .noted_draft_creature_types_for
+                    .as_ref()
+                    .is_none_or(|card_name| {
+                        let Some(src_ctrl) = objects.get(&source).and_then(|src| src.controller)
+                        else {
+                            return false;
+                        };
+                        state
+                            .and_then(|s| {
+                                s.noted_draft_creature_types
+                                    .get(&(src_ctrl, card_name.clone()))
+                            })
+                            .is_some_and(|noted| {
+                                noted
+                                    .iter()
+                                    .any(|ct| object.current_creature_subtypes.contains(ct))
+                            })
+                    })
+                && selector
+                    .noted_draft_card_names_for
+                    .as_ref()
+                    .is_none_or(|card_name| {
+                        let Some(src_ctrl) = objects.get(&source).and_then(|src| src.controller)
+                        else {
+                            return false;
+                        };
+                        state
+                            .and_then(|s| {
+                                s.noted_draft_card_names.get(&(src_ctrl, card_name.clone()))
+                            })
+                            .is_some_and(|noted| {
+                                object
+                                    .current_names
+                                    .iter()
+                                    .any(|n| noted.contains(n.as_str()))
+                            })
+                    })
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,
@@ -2657,6 +2801,24 @@ fn static_source_condition_met(
     super::eval_world_condition_expr(&ctx, condition)
 }
 
+fn all_nonlegendary_creature_card_names(
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+) -> spellwake_contracts::names::ObjectNames {
+    let mut names = spellwake_contracts::names::ObjectNames::nameless();
+    for object in objects.values() {
+        if !object.is_token
+            && object.defined.types.contains(&CardType::Creature)
+            && !object
+                .defined
+                .supertypes
+                .contains(&crate::program::Supertype::Legendary)
+        {
+            names.add(&object.defined.names);
+        }
+    }
+    names
+}
+
 fn devotion(
     color: Color,
     controller: SeatId,
@@ -2667,8 +2829,16 @@ fn devotion(
         .iter()
         .filter_map(|id| objects.get(id))
         .filter(|view| view.controller == Some(controller))
-        .filter_map(|view| view.defined.colored_mana_symbols.get(&color))
-        .fold(RulesInteger::from(0), |total, n| total.plus(n))
+        .fold(RulesInteger::from(0), |total, view| {
+            let symbols = view
+                .defined
+                .colored_mana_symbols
+                .get(&color)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0));
+            let bonus = RulesInteger::from_usize(view.devotion_bonus());
+            total.plus(&symbols).plus(&bonus)
+        })
 }
 fn numeric(
     world: CharacteristicWorld<'_>,
@@ -2820,6 +2990,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
                             | crate::program::ObjectStatKind::ModesChosen
+                            | crate::program::ObjectStatKind::StickerStatTotal { .. }
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -2853,6 +3024,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
                             | crate::program::ObjectStatKind::ModesChosen
+                            | crate::program::ObjectStatKind::StickerStatTotal { .. }
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -3107,6 +3279,10 @@ fn eval_recipient_metric(
             Some(k) => world.state.permanent_counter_count(recipient, *k),
             None => world.state.total_permanent_counters(recipient),
         },
+        RecipientMetric::CreatureTypeCount => objects.get(&recipient).map_or_else(
+            || 0.into(),
+            |obj| RulesInteger::from(obj.current_creature_subtypes.len() as i64),
+        ),
     }
 }
 
@@ -3191,7 +3367,7 @@ fn numeric_for_recipient(
     }
 }
 
-fn defending_player_for_source(
+pub(crate) fn defending_player_for_source(
     combat: Option<&crate::combat::CombatState>,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
     source: ObjectId,
@@ -3630,7 +3806,23 @@ fn generate(
                                 generated,
                             });
                         }
-                        StaticPart::ControlSourceController => ResolvedPart::Control(controller),
+                        StaticPart::ControlSourceController { monarch } => {
+                            let target_controller = if *monarch {
+                                let Some(monarch_seat) = world.state.monarch else {
+                                    return Ok(GeneratedComponent {
+                                        key: instance.key,
+                                        bucket,
+                                        present: true,
+                                        affected: BTreeSet::new(),
+                                        generated: BTreeMap::new(),
+                                    });
+                                };
+                                monarch_seat
+                            } else {
+                                controller
+                            };
+                            ResolvedPart::Control(target_controller)
+                        }
                         StaticPart::Color(change) => {
                             ResolvedPart::Color(change.map(|operand| match operand {
                                 StaticColorOperand::Literal(colors) => colors.clone(),
@@ -3638,17 +3830,35 @@ fn generate(
                                 | StaticColorOperand::SourceEntryColor => BTreeSet::new(),
                             }))
                         }
-                        StaticPart::Text(change) => ResolvedPart::Text(*change),
+                        StaticPart::Text(StaticTextChange::CreatureType(change)) => {
+                            ResolvedPart::Text(*change)
+                        }
+                        StaticPart::Text(StaticTextChange::AllColorWordsToSourceEntryColor) => {
+                            ResolvedPart::WordTextChange(WordTextChange::AllColorsTo(None))
+                        }
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {
-                                StaticNameOperand::Literal(names) => names.clone(),
+                                StaticNameOperand::Literal(names) => Some(names.clone()),
                                 StaticNameOperand::SourceCurrentNames => {
-                                    spellwake_contracts::names::ObjectNames::nameless()
+                                    Some(spellwake_contracts::names::ObjectNames::nameless())
                                 }
+                                StaticNameOperand::AllNonlegendaryCreatureNames => {
+                                    Some(all_nonlegendary_creature_card_names(objects))
+                                }
+                                StaticNameOperand::SourceChosenName => None,
                             };
                             ResolvedPart::Names(match change {
-                                NameOperation::Set(names) => NameOperation::Set(resolve(names)),
-                                NameOperation::Add(names) => NameOperation::Add(resolve(names)),
+                                NameOperation::Set(names) => match resolve(names) {
+                                    Some(resolved) => NameOperation::Set(resolved),
+                                    None => NameOperation::Add(
+                                        spellwake_contracts::names::ObjectNames::nameless(),
+                                    ),
+                                },
+                                NameOperation::Add(names) => NameOperation::Add(
+                                    resolve(names).unwrap_or_else(
+                                        spellwake_contracts::names::ObjectNames::nameless,
+                                    ),
+                                ),
                             })
                         }
                         StaticPart::Type(change) => ResolvedPart::Type(TypeChange {
@@ -3932,8 +4142,12 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
-                        StaticPart::RetainSourceAttachmentOnProtection => {
-                            ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
+                        StaticPart::RetainSourceAttachmentOnProtection(scope) => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection {
+                                source: sentinel,
+                                controller,
+                                scope: *scope,
+                            }
                         }
                         StaticPart::GrantProtectionControlledColors => {
                             let ctrl = Some(controller);
@@ -4287,7 +4501,23 @@ fn generate(
                                 generated,
                             });
                         }
-                        StaticPart::ControlSourceController => ResolvedPart::Control(controller),
+                        StaticPart::ControlSourceController { monarch } => {
+                            let target_controller = if *monarch {
+                                let Some(monarch_seat) = world.state.monarch else {
+                                    return Ok(GeneratedComponent {
+                                        key: instance.key,
+                                        bucket,
+                                        present: true,
+                                        affected: BTreeSet::new(),
+                                        generated: BTreeMap::new(),
+                                    });
+                                };
+                                monarch_seat
+                            } else {
+                                controller
+                            };
+                            ResolvedPart::Control(target_controller)
+                        }
                         StaticPart::Color(change) => ResolvedPart::Color(change.map(|operand| {
                             match operand {
                                 StaticColorOperand::Literal(colors) => colors.clone(),
@@ -4301,17 +4531,45 @@ fn generate(
                                     .collect(),
                             }
                         })),
-                        StaticPart::Text(change) => ResolvedPart::Text(*change),
+                        StaticPart::Text(StaticTextChange::CreatureType(change)) => {
+                            ResolvedPart::Text(*change)
+                        }
+                        StaticPart::Text(StaticTextChange::AllColorWordsToSourceEntryColor) => {
+                            ResolvedPart::WordTextChange(WordTextChange::AllColorsTo(
+                                objects.get(&source).and_then(|object| object.entry_color),
+                            ))
+                        }
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {
-                                StaticNameOperand::Literal(names) => names.clone(),
+                                StaticNameOperand::Literal(names) => Some(names.clone()),
                                 StaticNameOperand::SourceCurrentNames => {
-                                    objects[&source].current_names.clone()
+                                    Some(objects[&source].current_names.clone())
                                 }
+                                StaticNameOperand::AllNonlegendaryCreatureNames => {
+                                    Some(all_nonlegendary_creature_card_names(objects))
+                                }
+                                StaticNameOperand::SourceChosenName => world
+                                    .state
+                                    .named_cards
+                                    .get(&source)
+                                    .and_then(|n| {
+                                        spellwake_contracts::names::EnglishCardName::new(n.clone())
+                                            .ok()
+                                    })
+                                    .map(spellwake_contracts::names::ObjectNames::single),
                             };
                             ResolvedPart::Names(match change {
-                                NameOperation::Set(names) => NameOperation::Set(resolve(names)),
-                                NameOperation::Add(names) => NameOperation::Add(resolve(names)),
+                                NameOperation::Set(names) => match resolve(names) {
+                                    Some(resolved) => NameOperation::Set(resolved),
+                                    None => NameOperation::Add(
+                                        spellwake_contracts::names::ObjectNames::nameless(),
+                                    ),
+                                },
+                                NameOperation::Add(names) => NameOperation::Add(
+                                    resolve(names).unwrap_or_else(
+                                        spellwake_contracts::names::ObjectNames::nameless,
+                                    ),
+                                ),
                             })
                         }
                         StaticPart::Type(change) => ResolvedPart::Type(TypeChange {
@@ -4337,9 +4595,25 @@ fn generate(
                                 SubtypeOperation::Add(operand) => SubtypeOperation::Add(
                                     static_subtype(operand, source, objects, world.vocabulary),
                                 ),
-                                SubtypeOperation::Set(operand) => SubtypeOperation::Set(
-                                    static_subtype(operand, source, objects, world.vocabulary),
-                                ),
+                                SubtypeOperation::Set(operand) => {
+                                    if matches!(
+                                        operand,
+                                        StaticSubtypeOperand::SourceEntryCreatureType
+                                    ) && objects
+                                        .get(&source)
+                                        .and_then(|o| o.entry_creature_type)
+                                        .is_none()
+                                    {
+                                        SubtypeOperation::Keep
+                                    } else {
+                                        SubtypeOperation::Set(static_subtype(
+                                            operand,
+                                            source,
+                                            objects,
+                                            world.vocabulary,
+                                        ))
+                                    }
+                                }
                             },
                         }),
                         StaticPart::TypeWithSubtypes {
@@ -4665,6 +4939,30 @@ fn generate(
                                     }
                                     res
                                 }
+                                InheritAbilityScope::TriggeredOnly => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        for trig in &donor.printed_text.triggered {
+                                            if donor.zone != ObjectZone::Battlefield
+                                                || donor.abilities.triggered.contains(&trig.id)
+                                            {
+                                                res.triggered.push(trig.clone());
+                                            }
+                                        }
+                                        for list in donor.granted_triggers.values() {
+                                            res.triggered.extend(list.iter().cloned());
+                                        }
+                                    }
+                                    res
+                                }
+                                InheritAbilityScope::AbilityStickers => {
+                                    super::inheritance::inherit_ability_stickers(
+                                        source,
+                                        ability.id(),
+                                        donors.iter().map(|donor| donor.object),
+                                        world.state,
+                                    )
+                                }
                                 _ => super::inheritance::inherit_activated_abilities(
                                     source,
                                     ability.id(),
@@ -4674,7 +4972,9 @@ fn generate(
                             match scope {
                                 InheritAbilityScope::Activated
                                 | InheritAbilityScope::ProtectionKeywords
-                                | InheritAbilityScope::LandwalkKeywords => {}
+                                | InheritAbilityScope::LandwalkKeywords
+                                | InheritAbilityScope::TriggeredOnly
+                                | InheritAbilityScope::AbilityStickers => {}
                                 InheritAbilityScope::ActivatedOnceEachTurn => {
                                     for (_, terms) in inherited.activated.values_mut() {
                                         let once =
@@ -4784,8 +5084,16 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
-                        StaticPart::RetainSourceAttachmentOnProtection => {
-                            ResolvedPart::RetainSourceAttachmentOnProtection(source)
+                        StaticPart::RetainSourceAttachmentOnProtection(scope) => {
+                            let ctrl = objects
+                                .get(&source)
+                                .and_then(|o| o.controller)
+                                .unwrap_or(world.active_player);
+                            ResolvedPart::RetainSourceAttachmentOnProtection {
+                                source,
+                                controller: ctrl,
+                                scope: *scope,
+                            }
                         }
                         StaticPart::GrantProtectionControlledColors => {
                             let ctrl = objects.get(&source).and_then(|o| o.controller);
@@ -5096,8 +5404,17 @@ fn apply_part(
                 extra.as_deref(),
             );
         }
-        ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
-            object.protection_exempt_attachments.insert(*source_id);
+        ResolvedPart::RetainSourceAttachmentOnProtection {
+            source,
+            controller,
+            scope,
+        } => {
+            if matches!(scope, AttachmentRetentionScope::SourceOnly) {
+                object.protection_exempt_attachments.insert(*source);
+            }
+            object
+                .attachment_retention_rules
+                .insert((*source, *controller, *scope));
         }
         ResolvedPart::Abilities(change) => {
             if change.removal == Some(AbilityRemoval::Flying) {

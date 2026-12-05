@@ -114,6 +114,54 @@ pub(crate) fn inherit_activated_abilities<'a>(
     result
 }
 
+/// Collect all abilities granted by ability stickers on `donors` (CR 123.5 / 613.1f).
+pub(crate) fn inherit_ability_stickers(
+    source: ObjectId,
+    ability: StaticAbilityId,
+    donors: impl IntoIterator<Item = ObjectId>,
+    state: &CharacteristicState,
+) -> InheritedAbilities {
+    let mut result = InheritedAbilities::default();
+    for donor in donors {
+        let Some(rows) = state.ability_stickers.get(&donor) else {
+            continue;
+        };
+        let key = |ordinal| EffectInstanceKey::Inherited {
+            source,
+            ability,
+            donor,
+            ordinal,
+        };
+        let mut act_ord = 0usize;
+        let mut mana_ord = 0usize;
+        for row in rows {
+            result.keywords.extend(row.keywords.iter().copied());
+            result.triggered.extend(row.triggered.iter().cloned());
+            for definition in &row.activated {
+                let mut granted = definition.clone();
+                let orig_id = granted.id;
+                granted.id = ActivatedAbilityId(0);
+                let terms = ActivationTerms {
+                    restriction: None,
+                    loyalty: None,
+                    variable_loyalty: false,
+                    extra_costs: Vec::new(),
+                    hybrid_symbols: Vec::new(),
+                    cost_reduction: None,
+                    origin: ActivationOriginPath::direct(orig_id, Some(key(act_ord))),
+                };
+                result.activated.insert(key(act_ord), (granted, terms));
+                act_ord += 1;
+            }
+            for mana in &row.mana {
+                result.mana.insert(key(mana_ord), mana.output.clone());
+                mana_ord += 1;
+            }
+        }
+    }
+    result
+}
+
 impl ObjectCharacteristics {
     pub(crate) fn activation_terms(
         &self,

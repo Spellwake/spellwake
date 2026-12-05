@@ -544,6 +544,7 @@ pub enum TriggerRelated {
     },
     CardDrawn {
         player: SeatId,
+        card: Option<ObjectId>,
     },
     PlayerLost(SeatId),
     LeftGame(ObjectId),
@@ -1355,6 +1356,17 @@ pub enum RulesOccurrence {
         player: SeatId,
         action: crate::program::PlayerTriggerAction,
     },
+    /// A player chose one or more targets for a spell or ability on the stack (e.g. Psychic Battle).
+    TargetsChosen {
+        player: SeatId,
+        entry: StackEntryId,
+    },
+    /// A sticker of `kind` was put on `object` by `player` (CR 123.3 / CR 701.51).
+    StickerPlaced {
+        object: ObjectId,
+        player: SeatId,
+        kind: crate::program::StickerKindFilter,
+    },
     PermanentCounterChanged {
         object: ObjectId,
         kind: crate::effects::CounterKind,
@@ -1518,6 +1530,21 @@ pub enum RulesOccurrence {
         option_indices: Vec<u8>,
         chosen_count: usize,
     },
+    /// Attraction lifecycle occurrence (CR 701.49 / CR 701.51).
+    AttractionEvent {
+        player: SeatId,
+        attraction: Option<ObjectId>,
+        kind: AttractionEventKind,
+    },
+}
+
+/// Kind of Attraction lifecycle occurrence (CR 701.49 / CR 701.51).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttractionEventKind {
+    Opened,
+    RolledToVisit { result: u8 },
+    Visited,
+    ClaimedPrize,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventOccurrence {
@@ -2327,6 +2354,8 @@ struct DelayedEventTrigger {
     expires: crate::characteristics::ResolvedDuration,
     once: bool,
     bound_target: Option<ObjectId>,
+    bound_player: Option<SeatId>,
+    linked_object: Option<ObjectId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2363,6 +2392,7 @@ pub(crate) struct TriggerState {
     )>,
     delayed_steps: Vec<DelayedStepTrigger>,
     delayed_event_triggers: Vec<DelayedEventTrigger>,
+    pub(crate) delayed_linked_objects: BTreeMap<TriggerInstanceId, ObjectId>,
     next_spell_or_loyalty: Vec<(
         SeatId,
         StackEntryId,
@@ -2393,6 +2423,7 @@ impl Default for TriggerState {
             once_ever: BTreeSet::new(),
             delayed_steps: vec![],
             delayed_event_triggers: vec![],
+            delayed_linked_objects: BTreeMap::new(),
             next_spell_or_loyalty: Vec::new(),
             ability_copy_watches: vec![],
         }
@@ -2736,6 +2767,7 @@ impl TriggerState {
         });
     }
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn delay_event_trigger(
         &mut self,
         source: SupportedAppearance,
@@ -2745,6 +2777,8 @@ impl TriggerState {
         expires: crate::characteristics::ResolvedDuration,
         once: bool,
         bound_target: Option<ObjectId>,
+        bound_player: Option<SeatId>,
+        linked_object: Option<ObjectId>,
     ) {
         self.delayed_event_triggers.push(DelayedEventTrigger {
             source,
@@ -2754,6 +2788,8 @@ impl TriggerState {
             expires,
             once,
             bound_target,
+            bound_player,
+            linked_object,
         });
     }
     pub(crate) fn expire_delayed_event_triggers_at_cleanup(&mut self, active: SeatId, turn: u64) {
@@ -3483,12 +3519,17 @@ impl TriggerState {
                         .is_some_and(|o| {
                             o.zone == ObjectZone::Battlefield && o.tapped == Some(true)
                         }),
-                    crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield
-                    | crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
-                        ..
+                    crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield => {
+                        !after
+                            .evaluated
+                            .get(delay.source.object.id())
+                            .is_some_and(|o| o.zone == ObjectZone::Battlefield)
+                    }
+                    crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
+                        source,
                     } => !after
                         .evaluated
-                        .get(delay.source.object.id())
+                        .get(source)
                         .is_some_and(|o| o.zone == ObjectZone::Battlefield),
                     crate::characteristics::ResolvedDuration::WhileControllingAbilitySource
                     | crate::characteristics::ResolvedDuration::WhileSourceControlled { .. } => {
@@ -3557,6 +3598,11 @@ impl TriggerState {
                             )
                     });
                 }
+                if let Some(seat) = delay.bound_player {
+                    for member in &mut members {
+                        member.related_player = Some(seat);
+                    }
+                }
                 let fired = !members.is_empty();
                 if fired {
                     for causes in
@@ -3583,6 +3629,9 @@ impl TriggerState {
                             .next_instance
                             .checked_add(1)
                             .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                        if let Some(linked_id) = delay.linked_object {
+                            self.delayed_linked_objects.insert(instance.id, linked_id);
+                        }
                         self.waiting.insert(instance.id, instance.clone());
                         discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                     }
@@ -4824,7 +4873,7 @@ fn additional_trigger_count_for(
     }
     fn check_ev(
         ev: &TriggerMultiplierEvent,
-        mult_source: Option<ObjectId>,
+        (mult_source, trigger_source): (Option<ObjectId>, Option<ObjectId>),
         controller: SeatId,
         causes: &TriggerCauseSet,
         before: &RulesView<'_>,
@@ -5027,14 +5076,74 @@ fn additional_trigger_count_for(
                     _ => false,
                 }
             }),
+            TriggerMultiplierEvent::DealtDamage(filter) => causes.members().iter().any(|m| {
+                let damaged_id = match &m.related {
+                    TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
+                    TriggerRelated::AttachedCreatureDamaged { creature, .. } => Some(*creature),
+                    TriggerRelated::DamageReceived { .. } => trigger_source,
+                    _ => None,
+                };
+                damaged_id.is_some_and(|id| {
+                    after
+                        .evaluated
+                        .get(id)
+                        .or_else(|| before.evaluated.get(id))
+                        .or_else(|| cut.evaluated.get(id))
+                        .is_some_and(|view| {
+                            matches_multiplier_object(
+                                *filter,
+                                mult_source,
+                                controller,
+                                enchanted_player,
+                                view,
+                            )
+                        })
+                })
+            }),
             TriggerMultiplierEvent::DungeonRoom => false,
             TriggerMultiplierEvent::PlayerDraw => causes
                 .members()
                 .iter()
                 .any(|m| matches!(&m.related, TriggerRelated::CardDrawn { .. })),
-            TriggerMultiplierEvent::AnyOf(items) => items
-                .iter()
-                .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),
+            TriggerMultiplierEvent::TurnedFaceUp(filter) => causes.members().iter().any(|m| {
+                matches!(
+                    &m.related,
+                    TriggerRelated::StatusChange(change)
+                        if change.before.face_down().is_some()
+                            && change.after.face_down().is_none()
+                            && {
+                                let check_state = if filter.requires_face_down() {
+                                    before
+                                } else {
+                                    after
+                                };
+                                check_state
+                                    .evaluated
+                                    .get(change.after.id())
+                                    .or_else(|| cut.evaluated.get(change.after.id()))
+                                    .is_some_and(|view| {
+                                        matches_multiplier_object(
+                                            *filter,
+                                            mult_source,
+                                            controller,
+                                            enchanted_player,
+                                            view,
+                                        )
+                                    })
+                            }
+                )
+            }),
+            TriggerMultiplierEvent::AnyOf(items) => items.iter().any(|item| {
+                check_ev(
+                    item,
+                    (mult_source, trigger_source),
+                    controller,
+                    causes,
+                    before,
+                    after,
+                    cut,
+                )
+            }),
         }
     }
     let mut total = 0usize;
@@ -5101,7 +5210,7 @@ fn additional_trigger_count_for(
                     }
                     if check_ev(
                         &mult.event,
-                        Some(permanent.object),
+                        (Some(permanent.object), source_object),
                         controller,
                         causes,
                         before,
@@ -5154,7 +5263,15 @@ fn additional_trigger_count_for(
                         continue;
                     }
                 }
-                if check_ev(&mult.event, None, controller, causes, before, after, cut) {
+                if check_ev(
+                    &mult.event,
+                    (None, source_object),
+                    controller,
+                    causes,
+                    before,
+                    after,
+                    cut,
+                ) {
                     total = total.saturating_add(usize::from(mult.additional));
                 }
             }

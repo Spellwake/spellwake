@@ -316,6 +316,14 @@ impl EffectWindow {
         meta: ChoiceEventMeta,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        if matches!(
+            meta.category,
+            ChoiceCategory::PileSplit | ChoiceCategory::Guess
+        ) {
+            self.characteristics
+                .guess_or_pile_entries_this_turn
+                .insert(entry.id());
+        }
         let source = self.entry_source_object(Some(entry));
         self.choice_history.push(ChoiceRecord {
             turn: self.current_turn_number,
@@ -894,6 +902,19 @@ impl EffectWindow {
                         }
                     }
                 }
+                if chosen.len() == 1
+                    && let Some(&first) = chosen.first()
+                    && let crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                    && self
+                        .window
+                        .cards()
+                        .get(first)
+                        .is_some_and(|o| o.zone() == crate::effects::ObjectZone::Battlefield)
+                {
+                    self.characteristics
+                        .record_entry_chosen_permanent(source.id(), first);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());
@@ -978,6 +999,9 @@ impl EffectWindow {
                 chosen_count = mapped_indices.len();
                 if !is_secret {
                     option_indices = mapped_indices.clone();
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.chosen_option_index = mapped_indices.first().copied();
                 }
                 if let Some(src) = source_id
                     && let Some(&first) = mapped_indices.first()

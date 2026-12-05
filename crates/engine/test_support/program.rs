@@ -2314,6 +2314,7 @@ enum BlockingRestrictionWire {
     OnlyBlockedBySubtype { kind: Value },
     CannotBeBlockedByToughnessAtLeast { minimum: u16 },
     AtLeastThreeBlockers {},
+    AtLeastBlockers { count: u32 },
     AllDefendingCreaturesMustBlock {},
     MustBeBlocked {},
     CannotAttackOrBlock {},
@@ -2348,7 +2349,8 @@ impl BlockingRestrictionWire {
             Self::OnlyBlockedBySubtype { kind } => {
                 BlockingRestriction::OnlyBlockedBySubtype(creature_types::id(kind, vocabulary)?)
             }
-            Self::AtLeastThreeBlockers {} => BlockingRestriction::AtLeastThreeBlockers,
+            Self::AtLeastThreeBlockers {} => BlockingRestriction::AtLeastBlockers(3),
+            Self::AtLeastBlockers { count } => BlockingRestriction::AtLeastBlockers(count),
             Self::AllDefendingCreaturesMustBlock {} => {
                 BlockingRestriction::AllDefendingCreaturesMustBlock
             }
@@ -2403,7 +2405,10 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::OnlyBlockedBySubtype(kind) => {
             json!({"tag":"OnlyBlockedBySubtype","kind":projection::creature_type_id(*kind)})
         }
-        BlockingRestriction::AtLeastThreeBlockers => json!({"tag":"AtLeastThreeBlockers"}),
+        BlockingRestriction::AtLeastBlockers(3) => json!({"tag":"AtLeastThreeBlockers"}),
+        BlockingRestriction::AtLeastBlockers(count) => {
+            json!({"tag":"AtLeastBlockers","count":count})
+        }
         BlockingRestriction::MustBeBlocked => json!({"tag":"MustBeBlocked"}),
         BlockingRestriction::AllDefendingCreaturesMustBlock => {
             json!({"tag":"AllDefendingCreaturesMustBlock"})
@@ -2705,11 +2710,17 @@ impl PartWire<StaticOperand, Expression> {
             }
             Self::Names { change } => StaticPart::Names(change.native(NameOperandWire::live)?),
             Self::Color { change } => StaticPart::Color(change.native(ColorOperand::live)?),
-            Self::Text { from, to } => StaticPart::Text(CreatureTypeTextChange {
-                from: from.literal(vocabulary)?,
-                to: to.literal(vocabulary)?,
-            }),
-            Self::ControlSourceController {} => StaticPart::ControlSourceController,
+            Self::Text { from, to } => StaticPart::Text(
+                spellwake_engine::characteristics::StaticTextChange::CreatureType(
+                    CreatureTypeTextChange {
+                        from: from.literal(vocabulary)?,
+                        to: to.literal(vocabulary)?,
+                    },
+                ),
+            ),
+            Self::ControlSourceController {} => {
+                StaticPart::ControlSourceController { monarch: false }
+            }
             Self::Control { .. } => {
                 return Err("resolution control operand in a live static".into());
             }
@@ -3731,11 +3742,14 @@ impl StaticAbility {
             }
             Self::IgnoreLegendForSubtype { id, subtype } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::IgnoreLegendForSelector(Box::new(PermanentSelector {
-                    controller: ControllerSelector::SourceController,
-                    creature_subtype: Some(creature_types::id(subtype, vocabulary)?),
-                    ..PermanentSelector::default()
-                })),
+                rule: StaticModifierRule::SbaExemption {
+                    kind: spellwake_engine::characteristics::SbaExemptionKind::LegendRule,
+                    selector: Some(Box::new(PermanentSelector {
+                        controller: ControllerSelector::SourceController,
+                        creature_subtype: Some(creature_types::id(subtype, vocabulary)?),
+                        ..PermanentSelector::default()
+                    })),
+                },
             },
             Self::ChosenTypeSpellsCostOneLessOfEachColor { id } => {
                 StaticContinuousAbility::CostModifier {
@@ -3796,7 +3810,9 @@ impl StaticAbility {
             Self::EnterControlledCreaturesAsEnchantedCopy { id } => {
                 StaticContinuousAbility::Modifier {
                     id: StaticAbilityId(id),
-                    rule: StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy,
+                    rule: StaticModifierRule::EnterControlledCreaturesAsCopy(
+                        spellwake_engine::characteristics::EntryCopySource::Enchanted,
+                    ),
                 }
             }
             Self::PreventEnchantedCreatureDamage { id } => StaticContinuousAbility::DamageRule {
@@ -3812,7 +3828,12 @@ impl StaticAbility {
             Self::ProhibitOpponentsCausingSacrifice { id } => {
                 StaticContinuousAbility::Restriction {
                     id: StaticAbilityId(id),
-                    rule: StaticRestriction::ProhibitOpponentsCausingSacrifice,
+                    rule: StaticRestriction::ProhibitOpponentsCausingSacrifice {
+                        source_controller: PlayerRelation::Opponent,
+                        triggered_abilities_only: false,
+                        affected_objects: None,
+                        prohibit_exile: false,
+                    },
                 }
             }
             Self::ProhibitLifeAndCreatureCosts { id } => StaticContinuousAbility::Restriction {
@@ -3896,11 +3917,18 @@ impl StaticAbility {
             },
             Self::OpponentsCannotGainLife { id } => StaticContinuousAbility::Restriction {
                 id: StaticAbilityId(id),
-                rule: StaticRestriction::OpponentsCannotGainLife,
+                rule: StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::Opponent),
+                    enchanted_player: false,
+                },
             },
             Self::DoubleCreatedTokens { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::DoubleCreatedTokens,
+                rule: StaticModifierRule::ModifyTokens {
+                    controller: spellwake_engine::program::PlayerRelation::Controller,
+                    add: 0,
+                    multiply: 2,
+                },
             },
             Self::DoublePlacedCounters { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
@@ -3937,7 +3965,9 @@ impl StaticAbility {
             Self::OtherCreaturesEnterWithSourceCounters { id } => {
                 StaticContinuousAbility::Modifier {
                     id: StaticAbilityId(id),
-                    rule: StaticModifierRule::OtherCreaturesEnterWithSourceCounters,
+                    rule: StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                        spellwake_engine::characteristics::SourceCounterCopyMode::PlusOnePerSourcePlusOne,
+                    ),
                 }
             }
             Self::ExtraEntryLoyalty { id } => StaticContinuousAbility::Modifier {
@@ -3990,6 +4020,7 @@ impl StaticAbility {
                     id: StaticAbilityId(id),
                     modifier: SpellCostModifier::Discount {
                         any_player: false,
+                        opponents_only: false,
                         matching: matching.native(vocabulary)?,
                         amount: SpellDiscount::Fixed(std::num::NonZeroU8::MIN),
                     },
@@ -4003,6 +4034,7 @@ impl StaticAbility {
                 id: StaticAbilityId(id),
                 modifier: SpellCostModifier::Discount {
                     any_player: true,
+                    opponents_only: false,
                     matching: matching.native(vocabulary)?,
                     amount: SpellDiscount::Fixed(amount),
                 },
@@ -4015,6 +4047,7 @@ impl StaticAbility {
                 id: StaticAbilityId(id),
                 modifier: SpellCostModifier::Discount {
                     any_player: false,
+                    opponents_only: false,
                     matching: matching.native(vocabulary)?,
                     amount: match amount {
                         DiscountAmountWire::SourcePlusOneCounters {} => {
@@ -4076,6 +4109,11 @@ enum DefiningPartWire {
     CreatureTypes {
         types: DefiningTypesWire,
     },
+    LandTypes {
+        types: Vec<String>,
+        #[serde(default)]
+        keep_existing: bool,
+    },
     PowerToughness {
         #[serde(deserialize_with = "required_nullable")]
         power: Option<Box<Expression>>,
@@ -4096,6 +4134,13 @@ impl DefiningPartWire {
                     subtype_set(types, vocabulary, "defining creature subtype")?,
                 ),
             }),
+            Self::LandTypes {
+                types,
+                keep_existing,
+            } => DefiningPart::LandTypes {
+                types: land_types(types)?,
+                keep_existing,
+            },
             Self::PowerToughness { power, toughness } => DefiningPart::PowerToughness {
                 power: power
                     .map(|p| (*p).native(vocabulary).map(Box::new))
@@ -7808,6 +7853,7 @@ fn cast_reductions(values: &[spellwake_engine::program::CastReduction]) -> Value
                 CastReduction::ExileHandCards { color, per_card } => json!({"tag":"ExileHandCards","color":format!("{color:?}"),"per_card":per_card}),
                 CastReduction::SacrificePermanents { filter, per_card } => json!({"tag":"SacrificePermanents","filter":format!("{filter:?}"),"per_card":per_card}),
                 CastReduction::TapCreatures { per_card } => json!({"tag":"TapCreatures","per_card":per_card}),
+                CastReduction::RemoveCounters { filter, kind, per_counter } => json!({"tag":"RemoveCounters","filter":format!("{filter:?}"),"kind":format!("{kind:?}"),"per_counter":per_counter}),
                 CastReduction::ManaDiscount { mana, condition, if_targets, scale, colored_only, from_zone } => json!({"tag":"ManaDiscount","mana":cost(mana),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}")),"scale":scale.as_ref().map(|e| format!("{e:?}")),"colored_only":colored_only,"from_zone":format!("{from_zone:?}")}),
                 CastReduction::Increase { amount, condition, if_targets } => json!({"tag":"Increase","amount":format!("{amount:?}"),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}"))}),
             })
@@ -9084,8 +9130,12 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
                     json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
                 }
-                ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
-                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
+                ResolvedPart::RetainSourceAttachmentOnProtection {
+                    source,
+                    controller,
+                    scope,
+                } => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source:?}"),"controller":format!("{controller:?}"),"scope":format!("{scope:?}")})
                 }
                 ResolvedPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
@@ -9196,6 +9246,10 @@ fn name_static(value: &StaticNameOperand) -> Value {
     match value {
         StaticNameOperand::Literal(names) => name_literal(names),
         StaticNameOperand::SourceCurrentNames => json!({"tag":"SourceCurrentNames"}),
+        StaticNameOperand::AllNonlegendaryCreatureNames => {
+            json!({"tag":"AllNonlegendaryCreatureNames"})
+        }
+        StaticNameOperand::SourceChosenName => json!({"tag":"SourceChosenName"}),
     }
 }
 fn selector(value: &PermanentSelector) -> Value {
@@ -9487,9 +9541,17 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllPlayersRevealLibraryTop => {
                     json!({"tag":"AllPlayersRevealLibraryTop","id":id.0})
                 }
-                CastPermissionRule::RevealHands { opponents_only } => {
-                    json!({"tag":"RevealHands","id":id.0,"opponents_only":opponents_only})
-                }
+                CastPermissionRule::RevealHands { players } => match players {
+                    spellwake_engine::program::PlayerRelation::Opponent => {
+                        json!({"tag":"RevealHands","id":id.0,"opponents_only":true})
+                    }
+                    spellwake_engine::program::PlayerRelation::AnyParticipant => {
+                        json!({"tag":"RevealHands","id":id.0,"opponents_only":false})
+                    }
+                    spellwake_engine::program::PlayerRelation::Controller => {
+                        json!({"tag":"RevealHands","id":id.0,"players":"Controller"})
+                    }
+                },
                 CastPermissionRule::PlayLibraryTop(matching) => {
                     json!({"tag":"PlayLibraryTop","id":id.0,"matching":format!("{matching:?}")})
                 }
@@ -9637,6 +9699,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player: true,
                     matching,
                     amount: SpellDiscount::Fixed(amount),
+                    ..
                 } => {
                     json!({"tag":"AllSpellsCostLess","id":id.0,"matching":discounted_spell_wire(matching),"amount":amount})
                 }
@@ -9644,6 +9707,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player: false,
                     matching,
                     amount,
+                    ..
                 } => {
                     let matching = discounted_spell_wire(matching);
                     let amount = match amount {
@@ -9663,6 +9727,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                         SpellDiscount::Dynamic(expr) => {
                             json!({"tag":"Dynamic","expr":instruction_amount(expr)})
                         }
+                        SpellDiscount::PerTarget(value) => {
+                            json!({"tag":"PerTarget","value":value.get()})
+                        }
                     };
                     json!({"tag":"ControllerSpellsCostLess","id":id.0,"matching":matching,"amount":amount})
                 }
@@ -9670,6 +9737,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_player: true,
                     matching,
                     amount,
+                    ..
                 } => {
                     json!({"tag":"AllSpellsCostLess","id":id.0,"matching":discounted_spell_wire(matching),"amount":format!("{amount:?}")})
                 }
@@ -9764,8 +9832,15 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     mana,
                     colored_only,
                     scale,
+                    ..
                 } => {
                     json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only,"scale":scale.as_ref().map(|e| format!("{e:?}"))})
+                }
+                SpellCostModifier::OptionalVariableManaEntryCounters { filter, counter } => {
+                    json!({"tag":"OptionalVariableManaEntryCounters","id":id.0,"filter":format!("{filter:?}"),"counter":format!("{counter:?}")})
+                }
+                SpellCostModifier::MinimumTotalCost { minimum } => {
+                    json!({"tag":"MinimumTotalCost","id":id.0,"minimum":minimum.get()})
                 }
             };
         }
@@ -9879,12 +9954,21 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"CombatDamageCannotBePrevented","id":id.0,"controlled_creatures_only":controlled_creatures_only})
                 }
+                StaticDamageRule::DealDamageAsThough { recipient, infect } => {
+                    json!({"tag":"DealDamageAsThough","id":id.0,"recipient":format!("{recipient:?}"),"infect":infect})
+                }
             };
         }
         StaticContinuousAbility::DrawRule { id, rule } => {
             return match rule {
                 StaticDrawRule::OpponentsAtMostOne => {
                     json!({"tag":"OpponentsDrawAtMostOne","id":id.0})
+                }
+                StaticDrawRule::PlayersAtMostOne => {
+                    json!({"tag":"PlayersDrawAtMostOne","id":id.0})
+                }
+                StaticDrawRule::DrawFromBottom { player } => {
+                    json!({"tag":"DrawFromBottom","id":id.0,"player":format!("{player:?}")})
                 }
                 StaticDrawRule::EmptyDrawWins => json!({"tag":"EmptyDrawWins","id":id.0}),
                 StaticDrawRule::EmptyDrawPutCounters { kind, amount } => {
@@ -9942,6 +10026,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticDrawRule::OptionalSkipDraw { player } => {
                     json!({"tag":"OptionalSkipDraw","id":id.0,"player":format!("{player:?}")})
                 }
+                StaticDrawRule::RevealEachCardDrawn { player } => {
+                    json!({"tag":"RevealEachCardDrawn","id":id.0,"player":format!("{player:?}")})
+                }
             };
         }
         StaticContinuousAbility::UntapRule { id, rule } => {
@@ -9972,6 +10059,18 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticUntapRule::PermanentsCannotPhaseIn => {
                     json!({"tag":"PermanentsCannotPhaseIn","id":id.0})
                 }
+                StaticUntapRule::DrawDuringOtherPlayersDrawStep {
+                    player,
+                    opponents_only,
+                } => {
+                    json!({"tag":"DrawDuringOtherPlayersDrawStep","id":id.0,"player":format!("{player:?}"),"opponents_only":opponents_only})
+                }
+                StaticUntapRule::OnlyUntapChosenType {
+                    player,
+                    allowed_types,
+                } => {
+                    json!({"tag":"OnlyUntapChosenType","id":id.0,"player":format!("{player:?}"),"allowed_types":format!("{allowed_types:?}")})
+                }
             };
         }
         StaticContinuousAbility::Restriction { id, rule } => {
@@ -9992,16 +10091,31 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ProhibitLifeAndCreatureCosts(scope) => {
                     json!({"tag":"ProhibitLifeAndCreatureCosts","id":id.0,"scope":format!("{scope:?}")})
                 }
-                StaticRestriction::ProhibitOpponentsCausingSacrifice => {
+                StaticRestriction::ProhibitOpponentsCausingSacrifice { .. } => {
                     json!({"tag":"ProhibitOpponentsCausingSacrifice","id":id.0})
                 }
-                StaticRestriction::OpponentsCannotGainLife => {
+                StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::Opponent),
+                    enchanted_player: false,
+                } => {
                     json!({"tag":"OpponentsCannotGainLife","id":id.0})
+                }
+                StaticRestriction::PlayersCannotGainLife {
+                    players: Some(PlayerRelation::AnyParticipant),
+                    enchanted_player: false,
+                } => {
+                    json!({"tag":"PlayersCannotGainLife","id":id.0})
+                }
+                StaticRestriction::PlayersCannotGainLife {
+                    players,
+                    enchanted_player,
+                } => {
+                    json!({"tag":"PlayersCannotGainLife","id":id.0,"players":format!("{players:?}"),"enchanted_player":enchanted_player})
                 }
                 StaticRestriction::ControllerLifeTotalCantChange { damage_only } => {
                     json!({"tag":"ControllerLifeTotalCantChange","id":id.0,"damage_only":damage_only})
                 }
-                StaticRestriction::PlayersCantSearchLibraries(rel) => {
+                StaticRestriction::PlayersCantSearchLibraries { player: rel, .. } => {
                     json!({"tag":"PlayersCantSearchLibraries","id":id.0,"players":format!("{rel:?}")})
                 }
                 StaticRestriction::RestrictOpponentsDuringOwnTurn => {
@@ -10022,17 +10136,19 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ControllerHasHexproof => {
                     json!({"tag":"ControllerHasHexproof","id":id.0})
                 }
-                StaticRestriction::PlayersCannotGainLife => {
-                    json!({"tag":"PlayersCannotGainLife","id":id.0})
-                }
                 StaticRestriction::OthersEnterTapped(selector) => {
                     json!({"tag":"OthersEnterTapped","id":id.0,"selector":format!("{selector:?}")})
                 }
                 StaticRestriction::PreventMatchingActivations {
                     selector,
                     tap_cost_only,
+                    player_condition,
                 } => {
-                    json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only})
+                    if let Some(cond) = player_condition {
+                        json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only,"player_condition":format!("{cond:?}")})
+                    } else {
+                        json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only})
+                    }
                 }
                 StaticRestriction::OneSpellPerTurn => {
                     json!({"tag":"OneSpellPerTurn","id":id.0})
@@ -10040,10 +10156,18 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::SuppressEntersTriggers {
                     entering,
                     source,
-                    ward_only,
-                } => {
-                    json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":ward_only})
-                }
+                    kind,
+                } => match kind {
+                    spellwake_engine::characteristics::TriggerSuppressionKind::Enters => {
+                        json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":false})
+                    }
+                    spellwake_engine::characteristics::TriggerSuppressionKind::Ward => {
+                        json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"ward_only":true})
+                    }
+                    spellwake_engine::characteristics::TriggerSuppressionKind::EntersOrDies => {
+                        json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}")),"kind":"EntersOrDies"})
+                    }
+                },
                 StaticRestriction::ProhibitCasting { player, filter, .. } => {
                     json!({"tag":"ProhibitCasting","id":id.0,"player":format!("{player:?}"),"filter":format!("{filter:?}")})
                 }
@@ -10071,8 +10195,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ControllerCantWinOpponentsCantLose => {
                     json!({"tag":"ControllerCantWinOpponentsCantLose","id":id.0})
                 }
-                StaticRestriction::CantPlayLands { player: rel, .. } => {
-                    json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}")})
+                StaticRestriction::CantPlayLands {
+                    player: rel,
+                    from_hand_only,
+                    ..
+                } => {
+                    if *from_hand_only {
+                        json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}"),"from_hand_only":true})
+                    } else {
+                        json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}")})
+                    }
                 }
                 StaticRestriction::PreventCounters {
                     selector,
@@ -10097,8 +10229,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     players,
                     enchanted_player,
                     allow_loyalty,
+                    cycling_only,
                 } => {
-                    json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty})
+                    if *cycling_only {
+                        json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty,"cycling_only":true})
+                    } else {
+                        json!({"tag":"PreventMatchingNonManaActivations","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"enchanted_player":enchanted_player,"allow_loyalty":allow_loyalty})
+                    }
                 }
                 StaticRestriction::PreventGraveyardTargeting => {
                     json!({"tag":"PreventGraveyardTargeting","id":id.0})
@@ -10146,8 +10283,11 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AdditionalTrigger(mult) => {
                     json!({"tag":"AdditionalTrigger","id":id.0,"rule":format!("{mult:?}")})
                 }
-                StaticModifierRule::DoubleCreatedTokens => {
-                    json!({"tag":"DoubleCreatedTokens","id":id.0})
+                StaticModifierRule::LingerStaticAbilitiesUntilEot => {
+                    json!({"tag":"LingerStaticAbilitiesUntilEot","id":id.0})
+                }
+                StaticModifierRule::DevotionBonus(amount) => {
+                    json!({"tag":"DevotionBonus","id":id.0,"amount":amount})
                 }
                 StaticModifierRule::DoublePlacedCounters => {
                     json!({"tag":"DoublePlacedCounters","id":id.0})
@@ -10155,8 +10295,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AdditionalSelfPlusOneCounter => {
                     json!({"tag":"AdditionalSelfPlusOneCounter","id":id.0})
                 }
-                StaticModifierRule::OtherCreaturesEnterWithSourceCounters => {
-                    json!({"tag":"OtherCreaturesEnterWithSourceCounters","id":id.0})
+                StaticModifierRule::OtherCreaturesEnterWithSourceCounters(mode) => {
+                    json!({"tag":"OtherCreaturesEnterWithSourceCounters","id":id.0,"mode":format!("{mode:?}")})
                 }
                 StaticModifierRule::OthersEnterWithCounters {
                     selector,
@@ -10191,14 +10331,6 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::HalveOpponentCounters => {
                     json!({"tag":"HalveOpponentCounters","id":id.0})
                 }
-                StaticModifierRule::ConditionalModifyLifeGain {
-                    condition,
-                    player,
-                    add,
-                    multiply,
-                } => {
-                    json!({"tag":"ConditionalModifyLifeGain","id":id.0,"condition":format!("{condition:?}"),"player":format!("{player:?}"),"add":add,"multiply":multiply})
-                }
                 StaticModifierRule::BecomesDayIfNeither => {
                     json!({"tag":"BecomesDayIfNeither","id":id.0})
                 }
@@ -10207,8 +10339,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     add,
                     multiply,
                     lose_instead,
+                    condition,
                 } => {
-                    json!({"tag":"ModifyLifeGain","id":id.0,"player":format!("{player:?}"),"add":add,"multiply":multiply,"lose_instead":lose_instead})
+                    json!({"tag":"ModifyLifeGain","id":id.0,"player":format!("{player:?}"),"add":add,"multiply":multiply,"lose_instead":lose_instead,"condition":format!("{condition:?}")})
+                }
+                StaticModifierRule::GainLifeFromRadiation => {
+                    json!({"tag":"GainLifeFromRadiation","id":id.0})
                 }
                 StaticModifierRule::ExtraEntryLoyalty => {
                     json!({"tag":"ExtraEntryLoyalty","id":id.0})
@@ -10219,27 +10355,38 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::AdditionalCreatureDeathTrigger => {
                     json!({"tag":"AdditionalCreatureDeathTrigger","id":id.0})
                 }
-                StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy => {
+                StaticModifierRule::EnterControlledCreaturesAsCopy(
+                    spellwake_engine::characteristics::EntryCopySource::Enchanted,
+                ) => {
                     json!({"tag":"EnterControlledCreaturesAsEnchantedCopy","id":id.0})
                 }
-                StaticModifierRule::EnterControlledCreaturesAsSourceCopy => {
+                StaticModifierRule::EnterControlledCreaturesAsCopy(
+                    spellwake_engine::characteristics::EntryCopySource::Source,
+                ) => {
                     json!({"tag":"EnterControlledCreaturesAsSourceCopy","id":id.0})
                 }
-                StaticModifierRule::IgnoreLegendForSelector(selector) => {
-                    json!({"tag":"IgnoreLegendForSelector","id":id.0,"selector":format!("{selector:?}")})
+                StaticModifierRule::SbaExemption { kind, selector } => {
+                    json!({"tag":"SbaExemption","id":id.0,"kind":format!("{kind:?}"),"selector":format!("{selector:?}")})
                 }
-                StaticModifierRule::IgnoreLegendRule => {
-                    json!({"tag":"IgnoreLegendRule","id":id.0})
+                StaticModifierRule::ActivationLimitModifier(limit) => {
+                    json!({"tag":"ActivationLimitModifier","id":id.0,"limit":format!("{limit:?}")})
                 }
                 StaticModifierRule::AttachmentRestriction(filter) => {
                     json!({"tag":"AttachmentRestriction","id":id.0,"filter":format!("{filter:?}")})
                 }
-                StaticModifierRule::RetainMana {
-                    colors,
-                    include_colorless,
-                    players,
-                } => {
+                StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Retain {
+                        colors,
+                        include_colorless,
+                        players,
+                    },
+                ) => {
                     json!({"tag":"RetainMana","id":id.0,"colors":colors.bits(),"include_colorless":include_colorless,"players":format!("{players:?}")})
+                }
+                StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::LoseLife,
+                ) => {
+                    json!({"tag":"UnspentManaLoseLife","id":id.0})
                 }
                 StaticModifierRule::ThresholdDesignation(ThresholdDesignation::CitysBlessing) => {
                     json!({"tag":"Ascend","id":id.0})
@@ -10265,7 +10412,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"BonusTokenOnCreate","id":id.0,"controller":format!("{controller:?}"),"token":format!("{token:?}"),"count":count,"per_created":per_created})
                 }
-                StaticModifierRule::ConvertUnspentMana(kind) => {
+                StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Convert(kind),
+                ) => {
                     json!({"tag":"ConvertUnspentMana","id":id.0,"mana":format!("{kind:?}")})
                 }
                 StaticModifierRule::ModifyTokensFiltered {
@@ -10385,6 +10534,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     DefiningCreatureTypes::All => json!({"tag":"All"}),
                     DefiningCreatureTypes::Literal(types) => literal_subtypes(types),
                 }}),
+                DefiningPart::LandTypes { types, keep_existing } => json!({"tag":"LandTypes","types":types.iter().map(|t| t.wire_label()).collect::<Vec<_>>(),"keep_existing":keep_existing}),
                 DefiningPart::PowerToughness { power, toughness } => json!({"tag":"PowerToughness","power":power.as_ref().map(|value|expression(value)),"toughness":toughness.as_ref().map(|value|expression(value))}),
             }).collect();
             return json!({"tag":"CharacteristicDefining","id":id.0,"parts":parts});
@@ -10419,8 +10569,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         } => {
             return json!({"tag":"IgnorableStatic","id":id.0,"payer":format!("{payer:?}"),"cost":format!("{cost:?}"),"inner_len":inner.len()});
         }
-        StaticContinuousAbility::AsBecomesAttachedChoice { id, choices } => {
-            return json!({"tag":"AsBecomesAttachedChoice","id":id.0,"choices":format!("{choices:?}")});
+        StaticContinuousAbility::AsBecomesAttachedChoice {
+            id,
+            choices,
+            choose_crafted_exile_creature,
+        } => {
+            return json!({"tag":"AsBecomesAttachedChoice","id":id.0,"choices":format!("{choices:?}"),"choose_crafted_exile_creature":choose_crafted_exile_creature});
         }
         StaticContinuousAbility::AdditionalVotes { id, count } => {
             return json!({"tag":"AdditionalVotes","id":id.0,"count":count});
@@ -10434,6 +10588,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
             target_filter,
             divided_among_defending_and_creatures,
             single_defending_creature,
+            defending_player_assigns,
         } => {
             return json!({
                 "tag": "FlexibleCombatDamage",
@@ -10442,6 +10597,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 "target_filter": format!("{target_filter:?}"),
                 "divided_among_defending_and_creatures": divided_among_defending_and_creatures,
                 "single_defending_creature": single_defending_creature,
+                "defending_player_assigns": defending_player_assigns,
             });
         }
         StaticContinuousAbility::MustTargetFilter {
@@ -10479,12 +10635,28 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::AsYouCascade { id, body } => {
             return json!({"tag":"AsYouCascade","id":id.0,"body":format!("{body:?}")});
         }
+        StaticContinuousAbility::InstantSpecialAction {
+            id,
+            cost,
+            body,
+            from_hand: _,
+        } => {
+            return json!({
+                "tag": "InstantSpecialAction",
+                "id": id.0,
+                "cost": format!("{cost:?}"),
+                "body": format!("{body:?}"),
+            });
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
-        StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),
+        StaticPart::ControlSourceController { .. } => json!({"tag":"ControlSourceController"}),
         StaticPart::Names(change) => name_part(change, name_static),
         StaticPart::Color(change) => color_part(change, color_static),
-        StaticPart::Text(change) => text_change(*change),
+        StaticPart::Text(spellwake_engine::characteristics::StaticTextChange::CreatureType(change)) => text_change(*change),
+        StaticPart::Text(
+            spellwake_engine::characteristics::StaticTextChange::AllColorWordsToSourceEntryColor,
+        ) => json!({"tag":"AllColorWordsToSourceEntryColor"}),
         StaticPart::Type(change) => type_part(
                     &change.supertypes,
             &change.types,
@@ -10539,7 +10711,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
                 StaticPart::GrantProtectionChosenColor => json!({"tag":"GrantProtectionChosenColor"}),
                 StaticPart::GrantProtectionChosenPlayer => json!({"tag":"GrantProtectionChosenPlayer"}),
-                StaticPart::RetainSourceAttachmentOnProtection => json!({"tag":"RetainSourceAttachmentOnProtection"}),
+                StaticPart::RetainSourceAttachmentOnProtection(scope) => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","scope":format!("{scope:?}")})
+                }
                 StaticPart::GrantProtectionControlledColors => json!({"tag":"GrantProtectionControlledColors"}),
                 StaticPart::BlockingRestriction(value) => blocking_restriction(value),
                 StaticPart::CombatDeclarationTax(tax) => {
@@ -10949,6 +11123,9 @@ fn affected_players(value: AffectedPlayers) -> Value {
         }
         AffectedPlayers::EachPlayerExcept(player) => {
             json!({"tag":"EachPlayerExcept","player":format!("{player:?}")})
+        }
+        AffectedPlayers::ControllersTeam { include_controller } => {
+            json!({"tag":"ControllersTeam","include_controller":include_controller})
         }
     }
 }
@@ -13780,6 +13957,10 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             permanents,
         } => json!({"tag":"CountedColor","permanents":selector(permanents)}),
         ManaOutput::SpecialColor(kind) => match kind {
+            SpecialColorYield::CircledColors => json!({"tag":"CircledColors"}),
+            SpecialColorYield::DraftColorsForCardName(name) => {
+                json!({"tag":"DraftColorsForCardName","card_name":name})
+            }
             SpecialColorYield::CommanderColorIdentity => json!({"tag":"CommanderColorIdentity"}),
             SpecialColorYield::ChosenPlayerColor => json!({"tag":"ChosenPlayerColor"}),
             SpecialColorYield::OpponentsLandColors => json!({"tag":"OpponentsLandColors"}),
@@ -15215,7 +15396,8 @@ mod tests {
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)
-                    | AffectedPlayers::EachPlayerExcept(_) => {
+                    | AffectedPlayers::EachPlayerExcept(_)
+                    | AffectedPlayers::ControllersTeam { .. } => {
                         unreachable!("role is not in this fixed fixture")
                     }
                 };

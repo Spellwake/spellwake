@@ -881,6 +881,10 @@ pub enum SourceRelation {
     OtherThanAbilitySourceSharingName,
     /// Must share a name with a secret/face-up Conspiracy agenda slot on the source.
     MatchesNamedAgendaSlot,
+    /// Must not have been phased out with the ability's source permanent (e.g. Ferris Wheel).
+    NotPhasedOutWithAbilitySource,
+    /// Mana cost can be paid using some amount of, or all of, the mana spent on `{X}` (e.g. Illusionary Mask).
+    ManaCostPayableBySpentX,
 }
 
 /// Power or toughness bound on a creature.
@@ -951,6 +955,8 @@ pub enum ManaValueFilter {
     EqualX,
     /// Mana value is at least the announced X (bound at cast/activation time).
     AtLeastX,
+    /// Twice the mana value equals the announced X (X is even and MV == X / 2; CR 107.3b).
+    TwiceEqualsX,
     /// Mana value compared against a Copy-preserving dynamic world anchor.
     CompareAnchor {
         op: super::Comparison,
@@ -1393,6 +1399,10 @@ impl ObjectFilterFlags {
     pub const WARPED: Self = Self::hi_bit(123);
     /// Creature that was eligible to attack during a declare attackers step this turn (e.g. Season of the Witch).
     pub const COULD_ATTACK_THIS_TURN: Self = Self::hi_bit(124);
+    /// Object is the permanent recorded as the source permanent's chosen permanent (`entry_chosen_permanents`).
+    pub const IS_SOURCE_CHOSEN_PERMANENT: Self = Self::hi_bit(125);
+    /// Object is owned by the current `BindingId::LOOP_PLAYER` seat.
+    pub const OWNED_BY_LOOP_PLAYER: Self = Self::hi_bit(126);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1614,6 +1624,8 @@ pub enum DynamicBoundValue {
     TriggerSubjectStat(FilterStatKind),
     /// Number of colored mana symbols matching `colors` in the candidate object's mana cost.
     CandidateColorManaSymbols(ColorMask),
+    /// Highest pre-game/draft number noted by the resolving controller for cards with the source's name (e.g. Custodi Peacekeeper).
+    HighestNotedDraftNumber,
 }
 
 impl DynamicBoundValue {
@@ -1684,6 +1696,9 @@ pub enum SharedObjectProperty {
     ExactColorSet,
     /// Candidate permanent is soulbond-paired with the reference permanent (CR 702.95).
     PairedWith,
+    /// Candidate permanent could produce at least one type of mana (W, U, B, R, G, or C;
+    /// CR 106.1b) that the reference permanent could produce.
+    ProducibleMana,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
@@ -1998,8 +2013,13 @@ pub struct ObjectClause {
     pub required_counter_min: u8,
     /// Forbid any counter of this specific permanent counter kind on the object.
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
+    /// Require that the ability source previously put a counter of this kind onto the object
+    /// and has not yet removed a counter of this kind from it (e.g. Cyclopean Tomb).
+    pub counter_put_not_removed_by_source: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
     pub exact_name: Option<ExactNameKey>,
+    /// Require the object's current name to have been originally printed in this expansion (CR 206.3c).
+    pub original_expansion: Option<crate::characteristics::OriginalExpansion>,
     /// Require the object to have this parameterized or non-static keyword tag.
     pub required_keyword_tag: Option<KeywordTag>,
     /// Forbid the object from having this parameterized or non-static keyword tag.
@@ -2035,6 +2055,20 @@ pub struct ObjectClause {
     pub targeted_by: Option<StackTargetedByFilter>,
     /// Optional compositional predicate on the battlefield permanent this object is attached to.
     pub attached_host: Option<AttachedHostFilter>,
+    /// Optional pre-game/draft note filter evaluated against the controller's draft notes for the source's card name.
+    pub draft_note: Option<DraftNoteFilter>,
+}
+
+/// Pre-game / draft note filter evaluated against the resolving controller's draft notes
+/// for cards with the source's card name (Conspiracy draft-matters mechanics).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DraftNoteFilter {
+    /// Candidate card/permanent has a name noted during draft for cards with the source's name.
+    NotedCardName,
+    /// Candidate card/permanent is one or more of the colors chosen while drafting cards with the source's name.
+    DraftChosenColors,
+    /// Candidate card was exiled pre-game with cards with the source's name.
+    ExiledWithCardsNamed,
 }
 
 impl ObjectClause {
@@ -2066,7 +2100,9 @@ impl ObjectClause {
             required_counter_kind: None,
             required_counter_min: 0,
             forbidden_counter_kind: None,
+            counter_put_not_removed_by_source: None,
             exact_name: None,
+            original_expansion: None,
             required_keyword_tag: None,
             forbidden_keyword_tag: None,
             min_card_types: None,
@@ -2085,6 +2121,7 @@ impl ObjectClause {
             target_requirement: None,
             targeted_by: None,
             attached_host: None,
+            draft_note: None,
         }
     }
 
@@ -2103,6 +2140,15 @@ impl ObjectClause {
     #[must_use]
     pub const fn named(mut self, name: ExactNameKey) -> Self {
         self.exact_name = Some(name);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_original_expansion(
+        mut self,
+        expansion: crate::characteristics::OriginalExpansion,
+    ) -> Self {
+        self.original_expansion = Some(expansion);
         self
     }
 
@@ -2750,6 +2796,11 @@ impl ObjectClause {
         {
             return false;
         }
+        if let Some(expansion) = self.original_expansion
+            && !expansion.matches_object_names(&p.current_names)
+        {
+            return false;
+        }
         if let Some(kind) = self.required_counter_kind
             && !p.present_counter_kinds.contains(&kind)
         {
@@ -2978,7 +3029,10 @@ impl ObjectClause {
             ManaValueFilter::Equal(exact) => {
                 mana_value().is_some_and(|value| value == i64::from(exact).into())
             }
-            ManaValueFilter::AtMostX | ManaValueFilter::EqualX | ManaValueFilter::AtLeastX => false,
+            ManaValueFilter::AtMostX
+            | ManaValueFilter::EqualX
+            | ManaValueFilter::AtLeastX
+            | ManaValueFilter::TwiceEqualsX => false,
             ManaValueFilter::CompareAnchor { .. } | ManaValueFilter::ExactGenericOnly { .. } => {
                 true
             }
@@ -3858,6 +3912,7 @@ impl ObjectFilter {
                 ManaValueFilter::AtMostX
                     | ManaValueFilter::EqualX
                     | ManaValueFilter::AtLeastX
+                    | ManaValueFilter::TwiceEqualsX
                     | ManaValueFilter::CompareAnchor {
                         anchor: DynamicStatAnchor::ChosenX,
                         ..
@@ -3875,6 +3930,13 @@ impl ObjectFilter {
                 ManaValueFilter::AtMostX => ManaValueFilter::AtMost(value),
                 ManaValueFilter::EqualX => ManaValueFilter::Equal(value),
                 ManaValueFilter::AtLeastX => ManaValueFilter::AtLeast(value),
+                ManaValueFilter::TwiceEqualsX => {
+                    if value.is_multiple_of(2) {
+                        ManaValueFilter::Equal(value / 2)
+                    } else {
+                        ManaValueFilter::Equal(u32::MAX)
+                    }
+                }
                 ManaValueFilter::CompareAnchor {
                     op,
                     anchor: DynamicStatAnchor::ChosenX,
@@ -3912,6 +3974,15 @@ impl ObjectFilter {
                 .contains(ObjectFilterFlags::COULD_BE_TARGETED_BY_TRIGGERING_SPELL)
         }
         any_const_clause!(self, has_rp)
+    }
+
+    /// True if any clause requires the matched object to be face down.
+    #[must_use]
+    pub(crate) const fn requires_face_down(self) -> bool {
+        const fn is_fd(c: ObjectClause) -> bool {
+            c.flags.contains(ObjectFilterFlags::FACE_DOWN)
+        }
+        any_const_clause!(self, is_fd)
     }
 
     /// True if any clause filters by the resolving spell or ability's targeted player/opponent.
@@ -4418,7 +4489,9 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
                 || c.exact_name.is_some()
+                || c.original_expansion.is_some()
                 || c.min_creature_types.is_some()
                 || c.bound_color_filter.is_some()
                 || c.bound_relation.is_some()
@@ -4538,7 +4611,15 @@ impl ObjectFilter {
             {
                 return false;
             }
-            if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&spell.current_names)
+            {
+                return false;
+            }
+            if c.required_counter_kind.is_some()
+                || c.forbidden_counter_kind.is_some()
+                || c.counter_put_not_removed_by_source.is_some()
+            {
                 return false;
             }
             if !c.color.matches(&spell.colors) {
@@ -4613,6 +4694,8 @@ impl ObjectFilter {
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
                 SourceRelation::MatchesNamedAgendaSlot
+                | SourceRelation::NotPhasedOutWithAbilitySource
+                | SourceRelation::ManaCostPayableBySpentX
                 | SourceRelation::OtherThanTriggerSubject
                 | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
             };
@@ -4815,6 +4898,11 @@ impl ObjectFilter {
             }
             if let Some(exact) = c.exact_name
                 && !exact.matches_exact_names(&object.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&object.current_names)
             {
                 return false;
             }

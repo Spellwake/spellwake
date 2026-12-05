@@ -1255,6 +1255,22 @@ impl EffectWindow {
                     crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::NoteCharacteristic(action),
                     ) => {
+                        if let crate::toolbox::NoteCharacteristicAction::ObjectCounters {
+                            objects,
+                            snapshots,
+                        } = action
+                        {
+                            if let Some(cur) = self.resolution_cursor() {
+                                let objs: Vec<ObjectId> = cur.env.objects(*objects).to_vec();
+                                let snaps: Vec<crate::toolbox::ObjectSnapshot> =
+                                    cur.env.snapshots(*snapshots).to_vec();
+                                for (obj_id, snap) in objs.into_iter().zip(snaps) {
+                                    self.noted_object_counters.insert(obj_id, snap.counters);
+                                }
+                            }
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
                         let source_id = match entry.kind() {
                             StackKind::ActivatedAbility { source }
                             | StackKind::TriggeredAbility { source } => Some(source.id()),
@@ -1262,6 +1278,9 @@ impl EffectWindow {
                         };
                         if let Some(src) = source_id {
                             match action {
+                                crate::toolbox::NoteCharacteristicAction::ObjectCounters {
+                                    ..
+                                } => {}
                                 crate::toolbox::NoteCharacteristicAction::ActivationMana => {
                                     const PAIRS: [(&str, &str); 6] = [
                                         ("act_mana_W", "noted_mana_W"),
@@ -2253,7 +2272,9 @@ impl EffectWindow {
                             |_, _, _| {
                                 Ok(vec![RulesOccurrence::KeywordActionPerformed {
                                     player: payer,
-                                    action: crate::program::PlayerTriggerAction::Waterbended,
+                                    action: crate::program::PlayerTriggerAction::Elementbended(
+                                        crate::program::ElementbendKind::Water,
+                                    ),
                                 }])
                             },
                         )?;
@@ -2451,7 +2472,7 @@ impl EffectWindow {
                                     entry.id(),
                                     index,
                                     state.chooser,
-                                    PlayerTriggerAction::Clashed,
+                                    PlayerTriggerAction::Clashed { won_only: false },
                                     ctx.append,
                                 )?;
                                 if chooser_won {
@@ -2459,7 +2480,7 @@ impl EffectWindow {
                                         entry.id(),
                                         index,
                                         state.chooser,
-                                        PlayerTriggerAction::WonClash,
+                                        PlayerTriggerAction::Clashed { won_only: true },
                                         ctx.append,
                                     )?;
                                 } else if opponent_won {
@@ -2467,7 +2488,7 @@ impl EffectWindow {
                                         entry.id(),
                                         index,
                                         state.opponent,
-                                        PlayerTriggerAction::WonClash,
+                                        PlayerTriggerAction::Clashed { won_only: true },
                                         ctx.append,
                                     )?;
                                 }
@@ -2562,6 +2583,10 @@ impl EffectWindow {
                             .clone();
                         let actor =
                             self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        if self.player_cannot_venture_again_this_turn(actor)? {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
                         let active = self
                             .characteristics
                             .dungeons
@@ -2662,6 +2687,11 @@ impl EffectWindow {
                         } else {
                             progress.active = Some((dungeon, next_room));
                         }
+                        *self
+                            .characteristics
+                            .ventures_this_turn
+                            .entry(actor)
+                            .or_insert(0) += 1;
                         self.emit_keyword_action_event(
                             entry.id(),
                             index,
@@ -3737,6 +3767,175 @@ impl EffectWindow {
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RollDieAndStore {
+                            sides,
+                            count,
+                            target,
+                        },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let roller =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        let dice_count = self
+                            .resolve_value_expr_at(entry.controller(), count, Some(&cursor_snap))?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let targets = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            target,
+                            Some(&cursor_snap),
+                        )?;
+                        let sides_u16 = sides.get();
+                        let mut rolled: Vec<u16> = Vec::with_capacity(dice_count);
+                        for i in 0..dice_count {
+                            let mut z = self
+                                .revision
+                                .wrapping_add(
+                                    self.characteristics
+                                        .current_turn_number
+                                        .wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                                )
+                                .wrapping_add(
+                                    u64::from(roller.0).wrapping_mul(0x94D0_49BB_1331_11EB),
+                                )
+                                .wrapping_add((i as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93));
+                            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                            let face = ((z ^ (z >> 31)) % u64::from(sides_u16)) as u16 + 1;
+                            rolled.push(face);
+                        }
+                        if !rolled.is_empty() {
+                            let before = self.rules_snapshot(None)?;
+                            for &oid in &targets {
+                                self.characteristics
+                                    .stored_die_results
+                                    .entry(oid)
+                                    .or_default()
+                                    .extend(rolled.iter().copied());
+                            }
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                let sum: i64 = rolled.iter().map(|&r| i64::from(r)).sum();
+                                cur.results.last_die_roll = Some(RulesInteger::from(sum));
+                                cur.results.last_die_rolls = rolled.clone();
+                            }
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(rolled
+                                        .iter()
+                                        .copied()
+                                        .map(|result| RulesOccurrence::DieRolled {
+                                            player: roller,
+                                            sides: sides_u16,
+                                            result,
+                                        })
+                                        .collect())
+                                },
+                            )?;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RerollStoredResults { target },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let roller =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        let targets = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            target,
+                            Some(&cursor_snap),
+                        )?;
+                        let mut rerolled: Vec<u16> = Vec::new();
+                        let before = self.rules_snapshot(None)?;
+                        for &oid in &targets {
+                            let Some(stored) =
+                                self.characteristics.stored_die_results.get_mut(&oid)
+                            else {
+                                continue;
+                            };
+                            if stored.is_empty() {
+                                continue;
+                            }
+                            let mut freq: BTreeMap<u16, usize> = BTreeMap::new();
+                            for &v in stored.iter() {
+                                *freq.entry(v).or_insert(0) += 1;
+                            }
+                            let mode_val = freq
+                                .into_iter()
+                                .max_by_key(|&(v, c)| (c, v))
+                                .map(|(v, _)| v)
+                                .unwrap_or(1);
+                            for (slot_idx, slot) in stored.iter_mut().enumerate() {
+                                if *slot != mode_val {
+                                    let mut z = self
+                                        .revision
+                                        .wrapping_add(
+                                            self.characteristics
+                                                .current_turn_number
+                                                .wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                                        )
+                                        .wrapping_add(
+                                            u64::from(roller.0).wrapping_mul(0x94D0_49BB_1331_11EB),
+                                        )
+                                        .wrapping_add(
+                                            ((slot_idx as u64) + 17)
+                                                .wrapping_mul(0xD6E8_FEB8_6659_FD93),
+                                        );
+                                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                                    let face = ((z ^ (z >> 31)) % 6) as u16 + 1;
+                                    *slot = face;
+                                    rerolled.push(face);
+                                }
+                            }
+                        }
+                        if !rerolled.is_empty() {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                let sum: i64 = rerolled.iter().map(|&r| i64::from(r)).sum();
+                                cur.results.last_die_roll = Some(RulesInteger::from(sum));
+                                cur.results.last_die_rolls = rerolled.clone();
+                            }
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(rerolled
+                                        .iter()
+                                        .copied()
+                                        .map(|result| RulesOccurrence::DieRolled {
+                                            player: roller,
+                                            sides: 6,
+                                            result,
+                                        })
+                                        .collect())
+                                },
+                            )?;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
                         crate::toolbox::RandomEventOp::FlipCoins {
                             mode: _,
                             win_body,
@@ -3755,6 +3954,28 @@ impl EffectWindow {
                             return Ok(StepOutcome::Continue);
                         }
                         let won = cursor_snap.results.last_coin_flip_won == Some(true);
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                flipper,
+                                "last_coin_flip_heads".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(if won {
+                                1
+                            } else {
+                                0
+                            })),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                flipper,
+                                "last_coin_flip_tails".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(if won {
+                                0
+                            } else {
+                                1
+                            })),
+                        );
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.coin_flip_ready = false;
                         }
@@ -3934,7 +4155,9 @@ impl EffectWindow {
                                             pay_life_equal_to_mv: false,
                                             pay_suspend_cost: false,
                                             exile_if_would_go_to_graveyard: false,
+                                            land_mana_only: false,
                                             bind_succeeded: None,
+                                            face_down: None,
                                         },
                                     ),
                                 ))

@@ -158,6 +158,7 @@ pub struct GameObject {
     corpse_return: bool,
     unearthed: bool,
     face_down: Option<crate::face_down::FaceDownKind>,
+    turn_up_before_events: u8,
 }
 impl GameObject {
     /// Command-zone synthetic appearance anchor for an emblem's authored triggered abilities.
@@ -183,6 +184,7 @@ impl GameObject {
             corpse_return: false,
             unearthed: false,
             face_down: None,
+            turn_up_before_events: 0,
         }
     }
     /// A transforming permanent retains its exact identity when changing face.
@@ -1025,6 +1027,18 @@ impl GameObjects {
             .and_then(ZoneMoveOutcome::into_moved)
             .map(Some)
     }
+    /// Draws from the bottom of `player`'s library instead of the top (CR 121.1 / 614.1, River Song).
+    pub(crate) fn draw_bottom_card_in_place(
+        &mut self,
+        player: SeatId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        let Some(bottom) = self.library(player).last().copied() else {
+            return Ok(None);
+        };
+        self.apply_zone_move_in_place(self.revision(), bottom, ObjectDestination::Hand)
+            .and_then(ZoneMoveOutcome::into_moved)
+            .map(Some)
+    }
     /// Administrative native lookup only. Rules targets must retain ObjectId,
     /// never follow this stable bookkeeping key through a zone change.
     pub fn current_identity(&self, card: CardId) -> Option<ObjectId> {
@@ -1079,6 +1093,7 @@ impl GameObjects {
             transformed: false,
             last_transformed_at: None,
             face_down: None,
+            turn_up_before_events: 0,
             control_history: (zone == ObjectZone::Battlefield)
                 .then(|| ControlHistory::new(revision)),
         };
@@ -1131,6 +1146,7 @@ impl GameObjects {
                 transformed: false,
                 last_transformed_at: None,
                 face_down: None,
+                turn_up_before_events: 0,
             },
         );
         self.revision = revision;
@@ -1173,6 +1189,7 @@ impl GameObjects {
                 transformed: false,
                 last_transformed_at: None,
                 face_down: None,
+                turn_up_before_events: 0,
             },
         );
         self.revision = revision;
@@ -1308,6 +1325,7 @@ impl GameObjects {
                 transformed: false,
                 last_transformed_at: None,
                 face_down: None,
+                turn_up_before_events: 0,
                 control_history: Some(ControlHistory::new(next.revision)),
             };
             next.current.insert(object.id, object.clone());
@@ -1435,6 +1453,14 @@ impl GameObjects {
             } else {
                 None
             },
+            turn_up_before_events: if matches!(
+                (before.zone, zone),
+                (_, ObjectZone::Stack) | (ObjectZone::Stack, ObjectZone::Battlefield)
+            ) {
+                before.turn_up_before_events
+            } else {
+                0
+            },
             control_history: (zone == ObjectZone::Battlefield)
                 .then(|| ControlHistory::new(revision)),
         };
@@ -1527,6 +1553,13 @@ impl GameObjects {
         self.revision = revision;
         Ok(())
     }
+    /// Bitflag: turn this face-down permanent face up before it assigns or deals damage.
+    pub const TURN_UP_ON_DAMAGE: u8 = 1 << 0;
+    /// Bitflag: turn this face-down permanent face up before it is dealt damage.
+    pub const TURN_UP_ON_DEALT_DAMAGE: u8 = 1 << 1;
+    /// Bitflag: turn this face-down permanent face up before it becomes tapped.
+    pub const TURN_UP_ON_TAPPED: u8 = 1 << 2;
+
     /// Set face-down orientation without moving the incarnation.
     pub(crate) fn set_orientation(
         &mut self,
@@ -1534,12 +1567,53 @@ impl GameObjects {
         kind: Option<crate::face_down::FaceDownKind>,
     ) -> Result<(), ObjectIdentityError> {
         let revision = self.next_revision(self.revision)?;
-        self.current
+        let card = self
+            .current
             .get_mut(&object)
-            .ok_or(ObjectIdentityError::UnknownObject)?
-            .face_down = kind;
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        card.face_down = kind;
+        if kind.is_none() {
+            card.turn_up_before_events = 0;
+        }
         self.revision = revision;
         Ok(())
+    }
+
+    /// Attach turn-face-up-before-events bitmask to a face-down spell or permanent (e.g. Illusionary Mask).
+    pub(crate) fn set_turn_up_before_events(
+        &mut self,
+        object: ObjectId,
+        mask: u8,
+    ) -> Result<(), ObjectIdentityError> {
+        let revision = self.next_revision(self.revision)?;
+        let card = self
+            .current
+            .get_mut(&object)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        card.turn_up_before_events = mask;
+        self.revision = revision;
+        Ok(())
+    }
+
+    /// If `object` is face down and has any bit in `event_bit` armed, turn it face up and return `true`.
+    pub(crate) fn turn_face_up_before_event(
+        &mut self,
+        object: ObjectId,
+        event_bit: u8,
+    ) -> Result<bool, ObjectIdentityError> {
+        let Some(card) = self.current.get(&object) else {
+            return Ok(false);
+        };
+        if card.face_down.is_none() || (card.turn_up_before_events & event_bit) == 0 {
+            return Ok(false);
+        }
+        let revision = self.next_revision(self.revision)?;
+        if let Some(c) = self.current.get_mut(&object) {
+            c.face_down = None;
+            c.turn_up_before_events = 0;
+        }
+        self.revision = revision;
+        Ok(true)
     }
     /// Apply a trusted tap status change while preserving the incarnation.
     pub fn set_tapped(
@@ -1593,6 +1667,13 @@ impl GameObjects {
             return Err(ObjectIdentityError::StatusUnchanged);
         }
         let before = card.clone();
+        if tapped
+            && card.face_down.is_some()
+            && (card.turn_up_before_events & Self::TURN_UP_ON_TAPPED) != 0
+        {
+            card.face_down = None;
+            card.turn_up_before_events = 0;
+        }
         card.tapped = Some(tapped);
         let after = card.clone();
         self.revision = revision;

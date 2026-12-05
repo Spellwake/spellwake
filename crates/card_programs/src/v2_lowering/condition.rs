@@ -2114,6 +2114,54 @@ pub(crate) fn lower_condition_expr(
         v2::ConditionExpr::Not(inner) => Ok(EngineConditionExpr::Not(Box::new(
             lower_condition_expr(inner, ctx)?,
         ))),
+        v2::ConditionExpr::TopCardMatches { zone, filter }
+            if filter
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::OfChosenKind))
+                && let Some(is_land_slot) = ctx.bindings.chosen_kind_is_land_binding =>
+        {
+            let mut land_flt = (**filter).clone();
+            land_flt
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenKind));
+            land_flt.any_types = land_flt
+                .any_types
+                .union(spellwake_oracle_compiler::ast::CardTypeMask::LAND);
+            let mut nonland_flt = (**filter).clone();
+            nonland_flt
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenKind));
+            nonland_flt.forbidden_types = nonland_flt
+                .forbidden_types
+                .union(spellwake_oracle_compiler::ast::CardTypeMask::LAND);
+            let top_is_land = lower_condition_expr(
+                &v2::ConditionExpr::TopCardMatches {
+                    zone: *zone,
+                    filter: Box::new(land_flt),
+                },
+                ctx,
+            )?;
+            let top_is_nonland = lower_condition_expr(
+                &v2::ConditionExpr::TopCardMatches {
+                    zone: *zone,
+                    filter: Box::new(nonland_flt),
+                },
+                ctx,
+            )?;
+            Ok(EngineConditionExpr::Or(vec![
+                EngineConditionExpr::And(vec![
+                    EngineConditionExpr::BoundBool(is_land_slot),
+                    top_is_land,
+                ]),
+                EngineConditionExpr::And(vec![
+                    EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(
+                        is_land_slot,
+                    ))),
+                    top_is_nonland,
+                ]),
+            ]))
+        }
         v2::ConditionExpr::PlayerCheck {
             player: v2::PlayerRef::You,
             kind: v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative,
@@ -2290,6 +2338,16 @@ pub(crate) fn lower_condition_expr(
                 combat_only: *combat_only,
                 min_count: 1,
                 min_damage: 1,
+            })
+        }
+        v2::ConditionExpr::SubjectCheck {
+            kind: v2::SubjectConditionKind::WouldDestroy(flt),
+            ..
+        } => {
+            let engine_flt = lower_object_filter(flt.as_ref(), ctx)?;
+            Ok(EngineConditionExpr::SpellWouldDestroy {
+                spell: Box::new(spellwake_engine::toolbox::ObjectQuery::Targets),
+                filter: Box::new(engine_flt),
             })
         }
         v2::ConditionExpr::SubjectCheck {
@@ -3716,6 +3774,29 @@ pub(crate) fn lower_resolution_condition(
             };
             Ok(iter.fold(first, rc_or))
         }
+        v2::ConditionExpr::Flag(v2::ConditionFlag::YouControlAllListed) => {
+            let Some((player, branches)) = ctx.intervening_if_all_listed.clone() else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:flag:unsupported-pillar5",
+                ));
+            };
+            let mut lowered = Vec::with_capacity(branches.len());
+            for branch in branches {
+                lowered.push(lower_resolution_condition(
+                    &v2::ConditionExpr::Controls {
+                        player,
+                        filter: Box::new(branch),
+                        min_count: 1,
+                    },
+                    ctx,
+                )?);
+            }
+            let mut iter = lowered.into_iter();
+            let first = iter.next().ok_or(LoweringError::Unsupported(
+                "v2:cond:flag:unsupported-pillar5",
+            ))?;
+            Ok(iter.fold(first, rc_and))
+        }
         v2::ConditionExpr::Flag(flag) => lower_condition_flag(*flag, ctx),
         v2::ConditionExpr::PlayerCheck { player, kind } => {
             lower_player_check_condition(*player, *kind, ctx)
@@ -5044,13 +5125,58 @@ pub(crate) fn lower_resolution_condition(
                 right: EngineValueExpr::literal(i64::from(*min_damage)),
             })
         }
+        v2::ConditionExpr::PlayerGuessedForCardsNamed { player, name } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                        )),
+                        name: format!("draft_guessed:{name}"),
+                    },
+                )),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            })
+        }
+        v2::ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player,
+            name,
+            filter,
+        } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            let [kw_kind] = filter.required_keywords.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:stage4c:cond"));
+            };
+            let kw = super::atoms::lower_keyword_ability(
+                &v2::KeywordSpec {
+                    kind: *kw_kind,
+                    param: None,
+                },
+                ctx,
+            )
+            .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                        )),
+                        name: format!("draft_removed_kw:{name}:{kw:?}"),
+                    },
+                )),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            })
+        }
         v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
-        | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
-        | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }
         | v2::ConditionExpr::SubjectNotTurnedFaceUp(_)
         | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
@@ -7094,10 +7220,17 @@ fn lower_condition_flag(
         | v2::ConditionFlag::AllExiledCardsChosen
         | v2::ConditionFlag::CanMakeExchange
         | v2::ConditionFlag::CastAnotherSpellWithSameNameThisGame
-        | v2::ConditionFlag::AllDefendingCreaturesBlockSelf
-        | v2::ConditionFlag::BentAllFourElementsThisTurn => Err(LoweringError::Unsupported(
+        | v2::ConditionFlag::AllDefendingCreaturesBlockSelf => Err(LoweringError::Unsupported(
             "v2:cond:flag:unsupported-pillar5",
         )),
+        v2::ConditionFlag::BentAllFourElementsThisTurn => Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::DistinctElementsBentThisTurn,
+            )),
+            comparison: Comparison::GreaterOrEqual,
+            right: EngineValueExpr::literal(4),
+        }),
         v2::ConditionFlag::HaventAddedManaWithThisAbility => Ok(ResolutionCondition {
             left: EngineValueExpr::SourceState(
                 spellwake_engine::program::SourceStateExpr::AbilityResolvedCountThisTurn,
@@ -7982,8 +8115,21 @@ fn lower_player_check_condition(
                 "v2:cond:player:unsupported-pillar5",
             )),
         },
-        v2::PlayerConditionKind::CoinOutcome { .. } => {
-            Err(LoweringError::Unsupported("v2:stage4c:player-cond"))
+        v2::PlayerConditionKind::CoinOutcome { heads } => {
+            let rp = lower_world_resolving_player(player, ctx)?;
+            let track_name = if heads {
+                "last_coin_flip_heads"
+            } else {
+                "last_coin_flip_tails"
+            };
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: track_name.to_owned(),
+                },
+            ))))
         }
     }
 }
@@ -8766,8 +8912,8 @@ fn lower_subject_check_condition(
             }
         }
         v2::SubjectConditionKind::WasCastSpellCountered { .. }
-        | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::WouldDestroy(_)
+        | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::HasCounterOfThatKind
         | v2::SubjectConditionKind::HasAbilityText(_) => Err(LoweringError::Unsupported(
             "v2:cond:subject:unsupported-pillar5",
@@ -9801,5 +9947,38 @@ pub(super) fn paired_partner_relation_for_cond(
             }
         }
         _ => None,
+    }
+}
+
+pub(super) fn is_supported_inline_prevent_condition(
+    cond: &EngineConditionExpr,
+    query_ok: &dyn Fn(&spellwake_engine::toolbox::ObjectQuery) -> bool,
+) -> bool {
+    match cond {
+        EngineConditionExpr::Always(_)
+        | EngineConditionExpr::BoundBool(_)
+        | EngineConditionExpr::Resolution(_)
+        | EngineConditionExpr::Compare { .. } => true,
+        EngineConditionExpr::NonEmpty(q)
+        | EngineConditionExpr::AllMatch { query: q, .. }
+        | EngineConditionExpr::AnyMatch { query: q, .. } => query_ok(q),
+        EngineConditionExpr::Not(inner) => is_supported_inline_prevent_condition(inner, query_ok),
+        EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => cs
+            .iter()
+            .all(|c| is_supported_inline_prevent_condition(c, query_ok)),
+        EngineConditionExpr::RoomDoorUnlocked(_)
+        | EngineConditionExpr::ClassLevel { .. }
+        | EngineConditionExpr::SelectorCount { .. }
+        | EngineConditionExpr::AttachedHostMatches(_)
+        | EngineConditionExpr::PreviousTurnCasts(_)
+        | EngineConditionExpr::TriggeringAbilityNotMana
+        | EngineConditionExpr::ControlsMeldPair
+        | EngineConditionExpr::ControlsSameNameCount { .. }
+        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | EngineConditionExpr::TurnDamageSources { .. } => true,
+        EngineConditionExpr::HasTag { .. }
+        | EngineConditionExpr::TargetIsPlayer
+        | EngineConditionExpr::PlayerCount { .. }
+        | EngineConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }

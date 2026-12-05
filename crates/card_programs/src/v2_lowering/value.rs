@@ -613,6 +613,7 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
                     | ObjectStatKind::ModesChosen
+                    | ObjectStatKind::StickerStatTotal { .. }
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -937,9 +938,16 @@ pub(crate) fn lower_value_expr(
                 name: "convoked_count".to_owned(),
             },
         ))),
-        v2::ValueExpr::VisitedAttractionsThisTurn => {
-            Err(LoweringError::Unsupported("v2:value:visited-attractions"))
-        }
+        v2::ValueExpr::VisitedAttractionsThisTurn => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                )),
+                name: "visited_attractions_this_turn".to_owned(),
+            },
+        ))),
         v2::ValueExpr::DifferenceBetween(a, b) => {
             if a == b {
                 if let v2::ValueExpr::ObjectStat { subject, stat } = a.as_ref()
@@ -2151,6 +2159,25 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::StickerCountOn {
             subject,
             kind: v2::StickerKind::Name,
+            starts_with_chosen_letter: true,
+            ..
+        } => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                    spellwake_engine::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter,
+                ),
+            })
+        }
+        v2::ValueExpr::StickerCountOn {
+            subject,
+            kind: v2::StickerKind::Name,
             min_letters,
             max_letters,
             starts_with_chosen_letter: false,
@@ -2214,18 +2241,97 @@ pub(crate) fn lower_value_expr(
                 },
             )))
         }
-        v2::ValueExpr::StickerStatTotal { .. }
-        | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
-        | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
-        | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
-        | v2::ValueExpr::LifeTotalBeforeDamage(_)
+        v2::ValueExpr::ItemsRevealed(player) => {
+            let rp = super::atoms::lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "secret_number".to_owned(),
+                },
+            )))
+        }
+        v2::ValueExpr::HighestNotedNumberForCardsNamed(card_name) => {
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                    )),
+                    name: format!("draft_noted_max:{card_name}"),
+                },
+            )))
+        }
+        v2::ValueExpr::StickerStatTotal { filter, stat } => {
+            let ef = super::filter::lower_object_filter(filter, ctx)?;
+            let toughness = match stat {
+                ast::StatKind::Power => false,
+                ast::StatKind::Toughness => true,
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    ef,
+                )),
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    stat: ObjectStatKind::StickerStatTotal { toughness },
+                    op: StatAggregate::Sum,
+                },
+            })
+        }
+        v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(card_name) => {
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                    )),
+                    name: format!("draft_removed_count:{card_name}"),
+                },
+            )))
+        }
+        v2::ValueExpr::GreatestStoredResultsOfSameValue(subject) => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StoredDieMaxFrequency,
+            })
+        }
+        v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
-        | v2::ValueExpr::ItemsRevealed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
-        | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
         }
+        v2::ValueExpr::DamageDealtBySourceThisTurn {
+            source,
+            single_source: true,
+        } => {
+            let ct = super::atoms::single_card_type_from_filter(source)
+                .ok_or(LoweringError::Unsupported("v2:stage4c:value"))?;
+            let player = ctx
+                .last_player_target
+                .unwrap_or(ResolvingPlayer::Controller);
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                player,
+                spellwake_engine::program::TrackedPlayerStat::MaxDamageDealtBySpellOfTypeThisTurn(
+                    ct,
+                ),
+            )))
+        }
+        v2::ValueExpr::DamageDealtBySourceThisTurn {
+            single_source: false,
+            ..
+        } => Err(LoweringError::Unsupported("v2:stage4c:value")),
         v2::ValueExpr::NumberGuessed(_) => ctx
             .last_guessed_number_binding
             .map(|binding| EngineValueExpr::BoundCount {
@@ -2549,6 +2655,7 @@ fn lower_prior_action_count(
         | v2::PriorActionKind::SacrificedThisWay
         | v2::PriorActionKind::DiscardedThisWay
         | v2::PriorActionKind::RevealedThisWay
+        | v2::PriorActionKind::RevealedByOtherPlayer
         | v2::PriorActionKind::ReturnedThisWay
         | v2::PriorActionKind::MilledThisWay
         | v2::PriorActionKind::SearchedThisWay
@@ -2620,6 +2727,8 @@ fn lower_prior_action_count(
                         op: StatAggregate::Sum,
                     },
                 })
+            } else if let Some(ref expr) = ctx.intervening_if_count_expr {
+                Ok(expr.clone())
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",
@@ -3833,12 +3942,38 @@ fn lower_count_expr(
         normalize_trigger_spell_shares_ref(&mut stripped_chooser);
     }
     let filter = &stripped_chooser;
+    if filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::WithSticker {
+                kind: v2::StickerKind::Name,
+                starts_with_chosen_letter: true,
+                ..
+            }
+        )
+    }) {
+        return Ok(EngineValueExpr::QueryAggregate {
+            query: Box::new(ObjectQuery::Source),
+            op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                spellwake_engine::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter,
+            ),
+        });
+    }
     if filter
         .predicates
         .iter()
         .any(is_distinct_mana_value_predicate)
     {
         return lower_distinct_mana_values_count(filter, ctx);
+    }
+    if filter
+        .predicates
+        .contains(&v2::FilterPredicate::CausedGuessOrPileThisTurn)
+    {
+        return Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+            ResolvingPlayer::Controller,
+            spellwake_engine::program::TrackedPlayerStat::SpellsAndAbilitiesCausingGuessOrPileThisTurn,
+        )));
     }
     if let Some(drawn_expr) = try_lower_drawn_this_turn_count(filter, ctx)? {
         return Ok(drawn_expr);

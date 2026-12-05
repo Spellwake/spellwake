@@ -859,6 +859,9 @@ impl EffectWindow {
                 | AffectedPlayers::One(_)
                 | AffectedPlayers::OpponentsOf(_)
                 | AffectedPlayers::EachPlayerExcept(_) => true,
+                AffectedPlayers::ControllersTeam { include_controller } => {
+                    self.seat_in_controllers_team(ctrl, searcher, *include_controller)
+                }
                 AffectedPlayers::BoundSlot(_) => false,
             };
             if !player_ok {
@@ -908,6 +911,9 @@ impl EffectWindow {
             | AffectedPlayers::One(_)
             | AffectedPlayers::OpponentsOf(_)
             | AffectedPlayers::EachPlayerExcept(_) => true,
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                *include_controller && searcher == ctrl
+            }
             AffectedPlayers::BoundSlot(_) => false,
         }
     }

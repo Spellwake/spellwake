@@ -137,6 +137,32 @@ impl EffectWindow {
                     instant_or_sorcery,
                 }),
         );
+        if !entry.targets().targets().is_empty() {
+            let has_choose_targets_watcher = current.objects.values().any(|watcher| {
+                watcher.zone == ObjectZone::Battlefield
+                    && watcher
+                        .printed_text
+                        .triggered
+                        .iter()
+                        .filter(|ability| watcher.abilities.triggered.contains(&ability.id))
+                        .chain(watcher.granted_triggers.values().flatten())
+                        .any(|ability| {
+                            matches!(
+                                ability.condition.event,
+                                TriggerEvent::PlayerAction {
+                                    action: crate::program::PlayerTriggerAction::ChoseTargets,
+                                    ..
+                                }
+                            )
+                        })
+            });
+            if has_choose_targets_watcher {
+                out.push(RulesOccurrence::TargetsChosen {
+                    player: entry.controller(),
+                    entry: id,
+                });
+            }
+        }
         Ok(out)
     }
 

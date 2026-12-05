@@ -53,6 +53,7 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::ModesChosen
+        | ObjectStatKind::StickerStatTotal { .. }
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution => Some(RulesInteger::from(0)),
@@ -120,6 +121,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::ModesChosen
+        | ObjectStatKind::StickerStatTotal { .. }
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution => None,
@@ -731,7 +733,10 @@ impl EffectWindow {
         false
     }
 
-    pub(super) fn entry_source_object(&self, entry: Option<&StackEntry>) -> Option<ObjectId> {
+    pub(in crate::effects) fn entry_source_object(
+        &self,
+        entry: Option<&StackEntry>,
+    ) -> Option<ObjectId> {
         let entry = entry.or_else(|| self.window.resolving())?;
         match entry.kind() {
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
@@ -957,6 +962,9 @@ impl EffectWindow {
             PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
                 out.extend(self.window.participants().iter().copied());
             }
+            PlayerSelector::Group(AffectedPlayers::ControllersTeam { include_controller }) => {
+                out.extend(self.controllers_team_seats(controller, *include_controller)?);
+            }
             PlayerSelector::Group(AffectedPlayers::EachOtherPlayer) => {
                 out.extend(
                     self.window
@@ -1171,6 +1179,19 @@ impl EffectWindow {
                 if let Some(ExecValue::Players(excluded)) = cursor.and_then(|c| c.env.get(*exclude))
                 {
                     seats.retain(|s| !excluded.contains(s));
+                }
+                out.extend(seats);
+            }
+            PlayerSelector::NotAttackedBySourceLastCombat { base } => {
+                let mut seats = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                let attacked = self.entry_source_object(entry).and_then(|src| {
+                    self.characteristics
+                        .last_combat_attacked_players
+                        .get(&controller)
+                        .and_then(|by_obj| by_obj.get(&src))
+                });
+                if let Some(attacked) = attacked {
+                    seats.retain(|s| !attacked.contains(s));
                 }
                 out.extend(seats);
             }
@@ -1859,9 +1880,25 @@ impl EffectWindow {
                 .unwrap_or_default(),
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
-                    let ids = c.env.objects(*binding).to_vec();
+                    let mut ids = c.env.objects(*binding).to_vec();
+                    let mut eff_filter = **filter;
+                    if let crate::program::ObjectFilter::Clause(ref mut clause) = eff_filter
+                        && clause
+                            .flags
+                            .contains(crate::program::ObjectFilterFlags::OWNED_BY_LOOP_PLAYER)
+                    {
+                        let loop_seat = c.env.players(BindingId::LOOP_PLAYER).first().copied();
+                        ids.retain(|id| {
+                            evaluated
+                                .get(*id)
+                                .is_some_and(|p| Some(p.owner) == loop_seat)
+                        });
+                        clause.flags = clause
+                            .flags
+                            .difference(crate::program::ObjectFilterFlags::OWNED_BY_LOOP_PLAYER);
+                    }
                     self.filter_query_candidates_with_extremum(
-                        ids, **filter, controller, source_id, &evaluated,
+                        ids, eff_filter, controller, source_id, &evaluated,
                     )
                 })
                 .unwrap_or_default(),
@@ -2066,7 +2103,19 @@ impl EffectWindow {
                 zone,
                 filter,
             } => {
-                let mut tagged = self.object_tags.objects_with_tag(key, value.as_ref());
+                let resolved_val = match value {
+                    Some(crate::toolbox::TagValue::ChosenOptionIndex) => {
+                        cursor.and_then(|c| c.chosen_option_index).map(|idx| {
+                            crate::toolbox::TagValue::Int(RulesInteger::from_usize(usize::from(
+                                idx,
+                            )))
+                        })
+                    }
+                    other => other.clone(),
+                };
+                let mut tagged = self
+                    .object_tags
+                    .objects_with_tag(key, resolved_val.as_ref());
                 if let Some(z) = zone {
                     let allowed: BTreeSet<ObjectId> = self
                         .collect_zone_objects(controller, entry, z, cursor)?
@@ -2265,6 +2314,231 @@ impl EffectWindow {
     }
 
     /// Evaluate a universal [`ConditionExpr`] against live game state and `ExecEnv`.
+    fn body_would_destroy_matching(
+        &self,
+        instructions: &[crate::program::Instruction],
+        target_entry: &crate::stack_window::StackEntry,
+        spell_targets: &BTreeSet<ObjectId>,
+        matching_destructible: &BTreeSet<ObjectId>,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        let spell_ctrl = target_entry.controller();
+        for instr in instructions {
+            match instr {
+                crate::program::Instruction::ZoneOp(spec)
+                    if matches!(
+                        spec.destination,
+                        crate::toolbox::ZoneDest::Graveyard {
+                            semantics: crate::toolbox::GraveyardSemantics::Destroy { .. },
+                            ..
+                        }
+                    ) =>
+                {
+                    if self.query_hits_destructible(
+                        &spec.source,
+                        spell_ctrl,
+                        spell_targets,
+                        matching_destructible,
+                        evaluated,
+                    ) {
+                        return true;
+                    }
+                }
+                crate::program::Instruction::ForEachPlayerQuery { body, .. }
+                | crate::program::Instruction::ForEach { body, .. }
+                    if self.body_would_destroy_matching(
+                        &body.instructions,
+                        target_entry,
+                        spell_targets,
+                        matching_destructible,
+                        evaluated,
+                    ) =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn query_hits_destructible(
+        &self,
+        query: &ObjectQuery,
+        spell_ctrl: SeatId,
+        spell_targets: &BTreeSet<ObjectId>,
+        matching_destructible: &BTreeSet<ObjectId>,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        match query {
+            ObjectQuery::Targets | ObjectQuery::Bound(_) => spell_targets
+                .iter()
+                .any(|id| matching_destructible.contains(id)),
+            ObjectQuery::ZoneScan {
+                zone: crate::toolbox::QueryZone::Battlefield,
+                filter,
+                ..
+            } => {
+                let no_excluded = BTreeSet::new();
+                matching_destructible.iter().any(|&id| {
+                    evaluated.get(id).is_some_and(|perm| {
+                        self.matches_object_filter(
+                            **filter,
+                            perm,
+                            spell_ctrl,
+                            None,
+                            &no_excluded,
+                            evaluated,
+                        )
+                    })
+                })
+            }
+            ObjectQuery::ZoneScan {
+                zone: crate::toolbox::QueryZone::BattlefieldControlledBy(psel),
+                filter,
+                ..
+            } => {
+                let no_excluded = BTreeSet::new();
+                let allowed_seats = self
+                    .eval_player_selector_at(spell_ctrl, None, psel, None)
+                    .unwrap_or_default();
+                matching_destructible.iter().any(|&id| {
+                    evaluated.get(id).is_some_and(|perm| {
+                        perm.controller.is_some_and(|c| allowed_seats.contains(&c))
+                            && self.matches_object_filter(
+                                **filter,
+                                perm,
+                                spell_ctrl,
+                                None,
+                                &no_excluded,
+                                evaluated,
+                            )
+                    })
+                })
+            }
+            ObjectQuery::Filtered { source, filter } => {
+                let no_excluded = BTreeSet::new();
+                let narrowed: BTreeSet<ObjectId> = matching_destructible
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        evaluated.get(id).is_some_and(|perm| {
+                            self.matches_object_filter(
+                                **filter,
+                                perm,
+                                spell_ctrl,
+                                None,
+                                &no_excluded,
+                                evaluated,
+                            )
+                        })
+                    })
+                    .collect();
+                !narrowed.is_empty()
+                    && self.query_hits_destructible(
+                        source,
+                        spell_ctrl,
+                        spell_targets,
+                        &narrowed,
+                        evaluated,
+                    )
+            }
+            ObjectQuery::Union(qs) => qs.iter().any(|q| {
+                self.query_hits_destructible(
+                    q,
+                    spell_ctrl,
+                    spell_targets,
+                    matching_destructible,
+                    evaluated,
+                )
+            }),
+            _ => false,
+        }
+    }
+
+    fn spell_would_destroy_matching(
+        &self,
+        spell_obj: ObjectId,
+        filter: ObjectFilter,
+        filter_controller: SeatId,
+        source_id: Option<ObjectId>,
+    ) -> Result<bool, EffectError> {
+        let Some(target_entry) = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| self.window.spell_object(e) == Some(spell_obj))
+        else {
+            return Ok(false);
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let no_excluded = BTreeSet::new();
+        let matching_destructible: BTreeSet<ObjectId> = evaluated
+            .objects
+            .values()
+            .filter(|p| {
+                p.zone == ObjectZone::Battlefield
+                    && !p.has_keyword(crate::characteristics::KeywordAbility::Indestructible)
+                    && self.matches_object_filter(
+                        filter,
+                        p,
+                        filter_controller,
+                        source_id,
+                        &no_excluded,
+                        &evaluated,
+                    )
+            })
+            .map(|p| p.object)
+            .collect();
+        if matching_destructible.is_empty() {
+            return Ok(false);
+        }
+        let spell_targets: BTreeSet<ObjectId> = target_entry
+            .targets()
+            .targets()
+            .iter()
+            .filter_map(|bt| match bt.choice().target {
+                TargetRef::Object(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let Some(card) = self.window.cards().get(spell_obj) else {
+            return Ok(false);
+        };
+        let Some(card_id) = card.card_id() else {
+            return Ok(false);
+        };
+        let Some(program) = self.programs.get(&card_id) else {
+            return Ok(false);
+        };
+        let crate::program::ProgramKind::Spell(spell_def) = &program.kind else {
+            return Ok(false);
+        };
+        if self.body_would_destroy_matching(
+            &spell_def.body.instructions,
+            target_entry,
+            &spell_targets,
+            &matching_destructible,
+            &evaluated,
+        ) {
+            return Ok(true);
+        }
+        if let Some(modes) = &spell_def.modes {
+            for extra in &modes.additional {
+                if self.body_would_destroy_matching(
+                    &extra.instructions,
+                    target_entry,
+                    &spell_targets,
+                    &matching_destructible,
+                    &evaluated,
+                ) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(in crate::effects) fn eval_condition_expr_at(
         &self,
         controller: SeatId,
@@ -2472,6 +2746,17 @@ impl EffectWindow {
                 );
                 Ok(count >= usize::from(*min_count))
             }
+            ConditionExpr::SpellWouldDestroy { spell, filter } => {
+                let spell_objs = self.eval_object_query_at(controller, entry, spell, cursor)?;
+                for spell_obj in spell_objs {
+                    if self
+                        .spell_would_destroy_matching(spell_obj, **filter, controller, source_id)?
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
             ConditionExpr::RoomDoorUnlocked(_)
             | ConditionExpr::ClassLevel { .. }
             | ConditionExpr::SelectorCount { .. }
@@ -2638,6 +2923,12 @@ impl EffectWindow {
                                     }
                                     return if *stat == ObjectStatKind::Loyalty {
                                         Some(self.counters_of_kind(*id, CounterKind::Loyalty))
+                                    } else if let ObjectStatKind::StickerStatTotal { toughness } =
+                                        *stat
+                                    {
+                                        Some(RulesInteger::from(
+                                            self.characteristics.sticker_pt_total(*id, toughness),
+                                        ))
                                     } else {
                                         live_stat(live, *stat)
                                     };
@@ -2664,6 +2955,12 @@ impl EffectWindow {
                                     }
                                     return if *stat == ObjectStatKind::Loyalty {
                                         Some(self.counters_of_kind(id, CounterKind::Loyalty))
+                                    } else if let ObjectStatKind::StickerStatTotal { toughness } =
+                                        *stat
+                                    {
+                                        Some(RulesInteger::from(
+                                            self.characteristics.sticker_pt_total(id, toughness),
+                                        ))
                                     } else {
                                         live_stat(live, *stat)
                                     };
@@ -2823,6 +3120,10 @@ impl EffectWindow {
                             }
                             return if stat == ObjectStatKind::Loyalty {
                                 Some(self.counters_of_kind(oid, CounterKind::Loyalty))
+                            } else if let ObjectStatKind::StickerStatTotal { toughness } = stat {
+                                Some(RulesInteger::from(
+                                    self.characteristics.sticker_pt_total(oid, toughness),
+                                ))
                             } else {
                                 live_stat(live, stat)
                             };
@@ -2895,11 +3196,47 @@ impl EffectWindow {
             }
             QueryAggregateOp::StickerMetadata(query) => {
                 let key = crate::toolbox::TagKey::Label("sticker:name".to_owned());
+                let chosen_letter = self
+                    .resolution_cursor()
+                    .and_then(|c| c.chosen_option_index)
+                    .filter(|&idx| idx < 26)
+                    .map(|i| b'A' + i);
                 let mut total: usize = 0;
                 for &(id, _, _) in items {
                     let Some(oid) = id else {
                         continue;
                     };
+                    if matches!(
+                        query,
+                        crate::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter
+                    ) {
+                        if let Some(target_letter) = chosen_letter {
+                            let names_vec = self.characteristics.name_stickers.get(&oid);
+                            if let Some(names) = names_vec
+                                && !names.is_empty()
+                            {
+                                total = total.saturating_add(
+                                    names
+                                        .iter()
+                                        .filter(|n| {
+                                            n.bytes().find(|b| b.is_ascii_alphabetic()).is_some_and(
+                                                |b| b.to_ascii_uppercase() == target_letter,
+                                            )
+                                        })
+                                        .count(),
+                                );
+                            } else if let Some(crate::toolbox::TagValue::Text(name)) =
+                                self.object_tags.get(oid, &key)
+                                && name
+                                    .bytes()
+                                    .find(|b| b.is_ascii_alphabetic())
+                                    .is_some_and(|b| b.to_ascii_uppercase() == target_letter)
+                            {
+                                total = total.saturating_add(1);
+                            }
+                        }
+                        continue;
+                    }
                     let Some(crate::toolbox::TagValue::Text(name)) =
                         self.object_tags.get(oid, &key)
                     else {
@@ -2935,9 +3272,22 @@ impl EffectWindow {
                                 total = total.saturating_add(1);
                             }
                         }
+                        crate::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter => {}
                     }
                 }
                 RulesInteger::from_usize(total)
+            }
+            QueryAggregateOp::StoredDieMaxFrequency => {
+                let mut best: usize = 0;
+                for &(oid, _, _) in items {
+                    if let Some(oid) = oid {
+                        let freq = self.characteristics.stored_die_max_frequency(oid);
+                        if freq > best {
+                            best = freq;
+                        }
+                    }
+                }
+                RulesInteger::from_usize(best)
             }
             QueryAggregateOp::DistinctColors => {
                 let mut colors: BTreeSet<Color> = BTreeSet::new();

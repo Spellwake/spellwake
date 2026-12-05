@@ -326,7 +326,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 && !body.is_empty()
             {
                 let delayed = Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(TriggerSpec {
+                    trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                         events,
                         intervening_if: None,
                     }),
@@ -1196,6 +1196,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 PlayerMutation::Retarget {
                     subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSpell)),
                     new_target: Some(Box::new(new_tgt)),
+                    at_random: false,
                 },
                 Duration::Instant,
             )]);
@@ -2732,6 +2733,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     PlayerMutation::Retarget {
                         subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::TheCopy)),
                         new_target: None,
+                        at_random: false,
                     },
                     Duration::Instant,
                 )])
@@ -5418,7 +5420,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
     }
 }
 
-fn substitute_you_in_effects(effects: &mut [Effect], target_player: PlayerRef) -> bool {
+pub(super) fn substitute_you_in_effects(effects: &mut [Effect], target_player: PlayerRef) -> bool {
     let target_owner = player_to_zone_owner(target_player);
     let sub_player = |p: &mut PlayerRef| {
         if *p == PlayerRef::You {

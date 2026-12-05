@@ -282,6 +282,11 @@ impl EffectWindow {
                 chooser: actor,
                 choice,
             };
+            if let Some(resolving) = self.window.resolving() {
+                self.characteristics
+                    .guess_or_pile_entries_this_turn
+                    .insert(resolving.id());
+            }
             work.offered = Some(frame.clone());
             self.resolution_cursor_mut()
                 .ok_or(EffectError::WrongResolutionFrame)?
@@ -332,6 +337,11 @@ impl EffectWindow {
                         chooser,
                         choice: PileChoice::BottomOrder(remainder),
                     };
+                    if let Some(resolving) = self.window.resolving() {
+                        self.characteristics
+                            .guess_or_pile_entries_this_turn
+                            .insert(resolving.id());
+                    }
                     work.offered = Some(frame.clone());
                     self.resolution_cursor_mut()
                         .ok_or(EffectError::WrongResolutionFrame)?
@@ -442,6 +452,11 @@ impl EffectWindow {
         }
         if graveyard.len() > 1 && work.graveyard_order.is_none() {
             let frame = PileChoiceFrame::graveyard_order(self.revision, player, graveyard);
+            if let Some(resolving) = self.window.resolving() {
+                self.characteristics
+                    .guess_or_pile_entries_this_turn
+                    .insert(resolving.id());
+            }
             work.offered = Some(frame.clone());
             self.resolution_cursor_mut()
                 .ok_or(EffectError::WrongResolutionFrame)?

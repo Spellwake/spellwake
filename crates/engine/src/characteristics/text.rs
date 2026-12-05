@@ -114,7 +114,8 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
         }
         NumericExpression::PerRecipient(
             crate::characteristics::RecipientMetric::BushidoTotal
-            | crate::characteristics::RecipientMetric::CounterCount(_),
+            | crate::characteristics::RecipientMetric::CounterCount(_)
+            | crate::characteristics::RecipientMetric::CreatureTypeCount,
         ) => {}
     }
 }
@@ -131,10 +132,16 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
             }
         }
         StaticRestriction::CantPlayLands {
-            player_condition: Some(cond),
+            player_condition,
+            filter,
             ..
         } => {
-            cond.rewrite_creature_type(change.from, change.to);
+            if let Some(cond) = player_condition {
+                cond.rewrite_creature_type(change.from, change.to);
+            }
+            if let Some(f) = filter {
+                f.rewrite_creature_type(change.from, change.to);
+            }
         }
         StaticRestriction::OthersEnterTapped(sel)
         | StaticRestriction::PreventControlledTransform { selector: sel, .. }
@@ -158,10 +165,11 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
 fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut StaticParts) {
     for part in &mut parts.0 {
         match part {
-            StaticPart::Text(value) => {
+            StaticPart::Text(StaticTextChange::CreatureType(value)) => {
                 word(change, &mut value.from);
                 word(change, &mut value.to);
             }
+            StaticPart::Text(StaticTextChange::AllColorWordsToSourceEntryColor) => {}
             StaticPart::Type(value) | StaticPart::TypeWithSubtypes { base: value, .. } => {
                 subtypes(change, &mut value.subtypes, static_subtype)
             }
@@ -224,7 +232,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
                 }
             }
             StaticPart::Names(_)
-            | StaticPart::ControlSourceController
+            | StaticPart::ControlSourceController { .. }
             | StaticPart::Color(_)
             | StaticPart::InheritCounteredCreatureAbilities
             | StaticPart::InheritZoneAbilities { .. }
@@ -234,7 +242,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             | StaticPart::GrantMana(_)
             | StaticPart::GrantProtectionChosenColor
             | StaticPart::GrantProtectionChosenPlayer
-            | StaticPart::RetainSourceAttachmentOnProtection
+            | StaticPart::RetainSourceAttachmentOnProtection(_)
             | StaticPart::GrantProtectionControlledColors
             | StaticPart::SetPTToOwnManaValue
             | StaticPart::ModifyPTPerOwnColor { .. }
@@ -429,6 +437,9 @@ fn rewrite_condition_expr(
         | crate::toolbox::ConditionExpr::PlayerCount { .. }
         | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => {}
+        crate::toolbox::ConditionExpr::SpellWouldDestroy { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
         crate::toolbox::ConditionExpr::SelectorCount { selector, .. }
         | crate::toolbox::ConditionExpr::AttachedHostMatches(selector) => {
             rewrite_selector_creature_type(change, selector);
@@ -977,7 +988,12 @@ fn rewrite_selector_word_change(change: &WordTextChange, sel: &mut PermanentSele
                 }
             }
         }
-        WordTextChange::ReplaceTextBox(_) => return,
+        WordTextChange::AllColorsTo(Some(to)) => match &mut sel.color {
+            ColorFilter::Has(c) | ColorFilter::Lacks(c) => *c = *to,
+            ColorFilter::AnyOf(m) | ColorFilter::LacksAll(m) if *m != 0 => *m = to.bit(),
+            _ => {}
+        },
+        WordTextChange::AllColorsTo(None) | WordTextChange::ReplaceTextBox(_) => return,
     }
     for branch in &mut sel.any_of {
         rewrite_selector_word_change(change, branch);
@@ -1006,6 +1022,25 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
                 object.keywords.insert(to_kw);
             }
         }
+        WordTextChange::AllColorsTo(Some(to)) => {
+            let to_kw = color_protection_keyword(*to);
+            let mut had_color_prot = false;
+            for color in [
+                Color::White,
+                Color::Blue,
+                Color::Black,
+                Color::Red,
+                Color::Green,
+            ] {
+                if object.keywords.remove(&color_protection_keyword(color)) {
+                    had_color_prot = true;
+                }
+            }
+            if had_color_prot {
+                object.keywords.insert(to_kw);
+            }
+        }
+        WordTextChange::AllColorsTo(None) => return,
         WordTextChange::ReplaceTextBox(snapshot) => {
             let source = object.abilities.source;
             let card = object.abilities.card;
@@ -1398,6 +1433,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
                     }
                 }
                 DefiningPart::CreatureTypes(DefiningCreatureTypes::All)
+                | DefiningPart::LandTypes { .. }
                 | DefiningPart::CommanderChosenColor(_)
                 | DefiningPart::Colors(_) => {}
             }

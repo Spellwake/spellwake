@@ -297,14 +297,29 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
-                StackTargetSelector::Targeted,
+                StackTargetSelector::Targeted | StackTargetSelector::Triggering,
                 StackOpKind::RetargetAtRandom {
                     exclude_controller_and_controlled,
                     include_recent_copies,
+                    single_target_only,
                 },
             ) => {
                 let mut entry_ids: Vec<StackEntryId> = Vec::new();
-                if let Ok(bound) = self.instruction_target(entry)
+                if matches!(spec.target, StackTargetSelector::Triggering) {
+                    if let Some(orig_id) = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|m| match &m.related {
+                            TriggerRelated::TargetingEntry(id) => Some(*id),
+                            TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                            TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                            _ => None,
+                        })
+                    {
+                        entry_ids.push(orig_id);
+                    }
+                } else if let Ok(bound) = self.instruction_target(entry)
                     && let TargetRef::Stack(orig_id) = bound.choice().target
                 {
                     entry_ids.push(orig_id);
@@ -328,7 +343,8 @@ impl EffectWindow {
                         continue;
                     };
                     let bound_targets = target_entry.targets().targets();
-                    if bound_targets.is_empty() {
+                    if bound_targets.is_empty() || (*single_target_only && bound_targets.len() != 1)
+                    {
                         continue;
                     }
                     let evaluated = self.evaluated_characteristics()?;
@@ -1203,7 +1219,25 @@ impl EffectWindow {
                 }
             }
         }
-        if self.allocate_mana_from_pool(caster, &price).is_none() {
+        if let Some(any_type) = self.static_spend_mana_as_any_type(evaluated, card_id, caster) {
+            let flexible_keys: Vec<_> = price
+                .required
+                .keys()
+                .copied()
+                .filter(|kind| any_type || *kind != crate::mana::ManaType::Colourless)
+                .collect();
+            for key in flexible_keys {
+                if let Some(amount) = price.required.remove(&key) {
+                    price.generic = price.generic.plus(&amount);
+                }
+            }
+        }
+        if self.allocate_mana_from_pool(caster, &price).is_none()
+            && !(spec.land_mana_only
+                && self
+                    .plan_land_mana_taps(caster, &price, evaluated)
+                    .is_some())
+        {
             return Ok(false);
         }
         // Check target availability for targeted spells.
@@ -1245,6 +1279,159 @@ impl EffectWindow {
             }
         }
         Ok(true)
+    }
+
+    /// Plan tapping only untapped lands controlled by `caster` to pay the remaining deficit of
+    /// `price` after using `caster`'s existing mana pool (CR 601.2 / Word of Command).
+    fn plan_land_mana_taps(
+        &self,
+        caster: SeatId,
+        price: &crate::mana::ManaCost,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Option<Vec<(ObjectId, crate::mana::ManaAbilityRef, crate::mana::ManaType)>> {
+        if self.allocate_mana_from_pool(caster, price).is_some() {
+            return Some(Vec::new());
+        }
+        let mut pool: BTreeMap<crate::mana::ManaType, usize> = BTreeMap::new();
+        for mt in [
+            crate::mana::ManaType::White,
+            crate::mana::ManaType::Blue,
+            crate::mana::ManaType::Black,
+            crate::mana::ManaType::Red,
+            crate::mana::ManaType::Green,
+            crate::mana::ManaType::Colourless,
+        ] {
+            let avail = self.mana(caster, mt).to_usize().unwrap_or(0);
+            if avail > 0 {
+                pool.insert(mt, avail);
+            }
+        }
+        let mut req_needed: BTreeMap<crate::mana::ManaType, usize> = BTreeMap::new();
+        for (&mt, amt) in &price.required {
+            let need = amt.to_usize().unwrap_or(0);
+            let from_pool = pool.get(&mt).copied().unwrap_or(0).min(need);
+            if let Some(slot) = pool.get_mut(&mt) {
+                *slot -= from_pool;
+            }
+            if need > from_pool {
+                req_needed.insert(mt, need - from_pool);
+            }
+        }
+        let pool_leftover: usize = pool.values().sum();
+        let mut generic_needed = price
+            .generic
+            .to_usize()
+            .unwrap_or(0)
+            .saturating_sub(pool_leftover);
+
+        // Collect untapped lands controlled by `caster` and the tap-only mana types they produce.
+        let mut land_sources: Vec<(
+            ObjectId,
+            Vec<(crate::mana::ManaAbilityRef, crate::mana::ManaType)>,
+        )> = Vec::new();
+        for (&id, view) in &evaluated.objects {
+            if view.zone != ObjectZone::Battlefield
+                || view.controller != Some(caster)
+                || !view.has_type(CardType::Land)
+            {
+                continue;
+            }
+            if self
+                .window
+                .cards()
+                .get(id)
+                .is_none_or(|c| c.tapped() != Some(false))
+            {
+                continue;
+            }
+            let mut options = Vec::new();
+            for subtype in &view.current_land_subtypes {
+                let (ability, mt) = match subtype {
+                    crate::land::LandType::Plains => (
+                        crate::mana::ManaAbilityRef::BasicLand(crate::land::BasicLandType::Plains),
+                        crate::mana::ManaType::White,
+                    ),
+                    crate::land::LandType::Island => (
+                        crate::mana::ManaAbilityRef::BasicLand(crate::land::BasicLandType::Island),
+                        crate::mana::ManaType::Blue,
+                    ),
+                    crate::land::LandType::Swamp => (
+                        crate::mana::ManaAbilityRef::BasicLand(crate::land::BasicLandType::Swamp),
+                        crate::mana::ManaType::Black,
+                    ),
+                    crate::land::LandType::Mountain => (
+                        crate::mana::ManaAbilityRef::BasicLand(
+                            crate::land::BasicLandType::Mountain,
+                        ),
+                        crate::mana::ManaType::Red,
+                    ),
+                    crate::land::LandType::Forest => (
+                        crate::mana::ManaAbilityRef::BasicLand(crate::land::BasicLandType::Forest),
+                        crate::mana::ManaType::Green,
+                    ),
+                    _ => continue,
+                };
+                options.push((ability, mt));
+            }
+            for ability_ref in view.mana_abilities() {
+                if let crate::mana::ManaAbilityRef::Printed(aid) = ability_ref
+                    && let Some(def) = view.printed_text.mana.iter().find(|a| a.id == aid)
+                {
+                    match &def.output {
+                        crate::mana::ManaOutput::Fixed(fixed) if fixed.len() == 1 => {
+                            if let Some((&mt, _)) = fixed.iter().next() {
+                                options.push((ability_ref, mt));
+                            }
+                        }
+                        crate::mana::ManaOutput::ChooseColor { colors, .. } => {
+                            for &mt in colors {
+                                options.push((ability_ref, mt));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if !options.is_empty() {
+                land_sources.push((id, options));
+            }
+        }
+
+        let mut used_lands = BTreeSet::new();
+        let mut plan = Vec::new();
+        for (mt, need) in req_needed {
+            let mut rem = need;
+            for (land_id, options) in &land_sources {
+                if rem == 0 {
+                    break;
+                }
+                if used_lands.contains(land_id) {
+                    continue;
+                }
+                if let Some(&(ability_ref, _)) = options.iter().find(|(_, opt_mt)| *opt_mt == mt) {
+                    used_lands.insert(*land_id);
+                    plan.push((*land_id, ability_ref, mt));
+                    rem -= 1;
+                }
+            }
+            if rem > 0 {
+                return None;
+            }
+        }
+        for (land_id, options) in &land_sources {
+            if generic_needed == 0 {
+                break;
+            }
+            if used_lands.contains(land_id) {
+                continue;
+            }
+            if let Some(&(ability_ref, mt)) = options.first() {
+                used_lands.insert(*land_id);
+                plan.push((*land_id, ability_ref, mt));
+                generic_needed -= 1;
+            }
+        }
+        (generic_needed == 0).then_some(plan)
     }
 
     fn execute_immediate_cast(
@@ -1348,13 +1535,14 @@ impl EffectWindow {
 
         if is_land && spec.allow_lands {
             let before = self.rules_snapshot(None)?;
-            let (window, record) = self.window.record_land_play_replaced(
-                self.window.revision(),
-                caster,
+            let (window, movements) = self.window.record_linked_return_moves(&[(
                 card_id,
                 ObjectDestination::Battlefield { controller: caster },
-                true,
-            )?;
+            )])?;
+            let movement = movements
+                .into_iter()
+                .next()
+                .ok_or(EffectError::InconsistentProgram)?;
             self.window = window;
             let count = self
                 .characteristics
@@ -1362,12 +1550,8 @@ impl EffectWindow {
                 .entry(caster)
                 .or_insert(0);
             *count = count.saturating_add(1);
-            let movement = crate::object_identity::ObjectMovement {
-                before: record.before.clone(),
-                after: record.after.clone(),
-            };
             self.characteristics
-                .register_battlefield_entry(record.after.id())?;
+                .register_battlefield_entry(movement.after.id())?;
             self.emit_from(
                 EventCause::Instruction {
                     entry: entry.id(),
@@ -1430,6 +1614,43 @@ impl EffectWindow {
                         price.required.remove(&color);
                     }
                 }
+            }
+        }
+        if let Ok(eval_now) = self.evaluated_characteristics()
+            && let Some(any_type) = self.static_spend_mana_as_any_type(&eval_now, card_id, caster)
+        {
+            let flexible_keys: Vec<_> = price
+                .required
+                .keys()
+                .copied()
+                .filter(|kind| any_type || *kind != crate::mana::ManaType::Colourless)
+                .collect();
+            for key in flexible_keys {
+                if let Some(amount) = price.required.remove(&key) {
+                    price.generic = price.generic.plus(&amount);
+                }
+            }
+        }
+        if spec.land_mana_only
+            && self.allocate_mana_from_pool(caster, &price).is_none()
+            && let Ok(eval_for_lands) = self.evaluated_characteristics()
+            && let Some(taps) = self.plan_land_mana_taps(caster, &price, &eval_for_lands)
+        {
+            for (land_id, ability_ref, mana_type) in taps {
+                let (window, _) = self.window.tap_for_effect(entry.id(), &[land_id])?;
+                self.window = window;
+                let mut produced = BTreeMap::new();
+                produced.insert(mana_type, RulesInteger::from(1));
+                self.credit_mana_at_cut(
+                    land_id,
+                    ability_ref,
+                    (caster, caster),
+                    produced,
+                    None,
+                    false,
+                    None,
+                    ctx.append,
+                )?;
             }
         }
         let Some(mana_payment) = self.allocate_mana_from_pool(caster, &price) else {
@@ -1582,7 +1803,22 @@ impl EffectWindow {
             )?
             .into_parts();
         let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
+        let cast_spell_obj = cast_state
+            .window
+            .entries()
+            .last()
+            .and_then(|e| match e.kind() {
+                StackKind::CardSpell(obj) => Some(*obj),
+                _ => None,
+            });
         *self = cast_state;
+        if let (Some(fd), Some(spell_obj)) = (spec.face_down, cast_spell_obj) {
+            self.window.set_orientation(spell_obj, Some(fd.kind))?;
+            let mask = fd.turn_up_mask();
+            if mask != 0 {
+                self.window.set_turn_up_before_events(spell_obj, mask)?;
+            }
+        }
         ctx.append.append(journal);
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;

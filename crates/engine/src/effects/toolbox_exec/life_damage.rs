@@ -1806,6 +1806,9 @@ impl EffectWindow {
                                         AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
                                         AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
                                         AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
+                                        AffectedPlayers::ControllersTeam { include_controller } => {
+                                            self.seat_in_controllers_team(ctrl, player, *include_controller)
+                                        }
                                         AffectedPlayers::EachPlayer
                                         | AffectedPlayers::One(_)
                                         | AffectedPlayers::BoundSlot(_) => true,
@@ -2186,6 +2189,108 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerMutation::Designation(PlayerDesignationOp::RollToVisitAttractions) => {
+                for seat in seats {
+                    let before = self.rules_snapshot(None)?;
+                    let (ignore_lowest, ignore_highest, ignore_chosen) =
+                        self.count_roll_dice_replacements(&before.view().evaluated, seat, false);
+                    let extra_rolls = ignore_lowest + ignore_highest + ignore_chosen;
+                    let mix = |salt: u64| -> u16 {
+                        let mut z = self
+                            .revision
+                            .wrapping_add(
+                                self.characteristics
+                                    .current_turn_number
+                                    .wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                            )
+                            .wrapping_add(u64::from(seat.0).wrapping_mul(0x94D0_49BB_1331_11EB))
+                            .wrapping_add(salt.wrapping_mul(0xD6E8_FEB8_6659_FD93));
+                        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                        ((z ^ (z >> 31)) % 6) as u16 + 1
+                    };
+                    let mut result = mix(0);
+                    if extra_rolls > 0 {
+                        for k in 1..=extra_rolls {
+                            let cand = mix(k as u64);
+                            if ignore_highest > 0 && ignore_lowest == 0 && ignore_chosen == 0 {
+                                if cand < result {
+                                    result = cand;
+                                }
+                            } else if cand > result {
+                                result = cand;
+                            }
+                        }
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_die_roll = Some(RulesInteger::from(i64::from(result)));
+                        cur.results.last_die_rolls = vec![result];
+                    }
+                    let visited_ids: Vec<ObjectId> = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|obj| {
+                            obj.zone() == ObjectZone::Battlefield
+                                && obj.controller() == Some(seat)
+                                && obj
+                                    .card_id()
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .is_some_and(|prog| {
+                                        (prog.attraction_lights & (1u8 << result)) != 0
+                                    })
+                        })
+                        .map(GameObject::id)
+                        .collect();
+                    if !visited_ids.is_empty() {
+                        let delta = RulesInteger::from_usize(visited_ids.len());
+                        self.state_tracks.add_int(
+                            crate::toolbox::StateTrackKey::Player(
+                                seat,
+                                "visited_attractions_this_turn".to_owned(),
+                            ),
+                            &delta,
+                        );
+                        self.characteristics.add_player_state_track_int(
+                            seat,
+                            "visited_attractions_this_turn".to_owned(),
+                            &delta,
+                        );
+                    }
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            let mut occs = Vec::with_capacity(2 + visited_ids.len());
+                            occs.push(RulesOccurrence::DieRolled {
+                                player: seat,
+                                sides: 6,
+                                result,
+                            });
+                            occs.push(RulesOccurrence::AttractionEvent {
+                                player: seat,
+                                attraction: None,
+                                kind: crate::occurrence::AttractionEventKind::RolledToVisit {
+                                    result: result as u8,
+                                },
+                            });
+                            for &attr_id in &visited_ids {
+                                occs.push(RulesOccurrence::AttractionEvent {
+                                    player: seat,
+                                    attraction: Some(attr_id),
+                                    kind: crate::occurrence::AttractionEventKind::Visited,
+                                });
+                            }
+                            Ok(occs)
+                        },
+                    )?;
+                }
+            }
             PlayerMutation::Designation(PlayerDesignationOp::SetDayNight(clock)) => {
                 let previous = self.day_night();
                 if previous != *clock {
@@ -2236,9 +2341,38 @@ impl EffectWindow {
                     cursor_snap.as_ref(),
                 )?;
                 let ctrl_seat = ctrl_seats.first().copied().unwrap_or(controller);
-                for target_seat in seats {
-                    self.pending_turn_controls
-                        .push((target_seat, ctrl_seat, *scope));
+                match *scope {
+                    crate::toolbox::TurnControlScope::UntilSourceFinishesResolving => {
+                        for target_seat in seats {
+                            self.resolution_player_controls.push((
+                                target_seat,
+                                ctrl_seat,
+                                entry.id(),
+                            ));
+                        }
+                    }
+                    crate::toolbox::TurnControlScope::WhileLastCastSpellResolves => {
+                        if let Some(cast_entry_id) = cursor_snap
+                            .as_ref()
+                            .and_then(|c| c.results.cast_stack_entries_this_resolution.last())
+                            .copied()
+                        {
+                            for target_seat in seats {
+                                self.resolution_player_controls.push((
+                                    target_seat,
+                                    ctrl_seat,
+                                    cast_entry_id,
+                                ));
+                            }
+                        }
+                    }
+                    crate::toolbox::TurnControlScope::NextTurn
+                    | crate::toolbox::TurnControlScope::NextCombatPhase => {
+                        for target_seat in seats {
+                            self.pending_turn_controls
+                                .push((target_seat, ctrl_seat, *scope));
+                        }
+                    }
                 }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalStep {
@@ -2340,6 +2474,7 @@ impl EffectWindow {
                 self.additional_step_resume = None;
                 self.pending_turn_controls.clear();
                 self.active_turn_controller = None;
+                self.resolution_player_controls.clear();
                 self.skip_turns_remaining.clear();
                 self.skip_steps_remaining.clear();
                 self.skipped_turns.clear();

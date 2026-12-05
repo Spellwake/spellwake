@@ -431,7 +431,19 @@ pub enum WordTextChange {
         from: crate::land::BasicLandType,
         to: crate::land::BasicLandType,
     },
+    /// CR 612.2: Replace all instances of color words with `to` (no-op when `None`, e.g. Swirl the Mists).
+    AllColorsTo(Option<Color>),
     ReplaceTextBox(Box<TextBoxSnapshot>),
+}
+
+/// Layer-3 static text change applied by [`StaticPart::Text`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaticTextChange {
+    /// Replace one creature type word with another.
+    CreatureType(CreatureTypeTextChange),
+    /// CR 612.2: Replace all instances of color words with the color chosen as the source entered
+    /// (e.g. Swirl the Mists).
+    AllColorWordsToSourceEntryColor,
 }
 /// Resolution-authored color or basic-land-type text change bound to `PromptChoice` slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -993,6 +1005,10 @@ pub enum NameOperation<T> {
 pub enum StaticNameOperand {
     Literal(ObjectNames),
     SourceCurrentNames,
+    /// All names of nonlegendary creature cards in the game (CR 201.3; Spy Kit).
+    AllNonlegendaryCreatureNames,
+    /// Card name chosen for the ability source (CR 613.1c; Psychic Paper).
+    SourceChosenName,
 }
 /// Typed name predicates, never creature-type words or source-self references.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1047,7 +1063,8 @@ pub enum BlockingRestriction {
     CannotBeBlocked,
     OnlyBlockedBySubtype(CreatureTypeId),
     CannotBeBlockedByToughnessAtLeast(u16),
-    AtLeastThreeBlockers,
+    /// Attacker can't be blocked except by `n` or more creatures (CR 509.1b; e.g. 3 for Three-Headed Goblin, 6 for Hexmark Destroyer).
+    AtLeastBlockers(u32),
     AllDefendingCreaturesMustBlock,
     /// At least one eligible blocker must block this attacker when possible.
     MustBeBlocked,
@@ -1195,8 +1212,13 @@ pub enum ResolvedPart {
         ability: Box<crate::program::ZoneReplacementAbility>,
         extra: Option<Box<crate::program::ZoneReplacementExtra>>,
     },
-    /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
-    RetainSourceAttachmentOnProtection(ObjectId),
+    /// CR 702.16n / 704.5m-n: Protection or `cannot_be_enchanted` granted by `source` does not
+    /// remove attachments matching `scope`.
+    RetainSourceAttachmentOnProtection {
+        source: ObjectId,
+        controller: SeatId,
+        scope: AttachmentRetentionScope,
+    },
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
     CompoundAbilities(Vec<ResolvedPart>),
     SetPT(PowerToughness),
@@ -1230,7 +1252,7 @@ impl ResolvedPart {
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_)
             | Self::GrantZoneReplacement { .. }
-            | Self::RetainSourceAttachmentOnProtection(_)
+            | Self::RetainSourceAttachmentOnProtection { .. }
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
@@ -1530,6 +1552,10 @@ pub struct PermanentSelector {
     pub artifact_subtype: Option<crate::program::ArtifactSubtype>,
     pub planeswalker_subtype: Option<crate::program::PlaneswalkerSubtype>,
     pub matches_source_entry_type: bool,
+    /// Require the recipient to have a creature subtype noted by the source's controller for cards with this name (e.g. Paliano Vanguard).
+    pub noted_draft_creature_types_for: Option<String>,
+    /// Require the recipient to have a card name noted by the source's controller for cards with this name (e.g. Noble Banneret).
+    pub noted_draft_card_names_for: Option<String>,
     pub controller_type_threshold: Option<(CardType, std::num::NonZeroU16)>,
     /// Additional condition on the source and its evaluated controller.
     pub source_condition: Option<crate::toolbox::ConditionExpr>,
@@ -1678,6 +1704,8 @@ impl Default for PermanentSelector {
             artifact_subtype: None,
             planeswalker_subtype: None,
             matches_source_entry_type: false,
+            noted_draft_creature_types_for: None,
+            noted_draft_card_names_for: None,
             controller_type_threshold: None,
             equipped_by_at_least: 0,
             requires_enchanted: false,
@@ -1770,10 +1798,14 @@ pub enum InheritAbilityScope {
     ActivatedExceptLoyalty,
     /// Both activated and triggered abilities (e.g. Idris, Soul of the TARDIS; Koh, the Face Stealer).
     ActivatedAndTriggered,
+    /// Only triggered abilities (e.g. Vecna token from The Book of Vile Darkness, CR 607.2a / 613.1f).
+    TriggeredOnly,
     /// All protection keyword abilities (CR 702.16) from matching donors.
     ProtectionKeywords,
     /// All landwalk keyword abilities (CR 702.14) from matching donors.
     LandwalkKeywords,
+    /// All abilities of ability stickers placed on matching donors (CR 123.5 / 613.1f).
+    AbilityStickers,
 }
 
 /// Player-level scalar statistic evaluated by [`NumericExpression::PlayerStat`].
@@ -1815,6 +1847,8 @@ pub enum RecipientMetric {
     BushidoTotal,
     /// Number of counters of `kind` (or all counters when `None`) on the recipient (CR 613.4c / 122.1).
     CounterCount(Option<crate::effects::CounterKind>),
+    /// Number of distinct creature subtypes on the recipient (CR 205.3m, e.g. Diligent Zookeeper).
+    CreatureTypeCount,
 }
 
 /// Numeric expression evaluated in characteristic layers.
@@ -1921,7 +1955,9 @@ impl NumericExpression {
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
             Self::PerRecipient(
-                RecipientMetric::BushidoTotal | RecipientMetric::CounterCount(_),
+                RecipientMetric::BushidoTotal
+                | RecipientMetric::CounterCount(_)
+                | RecipientMetric::CreatureTypeCount,
             ) => Ok(()),
         }
     }
@@ -1933,6 +1969,24 @@ pub struct NumericPair {
 }
 // `BlockingRestriction` embeds an inline `ObjectFilter` (Copy), while `SetPT` embeds `NumericPair`.
 #[allow(clippy::large_enum_variant)]
+/// Scope of attachments retained by a `"This effect doesn't remove ..."` static rule
+/// (CR 702.16n, CR 704.5m-n).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AttachmentRetentionScope {
+    /// Protection granted by the source Aura does not remove that source Aura itself
+    /// (e.g. Ward cycle, Floating Shield).
+    SourceOnly,
+    /// Protection granted by the source does not remove any Aura (e.g. Spectra Ward).
+    AllAuras,
+    /// Protection or `cannot_be_enchanted` does not remove Auras already attached to the
+    /// permanent (e.g. Guardian Beast).
+    AlreadyAttachedAuras,
+    /// Protection does not remove Auras and Equipment (optionally only those controlled by
+    /// the source's controller) that are already attached to the permanent
+    /// (e.g. Benevolent Blessing).
+    AlreadyAttachedAurasAndEquipment { source_controller_only: bool },
+}
+
 /// Which defender(s) an attack-declaration tax applies to (CR 508.1d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CombatTaxDefenderScope {
@@ -1972,9 +2026,11 @@ pub struct CombatDeclarationTax {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticPart {
-    /// Set the affected permanents' controller to the source's current controller.
-    ControlSourceController,
-    Text(CreatureTypeTextChange),
+    /// Set the affected permanents' controller to the source's current controller (or the current monarch when `monarch` is true, CR 613.1b / 724).
+    ControlSourceController {
+        monarch: bool,
+    },
+    Text(StaticTextChange),
     Names(NameOperation<StaticNameOperand>),
     Type(StaticTypeChange),
     TypeWithSubtypes {
@@ -2027,8 +2083,9 @@ pub enum StaticPart {
     GrantProtectionChosenColor,
     /// Grant layer-six protection against the player chosen as the source entered the battlefield (e.g. True-Name Nemesis).
     GrantProtectionChosenPlayer,
-    /// CR 702.16n: Protection granted by the source Aura does not remove that source Aura from the affected permanent (Green/Red/Black/White/Blue/Flickering/Pentarch Ward, Floating Shield).
-    RetainSourceAttachmentOnProtection,
+    /// CR 702.16n / 704.5m-n: Protection or `cannot_be_enchanted` granted by the source does not
+    /// remove attachments matching this scope (Ward cycle, Spectra Ward, Guardian Beast, Benevolent Blessing).
+    RetainSourceAttachmentOnProtection(AttachmentRetentionScope),
     /// Grant layer-six protection from each color among permanents controlled by the source's controller (Empty-Shrine Kannushi, Pledge of Loyalty).
     GrantProtectionControlledColors,
     Abilities(AbilityChange),
@@ -2065,7 +2122,7 @@ pub enum StaticPart {
 impl StaticPart {
     pub fn bucket(&self) -> CharacteristicBucket {
         match self {
-            Self::ControlSourceController => CharacteristicBucket::Control,
+            Self::ControlSourceController { .. } => CharacteristicBucket::Control,
             Self::Text(_) | Self::Names(_) => CharacteristicBucket::Text,
             Self::Type(_) | Self::TypeWithSubtypes { .. } => CharacteristicBucket::Type,
             Self::Color(_) => CharacteristicBucket::Color,
@@ -2082,7 +2139,7 @@ impl StaticPart {
             | Self::GrantSubtypeProtection { .. }
             | Self::GrantProtectionChosenColor
             | Self::GrantProtectionChosenPlayer
-            | Self::RetainSourceAttachmentOnProtection
+            | Self::RetainSourceAttachmentOnProtection(_)
             | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
@@ -2114,6 +2171,11 @@ pub enum DefiningPart {
     /// the value out of the printed program so copied abilities never copy the choice.
     CommanderChosenColor(Option<Color>),
     CreatureTypes(DefiningCreatureTypes),
+    /// CR 604.3 / 205.3i: characteristic-defining land subtypes in all zones (e.g. Planar Nexus).
+    LandTypes {
+        types: BTreeSet<LandType>,
+        keep_existing: bool,
+    },
     Colors(BTreeSet<Color>),
     /// Box present expressions to keep non-PT variants compact. This is a
     /// representation requirement from Clippy, not a measured speedup.
@@ -2126,7 +2188,7 @@ impl DefiningPart {
     /// Evaluation bucket of this unconditional self-only component.
     pub fn bucket(&self) -> CharacteristicBucket {
         match self {
-            Self::CreatureTypes(_) => CharacteristicBucket::Type,
+            Self::CreatureTypes(_) | Self::LandTypes { .. } => CharacteristicBucket::Type,
             Self::CommanderChosenColor(_) | Self::Colors(_) => CharacteristicBucket::Color,
             Self::PowerToughness { .. } => CharacteristicBucket::DefinePT,
         }
@@ -3619,6 +3681,8 @@ pub struct ObjectCharacteristics {
     pub cannot_be_equipped: bool,
     /// Source Aura object IDs whose protection effect explicitly does not remove them from this permanent (CR 702.16n: Ward cycle).
     pub protection_exempt_attachments: BTreeSet<ObjectId>,
+    /// Attachment retention rules granted to this permanent (`(source_id, source_controller, scope)`).
+    pub attachment_retention_rules: BTreeSet<(ObjectId, SeatId, AttachmentRetentionScope)>,
     /// Seats that may target this permanent as though it did not have hexproof.
     pub hexproof_ignored_by: BTreeSet<SeatId>,
     pub shroud_ignored_by: BTreeSet<SeatId>,
@@ -3644,6 +3708,22 @@ pub struct ObjectCharacteristics {
     pub power_toughness: Option<PowerToughnessEvaluation>,
 }
 impl ObjectCharacteristics {
+    /// Iterates over all static continuous abilities currently active on this object
+    /// after Layer 6 ability removal and `static_conditions` evaluation.
+    pub(crate) fn active_static_abilities(&self) -> impl Iterator<Item = &StaticContinuousAbility> {
+        self.printed_text
+            .continuous
+            .iter()
+            .chain(&self.printed_text.additional_battlefield_abilities)
+            .filter(|ab| {
+                self.abilities.continuous == Some(ab.id())
+                    || self
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id())
+            })
+    }
+
     /// Whether this object currently has at least one activated ability (CR 602.1).
     #[must_use]
     pub fn has_activated_ability(&self) -> bool {
@@ -3691,6 +3771,73 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || self.printed_text.conditional_cost.is_none())
             && !self.defined.has_adventure
+    }
+
+    /// Whether an attachment is exempt from protection-based detachment or non-targeting
+    /// attachment checks on this host permanent (CR 702.16n).
+    #[must_use]
+    pub(crate) fn is_exempt_from_protection_attachment(
+        &self,
+        attachment_id: ObjectId,
+        attachment_kind: Option<crate::attachment::AttachmentKind>,
+        attachment_controller: Option<SeatId>,
+        already_attached: bool,
+    ) -> bool {
+        if self.protection_exempt_attachments.contains(&attachment_id) {
+            return true;
+        }
+        self.attachment_retention_rules
+            .iter()
+            .any(|&(source_id, source_ctrl, scope)| match scope {
+                AttachmentRetentionScope::SourceOnly => attachment_id == source_id,
+                AttachmentRetentionScope::AllAuras => {
+                    matches!(
+                        attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    )
+                }
+                AttachmentRetentionScope::AlreadyAttachedAuras => {
+                    already_attached
+                        && matches!(
+                            attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                }
+                AttachmentRetentionScope::AlreadyAttachedAurasAndEquipment {
+                    source_controller_only,
+                } => {
+                    already_attached
+                        && matches!(
+                            attachment_kind,
+                            Some(
+                                crate::attachment::AttachmentKind::Aura(_)
+                                    | crate::attachment::AttachmentKind::Equipment
+                            )
+                        )
+                        && (!source_controller_only || attachment_controller == Some(source_ctrl))
+                }
+            })
+    }
+
+    /// Whether an already-attached Aura is exempt from `cannot_be_enchanted` SBA detachment
+    /// (e.g. Guardian Beast).
+    #[must_use]
+    pub(crate) fn is_exempt_from_cannot_be_enchanted(
+        &self,
+        attachment_kind: Option<crate::attachment::AttachmentKind>,
+        already_attached: bool,
+    ) -> bool {
+        already_attached
+            && matches!(
+                attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(_))
+            )
+            && self
+                .attachment_retention_rules
+                .iter()
+                .any(|&(_, _, scope)| {
+                    matches!(scope, AttachmentRetentionScope::AlreadyAttachedAuras)
+                })
     }
 
     /// Evaluate non-static keyword flags (flashback, cycling, foretell, escape, etc.)
@@ -4020,6 +4167,31 @@ impl ObjectCharacteristics {
                             .contains(&ability.id()))
             })
     }
+    /// Total devotion bonus granted to this permanent's controller by its active static abilities (CR 700.5).
+    pub(crate) fn devotion_bonus(&self) -> usize {
+        if self.zone != ObjectZone::Battlefield {
+            return 0;
+        }
+        let mut total: usize = 0;
+        for ability in self
+            .printed_text
+            .continuous
+            .iter()
+            .chain(&self.printed_text.additional_battlefield_abilities)
+        {
+            if let StaticContinuousAbility::Modifier {
+                id,
+                rule: super::StaticModifierRule::DevotionBonus(amount),
+            } = ability
+                && (self.abilities.continuous == Some(*id)
+                    || self.abilities.additional_battlefield_abilities.contains(id))
+            {
+                total = total.saturating_add(usize::from(*amount));
+            }
+        }
+        total
+    }
+
     pub(crate) fn has_battlefield_rule(
         &self,
         matches_rule: impl Fn(&StaticContinuousAbility) -> bool,
@@ -4343,7 +4515,12 @@ impl EvaluatedCharacteristics {
                     matches!(
                         rule,
                         StaticContinuousAbility::Restriction {
-                            rule: StaticRestriction::ProhibitOpponentsCausingSacrifice,
+                            rule: StaticRestriction::ProhibitOpponentsCausingSacrifice {
+                                source_controller: crate::program::PlayerRelation::Opponent,
+                                triggered_abilities_only: false,
+                                affected_objects: None,
+                                ..
+                            },
                             ..
                         } | StaticContinuousAbility::OpponentEffectProhibition {
                             kind: super::OpponentEffectProhibitionKind::DiscardOrSacrifice,

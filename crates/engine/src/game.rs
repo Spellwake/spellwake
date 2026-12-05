@@ -1236,6 +1236,161 @@ impl GameState {
     pub fn execution(&self) -> &EffectWindow {
         &self.execution
     }
+
+    /// Add a sticker sheet card to `seat`'s sticker side deck (CR 123.2).
+    pub fn add_sticker_sheet(&mut self, seat: SeatId, sheet_card: crate::object_identity::CardId) {
+        let deck = self
+            .execution
+            .side_decks_mut()
+            .get_mut_or_default(Some(seat), crate::toolbox::SideDeckKind::Sticker);
+        deck.cards.push(sheet_card);
+    }
+
+    /// Place an ability sticker row directly onto `object` (CR 123.5).
+    pub fn put_ability_sticker_row(
+        &mut self,
+        object: ObjectId,
+        row: crate::program::StickerAbilityRow,
+    ) {
+        self.execution.put_ability_sticker_row(object, row);
+    }
+
+    /// Place a power/toughness sticker directly onto `object` (CR 123.5).
+    pub fn put_pt_sticker(&mut self, object: ObjectId, power: i64, toughness: i64) {
+        self.execution.put_pt_sticker(object, power, toughness);
+    }
+
+    /// Place a name sticker on `object` (CR 123.3).
+    pub fn put_name_sticker(&mut self, object: ObjectId, name: impl Into<String>) {
+        self.execution.put_name_sticker(object, name.into());
+    }
+
+    /// Record a card removed from the draft by `seat` with cards named `card_name`, along with its
+    /// creature keywords (e.g. Cogwork Grinder, Animus of Predation).
+    pub fn record_draft_removed_card(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        keywords: &[crate::characteristics::KeywordAbility],
+    ) {
+        self.execution
+            .record_draft_removed_card(seat, card_name.into(), keywords);
+    }
+
+    /// Record that `seat` guessed correctly during the draft for a card named `card_name`
+    /// (e.g. Spire Phantasm).
+    pub fn record_draft_guess_correct(&mut self, seat: SeatId, card_name: impl Into<String>) {
+        self.execution
+            .record_draft_guess_correct(seat, card_name.into());
+    }
+
+    /// Record a pre-game/draft noted number for `seat` and `card_name` (Conspiracy draft-matters).
+    /// Roll to visit Attractions for `seat` (CR 701.49 / CR 505.5).
+    /// When `forced_result` is `Some(1..=6)`, uses that result; otherwise rolls deterministically.
+    pub fn roll_to_visit_attractions(
+        &mut self,
+        seat: SeatId,
+        forced_result: Option<u8>,
+    ) -> Result<u8, crate::effects::EffectError> {
+        let position = self
+            .turn
+            .as_ref()
+            .ok_or(crate::effects::EffectError::WrongResolutionFrame)?
+            .position();
+        self.execution
+            .roll_to_visit_attractions_now(seat, forced_result, position)
+    }
+
+    /// Assign an object to a numbered partition bucket (e.g. Space Beleren sector `1`, Raging River pile `2`).
+    pub fn set_object_partition(&mut self, object: ObjectId, partition: u16, bucket: usize) {
+        self.execution.object_tags_mut().set(
+            object,
+            crate::toolbox::TagKey::Partition(partition),
+            crate::toolbox::TagValue::Int(spellwake_contracts::RulesInteger::from_usize(bucket)),
+        );
+    }
+
+    /// Read an object's assigned partition bucket index, if any.
+    #[must_use]
+    pub fn object_partition(&self, object: ObjectId, partition: u16) -> Option<usize> {
+        match self
+            .execution
+            .object_tags()
+            .get(object, &crate::toolbox::TagKey::Partition(partition))
+        {
+            Some(crate::toolbox::TagValue::Int(v)) => v.to_usize(),
+            _ => None,
+        }
+    }
+
+    pub fn note_draft_number(&mut self, seat: SeatId, card_name: impl Into<String>, number: u32) {
+        self.execution
+            .note_draft_number(seat, card_name.into(), number);
+    }
+
+    /// Record a pre-game/draft noted creature type for `seat` and `card_name` (e.g. Paliano Vanguard).
+    pub fn note_draft_creature_type(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) {
+        self.execution
+            .note_draft_creature_type(seat, card_name.into(), creature_type);
+    }
+
+    /// Record a pre-game/draft noted player for `seat` and `card_name` (e.g. Cogwork Tracker).
+    pub fn note_draft_player(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        noted_seat: SeatId,
+    ) {
+        self.execution
+            .note_draft_player(seat, card_name.into(), noted_seat);
+    }
+
+    /// Record a pre-game/draft noted card name for `seat` and `card_name` (e.g. Aether Searcher, Noble Banneret, Smuggler Captain).
+    pub fn note_draft_card_name(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        noted_card_name: impl Into<String>,
+    ) {
+        self.execution
+            .note_draft_card_name(seat, card_name.into(), noted_card_name.into());
+    }
+
+    /// Record pre-game/draft chosen colors for `seat` and `card_name` (e.g. Paliano, the High City, Regicide).
+    pub fn note_draft_colors(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        colors: BTreeSet<crate::mana::ManaType>,
+    ) {
+        self.execution
+            .note_draft_colors(seat, card_name.into(), colors);
+    }
+
+    /// Record a card exiled pre-game with cards named `card_name` for `seat` (e.g. Arcane Savant, Caller of the Untamed, Volatile Chimera).
+    pub fn note_draft_exiled_card(
+        &mut self,
+        seat: SeatId,
+        card_name: impl Into<String>,
+        exiled_card: ObjectId,
+    ) {
+        self.execution
+            .note_draft_exiled_card(seat, card_name.into(), exiled_card);
+    }
+
+    /// Set the circled deckbuilding colors for `object` (e.g. Cryptic Spires).
+    pub fn set_circled_colors(
+        &mut self,
+        object: ObjectId,
+        colors: BTreeSet<crate::mana::ManaType>,
+    ) {
+        self.execution.set_circled_colors(object, colors);
+    }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()
     }
@@ -1871,6 +2026,72 @@ impl GameState {
                 )?);
                 None
             }
+            (Some(pending), GameCommand::CastUntargeted { spell, payment }) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_library_search()) =>
+            {
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    unreachable!()
+                };
+                let (cast, updated_frame) = self.execution.cast_while_searching_library(
+                    self.execution.revision(),
+                    input.actor,
+                    spell,
+                    None,
+                    crate::mana::CastingPayment {
+                        mana: payment,
+                        ..Default::default()
+                    },
+                    self.turn.as_ref(),
+                    frame,
+                )?;
+                let payment = next.accept_execution(cast, &mut facts);
+                if !next.execution.has_deferred_payment() {
+                    facts.mana_payment = Some(payment);
+                }
+                let mut updated_basis = next.basis.clone();
+                updated_basis.revision = revision;
+                next.pending = Some(Box::new(DecisionState {
+                    id: pending.id,
+                    basis: updated_basis,
+                    chooser: pending.chooser,
+                    frame: RuleFrame::LibraryTop(updated_frame),
+                }));
+                None
+            }
+            (
+                Some(pending),
+                GameCommand::CastWithResources {
+                    spell,
+                    target,
+                    payment,
+                },
+            ) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_library_search()) =>
+            {
+                let RuleFrame::LibraryTop(frame) = &pending.frame else {
+                    unreachable!()
+                };
+                let (cast, updated_frame) = self.execution.cast_while_searching_library(
+                    self.execution.revision(),
+                    input.actor,
+                    spell,
+                    target,
+                    payment,
+                    self.turn.as_ref(),
+                    frame,
+                )?;
+                let payment = next.accept_execution(cast, &mut facts);
+                if !next.execution.has_deferred_payment() {
+                    facts.mana_payment = Some(payment);
+                }
+                let mut updated_basis = next.basis.clone();
+                updated_basis.revision = revision;
+                next.pending = Some(Box::new(DecisionState {
+                    id: pending.id,
+                    basis: updated_basis,
+                    chooser: pending.chooser,
+                    frame: RuleFrame::LibraryTop(updated_frame),
+                }));
+                None
+            }
             (Some(_), _) => return Err(GameError::DecisionRequired),
             (None, GameCommand::Reply { .. }) => return Err(GameError::NoDecision),
             (None, GameCommand::Pass) => {
@@ -2111,22 +2332,34 @@ impl GameState {
                     payment,
                 },
             ) => {
-                let origin = target.map_or(
-                    crate::activated::ActivationOrigin::Untargeted,
-                    crate::activated::ActivationOrigin::Targeted,
-                );
-                next.activate_for_input(
-                    input.actor,
-                    crate::activated::ActivationRequest {
+                if target.is_none() && next.execution.has_instant_special_action(effect) {
+                    let transition = next.execution.activate_instant_special_action(
+                        next.execution.revision(),
+                        input.actor,
                         source,
-                        ability: ActivatedAbilityId(0),
-                        chosen_x: None,
-                        granting_effect: Some(effect),
-                        origin,
-                    },
-                    payment,
-                    &mut facts,
-                )?;
+                        effect,
+                        payment,
+                    )?;
+                    let paid = next.accept_execution(transition, &mut facts);
+                    facts.mana_payment = Some(paid);
+                } else {
+                    let origin = target.map_or(
+                        crate::activated::ActivationOrigin::Untargeted,
+                        crate::activated::ActivationOrigin::Targeted,
+                    );
+                    next.activate_for_input(
+                        input.actor,
+                        crate::activated::ActivationRequest {
+                            source,
+                            ability: ActivatedAbilityId(0),
+                            chosen_x: None,
+                            granting_effect: Some(effect),
+                            origin,
+                        },
+                        payment,
+                        &mut facts,
+                    )?;
+                }
                 None
             }
             (
@@ -2617,6 +2850,21 @@ impl GameState {
         }
     }
     /// Adopt every child append before the next owning operation or scheduler work.
+    /// Return active duration-scoped instant-speed special actions available to `actor`
+    /// (CR 116.2 / CR 611.2a, e.g. Guardian Angel). Each tuple is `(source, effect_key, cost)`
+    /// suitable for `GameCommand::ActivateGranted { source, effect: effect_key, target: None, payment }`.
+    #[must_use]
+    pub fn active_instant_special_actions(
+        &self,
+        actor: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::characteristics::EffectInstanceKey,
+        crate::mana::ManaCost,
+    )> {
+        self.execution.active_instant_special_actions(actor)
+    }
+
     fn activate_for_input(
         &mut self,
         actor: SeatId,
@@ -3002,29 +3250,72 @@ impl GameState {
                             WorkCompleted::Draw
                         }
                         TurnWork::Draw => {
-                            let turn =
-                                self.turn.as_ref().ok_or(GameError::UnexpectedKernelPhase)?;
-                            let transition = self.execution.progress_direct_draw(
-                                self.execution.revision(),
-                                self.execution.window().active_player(),
-                                1.into(),
-                                DrawOrigin::Turn {
-                                    position: turn.position(),
-                                },
-                            )?;
-                            match self.accept_execution(transition, facts) {
-                                Ok(journal) => facts.draw_journal.append(journal),
-                                Err(frame) => {
-                                    facts
-                                        .draw_journal
-                                        .append(self.execution.take_draw_receipts());
-                                    self.bind_decision(frame.into())?;
-                                    return Ok(self);
+                            let position = self
+                                .turn
+                                .as_ref()
+                                .ok_or(GameError::UnexpectedKernelPhase)?
+                                .position();
+                            if self.execution.extra_draw_step_queue.is_none() {
+                                let transition = self.execution.progress_direct_draw(
+                                    self.execution.revision(),
+                                    self.execution.window().active_player(),
+                                    1.into(),
+                                    DrawOrigin::Turn { position },
+                                )?;
+                                match self.accept_execution(transition, facts) {
+                                    Ok(journal) => facts.draw_journal.append(journal),
+                                    Err(frame) => {
+                                        facts
+                                            .draw_journal
+                                            .append(self.execution.take_draw_receipts());
+                                        self.bind_decision(frame.into())?;
+                                        return Ok(self);
+                                    }
+                                }
+                                if self.execution.won_by_effect.is_some() {
+                                    continue;
+                                }
+                                let extra = self.execution.extra_draw_step_drawers()?;
+                                if !extra.is_empty() {
+                                    self.execution.extra_draw_step_queue = Some(extra);
+                                }
+                            }
+                            while let Some(drawer) = self
+                                .execution
+                                .extra_draw_step_queue
+                                .as_mut()
+                                .and_then(|q| q.front().copied())
+                            {
+                                let transition = self.execution.progress_direct_draw(
+                                    self.execution.revision(),
+                                    drawer,
+                                    1.into(),
+                                    DrawOrigin::Turn { position },
+                                )?;
+                                match self.accept_execution(transition, facts) {
+                                    Ok(journal) => {
+                                        facts.draw_journal.append(journal);
+                                        if let Some(q) = &mut self.execution.extra_draw_step_queue {
+                                            q.pop_front();
+                                        }
+                                    }
+                                    Err(frame) => {
+                                        facts
+                                            .draw_journal
+                                            .append(self.execution.take_draw_receipts());
+                                        self.bind_decision(frame.into())?;
+                                        return Ok(self);
+                                    }
+                                }
+                                if self.execution.won_by_effect.is_some() {
+                                    break;
                                 }
                             }
                             if self.execution.won_by_effect.is_some() {
+                                self.execution.extra_draw_step_queue = None;
                                 continue;
                             }
+                            self.execution.extra_draw_step_queue = None;
                             WorkCompleted::Draw
                         }
                         TurnWork::Cleanup => {

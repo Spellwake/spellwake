@@ -60,7 +60,7 @@ pub(super) fn extract_related_player_from_causes(
             return Some(seat);
         }
         match &member.related {
-            TriggerRelated::CardDrawn { player }
+            TriggerRelated::CardDrawn { player, .. }
             | TriggerRelated::PlayerLost(player)
             | TriggerRelated::SubtypeCombatDamage { player, .. }
             | TriggerRelated::DamageToOpponent { player, .. }
@@ -125,6 +125,10 @@ impl EffectWindow {
         let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
         Ok(match affected {
             AffectedPlayers::BoundSlot(_) => Vec::new(),
+            AffectedPlayers::ControllersTeam { include_controller } => apnap
+                .into_iter()
+                .filter(|&s| self.seat_in_controllers_team(actor, s, include_controller))
+                .collect(),
             AffectedPlayers::EachPlayer => apnap,
             AffectedPlayers::EachOtherPlayer => apnap.into_iter().filter(|&s| s != actor).collect(),
             AffectedPlayers::EachOpponent => {
@@ -2850,7 +2854,9 @@ mod tests {
                             pay_life_equal_to_mv: false,
                             pay_suspend_cost: false,
                             exile_if_would_go_to_graveyard: true,
+                            land_mana_only: false,
                             bind_succeeded: None,
+                            face_down: None,
                         },
                     )))],
                 ),
@@ -2949,7 +2955,9 @@ mod tests {
                             pay_life_equal_to_mv: false,
                             pay_suspend_cost: false,
                             exile_if_would_go_to_graveyard: false,
+                            land_mana_only: false,
                             bind_succeeded: None,
+                            face_down: None,
                         },
                     )))],
                 ),

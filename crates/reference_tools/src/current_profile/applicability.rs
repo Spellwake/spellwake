@@ -222,22 +222,23 @@ native!(StaticContinuousAbility, self, {
                 | StaticRestriction::PreventArtifactActivations
                 | StaticRestriction::PreventControlledTransform { .. }
                 | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
-                | StaticRestriction::ProhibitOpponentsCausingSacrifice
+                | StaticRestriction::ProhibitOpponentsCausingSacrifice { .. }
                 | StaticRestriction::EnchantedPlayerCastLimit
                 | StaticRestriction::ProhibitCastingChosenName(_)
                 | StaticRestriction::RestrictGraveyardAndLibrary
                 | StaticRestriction::RestrictOpponentsDuringOwnTurn
-                | StaticRestriction::OpponentsCannotGainLife
+                | StaticRestriction::PlayersCannotGainLife { .. }
         ),
         Self::Modifier { rule, .. } => matches!(
             rule,
             StaticModifierRule::AdditionalBlockWhileMonarch
-                | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
-                | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
+                | StaticModifierRule::EnterControlledCreaturesAsCopy(_)
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
-                | StaticModifierRule::RetainMana { .. }
+                | StaticModifierRule::UnspentMana(
+                    spellwake_engine::characteristics::UnspentManaPolicy::Retain { .. },
+                )
                 | StaticModifierRule::AdditionalSelfPlusOneCounter
-                | StaticModifierRule::DoubleCreatedTokens
+                | StaticModifierRule::LingerStaticAbilitiesUntilEot
                 | StaticModifierRule::ExtraEntryLoyalty
                 | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
         ),
@@ -263,6 +264,7 @@ native!(StaticContinuousAbility, self, {
         | Self::PayLifeAsManaAbility { .. }
         | Self::DynamicCardCopy { .. }
         | Self::AsYouCascade { .. }
+        | Self::InstantSpecialAction { .. }
         | Self::GraveyardCountAsNamed { .. }
         | Self::FlexibleCombatDamage { .. } => false,
     };
@@ -999,7 +1001,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::GrantRestriction(_)
         | ResolvedPart::GrantStatic(_)
         | ResolvedPart::GrantZoneReplacement { .. }
-        | ResolvedPart::RetainSourceAttachmentOnProtection(_)
+        | ResolvedPart::RetainSourceAttachmentOnProtection { .. }
         | ResolvedPart::CompoundAbilities(_)
         | ResolvedPart::CombatDeclarationTax(_)
         | ResolvedPart::WordTextChange(_) => Err(ApplicabilityError),
@@ -1923,7 +1925,10 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::TriggeredAbilityPlaced { .. }
         | RulesOccurrence::CreatureEnlisted { .. }
         | RulesOccurrence::CreatureTrained { .. }
-        | RulesOccurrence::RingBearerChosen { .. } => Ok(()),
+        | RulesOccurrence::RingBearerChosen { .. }
+        | RulesOccurrence::StickerPlaced { .. }
+        | RulesOccurrence::AttractionEvent { .. }
+        | RulesOccurrence::TargetsChosen { .. } => Ok(()),
     }
 });
 

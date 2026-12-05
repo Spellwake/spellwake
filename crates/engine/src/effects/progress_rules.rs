@@ -31,6 +31,20 @@ impl EffectWindow {
     ) -> Result<RuleProgress, EffectError> {
         loop {
             self.settle_departed_payer(&mut append)?;
+            if let Some(frame) = self.pending_attach_choice_frame() {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: CheckJournal::default(),
+                        frame: EffectDecision::EntryChoice(frame),
+                        journal,
+                        declarations,
+                        assignments,
+                        draws,
+                    },
+                    append,
+                ));
+            }
             if let Some(frame) = self
                 .pending_turn_replacement_decision()
                 .or_else(|| self.pending_life_replacement_decision())
@@ -1286,6 +1300,7 @@ impl EffectWindow {
                 ctx.append,
             )?;
             self.payloads.remove(&entry.id());
+            self.ability_x_mana_spent.remove(&entry.id());
             self.pending_work = None;
             return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
         }
@@ -1936,7 +1951,37 @@ impl EffectWindow {
         } = instruction
         {
             if let Some(resolved_expires) = self.resolve_duration(entry, expires)? {
-                let bound_targets: Vec<Option<ObjectId>> = if bind_target {
+                let is_specific_visit = matches!(
+                    trigger.event,
+                    crate::program::TriggerEvent::Attraction(
+                        crate::program::AttractionTriggerKind::SpecificVisited { .. }
+                    )
+                );
+                let linked_object = if is_specific_visit {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.last_moved_objects.first().copied())
+                } else {
+                    None
+                };
+                let bound_targets: Vec<Option<ObjectId>> = if is_specific_visit {
+                    let chosen: Vec<Option<ObjectId>> = self
+                        .resolution_cursor()
+                        .map(|c| c.env.last_bound_objects().into_iter().map(Some).collect())
+                        .unwrap_or_default();
+                    if chosen.is_empty() {
+                        entry
+                            .targets()
+                            .targets()
+                            .iter()
+                            .filter_map(|t| match t.choice().target {
+                                crate::targets::TargetRef::Object(id) => Some(Some(id)),
+                                _ => None,
+                            })
+                            .collect()
+                    } else {
+                        chosen
+                    }
+                } else if bind_target {
                     entry
                         .targets()
                         .targets()
@@ -2001,19 +2046,45 @@ impl EffectWindow {
                             .ok()
                         }),
                 };
+                let target_bound_player =
+                    entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .find_map(|t| match t.choice().target {
+                            crate::targets::TargetRef::Player(seat) => Some(seat),
+                            _ => None,
+                        });
                 let mut bound_trigger = (*trigger).clone();
                 if let Some(seat) = bound_player {
                     bound_trigger.event.bind_specific_player_scope(seat);
                 }
                 for bound_target in bound_targets {
+                    let item_expires = if is_specific_visit
+                        && let Some(attr_id) = bound_target
+                        && matches!(
+                            resolved_expires,
+                            crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield
+                                | crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield { .. }
+                                | crate::characteristics::ResolvedDuration::WhileObjectInZone { .. }
+                        )
+                    {
+                        crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
+                            source: attr_id,
+                        }
+                    } else {
+                        resolved_expires.clone()
+                    };
                     self.triggers.delay_event_trigger(
                         appearance.clone(),
                         entry.controller(),
                         bound_trigger.clone(),
                         (*body).clone(),
-                        resolved_expires.clone(),
+                        item_expires,
                         once,
                         bound_target,
+                        target_bound_player,
+                        linked_object,
                     );
                 }
             }
@@ -2371,6 +2442,218 @@ impl EffectWindow {
     ) -> Result<StepOutcome, EffectError> {
         if let Instruction::ZoneOp(ref spec) = instruction
             && let crate::toolbox::ZoneDest::Delayed(
+                crate::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                    ref count,
+                    counter_kind,
+                },
+            ) = spec.destination
+        {
+            let bound = self.instruction_target(entry)?;
+            let crate::targets::TargetRef::Stack(target_entry_id) = bound.choice().target else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            let Some(target_entry) = self
+                .window
+                .entries()
+                .iter()
+                .find(|e| e.id() == target_entry_id)
+                .cloned()
+            else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            let spell_controller = target_entry.controller();
+            let saved_payload = self.payloads.get(&target_entry_id).cloned();
+            let delay_count = self.resolve_value_expr(entry.controller(), count)?;
+            let before = self.rules_snapshot(None)?;
+            let (window, exit) = self.window.record_targeted_resolution_move_with_exit(
+                self.window.revision(),
+                bound.choice().id,
+                ObjectDestination::Exile,
+            )?;
+            self.window = window;
+            let exiled_id_opt = match &exit {
+                crate::stack_window::StackExit::Object(movement)
+                    if movement.after.zone() == ObjectZone::Exile =>
+                {
+                    Some(movement.after.id())
+                }
+                _ => None,
+            };
+            self.emit_from(
+                crate::occurrence::EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before,
+                None,
+                ctx.append,
+                |old, current, controllers| {
+                    Ok(vec![exit_occurrence_at(
+                        old,
+                        current,
+                        exit,
+                        crate::occurrence::ZoneReason::ExiledByEffect,
+                        controllers,
+                    )?])
+                },
+            )?;
+            if let Some(exiled_id) = exiled_id_opt {
+                if delay_count.is_positive()
+                    && let Some(map) = self
+                        .characteristics
+                        .named_permanent_counters_mut(counter_kind)
+                {
+                    let prev = map.get(&exiled_id).cloned().unwrap_or_else(|| 0.into());
+                    map.insert(exiled_id, prev.plus(&delay_count));
+                }
+                self.delayed_spell_copies
+                    .insert(exiled_id, (target_entry, saved_payload));
+                let source_id = match entry.kind() {
+                    StackKind::CardSpell(id) => *id,
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => source.id(),
+                    _ => return Err(EffectError::InconsistentProgram),
+                };
+                let appearance = before
+                    .view()
+                    .appearance(source_id)
+                    .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned())
+                    .or_else(|| {
+                        self.execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.source.clone())
+                    })
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let tick_body = crate::program::ExecutableBody::new(
+                    crate::program::BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Source,
+                            crate::toolbox::ZoneDest::Delayed(
+                                crate::toolbox::DelayedZoneAction::TickDelayedSpellExile {
+                                    exiled_id,
+                                    controller: spell_controller,
+                                    counter_kind,
+                                },
+                            ),
+                        ),
+                    ))],
+                );
+                self.triggers.delay_step_body_with_owner(
+                    appearance,
+                    entry.controller(),
+                    crate::turn::StepTarget::Exact(crate::turn::Step::Upkeep),
+                    false,
+                    Some(spell_controller),
+                    None,
+                    Box::new(tick_body),
+                );
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        if let Instruction::ZoneOp(ref spec) = instruction
+            && let crate::toolbox::ZoneDest::Delayed(
+                crate::toolbox::DelayedZoneAction::TickDelayedSpellExile {
+                    exiled_id,
+                    controller,
+                    counter_kind,
+                },
+            ) = spec.destination
+        {
+            if !self
+                .window
+                .cards()
+                .get(exiled_id)
+                .is_some_and(|card| card.zone() == ObjectZone::Exile)
+            {
+                self.delayed_spell_copies.remove(&exiled_id);
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            let remaining = if let Some(map) = self
+                .characteristics
+                .named_permanent_counters_mut(counter_kind)
+            {
+                let cur = map.get(&exiled_id).cloned().unwrap_or_else(|| 0.into());
+                let next = if cur.is_positive() {
+                    cur.minus(&1.into())
+                } else {
+                    0.into()
+                };
+                if next.is_positive() {
+                    map.insert(exiled_id, next.clone());
+                } else {
+                    map.remove(&exiled_id);
+                }
+                next
+            } else {
+                0.into()
+            };
+            if remaining.is_positive() {
+                let source_id = match entry.kind() {
+                    StackKind::CardSpell(id) => *id,
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => source.id(),
+                    _ => return Err(EffectError::InconsistentProgram),
+                };
+                let snapshot = self.rules_snapshot(None)?;
+                let appearance = snapshot
+                    .view()
+                    .appearance(source_id)
+                    .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned())
+                    .or_else(|| {
+                        self.execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.source.clone())
+                    })
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let tick_body = crate::program::ExecutableBody::new(
+                    crate::program::BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Source,
+                            crate::toolbox::ZoneDest::Delayed(
+                                crate::toolbox::DelayedZoneAction::TickDelayedSpellExile {
+                                    exiled_id,
+                                    controller,
+                                    counter_kind,
+                                },
+                            ),
+                        ),
+                    ))],
+                );
+                self.triggers.delay_step_body_with_owner(
+                    appearance,
+                    entry.controller(),
+                    crate::turn::StepTarget::Exact(crate::turn::Step::Upkeep),
+                    false,
+                    Some(controller),
+                    Some(self.current_turn_number.saturating_add(1)),
+                    Box::new(tick_body),
+                );
+            } else if let Some((template_entry, saved_payload)) =
+                self.delayed_spell_copies.remove(&exiled_id)
+            {
+                let (next_window, new_entry_id, _new_obj_id) =
+                    self.window.put_exiled_card_onto_stack_as_copy(
+                        self.window.revision(),
+                        exiled_id,
+                        controller,
+                        &template_entry,
+                    )?;
+                self.window = next_window;
+                if let Some(payload) = saved_payload {
+                    self.payloads.insert(new_entry_id, payload);
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        if let Instruction::ZoneOp(ref spec) = instruction
+            && let crate::toolbox::ZoneDest::Delayed(
                 crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(object),
             ) = spec.destination
         {
@@ -2691,6 +2974,14 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             };
             TargetRef::Stack(id)
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Triggering)
+        {
+            let Some(id) = self.triggering_stack_entry(entry.id()) else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            TargetRef::Stack(id)
         } else {
             let bound = self.instruction_target(&entry)?;
             bound.choice().target
@@ -2752,6 +3043,13 @@ impl EffectWindow {
                         };
                         id
                     }
+                    crate::toolbox::StackTargetSelector::Triggering => {
+                        let Some(id) = self.triggering_stack_entry(entry.id()) else {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        };
+                        id
+                    }
                     _ => {
                         let TargetRef::Stack(original) = target else {
                             return Err(EffectError::InconsistentProgram);
@@ -2769,6 +3067,7 @@ impl EffectWindow {
                         spec.target,
                         crate::toolbox::StackTargetSelector::Bound(_)
                             | crate::toolbox::StackTargetSelector::Source
+                            | crate::toolbox::StackTargetSelector::Triggering
                     ) {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);
@@ -2789,6 +3088,31 @@ impl EffectWindow {
                                 .and_then(|obj| self.copiable_program(obj))
                                 .is_some_and(|program| program.cannot_be_copied));
                     if copy_prohibited {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                }
+                if let crate::toolbox::StackOpKind::Retarget {
+                    require_current_target_player: Some(rel),
+                    ..
+                } = spec.op
+                {
+                    let targets = source.targets().targets();
+                    let matches_rel = targets.len() == 1
+                        && matches!(
+                            targets[0].choice().target,
+                            TargetRef::Player(seat)
+                                if match rel {
+                                    crate::program::PlayerRelation::Controller => {
+                                        seat == entry.controller()
+                                    }
+                                    crate::program::PlayerRelation::Opponent => {
+                                        seat != entry.controller()
+                                    }
+                                    crate::program::PlayerRelation::AnyParticipant => true,
+                                }
+                        );
+                    if !matches_rel {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);
                     }
@@ -5102,6 +5426,11 @@ impl EffectWindow {
             .keys()
             .map(|kind| (*kind, self.mana(player, *kind)))
             .collect();
+        let is_firebending = matches!(
+            inner_yield,
+            EffectManaYield::RetainedUntilEndOfCombat { .. }
+        );
+        let firebend_actor = entry.controller();
         self.emit_from(
             crate::occurrence::EventCause::Instruction {
                 entry: entry.id(),
@@ -5111,15 +5440,22 @@ impl EffectWindow {
             None,
             ctx.append,
             |_, _, _| {
-                Ok(vec![
-                    crate::occurrence::RulesOccurrence::ManaAddedByEffect {
-                        entry: entry.id(),
-                        player,
-                        produced,
-                        before,
-                        after,
-                    },
-                ])
+                let mut out = vec![crate::occurrence::RulesOccurrence::ManaAddedByEffect {
+                    entry: entry.id(),
+                    player,
+                    produced,
+                    before,
+                    after,
+                }];
+                if is_firebending {
+                    out.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                        player: firebend_actor,
+                        action: crate::program::PlayerTriggerAction::Elementbended(
+                            crate::program::ElementbendKind::Fire,
+                        ),
+                    });
+                }
+                Ok(out)
             },
         )?;
         self.advance_instruction()?;
@@ -5204,6 +5540,7 @@ impl EffectWindow {
             }
             None => None,
         };
+        let source_obj = self.entry_source_object(Some(entry));
         let before_snapshot = self.rules_snapshot(None)?;
         let mut total_removed = RulesInteger::from(0);
         let mut occurrences = Vec::new();
@@ -5246,6 +5583,11 @@ impl EffectWindow {
                 };
                 if !to_remove.is_positive() {
                     continue;
+                }
+                if let Some(src) = source_obj {
+                    self.characteristics
+                        .counters_removed_by_source
+                        .insert((src, object, ck));
                 }
                 match ck {
                     CounterKind::PlusOne | CounterKind::MinusOne => {
@@ -5359,7 +5701,11 @@ impl EffectWindow {
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, &evaluated)
                 && let crate::characteristics::StaticContinuousAbility::Restriction {
-                    rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel),
+                    rule:
+                        crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                            player: rel,
+                            venture_once_per_turn: false,
+                        },
                     ..
                 } = ability
                 && relation_matches(*rel, active.controller)?
@@ -5378,8 +5724,10 @@ impl EffectWindow {
             if Self::permanent_has_restriction(source, |rule| {
                 matches!(
                     rule,
-                    crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel)
-                        if relation_matches(*rel, controller).unwrap_or(false)
+                    crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                        player: rel,
+                        venture_once_per_turn: false,
+                    } if relation_matches(*rel, controller).unwrap_or(false)
                 )
             }) {
                 return Ok(true);
@@ -5411,7 +5759,10 @@ impl EffectWindow {
                         matches!(
                             sub,
                             crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel),
+                                rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                                    player: rel,
+                                    venture_once_per_turn: false,
+                                },
                                 ..
                             } if relation_matches(*rel, controller).unwrap_or(false)
                         )
@@ -5419,6 +5770,68 @@ impl EffectWindow {
                 {
                     return Ok(true);
                 }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Returns true if `player` has already ventured into a dungeon this turn and an active
+    /// static restriction prevents them from venturing more than once each turn (CR 701.46 / 101.2).
+    pub(super) fn player_cannot_venture_again_this_turn(
+        &self,
+        player: SeatId,
+    ) -> Result<bool, EffectError> {
+        if self
+            .characteristics
+            .ventures_this_turn
+            .get(&player)
+            .copied()
+            .unwrap_or(0)
+            == 0
+        {
+            return Ok(false);
+        }
+        let relation_matches = |rel: crate::program::PlayerRelation, controller: SeatId| -> bool {
+            match rel {
+                crate::program::PlayerRelation::Controller => player == controller,
+                crate::program::PlayerRelation::Opponent => player != controller,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            }
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        for active in &self.temporary_rules {
+            if let Some(ability) = self.active_temporary_static(active, &evaluated)
+                && let crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule:
+                        crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                            player: rel,
+                            venture_once_per_turn: true,
+                        },
+                    ..
+                } = ability
+                && relation_matches(*rel, active.controller)
+            {
+                return Ok(true);
+            }
+        }
+        for source in evaluated
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+        {
+            let Some(controller) = source.controller else {
+                continue;
+            };
+            if Self::permanent_has_restriction(source, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::PlayersCantSearchLibraries {
+                        player: rel,
+                        venture_once_per_turn: true,
+                    } if relation_matches(*rel, controller)
+                )
+            }) {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -5686,7 +6099,10 @@ fn substitute_chosen_x_in_static(
             StaticModifierRule::OthersEnterWithCountersExpr { amount, .. } => {
                 substitute_chosen_x_in_expr(amount, resolved_x);
             }
-            StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
+            StaticModifierRule::ModifyLifeGain {
+                condition: Some(condition),
+                ..
+            } => {
                 substitute_chosen_x_in_condition(condition, resolved_x);
             }
             _ => {}

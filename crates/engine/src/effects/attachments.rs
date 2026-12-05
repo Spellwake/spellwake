@@ -192,6 +192,76 @@ impl EffectWindow {
             self.characteristics.detach(source);
         }
         self.characteristics.attach(source, target, false)?;
+        if let Some(view) = current.get(source)
+            && let Some(chooser) = view.controller
+        {
+            for ab in view.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice {
+                    choices,
+                    ..
+                } = ab
+                {
+                    for &rule in choices {
+                        self.pending_attach_choices
+                            .push_back((chooser, source, rule));
+                    }
+                }
+            }
+        }
+        if let Some(view) = current.get(source)
+            && view.active_battlefield_rules().any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice {
+                        choose_crafted_exile_creature: true,
+                        ..
+                    }
+                )
+            })
+        {
+            let mut candidates: Vec<ObjectId> = Vec::new();
+            if let Some(ids) = self
+                .independent_exile_links
+                .get(&(source, crate::program::LinkedExileGroup::SourceLinked))
+            {
+                candidates.extend(ids.iter().copied());
+            }
+            if let Some(ids) = self.characteristics.linked_exiles.get(&source) {
+                for &id in ids {
+                    if !candidates.contains(&id) {
+                        candidates.push(id);
+                    }
+                }
+            }
+            let chosen = candidates
+                .into_iter()
+                .filter_map(|cid| {
+                    let card = self.window.cards().get(cid)?;
+                    if card.zone() != ObjectZone::Exile {
+                        return None;
+                    }
+                    let prog = card.base_program(&self.programs)?;
+                    if !prog
+                        .card_types
+                        .contains(&crate::program::CardType::Creature)
+                    {
+                        return None;
+                    }
+                    let (p, t) = current
+                        .get(cid)
+                        .and_then(|v| v.power_toughness.as_ref())
+                        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()))
+                        .unwrap_or_else(|| (0.into(), 0.into()));
+                    Some((p, t, cid))
+                })
+                .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)))
+                .map(|(_, _, cid)| cid);
+            if let Some(cid) = chosen {
+                self.characteristics
+                    .chosen_attached_copy_card
+                    .insert(source, cid);
+            }
+        }
         if reconfigure {
             self.characteristics
                 .stop_being_creature_while_attached(entry, source)?;
@@ -350,19 +420,29 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let Some(host) = host else { return false };
+        let att_kind = attachment
+            .attachment_kind
+            .or_else(|| self.attachment_kind(attachment.object));
+        let already_attached = self.attached_to(attachment.object) == Some(host);
         let exempt_from_protection = matches!(
             host,
             TargetRef::Object(host_id)
-                if evaluated
-                    .get(host_id)
-                    .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
+                if evaluated.get(host_id).is_some_and(|view| {
+                    view.is_exempt_from_protection_attachment(
+                        attachment.object,
+                        att_kind,
+                        attachment.controller,
+                        already_attached,
+                    )
+                })
         );
-        let blocked_other_aura = match self.attachment_kind(attachment.object) {
+        let blocked_other_aura = match att_kind {
             Some(AttachmentKind::Aura(_)) => matches!(
                 host,
                 TargetRef::Object(host_id)
                     if evaluated.get(host_id).is_some_and(|view| {
-                        view.cannot_be_enchanted
+                        (view.cannot_be_enchanted
+                            && !view.is_exempt_from_cannot_be_enchanted(att_kind, already_attached))
                             || view
                                 .cannot_be_enchanted_by_other_auras
                                 .iter()

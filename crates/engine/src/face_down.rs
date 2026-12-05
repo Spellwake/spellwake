@@ -12,6 +12,8 @@ pub enum FaceDownKind {
     Manifest,
     Cloak,
     Forest,
+    /// Face-down 2/2 colorless creature without inherent Manifest turn-up special action (e.g. Illusionary Mask).
+    Creature2x2,
 }
 /// A printed special-action permission, evaluated in the prospective face-up state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +103,7 @@ impl FaceDownKind {
             LazyLock::new(|| Program::land([crate::land::LandType::Forest].into(), vec![]));
         match self {
             Self::Forest => &FOREST,
-            Self::Morph | Self::Manifest => &MORPH,
+            Self::Morph | Self::Manifest | Self::Creature2x2 => &MORPH,
             Self::Disguise | Self::Cloak => &DISGUISE,
         }
     }

@@ -355,6 +355,40 @@ impl EffectWindow {
                     }
                     continue;
                 }
+                CastResource::RemoveCountersForReduction { object, count } => {
+                    if count == 0 {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let Some((filter, kind)) =
+                        spell
+                            .printed_text
+                            .cast_reductions
+                            .iter()
+                            .find_map(|r| match r {
+                                crate::program::CastReduction::RemoveCounters {
+                                    filter,
+                                    kind,
+                                    ..
+                                } => Some((**filter, *kind)),
+                                _ => None,
+                            })
+                    else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    let excluded = BTreeSet::new();
+                    if subject.zone != ObjectZone::Battlefield
+                        || subject.controller != Some(actor)
+                        || !self.matches_object_filter(
+                            filter, subject, actor, None, &excluded, evaluated,
+                        )
+                        || self.permanent_counter_removal_prevented(evaluated, object, kind)
+                        || self.counters_of_kind(object, kind)
+                            < RulesInteger::from(i64::from(count))
+                    {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    continue;
+                }
                 CastResource::FlashbackSacrifice(_) => {
                     if subject.zone != ObjectZone::Battlefield
                         || subject.controller != Some(actor)
@@ -1149,6 +1183,102 @@ impl EffectWindow {
                 continue;
             }
 
+            if let CastResource::RemoveCountersForReduction { object, count } = resource {
+                let kind = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| self.window.spell_object(e))
+                    .and_then(|id| self.copiable_program(id))
+                    .and_then(|prog| {
+                        prog.cast_reductions.iter().find_map(|r| match r {
+                            crate::program::CastReduction::RemoveCounters { kind, .. } => {
+                                Some(*kind)
+                            }
+                            _ => None,
+                        })
+                    })
+                    .ok_or(EffectError::InvalidCastResource)?;
+                let before_snap = self.rules_snapshot(turn)?;
+                let to_remove = RulesInteger::from(i64::from(count));
+                let current_count = self.counters_of_kind(object, kind);
+                if current_count < to_remove {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let occ = match kind {
+                    CounterKind::PlusOne | CounterKind::MinusOne => {
+                        let before_c = self.characteristics.counters(object);
+                        let delta = crate::characteristics::PowerToughnessCounters {
+                            plus_one: if kind == CounterKind::PlusOne {
+                                to_remove.clone()
+                            } else {
+                                0.into()
+                            },
+                            minus_one: if kind == CounterKind::MinusOne {
+                                to_remove.clone()
+                            } else {
+                                0.into()
+                            },
+                        };
+                        let after_c = self
+                            .characteristics
+                            .take_power_toughness_counters(object, &delta)
+                            .map_err(|_| EffectError::InconsistentProgram)?;
+                        crate::occurrence::RulesOccurrence::PermanentCounterChanged {
+                            object,
+                            kind,
+                            before: if kind == CounterKind::PlusOne {
+                                before_c.plus_one
+                            } else {
+                                before_c.minus_one
+                            },
+                            after: if kind == CounterKind::PlusOne {
+                                after_c.plus_one
+                            } else {
+                                after_c.minus_one
+                            },
+                        }
+                    }
+                    other => {
+                        let after_c = current_count.minus(&to_remove);
+                        if let Some(map) = self.characteristics.named_permanent_counters_mut(other)
+                        {
+                            if after_c.is_positive() {
+                                map.insert(object, after_c.clone());
+                            } else {
+                                map.remove(&object);
+                                if other.keyword_counter_ability().is_some() {
+                                    self.characteristics
+                                        .clear_keyword_counter_grant(object, other);
+                                }
+                            }
+                        }
+                        if other == CounterKind::Loyalty {
+                            crate::occurrence::RulesOccurrence::LoyaltyCountersChanged {
+                                object,
+                                before: current_count,
+                                after: after_c,
+                            }
+                        } else {
+                            crate::occurrence::RulesOccurrence::PermanentCounterChanged {
+                                object,
+                                kind: other,
+                                before: current_count,
+                                after: after_c,
+                            }
+                        }
+                    }
+                };
+                self.emit_from(
+                    EventCause::CastObjectPayment { entry, resource },
+                    &before_snap,
+                    turn,
+                    append,
+                    |_, _, _| Ok(vec![occ]),
+                )?;
+                continue;
+            }
             let before = self.rules_snapshot(turn)?;
             if matches!(
                 resource,

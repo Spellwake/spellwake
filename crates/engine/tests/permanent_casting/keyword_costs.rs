@@ -178,6 +178,8 @@ fn convoke_improvise_and_delve_pay_actual_symbols_atomically_without_spending_ma
             restricted_mana: Vec::new(),
             objects,
             chosen_creature_type: None,
+            pay_life_for_mana: std::collections::BTreeMap::new(),
+            optional_variable_mana: None,
         },
     };
     for bad in [
@@ -268,6 +270,8 @@ fn delve_cannot_exile_the_flashback_spell_paying_its_own_cost() {
                 restricted_mana: Vec::new(),
                 objects: vec![CastResource::Delve(spell)],
                 chosen_creature_type: None,
+                pay_life_for_mana: std::collections::BTreeMap::new(),
+                optional_variable_mana: None,
             },
         },
         EffectError::InvalidCastResource,
@@ -309,6 +313,8 @@ fn optional_cast(game: &GameState, choices: &[(usize, i64)]) -> GameCommand {
             restricted_mana: Vec::new(),
             objects: vec![],
             chosen_creature_type: None,
+            pay_life_for_mana: std::collections::BTreeMap::new(),
+            optional_variable_mana: None,
         },
     }
 }

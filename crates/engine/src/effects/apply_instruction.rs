@@ -30,6 +30,13 @@ impl EffectWindow {
                 .stack_entry_for_source(&entry)
                 .ok_or(EffectError::InconsistentProgram)?;
             (None, TargetRef::Stack(id))
+        } else if let Instruction::StackOp(ref spec) = instruction
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Triggering)
+        {
+            let id = self
+                .triggering_stack_entry(entry.id())
+                .ok_or(EffectError::InconsistentProgram)?;
+            (None, TargetRef::Stack(id))
         } else {
             let bound = self.instruction_target(&entry)?;
             let choice = bound.choice();
@@ -325,6 +332,9 @@ impl EffectWindow {
                                 .ok_or(EffectError::InconsistentProgram)?,
                             crate::toolbox::StackTargetSelector::Source => self
                                 .stack_entry_for_source(&entry)
+                                .ok_or(EffectError::InconsistentProgram)?,
+                            crate::toolbox::StackTargetSelector::Triggering => self
+                                .triggering_stack_entry(entry.id())
                                 .ok_or(EffectError::InconsistentProgram)?,
                             _ => {
                                 let TargetRef::Stack(original) = target else {
@@ -671,14 +681,17 @@ impl EffectWindow {
                         let include_activated = !matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::LoyaltyOnly
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         let include_loyalty = !matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::ActivatedExceptLoyalty
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         let include_triggered = matches!(
                             scope,
                             crate::characteristics::InheritAbilityScope::ActivatedAndTriggered
+                                | crate::characteristics::InheritAbilityScope::TriggeredOnly
                         );
                         if include_activated {
                             for mut ab in activated {

@@ -796,7 +796,51 @@ impl EffectWindow {
                                     )
                                 )
                         });
-                        bf_blocks || temp_blocks
+                        let last_turn_activity_blocks = !self
+                            .characteristics
+                            .cast_spell_or_put_nontoken_during_own_last_turn
+                            .contains(&player)
+                            && (current.objects.values().any(|rule_perm| {
+                                rule_perm.zone == ObjectZone::Battlefield
+                                    && rule_perm.controller.is_some_and(|rule_ctrl| {
+                                        rule_perm.active_battlefield_rules().any(|ab| {
+                                            matches!(
+                                                ab,
+                                                crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                                    selector,
+                                                    rule: crate::characteristics::CombatTargetRule::CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
+                                                    ..
+                                                } if crate::characteristics::selector_matches_permanent(
+                                                    self.window.cards(),
+                                                    current,
+                                                    rule_perm.object,
+                                                    rule_ctrl,
+                                                    selector,
+                                                    attacker,
+                                                    &self.name_rules,
+                                                )
+                                            )
+                                        })
+                                    })
+                            }) || self.temporary_rules.iter().any(|active| {
+                                matches!(
+                                    self.active_temporary_static(active, current),
+                                    Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                        selector,
+                                        rule: crate::characteristics::CombatTargetRule::CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
+                                        ..
+                                    }) if crate::characteristics::selector_matches_permanent(
+                                        self.window.cards(),
+                                        current,
+                                        active.source_object.unwrap_or(attacker),
+                                        active.controller,
+                                        selector,
+                                        attacker,
+                                        &self.name_rules,
+                                    )
+                                )
+                            }));
+                        bf_blocks || temp_blocks || last_turn_activity_blocks
                     }
                     _ => false,
                 };
@@ -939,6 +983,24 @@ impl EffectWindow {
                                     _ => None,
                                 };
                                 host_ctrl.is_some_and(|seat| target == TargetRef::Player(seat))
+                            }
+                            crate::characteristics::MustAttackPlayerTarget::NotedDraftPlayer => {
+                                let TargetRef::Player(player) = target else {
+                                    return false;
+                                };
+                                let Some(ctrl) = att_ctrl else {
+                                    return false;
+                                };
+                                if player == ctrl {
+                                    return false;
+                                }
+                                let Some(source_name) = rule_perm.current_names.iter().next() else {
+                                    return false;
+                                };
+                                self.characteristics
+                                    .noted_draft_players
+                                    .get(&(ctrl, source_name.as_str().to_owned()))
+                                    .is_some_and(|noted| noted.contains(&player))
                             }
                         })
                         .count()

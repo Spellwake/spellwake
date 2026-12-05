@@ -7,6 +7,53 @@ use crate::{
 };
 
 impl EffectWindow {
+    fn attacking_player_chooses_blockers(&self, evaluated: &EvaluatedCharacteristics) -> bool {
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if active
+                    && matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                            rule: crate::characteristics::CombatTargetRule::AttackingPlayerChoosesBlockers,
+                            ..
+                        }
+                    )
+                {
+                    return true;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if matches!(
+                self.active_temporary_static(active, evaluated),
+                Some(
+                    crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                        rule:
+                            crate::characteristics::CombatTargetRule::AttackingPlayerChoosesBlockers,
+                        ..
+                    }
+                )
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn can_block_as_though_untapped(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -173,6 +220,21 @@ impl EffectWindow {
     }
 
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
+        self.blocking_domain_with_mode(actor, self.turn_randomize_blocker_piles)
+    }
+
+    pub(super) fn blocking_domain_strict(
+        &self,
+        actor: SeatId,
+    ) -> Result<BlockersDecision, EffectError> {
+        self.blocking_domain_with_mode(actor, false)
+    }
+
+    fn blocking_domain_with_mode(
+        &self,
+        actor: SeatId,
+        pile_division_mode: bool,
+    ) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
         let max_blockers: Option<usize> = evaluated
@@ -245,11 +307,10 @@ impl EffectWindow {
             } else {
                 1
             };
-            if attacker
-                .blocking_restrictions
-                .contains(&BlockingRestriction::AtLeastThreeBlockers)
-            {
-                minimum = 3;
+            for restriction in &attacker.blocking_restrictions {
+                if let BlockingRestriction::AtLeastBlockers(n) = *restriction {
+                    minimum = minimum.max(n as usize);
+                }
             }
             if attacker
                 .blocking_restrictions
@@ -474,12 +535,44 @@ impl EffectWindow {
                     (!free.is_empty()).then_some((attacker_id, free))
                 })
                 .collect();
+        if pile_division_mode {
+            let mut pile_choices: BTreeMap<ObjectId, Vec<ObjectId>> = BTreeMap::new();
+            for blocker in &blockers {
+                pile_choices.insert(blocker.object, attackers.clone());
+            }
+            let pile_minimums: BTreeMap<ObjectId, usize> =
+                attackers.iter().map(|&id| (id, 1usize)).collect();
+            return Ok(BlockersDecision::new(
+                self.revision,
+                actor,
+                attackers,
+                pile_choices,
+                pile_minimums,
+            )
+            .chosen_by(
+                combat
+                    .blocking_chooser
+                    .or(self.turn_blocking_chooser)
+                    .or_else(|| {
+                        self.attacking_player_chooses_blockers(&evaluated)
+                            .then_some(self.window.active_player())
+                    })
+                    .unwrap_or(actor),
+            )
+            .with_single_blocker(single_blocker)
+            .with_max_blockers(max_blockers)
+            .with_additional_blockers(additional));
+        }
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
                 .chosen_by(
                     combat
                         .blocking_chooser
                         .or(self.turn_blocking_chooser)
+                        .or_else(|| {
+                            self.attacking_player_chooses_blockers(&evaluated)
+                                .then_some(self.window.active_player())
+                        })
                         .unwrap_or(actor),
                 )
                 .with_single_blocker(single_blocker)
@@ -648,6 +741,9 @@ impl EffectWindow {
             return Ok(false);
         }
         if attacker.granted_unblockable {
+            return Ok(false);
+        }
+        if !self.partition_blocking_allows(evaluated, attacker, blocker, blocker_has(Flying)) {
             return Ok(false);
         }
         for restriction in &attacker.blocking_restrictions {
@@ -989,5 +1085,328 @@ impl EffectWindow {
             }
         }
         keywords
+    }
+
+    /// Maximum number of attacking creatures `blocker` can simultaneously block.
+    fn max_simultaneous_blocks(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        blocker: &ObjectCharacteristics,
+    ) -> usize {
+        use crate::characteristics::BlockingRestriction;
+        let max_cap = blocker
+            .blocking_restrictions
+            .iter()
+            .filter_map(|rule| match rule {
+                BlockingRestriction::CannotBlockMoreThan(n) => Some(usize::from(*n)),
+                _ => None,
+            })
+            .min();
+        if max_cap == Some(0) {
+            return 0;
+        }
+        if blocker
+            .blocking_restrictions
+            .contains(&BlockingRestriction::CanBlockAnyNumber)
+        {
+            return max_cap.unwrap_or(usize::MAX);
+        }
+        let granted = blocker
+            .blocking_restrictions
+            .iter()
+            .filter(|rule| **rule == BlockingRestriction::AdditionalBlock)
+            .count();
+        let monarch = blocker.controller.is_some()
+            && blocker.controller == self.characteristics.monarch
+            && blocker
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&blocker.printed_text.additional_battlefield_abilities)
+                .any(|ability| {
+                    matches!(
+                        ability,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            id,
+                            rule: crate::characteristics::StaticModifierRule::AdditionalBlockWhileMonarch,
+                        } if blocker.abilities.continuous == Some(*id)
+                            || blocker.abilities.additional_battlefield_abilities.contains(id)
+                    )
+                });
+        let dynamic_extra = self.additional_blockers_from_combat_rules(evaluated, blocker.object);
+        let raw = 1usize
+            .saturating_add(granted)
+            .saturating_add(usize::from(monarch))
+            .saturating_add(dynamic_extra);
+        max_cap.map_or(raw, |m| raw.min(m))
+    }
+
+    /// Check whether `attacker` can legally be blocked by the exact set `blockers` under
+    /// current blocking restrictions and evasion rules.
+    fn attacker_could_be_blocked_by_all(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker_id: ObjectId,
+        defender: SeatId,
+        blockers: &BTreeSet<ObjectId>,
+    ) -> Result<bool, EffectError> {
+        use crate::characteristics::BlockingRestriction;
+        let Some(attacker) = evaluated.get(attacker_id) else {
+            return Ok(false);
+        };
+        if !attacker.is_creature() {
+            return Ok(false);
+        }
+        let mut min_blockers = if attacker.has_keyword(KeywordAbility::Menace) {
+            2usize
+        } else {
+            1usize
+        };
+        let mut max_blockers: Option<usize> = None;
+        for restriction in &attacker.blocking_restrictions {
+            match *restriction {
+                BlockingRestriction::AtLeastBlockers(n) => {
+                    min_blockers = min_blockers.max(n as usize);
+                }
+                BlockingRestriction::AtMostOneBlocker => {
+                    max_blockers = Some(max_blockers.map_or(1, |m| m.min(1)));
+                }
+                BlockingRestriction::CannotBeBlockedByMoreThan(n) => {
+                    let cap = usize::from(n);
+                    max_blockers = Some(max_blockers.map_or(cap, |m| m.min(cap)));
+                }
+                _ => {}
+            }
+        }
+        if !blockers.is_empty() && blockers.len() < min_blockers {
+            return Ok(false);
+        }
+        if max_blockers.is_some_and(|cap| blockers.len() > cap) {
+            return Ok(false);
+        }
+        let defenders_lands = landwalk_abilities(evaluated, defender);
+        for &blocker_id in blockers {
+            let Some(blocker) = evaluated.get(blocker_id) else {
+                return Ok(false);
+            };
+            if blocker.zone != ObjectZone::Battlefield
+                || blocker.controller != Some(defender)
+                || !blocker.is_creature()
+                || blocker.has_type(CardType::Battle)
+            {
+                return Ok(false);
+            }
+            if !self.can_block(evaluated, attacker, blocker, &defenders_lands)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Exchange blocking assignments between two combat creatures if legal (CR 509.1,
+    /// e.g. Sorrow's Path with `as_attackers: false`, General Jarkeld with `as_attackers: true`).
+    pub(crate) fn exchange_blocking(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+        as_attackers: bool,
+    ) -> Result<bool, EffectError> {
+        if first == second {
+            return Ok(false);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        if !as_attackers {
+            let Some(combat) = self.combat.as_ref() else {
+                return Ok(false);
+            };
+            let (Some(b1), Some(b2)) = (combat.blocker(first), combat.blocker(second)) else {
+                return Ok(false);
+            };
+            let atk1 = b1.attackers().clone();
+            let atk2 = b2.attackers().clone();
+            if atk1.is_empty() || atk2.is_empty() {
+                return Ok(false);
+            }
+            let c1_combatant = b1.combatant();
+            let c2_combatant = b2.combatant();
+            let (Some(c1), Some(c2)) = (evaluated.get(first), evaluated.get(second)) else {
+                return Ok(false);
+            };
+            let (Some(ctrl1), Some(ctrl2)) = (c1.controller, c2.controller) else {
+                return Ok(false);
+            };
+            if self.max_simultaneous_blocks(&evaluated, c1) < atk2.len()
+                || self.max_simultaneous_blocks(&evaluated, c2) < atk1.len()
+            {
+                return Ok(false);
+            }
+            let lands1 = landwalk_abilities(&evaluated, ctrl1);
+            let lands2 = landwalk_abilities(&evaluated, ctrl2);
+            for &atk_id in &atk2 {
+                let Some(atk_entry) = combat.attacker(atk_id) else {
+                    return Ok(false);
+                };
+                let Some(atk_chars) = evaluated.get(atk_id) else {
+                    return Ok(false);
+                };
+                if atk_entry.defender() != ctrl1
+                    || !self.can_block(&evaluated, atk_chars, c1, &lands1)?
+                {
+                    return Ok(false);
+                }
+            }
+            for &atk_id in &atk1 {
+                let Some(atk_entry) = combat.attacker(atk_id) else {
+                    return Ok(false);
+                };
+                let Some(atk_chars) = evaluated.get(atk_id) else {
+                    return Ok(false);
+                };
+                if atk_entry.defender() != ctrl2
+                    || !self.can_block(&evaluated, atk_chars, c2, &lands2)?
+                {
+                    return Ok(false);
+                }
+            }
+            let Some(combat) = self.combat.as_mut() else {
+                return Ok(false);
+            };
+            combat.remove_blocker(first);
+            combat.remove_blocker(second);
+            for atk_id in atk2 {
+                combat.enter_blocking(c1_combatant, atk_id);
+            }
+            for atk_id in atk1 {
+                combat.enter_blocking(c2_combatant, atk_id);
+            }
+            return Ok(true);
+        }
+
+        let Some(combat) = self.combat.as_ref() else {
+            return Ok(false);
+        };
+        let (Some(a1), Some(a2)) = (combat.attacker(first), combat.attacker(second)) else {
+            return Ok(false);
+        };
+        if a1.block_status() != crate::combat::BlockStatus::Blocked
+            || a2.block_status() != crate::combat::BlockStatus::Blocked
+        {
+            return Ok(false);
+        }
+        let def1 = a1.defender();
+        let def2 = a2.defender();
+        let mut blockers1 = BTreeSet::new();
+        let mut blockers2 = BTreeSet::new();
+        for blocker in combat.blockers() {
+            let bid = blocker.combatant().object();
+            if blocker.attackers().contains(&first) {
+                blockers1.insert(bid);
+            }
+            if blocker.attackers().contains(&second) {
+                blockers2.insert(bid);
+            }
+        }
+        if !self.attacker_could_be_blocked_by_all(&evaluated, first, def1, &blockers2)?
+            || !self.attacker_could_be_blocked_by_all(&evaluated, second, def2, &blockers1)?
+        {
+            return Ok(false);
+        }
+        let only1: Vec<ObjectId> = blockers1.difference(&blockers2).copied().collect();
+        let only2: Vec<ObjectId> = blockers2.difference(&blockers1).copied().collect();
+        let Some(combat) = self.combat.as_mut() else {
+            return Ok(false);
+        };
+        for bid in only1 {
+            combat.reassign_blocker_attacker(bid, first, second);
+        }
+        for bid in only2 {
+            combat.reassign_blocker_attacker(bid, second, first);
+        }
+        Ok(true)
+    }
+}
+
+impl EffectWindow {
+    fn partition_blocking_allows(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker: &ObjectCharacteristics,
+        blocker: &ObjectCharacteristics,
+        blocker_has_flying: bool,
+    ) -> bool {
+        let check_rule = |ability: &crate::characteristics::StaticContinuousAbility,
+                          rule_ctrl: SeatId,
+                          rule_src: Option<ObjectId>|
+         -> bool {
+            let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule,
+                ..
+            } = ability
+            else {
+                return true;
+            };
+            let (partition, allow_flying) = match rule {
+                crate::characteristics::CombatTargetRule::BlockedOnlyBySamePartition {
+                    partition,
+                } => (*partition, false),
+                crate::characteristics::CombatTargetRule::CantBeBlockedExceptByFlyingAndPartition {
+                    partition,
+                } => (*partition, true),
+                _ => return true,
+            };
+            if allow_flying && blocker_has_flying {
+                return true;
+            }
+            let src_id = rule_src.unwrap_or(attacker.object);
+            if !crate::characteristics::selector_matches_permanent(
+                self.window.cards(),
+                evaluated,
+                src_id,
+                rule_ctrl,
+                selector,
+                attacker.object,
+                &self.name_rules,
+            ) {
+                return true;
+            }
+            let key = crate::toolbox::TagKey::Partition(partition);
+            let Some(att_tag) = self.object_tags.get(attacker.object, &key) else {
+                return true;
+            };
+            self.object_tags.get(blocker.object, &key) == Some(att_tag)
+        };
+
+        for permanent in evaluated.objects.values() {
+            if permanent.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = permanent.controller else {
+                continue;
+            };
+            for ability in permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+            {
+                if !check_rule(ability, ctrl, Some(permanent.object)) {
+                    return false;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if !active.resolved_objects.is_empty()
+                && !active.resolved_objects.contains(&attacker.object)
+            {
+                continue;
+            }
+            if let Some(ability) = self.active_temporary_static(active, evaluated)
+                && !check_rule(ability, active.controller, active.source_object)
+            {
+                return false;
+            }
+        }
+        true
     }
 }

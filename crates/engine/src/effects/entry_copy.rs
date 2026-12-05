@@ -51,13 +51,17 @@ impl EntryCopyPool {
         current: &EvaluatedCharacteristics,
         for_tokens: bool,
     ) -> bool {
-        use crate::characteristics::{StaticContinuousAbility as Ability, StaticModifierRule};
+        use crate::characteristics::{
+            EntryCopySource, StaticContinuousAbility as Ability, StaticModifierRule,
+        };
         current.objects.values().any(|source| {
             source.has_battlefield_rule(|rule| {
                 matches!(
                     rule,
                     Ability::Modifier {
-                        rule: StaticModifierRule::EnterControlledCreaturesAsSourceCopy,
+                        rule: StaticModifierRule::EnterControlledCreaturesAsCopy(
+                            EntryCopySource::Source
+                        ),
                         ..
                     }
                 )
@@ -66,7 +70,9 @@ impl EntryCopyPool {
                     matches!(
                         rule,
                         Ability::Modifier {
-                            rule: StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy,
+                            rule: StaticModifierRule::EnterControlledCreaturesAsCopy(
+                                EntryCopySource::Enchanted
+                            ),
                             ..
                         }
                     )
@@ -139,7 +145,7 @@ impl EntryCopyPool {
             pool.snapshots.insert(object.id(), card.clone());
         }
         for aura in current.objects.values().filter(|view| view.has_battlefield_rule(|rule| matches!(rule,
-            crate::characteristics::StaticContinuousAbility::Modifier { rule: crate::characteristics::StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy, .. }
+            crate::characteristics::StaticContinuousAbility::Modifier { rule: crate::characteristics::StaticModifierRule::EnterControlledCreaturesAsCopy(crate::characteristics::EntryCopySource::Enchanted), .. }
         ))) {
             let (Some(TargetRef::Object(host)), Some(player)) = (aura.attached_to, aura.controller) else { continue; };
             if current.get(host).is_none_or(|view| view.zone != ObjectZone::Battlefield || !view.is_creature()) {
@@ -148,7 +154,7 @@ impl EntryCopyPool {
             pool.battlefield_replacements.entry(player).or_default().push((aura.object, host));
         }
         for source in current.objects.values().filter(|view| view.has_battlefield_rule(|rule| matches!(rule,
-            crate::characteristics::StaticContinuousAbility::Modifier { rule: crate::characteristics::StaticModifierRule::EnterControlledCreaturesAsSourceCopy, .. }
+            crate::characteristics::StaticContinuousAbility::Modifier { rule: crate::characteristics::StaticModifierRule::EnterControlledCreaturesAsCopy(crate::characteristics::EntryCopySource::Source), .. }
         ))) {
             let player = source.controller.ok_or(EffectError::InconsistentProgram)?;
             if let std::collections::btree_map::Entry::Vacant(entry) = pool.programs.entry(source.object) {

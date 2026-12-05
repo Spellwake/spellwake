@@ -81,11 +81,13 @@ impl EffectWindow {
             if let Some(ability) = self.active_temporary_static(active, current)
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
                     rule:
-                        crate::characteristics::StaticModifierRule::RetainMana {
-                            colors,
-                            include_colorless,
-                            players,
-                        },
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Retain {
+                                colors,
+                                include_colorless,
+                                players,
+                            },
+                        ),
                     ..
                 } = ability
             {
@@ -109,11 +111,13 @@ impl EffectWindow {
             for ability in object.active_battlefield_rules() {
                 if let crate::characteristics::StaticContinuousAbility::Modifier {
                     rule:
-                        crate::characteristics::StaticModifierRule::RetainMana {
-                            colors,
-                            include_colorless,
-                            players,
-                        },
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Retain {
+                                colors,
+                                include_colorless,
+                                players,
+                            },
+                        ),
                     ..
                 } = ability
                 {
@@ -132,7 +136,10 @@ impl EffectWindow {
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, current)
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::ConvertUnspentMana(target),
+                    rule:
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Convert(target),
+                        ),
                     ..
                 } = ability
             {
@@ -149,7 +156,10 @@ impl EffectWindow {
             };
             for ability in object.active_battlefield_rules() {
                 if let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::ConvertUnspentMana(target),
+                    rule:
+                        crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::Convert(target),
+                        ),
                     ..
                 } = ability
                 {
@@ -158,6 +168,74 @@ impl EffectWindow {
             }
         }
         converted
+    }
+
+    pub(super) fn has_gain_life_from_radiation(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> bool {
+        let is_rad_gain = |ability: &crate::characteristics::StaticContinuousAbility| {
+            matches!(
+                ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::GainLifeFromRadiation,
+                    ..
+                }
+            )
+        };
+        if current.controlled_rules(player, is_rad_gain) > 0 {
+            return true;
+        }
+        if current
+            .emblem_rules
+            .iter()
+            .any(|(seat, ability)| *seat == player && is_rad_gain(ability))
+        {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            active.controller == player
+                && self
+                    .active_temporary_static(active, current)
+                    .is_some_and(is_rad_gain)
+        })
+    }
+
+    pub(super) fn unspent_mana_life_loss_count(&self, current: &EvaluatedCharacteristics) -> u32 {
+        let mut count: u32 = 0;
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::UnspentMana(
+                        crate::characteristics::UnspentManaPolicy::LoseLife,
+                    ),
+                ..
+            }) = self.active_temporary_static(active, current)
+            {
+                count = count.saturating_add(1);
+            }
+        }
+        for object in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            for ability in object.active_battlefield_rules() {
+                if matches!(
+                    ability,
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::UnspentMana(
+                            crate::characteristics::UnspentManaPolicy::LoseLife,
+                        ),
+                        ..
+                    }
+                ) {
+                    count = count.saturating_add(1);
+                }
+            }
+        }
+        count
     }
 
     /// Whether active battlefield or temporary rules (not one-shot step skips) cause `active` to skip `step`.
@@ -239,6 +317,74 @@ impl EffectWindow {
     }
 
     /// Whether active static rules or a pending one-shot skip effect causes `active` to skip `step`.
+    /// CR 504.1: Collects additional players who draw a card during the active player's draw step
+    /// due to active `StaticUntapRule::DrawDuringOtherPlayersDrawStep` rules on battlefield
+    /// permanents, emblems, or temporary rules (e.g. Teferi, Who Slows the Sunset emblem).
+    pub(crate) fn extra_draw_step_drawers(
+        &self,
+    ) -> Result<std::collections::VecDeque<SeatId>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let active = self.window.active_player();
+        let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
+        let mut counts: BTreeMap<SeatId, usize> = BTreeMap::new();
+        let mut process_rule =
+            |rule_ctrl: SeatId, ability: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::UntapRule {
+                    rule:
+                        crate::characteristics::StaticUntapRule::DrawDuringOtherPlayersDrawStep {
+                            player,
+                            opponents_only,
+                        },
+                    ..
+                } = ability
+                else {
+                    return;
+                };
+                if active == rule_ctrl {
+                    return;
+                }
+                let _ = opponents_only;
+                for &seat in &apnap {
+                    let matches_seat = match player {
+                        crate::program::PlayerRelation::Controller => seat == rule_ctrl,
+                        crate::program::PlayerRelation::Opponent => seat != rule_ctrl,
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if matches_seat {
+                        *counts.entry(seat).or_insert(0) += 1;
+                    }
+                }
+            };
+        for obj in evaluated.objects.values() {
+            if obj.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = obj.controller else {
+                continue;
+            };
+            for ability in obj.active_battlefield_rules() {
+                process_rule(ctrl, ability);
+            }
+        }
+        for (ctrl, ability) in &evaluated.emblem_rules {
+            process_rule(*ctrl, ability);
+        }
+        for tr in &self.temporary_rules {
+            if let Some(ability) = self.active_temporary_static(tr, &evaluated) {
+                process_rule(tr.controller, ability);
+            }
+        }
+        let mut queue = std::collections::VecDeque::new();
+        for seat in apnap {
+            if let Some(&n) = counts.get(&seat) {
+                for _ in 0..n {
+                    queue.push_back(seat);
+                }
+            }
+        }
+        Ok(queue)
+    }
+
     pub(crate) fn should_skip_step(&self, active: SeatId, step: Step) -> Result<bool, EffectError> {
         if self.has_static_skip_step(active, step)? {
             return Ok(true);
@@ -471,6 +617,17 @@ impl EffectWindow {
     /// Returns the effective decision-making controller for `seat` (CR 718).
     #[must_use]
     pub fn effective_controller_of(&self, seat: SeatId) -> SeatId {
+        if let Some(resolving) = self.window.resolving()
+            && let Some((_, controller, _)) =
+                self.resolution_player_controls
+                    .iter()
+                    .rev()
+                    .find(|(controlled, _, entry_id)| {
+                        *controlled == seat && *entry_id == resolving.id()
+                    })
+        {
+            return *controller;
+        }
         match self.active_turn_controller {
             Some((controlled, controller, _)) if controlled == seat => controller,
             _ => seat,
@@ -650,11 +807,20 @@ impl EffectWindow {
             let before = self.rules_snapshot(Some(ended))?;
             let retained = self.retained_mana_types(&before.view().evaluated);
             let converted = self.converted_unspent_mana_types(&before.view().evaluated);
+            let burn_multiplier = self.unspent_mana_life_loss_count(&before.view().evaluated);
+            let cant_lose_life = if burn_multiplier > 0 {
+                let mut set = self.life_loss_prohibitions();
+                set.extend(self.life_total_cant_change_players(&before.view().evaluated));
+                set
+            } else {
+                BTreeSet::new()
+            };
             if ended.position().step == crate::turn::Step::EndCombat {
                 next.floating_mana.end_combat_effects();
             }
             next.expire_step_mana_with_conversion(&retained, &converted);
             let mut values = Vec::new();
+            let mut burn_losses = BTreeMap::new();
             for player in self.window.apnap_players()? {
                 if converted.contains_key(&player) {
                     continue;
@@ -674,6 +840,16 @@ impl EffectWindow {
                 if expired.is_empty() {
                     continue;
                 }
+                if burn_multiplier > 0 && !cant_lose_life.contains(&player) {
+                    let total_lost = expired
+                        .values()
+                        .fold(RulesInteger::from(0), |acc, amt| acc.plus(amt));
+                    if total_lost.is_positive() {
+                        let loss =
+                            total_lost.times(&RulesInteger::from(i64::from(burn_multiplier)));
+                        burn_losses.insert(player, crate::life::LifeAdjustment::Lose(loss));
+                    }
+                }
                 values.push(if remaining.is_empty() {
                     RulesOccurrence::ManaPoolEmptied {
                         player,
@@ -686,6 +862,13 @@ impl EffectWindow {
                         remaining,
                     }
                 });
+            }
+            if !burn_losses.is_empty() {
+                let changed = next
+                    .life
+                    .apply_adjustments(&burn_losses)
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                values.extend(changed.into_iter().map(RulesOccurrence::LifeChanged));
             }
             if !values.is_empty() {
                 next.emit_from(
@@ -881,6 +1064,14 @@ impl EffectWindow {
                     .characteristics
                     .combat_phases_this_turn
                     .saturating_add(1);
+                let prev = next
+                    .characteristics
+                    .current_combat_attacked_players
+                    .remove(&active)
+                    .unwrap_or_default();
+                next.characteristics
+                    .last_combat_attacked_players
+                    .insert(active, prev);
             }
             if position.step == Step::PrecombatMain {
                 let current = next.evaluated_characteristics()?;
@@ -897,6 +1088,96 @@ impl EffectWindow {
                         *count = count.plus(&1.into());
                     }
                 }
+                // CR 725.1: At the beginning of each player's precombat main phase, if that player
+                // has one or more rad counters, that player mills that many cards. For each
+                // nonland card milled this way, that player loses 1 life (or gains 1 life if
+                // GainLifeFromRadiation applies) and removes one rad counter from themselves.
+                let rad_count = next.player_counters_of_kind(active, CounterKind::Rad);
+                if rad_count.is_positive() {
+                    let mill_n = rad_count
+                        .to_usize()
+                        .unwrap_or(usize::MAX)
+                        .min(next.window.cards().library(active).len());
+                    let milled_ids: Vec<ObjectId> =
+                        next.window.cards().library(active)[..mill_n].to_vec();
+                    let mut nonland_milled: usize = 0;
+                    for id in milled_ids {
+                        let is_land = next
+                            .window
+                            .cards()
+                            .get(id)
+                            .and_then(|c| c.base_program(&next.programs))
+                            .is_some_and(|p| p.card_types.contains(&CardType::Land));
+                        if next
+                            .inline_move_object(
+                                id,
+                                ObjectDestination::Graveyard,
+                                crate::occurrence::ZoneReason::Mill { player: active },
+                                EventCause::StepBegan { position },
+                                &mut append,
+                            )?
+                            .is_some()
+                            && !is_land
+                        {
+                            nonland_milled = nonland_milled.saturating_add(1);
+                        }
+                    }
+                    if nonland_milled > 0 {
+                        let delta = RulesInteger::from(nonland_milled as i64);
+                        let remaining = rad_count.minus(&delta);
+                        let row = next
+                            .characteristics
+                            .player_counters
+                            .entry(CounterKind::Rad)
+                            .or_default();
+                        if remaining.is_positive() {
+                            row.insert(active, remaining);
+                        } else {
+                            row.remove(&active);
+                        }
+                        let post_mill = next.evaluated_characteristics()?;
+                        let gain_instead = next.has_gain_life_from_radiation(&post_mill, active);
+                        let cant_change = next.life_total_cant_change_players(&post_mill);
+                        let life_adj = if gain_instead {
+                            let cant_gain = next.life_gain_prohibitions(&post_mill)?;
+                            (!cant_gain.contains(&active) && !cant_change.contains(&active))
+                                .then_some(crate::life::LifeAdjustment::Gain(delta))
+                        } else {
+                            let cant_lose = next.life_loss_prohibitions();
+                            (!cant_lose.contains(&active) && !cant_change.contains(&active))
+                                .then_some(crate::life::LifeAdjustment::Lose(delta))
+                        };
+                        if let Some(adj) = life_adj {
+                            let before_life = next.rules_snapshot(Some(next_turn))?;
+                            let changed = next
+                                .life
+                                .apply_adjustments(&BTreeMap::from([(active, adj)]))
+                                .map_err(|_| EffectError::InconsistentProgram)?;
+                            if !changed.is_empty() {
+                                let life_occs: Vec<RulesOccurrence> = changed
+                                    .into_iter()
+                                    .map(RulesOccurrence::LifeChanged)
+                                    .collect();
+                                next.emit_from(
+                                    EventCause::StepBegan { position },
+                                    &before_life,
+                                    Some(next_turn),
+                                    &mut append,
+                                    |_, _, _| Ok(life_occs.clone()),
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+            if position.step == Step::PrecombatMain {
+                next.perform_roll_to_visit_attractions(
+                    active,
+                    None,
+                    EventCause::StepBegan { position },
+                    Some(next_turn),
+                    &mut append,
+                )?;
             }
             next.emit_from(
                 EventCause::StepBegan { position },
@@ -1009,22 +1290,70 @@ impl EffectWindow {
                 return Err(EffectError::IllegalTarget);
             }
         }
-        // CR 502.3 / Winter Orb / Static Orb: a non-optional permanent cannot be kept tapped if
-        // untapping it would still satisfy every active untap cap.
-        for &kept in &chosen {
-            if frame.optional_objects.contains(&kept) {
-                continue;
-            }
-            let can_untap = frame.untap_caps.iter().all(|(candidates, max_untap)| {
-                if !candidates.contains(&kept) {
-                    return true;
+        let untapping: Vec<ObjectId> = frame
+            .objects
+            .iter()
+            .copied()
+            .filter(|id| !chosen.contains(id))
+            .collect();
+        // CR 502.3 / Storage Matrix + Winter Orb / Static Orb:
+        // Find a valid assignment of one allowed type subset per OnlyUntapChosenType rule such that:
+        // (1) every untapping permanent belongs to the chosen subset of every active type rule, and
+        // (2) no non-optional kept permanent could legally untap under that assignment and untap caps.
+        fn valid_type_assignment(
+            idx: usize,
+            rules: &[Vec<Vec<ObjectId>>],
+            picked: &mut Vec<usize>,
+            untapping: &[ObjectId],
+            chosen: &BTreeSet<ObjectId>,
+            frame: &UntapKeepTappedFrame,
+        ) -> bool {
+            if idx == rules.len() {
+                for &kept in chosen {
+                    if frame.optional_objects.contains(&kept) {
+                        continue;
+                    }
+                    let allowed_by_types = rules
+                        .iter()
+                        .enumerate()
+                        .all(|(r_i, subsets)| subsets[picked[r_i]].contains(&kept));
+                    if !allowed_by_types {
+                        continue;
+                    }
+                    let allowed_by_caps = frame.untap_caps.iter().all(|(candidates, max_untap)| {
+                        if !candidates.contains(&kept) {
+                            return true;
+                        }
+                        let untap_count =
+                            candidates.iter().filter(|id| !chosen.contains(id)).count();
+                        untap_count < *max_untap
+                    });
+                    if allowed_by_caps {
+                        return false;
+                    }
                 }
-                let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
-                untapping < *max_untap
-            });
-            if can_untap {
-                return Err(EffectError::IllegalTarget);
+                return true;
             }
+            for (opt_i, subset) in rules[idx].iter().enumerate() {
+                if untapping.iter().all(|id| subset.contains(id)) {
+                    picked.push(opt_i);
+                    if valid_type_assignment(idx + 1, rules, picked, untapping, chosen, frame) {
+                        return true;
+                    }
+                    picked.pop();
+                }
+            }
+            false
+        }
+        if !valid_type_assignment(
+            0,
+            &frame.untap_type_choices,
+            &mut Vec::new(),
+            &untapping,
+            &chosen,
+            frame,
+        ) {
+            return Err(EffectError::IllegalTarget);
         }
         self.untap_keep_tapped = Some(chosen);
         Ok(())
@@ -1068,6 +1397,11 @@ impl EffectWindow {
                 .phased_out_until_source_leaves
                 .values()
                 .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .chain(
+                    next.phased_out_until_visit_roll
+                        .iter()
+                        .map(|(id, _, _)| *id),
+                )
                 .collect();
             for active in &next.temporary_rules {
                 if !active.consumed
@@ -1311,8 +1645,94 @@ impl EffectWindow {
                 nonzero_caps.push((max, filter));
             }
         }
-        // Check CR 502.3 "you may choose not to untap" and positive UntapCap rules
-        // before consuming skip_next_controller_untap or stun counters.
+        // Collect OnlyUntapChosenType rules (CR 502.3, e.g. Storage Matrix).
+        let type_choice_rules: Vec<(SeatId, crate::program::PlayerRelation, Vec<CardType>)> =
+            evaluated
+                .objects
+                .values()
+                .filter(|source| source.zone == ObjectZone::Battlefield)
+                .filter_map(|source| {
+                    let ctrl = source.controller?;
+                    Some(
+                        source
+                            .active_battlefield_rules()
+                            .filter_map(move |ability| {
+                                if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                            rule:
+                                crate::characteristics::StaticUntapRule::OnlyUntapChosenType {
+                                    player,
+                                    allowed_types,
+                                },
+                            ..
+                        } = ability
+                        {
+                            Some((ctrl, *player, allowed_types.clone()))
+                        } else {
+                            None
+                        }
+                            }),
+                    )
+                })
+                .flatten()
+                .chain(evaluated.emblem_rules.iter().filter_map(|(seat, ability)| {
+                    if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                        rule:
+                            crate::characteristics::StaticUntapRule::OnlyUntapChosenType {
+                                player,
+                                allowed_types,
+                            },
+                        ..
+                    } = ability
+                    {
+                        Some((*seat, *player, allowed_types.clone()))
+                    } else {
+                        None
+                    }
+                }))
+                .chain(next.temporary_rules.iter().filter_map(|temp| {
+                    let ability = next.active_temporary_static(temp, &evaluated)?;
+                    if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                        rule:
+                            crate::characteristics::StaticUntapRule::OnlyUntapChosenType {
+                                player,
+                                allowed_types,
+                            },
+                        ..
+                    } = ability
+                    {
+                        Some((temp.controller, *player, allowed_types.clone()))
+                    } else {
+                        None
+                    }
+                }))
+                .filter(|(src_ctrl, player_rel, _)| match player_rel {
+                    crate::program::PlayerRelation::Controller => *src_ctrl == active,
+                    crate::program::PlayerRelation::Opponent => *src_ctrl != active,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                })
+                .collect();
+        // Permanents that match NONE of the allowed types for an active OnlyUntapChosenType rule
+        // can never untap this step regardless of which type is chosen.
+        for (_, _, allowed_types) in &type_choice_rules {
+            for cand in evaluated.objects.values() {
+                if cand.zone == ObjectZone::Battlefield
+                    && cand.controller == Some(active)
+                    && !excluded.contains(&cand.object)
+                    && !next.skip_next_controller_untap.contains(&cand.object)
+                    && next
+                        .window
+                        .cards()
+                        .get(cand.object)
+                        .and_then(GameObject::tapped)
+                        == Some(true)
+                    && !allowed_types.iter().any(|ct| cand.has_type(*ct))
+                {
+                    excluded.insert(cand.object);
+                }
+            }
+        }
+        // Check CR 502.3 "you may choose not to untap", positive UntapCap rules, and
+        // OnlyUntapChosenType rules before consuming skip_next_controller_untap or stun counters.
         if turn.is_some() && next.untap_keep_tapped.is_none() {
             let truly_optional: BTreeSet<ObjectId> = evaluated
                 .objects
@@ -1371,6 +1791,39 @@ impl EffectWindow {
                     untap_caps.push((matching, cap));
                 }
             }
+            let mut untap_type_choices: Vec<Vec<Vec<ObjectId>>> = Vec::new();
+            for (_, _, allowed_types) in &type_choice_rules {
+                let mut eligible: Vec<&crate::characteristics::ObjectCharacteristics> = evaluated
+                    .objects
+                    .values()
+                    .filter(|cand| {
+                        cand.zone == ObjectZone::Battlefield
+                            && cand.controller == Some(active)
+                            && !excluded.contains(&cand.object)
+                            && !next.skip_next_controller_untap.contains(&cand.object)
+                            && next
+                                .window
+                                .cards()
+                                .get(cand.object)
+                                .and_then(GameObject::tapped)
+                                == Some(true)
+                    })
+                    .collect();
+                eligible.sort_by_key(|c| c.object);
+                if !eligible.is_empty() {
+                    let mut subsets: Vec<Vec<ObjectId>> = Vec::with_capacity(allowed_types.len());
+                    for ct in allowed_types {
+                        let subset: Vec<ObjectId> = eligible
+                            .iter()
+                            .filter(|c| c.has_type(*ct))
+                            .map(|c| c.object)
+                            .collect();
+                        subsets.push(subset);
+                    }
+                    optional_keep_tapped.extend(eligible.iter().map(|c| c.object));
+                    untap_type_choices.push(subsets);
+                }
+            }
             if !optional_keep_tapped.is_empty() {
                 let frame = UntapKeepTappedFrame {
                     revision: next.revision,
@@ -1378,6 +1831,7 @@ impl EffectWindow {
                     objects: optional_keep_tapped.into_iter().collect(),
                     optional_objects: truly_optional,
                     untap_caps,
+                    untap_type_choices,
                 };
                 return Ok(RulesTransition::new(next, Some(frame), append));
             }
@@ -1439,6 +1893,42 @@ impl EffectWindow {
                         {
                             additional.insert(candidate.object);
                         }
+                    }
+                }
+            }
+        }
+        for (source_controller, ability) in
+            evaluated.emblem_rules.iter().map(|(s, a)| (*s, a)).chain(
+                next.temporary_rules.iter().filter_map(|tr| {
+                    let ab = next.active_temporary_static(tr, &evaluated)?;
+                    Some((tr.controller, ab))
+                }),
+            )
+        {
+            if source_controller == active {
+                continue;
+            }
+            if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                rule:
+                    crate::characteristics::StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(
+                        selector,
+                    ),
+                ..
+            } = ability
+            {
+                for candidate in evaluated.objects.values() {
+                    if candidate.zone == ObjectZone::Battlefield
+                        && crate::characteristics::selector_matches_permanent(
+                            next.window.cards(),
+                            &evaluated,
+                            ObjectId::SENTINEL,
+                            source_controller,
+                            selector,
+                            candidate.object,
+                            &next.name_rules,
+                        )
+                    {
+                        additional.insert(candidate.object);
                     }
                 }
             }
@@ -1734,6 +2224,152 @@ impl EffectWindow {
         };
         occurrences.extend(stun_occurrences);
         Ok(occurrences)
+    }
+}
+
+impl EffectWindow {
+    /// CR 701.49 / CR 505.5: Roll a six-sided die to visit Attractions controlled by `player`.
+    /// When `forced_result` is `Some(1..=6)`, uses that result; otherwise rolls deterministically.
+    /// Emits `DieRolled`, `AttractionEvent(RolledToVisit)`, and `AttractionEvent(Visited)` for
+    /// each controlled Attraction whose lit lights include the roll result.
+    pub(crate) fn perform_roll_to_visit_attractions(
+        &mut self,
+        player: SeatId,
+        forced_result: Option<u8>,
+        cause: EventCause,
+        next_turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<Option<u8>, EffectError> {
+        let current = self.evaluated_characteristics()?;
+        let mut controlled_attractions: Vec<(ObjectId, u8)> = current
+            .objects
+            .iter()
+            .filter_map(|(&id, obj)| {
+                if obj.zone == ObjectZone::Battlefield
+                    && obj.controller == Some(player)
+                    && obj
+                        .defined
+                        .artifact_subtypes
+                        .contains(&crate::program::ArtifactSubtype::Attraction)
+                {
+                    let lights = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .and_then(|c| c.card_id())
+                        .and_then(|cid| self.programs.get(&cid))
+                        .map_or(0, |prog| prog.attraction_lights);
+                    Some((id, lights))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if controlled_attractions.is_empty() && forced_result.is_none() {
+            return Ok(None);
+        }
+        controlled_attractions.sort_by_key(|&(id, _)| id);
+        let result = forced_result.map(|r| r.clamp(1, 6)).unwrap_or_else(|| {
+            let seed = self
+                .current_turn_number
+                .wrapping_mul(31)
+                .wrapping_add(self.window.revision())
+                .wrapping_add(controlled_attractions.len() as u64);
+            ((seed % 6) as u8) + 1
+        });
+        let visited_ids: Vec<ObjectId> = controlled_attractions
+            .into_iter()
+            .filter(|&(_, lights)| (lights & (1u8 << result)) != 0)
+            .map(|(id, _)| id)
+            .collect();
+        if !visited_ids.is_empty() {
+            let delta = RulesInteger::from_usize(visited_ids.len());
+            self.state_tracks.add_int(
+                crate::toolbox::StateTrackKey::Player(
+                    player,
+                    "visited_attractions_this_turn".to_owned(),
+                ),
+                &delta,
+            );
+            self.characteristics.add_player_state_track_int(
+                player,
+                "visited_attractions_this_turn".to_owned(),
+                &delta,
+            );
+        }
+        let before = self.rules_snapshot(next_turn)?;
+        self.emit_from(cause.clone(), &before, next_turn, append, |_, _, _| {
+            let mut occs = Vec::with_capacity(2 + visited_ids.len());
+            occs.push(RulesOccurrence::DieRolled {
+                player,
+                sides: 6,
+                result: u16::from(result),
+            });
+            occs.push(RulesOccurrence::AttractionEvent {
+                player,
+                attraction: None,
+                kind: crate::occurrence::AttractionEventKind::RolledToVisit { result },
+            });
+            for &attr_id in &visited_ids {
+                occs.push(RulesOccurrence::AttractionEvent {
+                    player,
+                    attraction: Some(attr_id),
+                    kind: crate::occurrence::AttractionEventKind::Visited,
+                });
+            }
+            Ok(occs)
+        })?;
+        let mut to_phase_in = Vec::new();
+        let mut remaining_holds = Vec::with_capacity(self.phased_out_until_visit_roll.len());
+        for (obj_id, roller, max_roll) in std::mem::take(&mut self.phased_out_until_visit_roll) {
+            if roller == player && result <= max_roll {
+                to_phase_in.push(obj_id);
+            } else {
+                remaining_holds.push((obj_id, roller, max_roll));
+            }
+        }
+        self.phased_out_until_visit_roll = remaining_holds;
+        if !to_phase_in.is_empty() {
+            let still_locked: BTreeSet<ObjectId> = self
+                .phased_out_until_source_leaves
+                .values()
+                .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .chain(
+                    self.phased_out_until_visit_roll
+                        .iter()
+                        .map(|(id, _, _)| *id),
+                )
+                .collect();
+            to_phase_in.retain(|id| !still_locked.contains(id));
+            if !to_phase_in.is_empty() {
+                let before_phase = self.rules_snapshot(next_turn)?;
+                let returned = self.window.phase_in(&to_phase_in)?;
+                if !returned.is_empty() {
+                    self.emit_from(cause, &before_phase, next_turn, append, |_, _, _| {
+                        Ok(vec![RulesOccurrence::Phased {
+                            objects: returned,
+                            out: false,
+                        }])
+                    })?;
+                }
+            }
+        }
+        Ok(Some(result))
+    }
+
+    /// Roll to visit Attractions for `player` (CR 701.49 / CR 505.5), returning the roll result.
+    pub(crate) fn roll_to_visit_attractions_now(
+        &mut self,
+        player: SeatId,
+        forced_result: Option<u8>,
+        position: crate::turn::TurnPosition,
+    ) -> Result<u8, EffectError> {
+        let mut append = RulesJournal::default();
+        let cause = EventCause::StepBegan { position };
+        let res = self
+            .perform_roll_to_visit_attractions(player, forced_result, cause, None, &mut append)?
+            .unwrap_or(1);
+        Ok(res)
     }
 }
 

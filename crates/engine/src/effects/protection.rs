@@ -787,7 +787,36 @@ impl EffectWindow {
                 ) {
                     continue;
                 }
-                if filter == &crate::program::ObjectFilter::any().opposing() {
+                if let Some(src_id) = source.object_id
+                    && let Some(src_view) = current.get(src_id)
+                {
+                    let excluded = BTreeSet::new();
+                    if src_view.controller == Some(src_ctrl) {
+                        if self.matches_object_filter(
+                            *filter,
+                            src_view,
+                            perm_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            current,
+                        ) {
+                            return true;
+                        }
+                    } else {
+                        let mut adjusted = src_view.clone();
+                        adjusted.controller = Some(src_ctrl);
+                        if self.matches_object_filter(
+                            *filter,
+                            &adjusted,
+                            perm_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            current,
+                        ) {
+                            return true;
+                        }
+                    }
+                } else if filter == &crate::program::ObjectFilter::any().opposing() {
                     if src_ctrl != perm_ctrl {
                         return true;
                     }
@@ -1144,16 +1173,23 @@ impl EffectWindow {
         if !self.enchant_permits(enchant, host, actor, evaluated) {
             return false;
         }
-        if host_view
-            .cannot_be_enchanted_by_other_auras
-            .iter()
-            .any(|&exempt_src| exempt_src != aura.object)
+        if host_view.cannot_be_enchanted
+            || host_view
+                .cannot_be_enchanted_by_other_auras
+                .iter()
+                .any(|&exempt_src| exempt_src != aura.object)
         {
             return false;
         }
-        let exempt_from_protection = host_view
-            .protection_exempt_attachments
-            .contains(&aura.object);
+        let att_kind = aura
+            .attachment_kind
+            .or_else(|| self.attachment_kind(aura.object));
+        let exempt_from_protection = host_view.is_exempt_from_protection_attachment(
+            aura.object,
+            att_kind,
+            Some(actor),
+            false,
+        );
         if !exempt_from_protection {
             let mut source = ProtectionSource::from(aura);
             source.controller = Some(actor);

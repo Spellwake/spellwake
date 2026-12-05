@@ -82,6 +82,32 @@ pub enum CounterDestination {
 }
 
 /// CR 608.2g immediate cast/play specification executed during resolution.
+/// Face-down cast configuration for [`ImmediateCastSpec`] (e.g. Illusionary Mask).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceDownCastSpec {
+    pub kind: crate::face_down::FaceDownKind,
+    pub turn_up_on_damage: bool,
+    pub turn_up_on_dealt_damage: bool,
+    pub turn_up_on_tapped: bool,
+}
+
+impl FaceDownCastSpec {
+    #[must_use]
+    pub const fn turn_up_mask(self) -> u8 {
+        let mut mask = 0u8;
+        if self.turn_up_on_damage {
+            mask |= crate::object_identity::GameObjects::TURN_UP_ON_DAMAGE;
+        }
+        if self.turn_up_on_dealt_damage {
+            mask |= crate::object_identity::GameObjects::TURN_UP_ON_DEALT_DAMAGE;
+        }
+        if self.turn_up_on_tapped {
+            mask |= crate::object_identity::GameObjects::TURN_UP_ON_TAPPED;
+        }
+        mask
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImmediateCastSpec {
     pub query: ObjectQuery,
@@ -96,8 +122,13 @@ pub struct ImmediateCastSpec {
     /// When true, pay the card's suspend cost instead of its mana cost (CR 118.9 / The Face of Boe).
     pub pay_suspend_cost: bool,
     pub exile_if_would_go_to_graveyard: bool,
+    /// When true, the caster may tap only lands they control to produce mana specifically for
+    /// paying this card's cost (CR 601.2 / Word of Command).
+    pub land_mana_only: bool,
     /// Optional binding updated with `ExecValue::Bool(true/false)` indicating whether a card was cast/played.
     pub bind_succeeded: Option<crate::toolbox::BindingId>,
+    /// Optional face-down cast configuration (e.g. Illusionary Mask).
+    pub face_down: Option<FaceDownCastSpec>,
 }
 
 impl ImmediateCastSpec {
@@ -121,7 +152,9 @@ impl ImmediateCastSpec {
             pay_life_equal_to_mv: false,
             pay_suspend_cost: false,
             exile_if_would_go_to_graveyard: false,
+            land_mana_only: false,
             bind_succeeded: None,
+            face_down: None,
         }
     }
 
@@ -212,6 +245,9 @@ pub enum StackOpKind {
         single_target_only: bool,
         new_target: Option<Box<crate::toolbox::ObjectQuery>>,
         new_target_player_only: bool,
+        /// Optional resolution-time guard requiring the stack object's current single target
+        /// to be a player matching this relation to the resolving controller (e.g. Reflecting Mirror).
+        require_current_target_player: Option<crate::program::PlayerRelation>,
     },
     /// Reselect targets at random for the selected stack object(s) (and optionally any copies
     /// created earlier in the same resolution, e.g. Chef's Kiss, CR 115.7d).
@@ -220,6 +256,7 @@ pub enum StackOpKind {
     RetargetAtRandom {
         exclude_controller_and_controlled: bool,
         include_recent_copies: bool,
+        single_target_only: bool,
     },
     /// Controller of the resolving effect gains control of the targeted spell on the stack.
     GainControl,
@@ -521,6 +558,7 @@ impl StackOpSpec {
                 single_target_only,
                 new_target: None,
                 new_target_player_only: false,
+                require_current_target_player: None,
             },
         }
     }
@@ -534,6 +572,7 @@ impl StackOpSpec {
                 single_target_only: false,
                 new_target: None,
                 new_target_player_only: false,
+                require_current_target_player: None,
             },
         }
     }
@@ -547,6 +586,7 @@ impl StackOpSpec {
                 single_target_only,
                 new_target: Some(Box::new(new_target)),
                 new_target_player_only: false,
+                require_current_target_player: None,
             },
         }
     }
@@ -614,7 +654,9 @@ impl StackOpSpec {
                     ..
                 } | StackOpKind::Retarget { .. }
             ) | (
-                StackTargetSelector::Bound(_) | StackTargetSelector::Source,
+                StackTargetSelector::Bound(_)
+                    | StackTargetSelector::Source
+                    | StackTargetSelector::Triggering,
                 StackOpKind::Retarget { .. }
             )
         )

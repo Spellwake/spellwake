@@ -287,7 +287,7 @@ impl EffectWindow {
                     _ => false,
                 })
         }) || (self.cards_drawn_this_turn.contains_key(&player)
-            && opponents.iter().any(|&seat| {
+            && (opponents.iter().any(|&seat| {
                 current.controlled_rules(seat, |rule| {
                     matches!(
                         rule,
@@ -297,7 +297,26 @@ impl EffectWindow {
                         }
                     )
                 }) > 0
-            }));
+            }) || current.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    && perm.active_static_abilities().any(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                                ..
+                            }
+                        )
+                    })
+            }) || self.temporary_rules.iter().any(|active| {
+                matches!(
+                    self.active_temporary_static(active, &current),
+                    Some(crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                        ..
+                    })
+                )
+            })));
         Ok((collectors, abundance, prohibited))
     }
     pub(crate) fn draw_with_replacements(
@@ -979,6 +998,9 @@ impl EffectWindow {
             | crate::program::AffectedPlayers::One(_)
             | crate::program::AffectedPlayers::OpponentsOf(_)
             | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+            crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                *include_controller && player == controller
+            }
             crate::program::AffectedPlayers::BoundSlot(_) => false,
         }
     }

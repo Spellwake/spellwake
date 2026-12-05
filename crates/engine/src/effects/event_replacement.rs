@@ -113,7 +113,8 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
         | crate::toolbox::ConditionExpr::ControlsSameNameCount { .. }
         | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => true,
-        crate::toolbox::ConditionExpr::HasTag { .. } => false,
+        crate::toolbox::ConditionExpr::HasTag { .. }
+        | crate::toolbox::ConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }
 
@@ -760,6 +761,131 @@ impl EffectWindow {
                 }
             }
         }
+        self.apply_entry_type_pt_replacements(objects)?;
+        Ok(())
+    }
+
+    /// Apply active `ReplaceableEvent::EnterBattlefield` permanent type/stats replacements
+    /// (CR 614.1c / 614.12; e.g. Displaced Dinosaurs) to entering permanents before ETB triggers fire.
+    fn apply_entry_type_pt_replacements(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<(), EffectError> {
+        if objects.is_empty() {
+            return Ok(());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let entering_set: BTreeSet<ObjectId> = objects.iter().copied().collect();
+        let excluded = BTreeSet::new();
+        struct EntryTypePtSpec {
+            obj: ObjectId,
+            add_types: BTreeSet<crate::program::CardType>,
+            add_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+            keep_existing_types: bool,
+            base_pt: (i32, i32),
+        }
+        let mut to_apply: Vec<EntryTypePtSpec> = Vec::new();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && !entering_set.contains(&p.object))
+        {
+            let Some(rule_ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let StaticContinuousAbility::EventReplacement {
+                    event:
+                        ReplaceableEvent::EnterBattlefield {
+                            filter,
+                            opponents_only,
+                        },
+                    condition,
+                    action:
+                        StaticReplacementAction::EnterAsCreatureTypesAndBasePt {
+                            add_types,
+                            add_subtypes,
+                            keep_existing_types,
+                            base_pt,
+                        },
+                    ..
+                } = ab
+                {
+                    if let Some(cond) = condition
+                        && !self.eval_static_source_condition_at(
+                            &evaluated,
+                            cond.as_ref(),
+                            Some(perm.object),
+                            rule_ctrl,
+                            None,
+                        )
+                    {
+                        continue;
+                    }
+                    for &obj in objects {
+                        let Some(view) = evaluated.get(obj) else {
+                            continue;
+                        };
+                        if *opponents_only && view.controller == Some(rule_ctrl) {
+                            continue;
+                        }
+                        if self.matches_object_filter(
+                            *filter,
+                            view,
+                            rule_ctrl,
+                            Some(perm.object),
+                            &excluded,
+                            &evaluated,
+                        ) {
+                            to_apply.push(EntryTypePtSpec {
+                                obj,
+                                add_types: add_types.clone(),
+                                add_subtypes: add_subtypes.clone(),
+                                keep_existing_types: *keep_existing_types,
+                                base_pt: *base_pt,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for EntryTypePtSpec {
+            obj,
+            add_types,
+            add_subtypes,
+            keep_existing_types,
+            base_pt,
+        } in to_apply
+        {
+            let parts = crate::characteristics::ResolvedParts(vec![
+                crate::characteristics::ResolvedPart::Type(crate::characteristics::TypeChange {
+                    land_subtypes: crate::characteristics::SubtypeOperation::Keep,
+                    supertypes: crate::characteristics::TypeOperation::Keep,
+                    types: if keep_existing_types {
+                        crate::characteristics::TypeOperation::Add(add_types)
+                    } else {
+                        crate::characteristics::TypeOperation::Set(add_types)
+                    },
+                    subtypes: if keep_existing_types {
+                        crate::characteristics::SubtypeOperation::Add(add_subtypes)
+                    } else {
+                        crate::characteristics::SubtypeOperation::Set(add_subtypes)
+                    },
+                }),
+                crate::characteristics::ResolvedPart::SetPT(
+                    crate::characteristics::PowerToughness {
+                        power: i64::from(base_pt.0).into(),
+                        toughness: i64::from(base_pt.1).into(),
+                    },
+                ),
+            ]);
+            self.characteristics.add_effect(
+                StackEntryId::entry_replacement_creator(),
+                obj,
+                parts,
+                crate::characteristics::ResolvedDuration::NoStatedDuration,
+            )?;
+        }
         Ok(())
     }
 
@@ -1402,6 +1528,9 @@ impl EffectWindow {
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
             }
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.seat_in_controllers_team(ctrl, player, include_controller)
+            }
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
             | AffectedPlayers::OpponentsOf(_)
@@ -1715,6 +1844,9 @@ impl EffectWindow {
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
             }
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.seat_in_controllers_team(ctrl, player, include_controller)
+            }
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
             | AffectedPlayers::OpponentsOf(_)
@@ -1874,6 +2006,7 @@ impl EffectWindow {
             | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
             | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
+            | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
             | StaticReplacementAction::EnterThenSacrificeExcess { .. }
             | StaticReplacementAction::RemoveAllMarkedDamage
             | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -1910,6 +2043,9 @@ impl EffectWindow {
             AffectedPlayers::One(ResolvingPlayer::Controller) => creator == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
+            }
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.seat_in_controllers_team(ctrl, creator, include_controller)
             }
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
@@ -2079,6 +2215,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                 | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -2218,6 +2355,9 @@ impl EffectWindow {
                     AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                         opponents.contains(&ctrl)
                     }
+                    AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, affected_player, include_controller)
+                    }
                     AffectedPlayers::EachPlayer
                     | AffectedPlayers::One(_)
                     | AffectedPlayers::OpponentsOf(_)
@@ -2297,6 +2437,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                 | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -2443,6 +2584,9 @@ impl EffectWindow {
                     AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                         roller != ctrl
                     }
+                    AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, roller, *include_controller)
+                    }
                     AffectedPlayers::EachPlayer
                     | AffectedPlayers::One(_)
                     | AffectedPlayers::OpponentsOf(_)
@@ -2526,6 +2670,9 @@ impl EffectWindow {
                     target_player.is_none_or(|tp| roller == tp)
                 }
                 AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => roller != ctrl,
+                AffectedPlayers::ControllersTeam { include_controller } => {
+                    self.seat_in_controllers_team(ctrl, roller, *include_controller)
+                }
                 AffectedPlayers::EachPlayer
                 | AffectedPlayers::One(_)
                 | AffectedPlayers::OpponentsOf(_)
@@ -2627,6 +2774,9 @@ impl EffectWindow {
                     target_player.is_none_or(|tp| flipper == tp)
                 }
                 AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => flipper != ctrl,
+                AffectedPlayers::ControllersTeam { include_controller } => {
+                    self.seat_in_controllers_team(ctrl, flipper, *include_controller)
+                }
                 AffectedPlayers::EachPlayer
                 | AffectedPlayers::One(_)
                 | AffectedPlayers::OpponentsOf(_)
@@ -2732,6 +2882,9 @@ impl EffectWindow {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
+            }
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.seat_in_controllers_team(ctrl, player, include_controller)
             }
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
@@ -2852,6 +3005,9 @@ impl EffectWindow {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
+            }
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.seat_in_controllers_team(ctrl, player, include_controller)
             }
             AffectedPlayers::EachPlayer
             | AffectedPlayers::One(_)
@@ -2994,6 +3150,9 @@ impl EffectWindow {
                     AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                         roller != ctrl
                     }
+                    AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, roller, *include_controller)
+                    }
                     AffectedPlayers::EachPlayer
                     | AffectedPlayers::One(_)
                     | AffectedPlayers::OpponentsOf(_)
@@ -3061,6 +3220,9 @@ impl EffectWindow {
                     AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                         roller != ctrl
                     }
+                    AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, roller, *include_controller)
+                    }
                     AffectedPlayers::EachPlayer
                     | AffectedPlayers::One(_)
                     | AffectedPlayers::OpponentsOf(_)
@@ -3118,6 +3280,9 @@ impl EffectWindow {
                     AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                         actor != ctrl
                     }
+                    AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, actor, *include_controller)
+                    }
                     AffectedPlayers::EachPlayer
                     | AffectedPlayers::One(_)
                     | AffectedPlayers::OpponentsOf(_)
@@ -3142,6 +3307,114 @@ impl EffectWindow {
             }
         }
         out
+    }
+
+    /// Evaluate active `ReplaceableEvent::AssembleContraption` replacements (CR 701.40 / 614.1a,
+    /// e.g. Steamflogger Boss). When `base_count == 0`, returns `0` without applying any bonus.
+    pub fn assemble_contraption_count(
+        &self,
+        assembler: ObjectId,
+        base_count: usize,
+    ) -> Result<usize, EffectError> {
+        if base_count == 0 {
+            return Ok(0);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(assembler_obj) = evaluated.objects.get(&assembler) else {
+            return Ok(base_count);
+        };
+        let excluded = BTreeSet::new();
+        let mut total = base_count;
+        let mut skipped = false;
+        let mut check_rule =
+            |ctrl: SeatId,
+             src_obj: Option<ObjectId>,
+             ab: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::AssembleContraption { filter },
+                    condition,
+                    action,
+                    ..
+                } = ab
+                else {
+                    return;
+                };
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(&evaluated, cond, src_obj, ctrl, None)
+                {
+                    return;
+                }
+                if !self.matches_object_filter(
+                    *filter,
+                    assembler_obj,
+                    ctrl,
+                    src_obj,
+                    &excluded,
+                    &evaluated,
+                ) {
+                    return;
+                }
+                match action {
+                    crate::characteristics::StaticReplacementAction::Skip => {
+                        skipped = true;
+                    }
+                    crate::characteristics::StaticReplacementAction::ModifyAmount {
+                        add,
+                        multiply,
+                    } => {
+                        if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                            && let Some(u) = v.to_usize()
+                        {
+                            total = total.saturating_add(u);
+                        }
+                        if *multiply > 1 {
+                            total = total.saturating_mul(usize::from(*multiply));
+                        }
+                    }
+                    _ => {}
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|v| v.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let ab_active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if ab_active {
+                    check_rule(ctrl, Some(perm.object), ab);
+                }
+            }
+        }
+        for emblem in self.emblems() {
+            if let crate::emblem::EmblemDefinition::Authored { continuous, .. } = &emblem.definition
+            {
+                for ab in continuous {
+                    check_rule(emblem.controller, None, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                check_rule(active.controller, active.source_object, ab);
+            }
+        }
+        Ok(if skipped { 0 } else { total.min(64) })
     }
 
     /// Evaluate active `ReplaceableEvent::CopySpell` replacements (CR 614.1 / 707.10, e.g. Twinning Staff).
@@ -3177,6 +3450,9 @@ impl EffectWindow {
                 }
                 let applies = match rel {
                     crate::program::AffectedPlayers::BoundSlot(_) => false,
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        self.seat_in_controllers_team(ctrl, copier, *include_controller)
+                    }
                     crate::program::AffectedPlayers::One(
                         crate::program::ResolvingPlayer::Controller,
                     ) => copier == ctrl,
@@ -3408,6 +3684,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                 | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -3498,6 +3775,9 @@ impl EffectWindow {
             let player_ok = match player {
                 AffectedPlayers::One(ResolvingPlayer::Controller) => chooser == ctrl,
                 AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => chooser != ctrl,
+                AffectedPlayers::ControllersTeam { include_controller } => {
+                    self.seat_in_controllers_team(ctrl, chooser, *include_controller)
+                }
                 AffectedPlayers::EachPlayer
                 | AffectedPlayers::One(_)
                 | AffectedPlayers::OpponentsOf(_)
@@ -4324,7 +4604,8 @@ impl EffectWindow {
                     Some(rep.affected_player),
                 ))
             }
-            crate::toolbox::ConditionExpr::HasTag { .. } => Ok(false),
+            crate::toolbox::ConditionExpr::HasTag { .. }
+            | crate::toolbox::ConditionExpr::SpellWouldDestroy { .. } => Ok(false),
         }
     }
 
@@ -5631,6 +5912,26 @@ impl EffectWindow {
                             match rule.as_ref() {
                                 crate::program::TemporaryRuleKind::DamageCantBePrevented => {
                                     self.damage_state.prevention_disallowed_this_turn = true;
+                                }
+                                crate::program::TemporaryRuleKind::PreventDamageShield { .. } => {
+                                    let rule_id = self.next_temp_rule_id;
+                                    self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                                    self.temporary_rules.push(super::ActiveTemporaryRule {
+                                        id: rule_id,
+                                        controller: rep.controller,
+                                        source_object: rep.source,
+                                        source_damage: None,
+                                        source_entry: None,
+                                        rule: (**rule).clone(),
+                                        duration: spec.duration.clone(),
+                                        resolved_players: BTreeSet::new(),
+                                        resolved_objects: BTreeSet::new(),
+                                        target: inline_env.target,
+                                        second_target: None,
+                                        consumed: false,
+                                        spell_cast_baselines: BTreeMap::new(),
+                                        chosen_card_name: None,
+                                    });
                                 }
                                 crate::program::TemporaryRuleKind::TemporaryStatic {
                                     ability,
@@ -6949,7 +7250,7 @@ impl EffectWindow {
         Ok(())
     }
 
-    fn inline_move_object(
+    pub(super) fn inline_move_object(
         &mut self,
         id: ObjectId,
         destination: ObjectDestination,
@@ -7545,7 +7846,12 @@ impl EffectWindow {
                 if !self.window.participants().contains(&seat) {
                     continue;
                 }
-                if has_infect {
+                let (_, as_infect) = self.damage_dealt_as_though(
+                    &evaluated,
+                    DamageRecipient::Player(seat),
+                    Some(src_ctrl),
+                )?;
+                if has_infect || as_infect {
                     self.inline_add_player_counter(
                         seat,
                         CounterKind::Poison,
@@ -7640,7 +7946,12 @@ impl EffectWindow {
                     continue;
                 }
                 if target_view.is_creature() {
-                    if has_infect || has_wither {
+                    let (as_wither, as_infect) = self.damage_dealt_as_though(
+                        &evaluated,
+                        DamageRecipient::Creature(obj),
+                        Some(src_ctrl),
+                    )?;
+                    if has_infect || has_wither || as_wither || as_infect {
                         self.inline_put_permanent_counters(
                             &[obj],
                             None,

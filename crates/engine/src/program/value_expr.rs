@@ -72,6 +72,8 @@ pub enum QueryAggregateOp {
     Chroma(ColorMask),
     /// Isolated Unfinity name-sticker metadata query over queried objects.
     StickerMetadata(StickerMetadataQuery),
+    /// Greatest count of stored die results sharing the same value on queried objects (e.g. Centaur of Attention).
+    StoredDieMaxFrequency,
 }
 
 /// Isolated Unfinity sticker metadata query evaluated over name stickers on queried objects.
@@ -86,6 +88,8 @@ pub enum StickerMetadataQuery {
         min_letters: Option<u8>,
         max_letters: Option<u8>,
     },
+    /// Count of name stickers on queried objects that begin with the letter chosen earlier in this resolution.
+    NameStickersStartingWithChosenLetter,
 }
 
 /// Object statistic read by [`ValueExpr::ObjectStat`] or [`ValueExpr::Aggregate`].
@@ -123,6 +127,10 @@ pub enum ObjectStatKind {
     ExcessDamageDealtThisResolution,
     /// Number of times modes were chosen when casting this modal spell (CR 700.2).
     ModesChosen,
+    /// Sum of power (`toughness == false`) or toughness (`toughness == true`) across all P/T stickers on this object (CR 123.5).
+    StickerStatTotal {
+        toughness: bool,
+    },
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -397,9 +405,13 @@ pub enum TrackedPlayerStat {
     PlayersLostGame,
     OpponentMaxTurnStat(OpponentTurnStat),
     MaxDamageDealtBySingleSourceThisTurn,
+    /// Greatest total damage dealt this turn by a single spell of `CardType` controlled by this player.
+    MaxDamageDealtBySpellOfTypeThisTurn(crate::characteristics::CardType),
     DealtCombatDamageSinceLastTurn,
     PermanentEnteredFaceDownThisTurn,
     TurnedPermanentFaceUpThisTurn,
+    /// Count of distinct elements (water, earth, fire, air) bent by this player this turn (0..=4).
+    DistinctElementsBentThisTurn,
     DealtNoncombatDamageThisTurn,
     UnlockedDoors,
     /// Number of distinct sources that dealt damage this turn matching the given source/recipient constraints.
@@ -421,6 +433,9 @@ pub enum TrackedPlayerStat {
     AttackedThisStep,
     /// Number of differently named dungeons the player has completed this game (CR 309.7).
     DistinctCompletedDungeons,
+    /// Number of distinct spells and abilities that caused one or more players to guess
+    /// or to group cards or permanents into a pile this turn (e.g. The Celestial Toymaker).
+    SpellsAndAbilitiesCausingGuessOrPileThisTurn,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
@@ -1761,7 +1776,8 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
-                    | super::AffectedPlayers::EachOtherPlayer => true,
+                    | super::AffectedPlayers::EachOtherPlayer
+                    | super::AffectedPlayers::ControllersTeam { .. } => true,
                     super::AffectedPlayers::One(p)
                     | super::AffectedPlayers::OpponentsOf(p)
                     | super::AffectedPlayers::EachPlayerExcept(p) => world_player(*p),
@@ -2116,7 +2132,8 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
-                    | super::AffectedPlayers::EachOtherPlayer => true,
+                    | super::AffectedPlayers::EachOtherPlayer
+                    | super::AffectedPlayers::ControllersTeam { .. } => true,
                     super::AffectedPlayers::One(p)
                     | super::AffectedPlayers::OpponentsOf(p)
                     | super::AffectedPlayers::EachPlayerExcept(p) => trig_player(*p),
@@ -3356,6 +3373,7 @@ impl ValueExpr {
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
                     | ObjectStatKind::ModesChosen
+                    | ObjectStatKind::StickerStatTotal { .. }
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution => {

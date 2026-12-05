@@ -982,6 +982,71 @@ fn try_fold_branch_chosen_player_followup(
     }
 }
 
+/// Fold `The new target must be <subj>.` onto an immediately preceding `Retarget`
+/// (including one wrapped in a `BranchCondition` like `Reflecting Mirror`).
+fn try_fold_retarget_new_target_constraint(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_constraint = matches!(
+        effs.as_slice(),
+        [Effect::MutatePlayer {
+            mutation: PlayerMutation::Retarget {
+                subject,
+                new_target: Some(_),
+                ..
+            },
+            ..
+        }] if matches!(
+            subject.as_ref(),
+            SubjectRef::Anaphora(
+                crate::v2::ir::AnaphoraRef::ThatSpell
+                    | crate::v2::ir::AnaphoraRef::It
+            )
+        )
+    );
+    if !is_constraint {
+        return Err(effs);
+    }
+    let target_slot = match prev {
+        [
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::Retarget { new_target, .. },
+                ..
+            },
+        ] if new_target.is_none() => Some(new_target),
+        [
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            },
+        ] if else_body.is_empty() => match then_body.as_mut_slice() {
+            [
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::Retarget { new_target, .. },
+                    ..
+                },
+            ] if new_target.is_none() => Some(new_target),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(slot) = target_slot else {
+        return Err(effs);
+    };
+    if let [
+        Effect::MutatePlayer {
+            mutation: PlayerMutation::Retarget { new_target, .. },
+            ..
+        },
+    ] = effs.as_slice()
+    {
+        *slot = new_target.clone();
+    }
+    Ok(())
+}
+
 /// Fold `You may choose new targets for the copy/copies.` inside the immediately preceding
 /// delayed copy trigger (`Repeated Reverberation`, etc.).
 fn try_fold_delayed_copy_retarget(
@@ -1694,6 +1759,13 @@ fn parse_effect_body_str_inner(
                     prior_exile_until = Some(found);
                 }
                 if pending_count_x.is_none() && prev_sentence_start < out.len() {
+                    effs = match try_fold_retarget_new_target_constraint(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs =
                         match try_fold_delayed_copy_retarget(&mut out[prev_sentence_start..], effs)
                         {
@@ -1741,6 +1813,20 @@ fn parse_effect_body_str_inner(
                     effs = match try_fold_branch_chosen_player_followup(
                         &mut out[prev_sentence_start..],
                         slice,
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
+                    effs = match try_fold_delayed_copy_cast_followup(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
+                    effs = match try_fold_foreach_chosen_pile_rule(
+                        &mut out[prev_sentence_start..],
                         effs,
                     ) {
                         Ok(()) => return,
@@ -4341,6 +4427,24 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             && r_ts.is_eof()
         {
             ts.commit_substream_eof(ts.tokens.len(), &r_ts);
+            if left_effs.len() == 1
+                && let Effect::Optional { actor, body } = &left_effs[0]
+                && !matches!(actor, PlayerRef::You)
+            {
+                let chooser = match actor {
+                    PlayerRef::AnyPlayer | PlayerRef::AnyOpponent | PlayerRef::AnyOtherPlayer => {
+                        PlayerRef::ThatPlayer
+                    }
+                    other => *other,
+                };
+                return Ok(vec![Effect::Optional {
+                    actor: *actor,
+                    body: vec![Effect::PromptChoice {
+                        chooser,
+                        kind: ChoiceKind::ChooseBranch(vec![body.clone(), right_effs]),
+                    }],
+                }]);
+            }
             return Ok(vec![Effect::PromptChoice {
                 chooser: PlayerRef::You,
                 kind: ChoiceKind::ChooseBranch(vec![left_effs, right_effs]),
@@ -4981,10 +5085,14 @@ fn parse_single_clause(
                     {
                         let end_pos = ts.pos;
                         ts.restore(verb_cp);
-                        if let Ok((other_body, _)) =
+                        if let Ok((mut other_body, _)) =
                             try_parse(ts, |s| parse_player_verb_frame(s, other))
                             && ts.pos == end_pos
                         {
+                            if other != PlayerRef::You {
+                                let _ =
+                                    sentence_ext::substitute_you_in_effects(&mut other_body, other);
+                            }
                             if optional {
                                 you_all.extend(you_body);
                                 other_all.extend(other_body);
@@ -5113,8 +5221,10 @@ fn parse_single_clause(
     // Explicit player prefix + optional `each` + optional restrictive relative (`who can't`, `who didn't`, `with no cards in hand`) + optional `may` + verb frame
     {
         let cp = ts.checkpoint();
-        if let Ok(player) = try_parse(ts, parse_player_ref) {
-            let _ = ts.eat_word("each");
+        if let Ok(mut player) = try_parse(ts, parse_player_ref) {
+            if ts.eat_word("each") && player == PlayerRef::You {
+                player = PlayerRef::ThosePlayers;
+            }
             let _ = ts.eat_word("also");
             let _ = ts.eat_word("simultaneously");
             let _ = ts.eat_phrase(&["chosen", "at", "random"]);
@@ -5834,4 +5944,82 @@ fn effects_already_prompt_creature_type(effs: &[Effect]) -> bool {
             }
         )
     })
+}
+
+/// Fold a standalone `You may cast the copy (without paying its mana cost).` sentence
+/// into a preceding `ScopedDuration { body: [DelayedTrigger { body }] }` whose body ends
+/// with `CopyObject` (e.g. `Myra the Magnificent`).
+fn try_fold_delayed_copy_cast_followup(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_cast_the_copy = matches!(
+        effs.as_slice(),
+        [Effect::Optional { body, .. }]
+            if matches!(
+                body.as_slice(),
+                [Effect::MutatePlayer {
+                    mutation: PlayerMutation::GrantPlayPermission {
+                        cast_only: true,
+                        subject,
+                        ..
+                    },
+                    ..
+                }] if matches!(
+                    subject.as_ref(),
+                    SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::TheCopy)
+                )
+            )
+    );
+    if !is_cast_the_copy {
+        return Err(effs);
+    }
+    if let Some(Effect::ScopedDuration { body: sd_body, .. }) = prev.last_mut()
+        && let Some(Effect::DelayedTrigger { body: dt_body, .. }) = sd_body.last_mut()
+        && matches!(dt_body.last(), Some(Effect::CopyObject { .. }))
+    {
+        dt_body.extend(effs);
+        return Ok(());
+    }
+    Err(effs)
+}
+
+/// Fold a standalone `That creature can't be blocked this combat except by creatures with flying
+/// and creatures in a pile with the chosen label.` sentence into the preceding `ForEach` loop
+/// that chooses a pile label per attacking creature (e.g. `Raging River`).
+fn try_fold_foreach_chosen_pile_rule(
+    prev: &mut [Effect],
+    mut effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_pile_rule = matches!(
+        effs.as_slice(),
+        [Effect::MutateObject {
+            subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCreature),
+            mutation: ObjectMutation::ApplyRule(
+                RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile
+            ),
+            ..
+        }]
+    );
+    if !is_pile_rule {
+        return Err(effs);
+    }
+    if let Some(Effect::ForEach { body: fe_body, .. }) = prev.last_mut()
+        && fe_body.iter().any(|e| {
+            matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::ChooseFromNamedOptions { .. },
+                    ..
+                }
+            )
+        })
+    {
+        if let Some(Effect::MutateObject { duration, .. }) = effs.first_mut() {
+            *duration = Duration::UntilEndOfCombat;
+        }
+        fe_body.extend(effs);
+        return Ok(());
+    }
+    Err(effs)
 }

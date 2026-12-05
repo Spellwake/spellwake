@@ -343,7 +343,8 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
         | ConditionExpr::NonEmpty(_)
         | ConditionExpr::AllMatch { .. }
         | ConditionExpr::AnyMatch { .. }
-        | ConditionExpr::HasTag { .. } => false,
+        | ConditionExpr::HasTag { .. }
+        | ConditionExpr::SpellWouldDestroy { .. } => false,
     }
 }
 
@@ -472,9 +473,12 @@ pub(crate) fn matches_compact_clause(
 ) -> bool {
     use crate::program::{SingleSubtype, SubtypeFilter, Supertype};
     if clause.exact_name.is_some()
+        || clause.original_expansion.is_some()
         || clause.required_counter_kind.is_some()
         || clause.forbidden_counter_kind.is_some()
+        || clause.counter_put_not_removed_by_source.is_some()
         || clause.attached_host.is_some()
+        || clause.draft_note.is_some()
     {
         return false;
     }
@@ -641,6 +645,13 @@ fn resolve_world_affected_players(
             .filter(|&p| p != ctx.controller)
             .collect(),
         AffectedPlayers::BoundSlot(_) => Vec::new(),
+        AffectedPlayers::ControllersTeam { include_controller } => {
+            if include_controller {
+                vec![ctx.controller]
+            } else {
+                Vec::new()
+            }
+        }
         AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role) => {
             if let Some(base) = resolve_world_player(ctx, role) {
                 ctx.participants
@@ -1214,7 +1225,10 @@ fn matches_world_clause_with_loop(
 ) -> bool {
     let id = p.object;
     let source_ok = match clause.source_relation {
-        SourceRelation::Any | SourceRelation::MatchesNamedAgendaSlot => true,
+        SourceRelation::Any
+        | SourceRelation::MatchesNamedAgendaSlot
+        | SourceRelation::NotPhasedOutWithAbilitySource
+        | SourceRelation::ManaCostPayableBySpentX => true,
         SourceRelation::SharingNameWithAbilitySource => {
             ctx.objects.get(&ctx.source).is_some_and(|src| {
                 ctx.name_rules
@@ -1467,6 +1481,18 @@ fn matches_world_clause_with_loop(
         if ctx.state.permanent_counter_count(id, kind) < min_needed {
             return false;
         }
+    }
+    if let Some(kind) = clause.counter_put_not_removed_by_source
+        && (!ctx
+            .state
+            .counters_put_by_source
+            .contains(&(ctx.source, id, kind))
+            || ctx
+                .state
+                .counters_removed_by_source
+                .contains(&(ctx.source, id, kind)))
+    {
+        return false;
     }
     if let Some(kind) = clause.forbidden_counter_kind
         && ctx.state.permanent_counter_count(id, kind).is_positive()
@@ -1994,6 +2020,44 @@ fn matches_world_clause_with_loop(
                 })
         );
         if !attached_ok {
+            return false;
+        }
+    }
+    if let Some(draft_note) = clause.draft_note {
+        let Some(source_name) = ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| src.current_names.iter().next())
+            .map(|n| n.as_str())
+        else {
+            return false;
+        };
+        let key = (ctx.controller, source_name.to_owned());
+        let ok = match draft_note {
+            crate::program::DraftNoteFilter::NotedCardName => ctx
+                .state
+                .noted_draft_card_names
+                .get(&key)
+                .is_some_and(|noted| p.current_names.iter().any(|n| noted.contains(n.as_str()))),
+            crate::program::DraftNoteFilter::DraftChosenColors => ctx
+                .state
+                .noted_draft_colors
+                .get(&key)
+                .is_some_and(|colors| {
+                    colors
+                        .iter()
+                        .any(|mt| mt.color().is_some_and(|c| p.current_colors.contains(&c)))
+                }),
+            crate::program::DraftNoteFilter::ExiledWithCardsNamed => {
+                p.zone == ObjectZone::Exile
+                    && ctx
+                        .state
+                        .noted_draft_exiled_cards
+                        .get(&key)
+                        .is_some_and(|ids| ids.contains(&p.object))
+            }
+        };
+        if !ok {
             return false;
         }
     }
@@ -2537,10 +2601,17 @@ fn matches_world_clause_with_loop(
         || clause
             .flags
             .contains(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_PRODUCED)
-        || clause.flags.contains(ObjectFilterFlags::STICKERED)
-        || clause.required_sticker_kind.is_some()
     {
         return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::STICKERED) || clause.required_sticker_kind.is_some()
+    {
+        let kind = clause
+            .required_sticker_kind
+            .unwrap_or(crate::program::StickerKindFilter::Any);
+        if !ctx.state.has_sticker_kind(id, kind) {
+            return false;
+        }
     }
     // `NOT_ALREADY_CHOSEN` and `NOT_IN_LAST_MOVED` hold trivially in pure world snapshots.
     let _ = clause.flags.contains(ObjectFilterFlags::NOT_ALREADY_CHOSEN);
@@ -3616,6 +3687,7 @@ fn matches_world_clause_with_loop(
                     if o.zone != ObjectZone::Battlefield || o.controller != Some(ctx.controller) {
                         continue;
                     }
+                    total = total.saturating_add(o.devotion_bonus());
                     if let Some(phys) = ctx.cards.get(o.object)
                         && let Some((prog, _)) =
                             ctx.state
@@ -3701,6 +3773,17 @@ fn matches_world_clause_with_loop(
                             RulesInteger::from_usize(program_color_mana_symbols(prog, colors))
                         })
                 })
+            }
+            DynamicBoundValue::HighestNotedDraftNumber => {
+                let source_name = ctx
+                    .objects
+                    .get(&ctx.source)
+                    .and_then(|src| src.current_names.iter().next())
+                    .map(|n| n.as_str());
+                let val = source_name.map_or(0, |name| {
+                    ctx.state.highest_noted_draft_number(ctx.controller, name)
+                });
+                Some(RulesInteger::from(i64::from(val)))
             }
             DynamicBoundValue::LastMovedStatOffset { .. } => None,
         };
@@ -3989,6 +4072,9 @@ fn eval_world_object_stat(
                 .copied()
                 .unwrap_or(0),
         )),
+        ObjectStatKind::StickerStatTotal { toughness } => Some(RulesInteger::from(
+            ctx.state.sticker_pt_total(o.object, toughness),
+        )),
         ObjectStatKind::SharedCardTypesWithSourceExiled => {
             let mut exiled_types = BTreeSet::new();
             for list in [
@@ -4044,6 +4130,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             {
                 ctx.state.object_state_track_int(ctx.source, &spec.name)
             }
+            crate::toolbox::StateTrackScope::Player(ps) => eval_world_player_selector(ctx, ps)
+                .into_iter()
+                .fold(RulesInteger::from(0), |acc, seat| {
+                    acc.plus(&ctx.state.player_state_track_int(seat, &spec.name))
+                }),
             _ => 0.into(),
         },
         ValueExpr::BoundInt(_)
@@ -4114,6 +4205,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 if p.zone != ObjectZone::Battlefield || p.controller != Some(ctx.controller) {
                     continue;
                 }
+                total = total.saturating_add(p.devotion_bonus());
                 let Some(physical) = ctx.cards.get(p.object) else {
                     continue;
                 };
@@ -5603,13 +5695,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     ),
             )
             .into(),
-            PlayerStatExpr::ExhaustActivatedThisTurn => i64::from(
-                ctx.state
-                    .exhausted
-                    .iter()
-                    .any(|(obj, _, _, _)| *obj == ctx.source),
-            )
-            .into(),
+            PlayerStatExpr::ExhaustActivatedThisTurn => {
+                i64::from(ctx.state.exhaust_activated_this_turn(ctx.controller)).into()
+            }
             PlayerStatExpr::CompletedDungeons => i64::from(
                 ctx.state
                     .dungeons
@@ -6232,6 +6320,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             PlayerStatExpr::PlayersBeingAttacked(players) => {
                 let allowed: BTreeSet<SeatId> = match players {
                     crate::program::AffectedPlayers::BoundSlot(_) => BTreeSet::new(),
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        if *include_controller {
+                            [ctx.controller].into_iter().collect()
+                        } else {
+                            BTreeSet::new()
+                        }
+                    }
                     crate::program::AffectedPlayers::EachPlayer => {
                         ctx.participants.iter().copied().collect()
                     }
@@ -6579,6 +6674,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 let mut total = RulesInteger::from(0);
                 match players {
                     crate::program::AffectedPlayers::BoundSlot(_) => {}
+                    crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                        if *include_controller {
+                            total = total.plus(&seat_count(ctx.controller));
+                        }
+                    }
                     crate::program::AffectedPlayers::EachPlayer => {
                         for &seat in ctx.participants {
                             total = total.plus(&seat_count(seat));
@@ -6804,7 +6904,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::FlexibleCombatDamage { .. }
         | super::StaticContinuousAbility::MustTargetFilter { .. }
         | super::StaticContinuousAbility::OpponentEffectProhibition { .. }
-        | super::StaticContinuousAbility::AsYouCascade { .. } => {}
+        | super::StaticContinuousAbility::AsYouCascade { .. }
+        | super::StaticContinuousAbility::InstantSpecialAction { .. } => {}
     }
     ability.validate(vocabulary)
 }
@@ -8260,6 +8361,7 @@ fn eval_world_query_aggregate_op(
                                 .count();
                             total = total.saturating_add(count);
                         }
+                        crate::program::StickerMetadataQuery::NameStickersStartingWithChosenLetter => {}
                         crate::program::StickerMetadataQuery::NameStickerCount {
                             min_letters,
                             max_letters,
@@ -8275,6 +8377,16 @@ fn eval_world_query_aggregate_op(
                 }
             }
             RulesInteger::from_usize(total)
+        }
+        QueryAggregateOp::StoredDieMaxFrequency => {
+            let mut best: usize = 0;
+            for &id in ids {
+                let freq = ctx.state.stored_die_max_frequency(id);
+                if freq > best {
+                    best = freq;
+                }
+            }
+            RulesInteger::from_usize(best)
         }
         QueryAggregateOp::DistinctCardTypes => {
             let mut types: BTreeSet<CardType> = BTreeSet::new();
@@ -8717,6 +8829,15 @@ pub(crate) fn eval_tracked_player_stat(
         TrackedPlayerStat::MaxDamageDealtBySingleSourceThisTurn => {
             state.max_damage_dealt_by_single_source_this_turn.clone()
         }
+        TrackedPlayerStat::MaxDamageDealtBySpellOfTypeThisTurn(card_type) => {
+            let mut max_val = RulesInteger::from(0);
+            for (&(player, ct, _), amount) in &state.damage_dealt_by_spell_of_type_this_turn {
+                if player == seat && ct == card_type && *amount > max_val {
+                    max_val = amount.clone();
+                }
+            }
+            max_val
+        }
         TrackedPlayerStat::DealtCombatDamageSinceLastTurn => i64::from(
             state
                 .players_dealt_combat_damage_since_last_turn
@@ -8728,6 +8849,14 @@ pub(crate) fn eval_tracked_player_stat(
         }
         TrackedPlayerStat::TurnedPermanentFaceUpThisTurn => {
             i64::from(state.players_turned_face_up_this_turn.contains(&seat)).into()
+        }
+        TrackedPlayerStat::DistinctElementsBentThisTurn => {
+            let mask = state
+                .players_bent_elements_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0);
+            RulesInteger::from_usize(mask.count_ones() as usize)
         }
         TrackedPlayerStat::DealtNoncombatDamageThisTurn => i64::from(
             state
@@ -8820,6 +8949,9 @@ pub(crate) fn eval_tracked_player_stat(
                 .map_or(0, |d| d.completed_mask.count_ones()),
         )
         .into(),
+        TrackedPlayerStat::SpellsAndAbilitiesCausingGuessOrPileThisTurn => {
+            RulesInteger::from_usize(state.guess_or_pile_entries_this_turn.len())
+        }
     }
 }
 
@@ -9149,7 +9281,30 @@ pub(crate) fn objects_share_property(
         }),
         SharedObjectProperty::ExactColorSet => cand.current_colors == reference.current_colors,
         SharedObjectProperty::PairedWith => cand.paired_with == Some(reference.object),
+        SharedObjectProperty::ProducibleMana => objects_share_producible_mana(cand, reference),
     }
+}
+
+/// True when `cand` and `reference` could both produce at least one common type of mana
+/// (white, blue, black, red, green, or colorless; CR 106.1b).
+pub(crate) fn objects_share_producible_mana(
+    cand: &ObjectCharacteristics,
+    reference: &ObjectCharacteristics,
+) -> bool {
+    const COLOR_MASKS: [crate::program::ColorMask; 5] = [
+        crate::program::ColorMask::WHITE,
+        crate::program::ColorMask::BLUE,
+        crate::program::ColorMask::BLACK,
+        crate::program::ColorMask::RED,
+        crate::program::ColorMask::GREEN,
+    ];
+    if object_can_produce_colorless_mana(cand) && object_can_produce_colorless_mana(reference) {
+        return true;
+    }
+    COLOR_MASKS.iter().any(|&mask| {
+        object_can_produce_mana_in_mask(cand, mask)
+            && object_can_produce_mana_in_mask(reference, mask)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9415,6 +9570,11 @@ pub(crate) fn matches_turn_damage_record(
         }
         if let Some(exact) = clause.exact_name
             && !source_names.is_some_and(|names| exact.matches_exact_names(names))
+        {
+            return false;
+        }
+        if let Some(expansion) = clause.original_expansion
+            && !source_names.is_some_and(|names| expansion.matches_object_names(names))
         {
             return false;
         }

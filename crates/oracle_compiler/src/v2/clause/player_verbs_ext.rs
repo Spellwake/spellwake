@@ -793,13 +793,14 @@ pub(super) fn try_parse_player_verb_ext(
     {
         let cp = ts.checkpoint();
         if ts.eat_any_word(&["reselect", "reselects"]) {
-            let retarget = |subj| {
+            let retarget = |subj, at_random| {
                 Some(Ok((
                     vec![mutate_player(
                         actor,
                         PlayerMutation::Retarget {
                             subject: Box::new(subj),
                             new_target: None,
+                            at_random,
                         },
                         Duration::Instant,
                     )],
@@ -812,7 +813,7 @@ pub(super) fn try_parse_player_verb_ext(
             ]) && let Ok(subj) = try_parse(ts, parse_subject_ref)
                 && ts.eat_phrase(&["is", "attacking"])
             {
-                return retarget(subj);
+                return retarget(subj, false);
             }
             ts.restore(cp);
             if ts.eat_any_word(&["reselect", "reselects"])
@@ -836,7 +837,7 @@ pub(super) fn try_parse_player_verb_ext(
                 } else {
                     SubjectRef::Anaphora(AnaphoraRef::ThatSpell)
                 };
-                return retarget(subj);
+                return retarget(subj, true);
             }
         }
         ts.restore(cp);
@@ -2990,6 +2991,36 @@ pub(super) fn try_parse_play_ext(
     }
     ts.restore(cp);
     if ts.eat_phrase(&["lands", "and", "cast", "spells", "from"]) {
+        if ts.eat_phrase(&["one", "of", "those", "piles"]) {
+            let free = ts.eat_any_phrase(&[
+                &["without", "paying", "their", "mana", "costs"],
+                &["without", "paying", "its", "mana", "cost"],
+            ]);
+            return Some(Ok((
+                vec![
+                    Effect::ZoneOp {
+                        actor,
+                        op: ZoneOpKind::ChoosePile,
+                        subject: SubjectRef::Anaphora(AnaphoraRef::OnePile),
+                        from: Vec::new(),
+                        to: None,
+                        modifiers: EntryModifiers::default(),
+                        except: None,
+                        count: None,
+                    },
+                    mutate_player(
+                        actor,
+                        PlayerMutation::GrantPlayPermission {
+                            cast_only: false,
+                            subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::OnePile)),
+                            free,
+                        },
+                        Duration::Instant,
+                    ),
+                ],
+                (),
+            )));
+        }
         let mut top_only = ts.eat_phrase(&["the", "top", "of"]);
         let zone_opt = if let Some((z, ext_top)) = eat_extended_cast_source(ts) {
             top_only |= ext_top;

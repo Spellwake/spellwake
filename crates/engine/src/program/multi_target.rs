@@ -1038,6 +1038,9 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             collect_player_selector_bindings(base, out);
             out.insert(*exclude);
         }
+        PlayerSelector::NotAttackedBySourceLastCombat { base } => {
+            collect_player_selector_bindings(base, out);
+        }
         PlayerSelector::Union(sels) => {
             for sel in sels {
                 collect_player_selector_bindings(sel, out);
@@ -1116,6 +1119,38 @@ fn collect_object_mutation_bindings(
         ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::PutBlockingTarget(attacker)) => {
             collect_object_query_bindings(attacker, out);
         }
+        ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::MustAttackTarget {
+            defender_player,
+            defender_object,
+            attacker_controller,
+            ..
+        }) => {
+            if let Some(p) = defender_player {
+                collect_player_selector_bindings(p, out);
+            }
+            if let Some(q) = defender_object {
+                collect_object_query_bindings(q, out);
+            }
+            if let Some(p) = attacker_controller {
+                collect_player_selector_bindings(p, out);
+            }
+        }
+        ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::PutAttackingTarget {
+            defender_player,
+            defender_object,
+        }) => {
+            if let Some(p) = defender_player {
+                collect_player_selector_bindings(p, out);
+            }
+            if let Some(q) = defender_object {
+                collect_object_query_bindings(q, out);
+            }
+        }
+        ObjectMutation::Combat(
+            crate::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender { attacking_player },
+        ) => {
+            collect_player_selector_bindings(attacking_player, out);
+        }
         ObjectMutation::Control(ControlOp::Exchange { other }) => {
             collect_object_query_bindings(other, out);
         }
@@ -1193,7 +1228,8 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
         | ConditionExpr::ControlsMeldPair
         | ConditionExpr::ControlsSameNameCount { .. }
         | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | ConditionExpr::TurnDamageSources { .. } => {}
+        | ConditionExpr::TurnDamageSources { .. }
+        | ConditionExpr::SpellWouldDestroy { .. } => {}
         ConditionExpr::PlayerCount { selector, .. } => {
             collect_player_selector_bindings(selector, out);
         }

@@ -2278,7 +2278,9 @@ impl Projection<'_, '_> {
                 use crate::player_wire::{PlayerPromptCategory, PlayerPromptDomain};
                 use spellwake_engine::toolbox::{ChoiceCategory, ResolvedPromptDomain};
                 let category = match frame.category {
-                    ChoiceCategory::Generic => PlayerPromptCategory::Generic,
+                    ChoiceCategory::Generic | ChoiceCategory::Guess => {
+                        PlayerPromptCategory::Generic
+                    }
                     ChoiceCategory::Modal => PlayerPromptCategory::Modal,
                     ChoiceCategory::VillainousChoice => PlayerPromptCategory::VillainousChoice,
                     ChoiceCategory::Dilemma => PlayerPromptCategory::Dilemma,

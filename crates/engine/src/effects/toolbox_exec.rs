@@ -29,6 +29,10 @@ impl EffectWindow {
         &self.object_tags
     }
 
+    pub(crate) fn object_tags_mut(&mut self) -> &mut crate::toolbox::ObjectTagStore {
+        &mut self.object_tags
+    }
+
     /// Read-only access to the generic state-track store.
     #[must_use]
     pub fn state_tracks(&self) -> &crate::toolbox::StateTrackStore {
@@ -44,6 +48,165 @@ impl EffectWindow {
     /// Mutable access to install supplemental side-decks during setup/tests.
     pub fn side_decks_mut(&mut self) -> &mut crate::toolbox::SideDeckStore {
         &mut self.side_decks
+    }
+
+    pub(crate) fn put_ability_sticker_row(
+        &mut self,
+        object: ObjectId,
+        row: crate::program::StickerAbilityRow,
+    ) {
+        self.characteristics
+            .ability_stickers
+            .entry(object)
+            .or_default()
+            .push(row);
+    }
+
+    pub(crate) fn put_name_sticker(&mut self, object: ObjectId, name: String) {
+        self.characteristics
+            .name_stickers
+            .entry(object)
+            .or_default()
+            .push(name);
+    }
+
+    pub(crate) fn put_pt_sticker(&mut self, object: ObjectId, power: i64, toughness: i64) {
+        self.characteristics
+            .pt_stickers
+            .entry(object)
+            .or_default()
+            .push((power, toughness));
+        self.object_tags.set(
+            object,
+            crate::toolbox::TagKey::Label("sticker:power_toughness".to_owned()),
+            crate::toolbox::TagValue::Text(format!("{power}/{toughness}")),
+        );
+        self.object_tags.set(
+            object,
+            crate::toolbox::TagKey::Label("STICKERED".to_owned()),
+            crate::toolbox::TagValue::Flag(true),
+        );
+    }
+
+    pub(crate) fn note_draft_number(&mut self, seat: SeatId, card_name: String, number: u32) {
+        let entry = self
+            .characteristics
+            .noted_draft_numbers
+            .entry((seat, card_name.clone()))
+            .or_insert(0);
+        if number > *entry {
+            *entry = number;
+        }
+        let best = *entry;
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Player(seat, format!("draft_noted_max:{card_name}")),
+            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(best))),
+        );
+    }
+
+    pub(crate) fn record_draft_removed_card(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        keywords: &[crate::characteristics::KeywordAbility],
+    ) {
+        let count_key = format!("draft_removed_count:{card_name}");
+        let one = RulesInteger::from(1);
+        self.state_tracks.add_int(
+            crate::toolbox::StateTrackKey::Player(seat, count_key.clone()),
+            &one,
+        );
+        self.characteristics
+            .add_player_state_track_int(seat, count_key, &one);
+        for &kw in keywords {
+            let kw_key = format!("draft_removed_kw:{card_name}:{kw:?}");
+            self.state_tracks.set(
+                crate::toolbox::StateTrackKey::Player(seat, kw_key.clone()),
+                crate::toolbox::StateTrackValue::Int(one.clone()),
+            );
+            self.characteristics
+                .add_player_state_track_int(seat, kw_key, &one);
+        }
+    }
+
+    pub(crate) fn record_draft_guess_correct(&mut self, seat: SeatId, card_name: String) {
+        let key = format!("draft_guessed:{card_name}");
+        let one = RulesInteger::from(1);
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Player(seat, key.clone()),
+            crate::toolbox::StateTrackValue::Int(one.clone()),
+        );
+        self.characteristics
+            .add_player_state_track_int(seat, key, &one);
+    }
+
+    pub(crate) fn note_draft_creature_type(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) {
+        self.characteristics
+            .noted_draft_creature_types
+            .entry((seat, card_name))
+            .or_default()
+            .insert(creature_type);
+    }
+
+    pub(crate) fn note_draft_player(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        noted_seat: SeatId,
+    ) {
+        self.characteristics
+            .noted_draft_players
+            .entry((seat, card_name))
+            .or_default()
+            .insert(noted_seat);
+    }
+
+    pub(crate) fn note_draft_card_name(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        noted_card_name: String,
+    ) {
+        self.characteristics
+            .noted_draft_card_names
+            .entry((seat, card_name))
+            .or_default()
+            .insert(noted_card_name);
+    }
+
+    pub(crate) fn note_draft_colors(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        colors: BTreeSet<ManaType>,
+    ) {
+        self.characteristics
+            .noted_draft_colors
+            .entry((seat, card_name))
+            .or_default()
+            .extend(colors);
+    }
+
+    pub(crate) fn note_draft_exiled_card(
+        &mut self,
+        seat: SeatId,
+        card_name: String,
+        exiled_card: ObjectId,
+    ) {
+        self.characteristics
+            .noted_draft_exiled_cards
+            .entry((seat, card_name))
+            .or_default()
+            .insert(exiled_card);
+    }
+
+    pub(crate) fn set_circled_colors(&mut self, object: ObjectId, colors: BTreeSet<ManaType>) {
+        self.circled_colors.insert(object, colors);
     }
 
     /// Read-only access to the recorded interactive choice history.
@@ -862,6 +1025,9 @@ impl EffectWindow {
                 crate::program::BlockDeclarationRule::ControllerChoosesAttackers => {
                     self.turn_attacking_chooser = Some(controller);
                 }
+                crate::program::BlockDeclarationRule::RandomizeBlockerPiles => {
+                    self.turn_randomize_blocker_piles = true;
+                }
             },
             ContinuousPayload::ChosenColorProtection { recipients } => {
                 use crate::characteristics::Color;
@@ -1670,6 +1836,15 @@ impl EffectWindow {
                                                 )));
                                             }
                                         }
+                                        if kind == crate::toolbox::SideDeckKind::Attraction {
+                                            for &id in &moved_ids {
+                                                occs.push(RulesOccurrence::AttractionEvent {
+                                                    player: target_controller,
+                                                    attraction: Some(id),
+                                                    kind: crate::occurrence::AttractionEventKind::Opened,
+                                                });
+                                            }
+                                        }
                                         Ok(occs)
                                     },
                                 )?;
@@ -1701,6 +1876,30 @@ impl EffectWindow {
                                         0,
                                     )?;
                                 }
+                                if kind == crate::toolbox::SideDeckKind::Attraction
+                                    && !ids.is_empty()
+                                {
+                                    let opened_ids = ids.clone();
+                                    self.emit_from(
+                                        EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
+                                        &before,
+                                        None,
+                                        ctx.append,
+                                        |_, _, _| {
+                                            Ok(opened_ids
+                                                .iter()
+                                                .map(|&id| RulesOccurrence::AttractionEvent {
+                                                    player: target_controller,
+                                                    attraction: Some(id),
+                                                    kind: crate::occurrence::AttractionEventKind::Opened,
+                                                })
+                                                .collect())
+                                        },
+                                    )?;
+                                }
                                 if let Some(cur) = self.resolution_cursor_mut() {
                                     cur.results.last_moved_objects = ids;
                                     cur.results.last_action_succeeded = true;
@@ -1713,6 +1912,33 @@ impl EffectWindow {
                         } else {
                             false
                         }
+                    }
+                    SideDeckOpKind::ClaimAttractionPrize => {
+                        let target_player = owner_seat.unwrap_or(controller);
+                        let source_id = match entry.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        };
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![RulesOccurrence::AttractionEvent {
+                                    player: target_player,
+                                    attraction: source_id,
+                                    kind: crate::occurrence::AttractionEventKind::ClaimedPrize,
+                                }])
+                            },
+                        )?;
+                        true
                     }
                     SideDeckOpKind::RecycleDiscardToBottom => {
                         let deck = self.side_decks.get_mut_or_default(owner_seat, kind);

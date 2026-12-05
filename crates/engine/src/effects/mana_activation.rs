@@ -60,14 +60,22 @@ impl EffectWindow {
                         crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
                             tap_cost_only: false,
+                            player_condition,
                         },
                     ..
                 }) = self.active_temporary_static(active, &evaluated)
                 {
-                    crate::characteristics::selector_matches_permanent(
+                    let src_id = active.source_object.unwrap_or(ObjectId::SENTINEL);
+                    self.player_scoped_static_cond_matches(
+                        &evaluated,
+                        src_id,
+                        active.controller,
+                        actor,
+                        player_condition.as_deref(),
+                    ) && crate::characteristics::selector_matches_permanent(
                         self.window.cards(),
                         &evaluated,
-                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        src_id,
                         active.controller,
                         selector,
                         source,
@@ -88,9 +96,16 @@ impl EffectWindow {
                     if let crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
                         tap_cost_only: false,
+                        player_condition,
                     } = rule
                     {
-                        crate::characteristics::selector_matches_permanent(
+                        self.player_scoped_static_cond_matches(
+                            &evaluated,
+                            permanent.object,
+                            perm_ctrl,
+                            actor,
+                            player_condition.as_deref(),
+                        ) && crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
                             &evaluated,
                             permanent.object,
@@ -277,9 +292,16 @@ impl EffectWindow {
                             rule: crate::characteristics::StaticRestriction::PreventMatchingActivations {
                                 selector,
                                 tap_cost_only: true,
+                                player_condition,
                             },
                             ..
-                        }) if crate::characteristics::selector_matches_permanent(
+                        }) if self.player_scoped_static_cond_matches(
+                            &evaluated,
+                            active.source_object.unwrap_or(ObjectId::SENTINEL),
+                            active.controller,
+                            actor,
+                            player_condition.as_deref(),
+                        ) && crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
                             &evaluated,
                             active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -298,7 +320,14 @@ impl EffectWindow {
                                 crate::characteristics::StaticRestriction::PreventMatchingActivations {
                                     selector,
                                     tap_cost_only: true,
-                                } if crate::characteristics::selector_matches_permanent(
+                                    player_condition,
+                                } if self.player_scoped_static_cond_matches(
+                                    &evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    actor,
+                                    player_condition.as_deref(),
+                                ) && crate::characteristics::selector_matches_permanent(
                                     self.window.cards(),
                                     &evaluated,
                                     permanent.object,
@@ -1052,9 +1081,19 @@ impl EffectWindow {
             .iter()
             .any(crate::activated::ActivationRestriction::has_exhaust)
         {
-            next.characteristics
+            let count = next
+                .characteristics
                 .exhausted
-                .insert(mana_exhaust_key.clone());
+                .entry(mana_exhaust_key.clone())
+                .or_insert(0);
+            *count = count.saturating_add(1);
+            if activation_conditions
+                .iter()
+                .any(crate::activated::ActivationRestriction::is_exhaust_keyword)
+            {
+                next.characteristics
+                    .record_exhaust_activated_this_turn(actor);
+            }
         }
         let storage_change =
             if selected == ManaOutput::CounterBased(CounterManaYield::RemoveStorageCounters) {
@@ -1780,6 +1819,82 @@ impl EffectWindow {
                             ability,
                             (actor, actor),
                             BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage: None,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                SpecialColorYield::CircledColors | SpecialColorYield::DraftColorsForCardName(_) => {
+                    let colors = match kind {
+                        SpecialColorYield::CircledColors => self
+                            .circled_colors
+                            .get(&source)
+                            .cloned()
+                            .unwrap_or_default(),
+                        SpecialColorYield::DraftColorsForCardName(card_name) => self
+                            .characteristics
+                            .noted_draft_colors
+                            .get(&(actor, card_name.clone()))
+                            .cloned()
+                            .unwrap_or_default(),
+                        _ => BTreeSet::new(),
+                    };
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    if colors.len() == 1
+                        && let Some(&only_color) = colors.iter().next()
+                    {
+                        let mut bundle = BTreeMap::new();
+                        bundle.insert(only_color, 1.into());
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            bundle,
                             resolved_restriction,
                             false,
                             None,

@@ -1402,7 +1402,7 @@ fn single_color_from_mask(mask: ast::ColorMask) -> Option<Color> {
     }
 }
 
-fn single_card_type_from_filter(f: &v2::ObjectFilter) -> Option<CardType> {
+pub(crate) fn single_card_type_from_filter(f: &v2::ObjectFilter) -> Option<CardType> {
     let all = lower_card_type_set(f.all_types);
     let any = lower_card_type_set(f.any_types);
     if all.len() == 1 && any.is_empty() {
@@ -2838,6 +2838,23 @@ pub(crate) fn lower_affected_players(
 }
 
 /// Lower a [`v2::PlayerRef`] into a composable [`PlayerSelector`].
+/// Whether an initial multi-player action actor matches a trailing `EachPlayerWhoDoes` player group.
+pub(super) fn who_does_actor_matches(actor: v2::PlayerRef, does_player: v2::PlayerRef) -> bool {
+    actor == does_player
+        || (actor == v2::PlayerRef::EachPlayer
+            && matches!(
+                does_player,
+                v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachOtherPlayer
+                    | v2::PlayerRef::EachOtherOpponent
+            ))
+        || (does_player == v2::PlayerRef::EachPlayer
+            && matches!(
+                actor,
+                v2::PlayerRef::EachPlayerOnYourTeam | v2::PlayerRef::EachTeammate
+            ))
+}
+
 pub(crate) fn lower_player_ref(
     player: v2::PlayerRef,
     acc: &mut BodyAcc,
@@ -2845,9 +2862,36 @@ pub(crate) fn lower_player_ref(
 ) -> LowerResult<PlayerSelector> {
     match player {
         v2::PlayerRef::EachPlayer => Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        v2::PlayerRef::EachPlayerWithFewest => Ok(PlayerSelector::Filtered {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            condition: Box::new(EngineConditionExpr::from_resolution(
+                spellwake_engine::program::ResolutionCondition {
+                    left: EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                                PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                            )),
+                            name: "secret_chose_min".to_owned(),
+                        },
+                    )),
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::literal(1),
+                },
+            )),
+        }),
         v2::PlayerRef::EachOpponent => Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
+        }
+        v2::PlayerRef::EachPlayerOnYourTeam => {
+            Ok(PlayerSelector::Group(AffectedPlayers::ControllersTeam {
+                include_controller: true,
+            }))
+        }
+        v2::PlayerRef::EachTeammate => {
+            Ok(PlayerSelector::Group(AffectedPlayers::ControllersTeam {
+                include_controller: false,
+            }))
         }
         v2::PlayerRef::ThatPlayer if ctx.bindings.that_player_selector.is_some() => Ok(ctx
             .bindings
@@ -4225,20 +4269,30 @@ pub(crate) fn lower_subject_to_player_selector(
                     v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
                 )
             {
-                if cond_flt.flags == v2::FilterFlags::AT_RANDOM
-                    && cond_flt.predicates.is_empty()
-                    && cond_flt.any_types.is_empty()
+                let has_only_simple_player_preds = cond_flt.any_types.is_empty()
                     && cond_flt.all_types.is_empty()
                     && cond_flt.forbidden_types.is_empty()
                     && cond_flt.subtypes.is_empty()
                     && cond_flt.controller.is_none()
-                    && cond_flt.zones.is_empty()
+                    && cond_flt.zones.is_empty();
+                let is_not_attacked_last_combat = cond_flt.predicates.as_slice()
+                    == [v2::FilterPredicate::NotAttackedBySelfLastCombat];
+                if has_only_simple_player_preds
+                    && cond_flt.flags == v2::FilterFlags::AT_RANDOM
+                    && (cond_flt.predicates.is_empty() || is_not_attacked_last_combat)
                 {
+                    let selector = if is_not_attacked_last_combat {
+                        PlayerSelector::NotAttackedBySourceLastCombat {
+                            base: Box::new(base),
+                        }
+                    } else {
+                        base
+                    };
                     let slot = ctx.alloc_binding()?;
                     acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                         chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
                         domain: PromptDomain::Players {
-                            selector: base,
+                            selector,
                             min: 1,
                             max: 1,
                             random: true,
@@ -4252,7 +4306,16 @@ pub(crate) fn lower_subject_to_player_selector(
                         option_branches: Vec::new(),
                     })));
                     ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+                    ctx.bindings.last_player_choice_binding = Some(slot);
                     return Ok(PlayerSelector::Bound(slot));
+                }
+                if has_only_simple_player_preds
+                    && cond_flt.flags.is_empty()
+                    && is_not_attacked_last_combat
+                {
+                    return Ok(PlayerSelector::NotAttackedBySourceLastCombat {
+                        base: Box::new(base),
+                    });
                 }
                 if cond_flt.flags.is_empty()
                     && cond_flt.any_types.is_empty()
@@ -4299,6 +4362,79 @@ pub(crate) fn lower_subject_to_player_selector(
                                     )),
                                     comparison: cmp,
                                     right: EngineValueExpr::literal(rhs),
+                                },
+                            );
+                            return Ok(PlayerSelector::Filtered {
+                                base: Box::new(base),
+                                condition: Box::new(cond),
+                            });
+                        }
+                        [v2::FilterPredicate::PlayerCoinOutcome { heads }] => {
+                            let track_name = if *heads {
+                                "last_coin_flip_heads"
+                            } else {
+                                "last_coin_flip_tails"
+                            };
+                            let cond = EngineConditionExpr::from_resolution(
+                                spellwake_engine::program::ResolutionCondition {
+                                    left: EngineValueExpr::StateTrackInt(Box::new(
+                                        spellwake_engine::toolbox::StateTrackKeySpec {
+                                            scope:
+                                                spellwake_engine::toolbox::StateTrackScope::Player(
+                                                    Box::new(PlayerSelector::Resolving(
+                                                        ResolvingPlayer::LoopPlayer,
+                                                    )),
+                                                ),
+                                            name: track_name.to_owned(),
+                                        },
+                                    )),
+                                    comparison: Comparison::GreaterOrEqual,
+                                    right: EngineValueExpr::literal(1),
+                                },
+                            );
+                            return Ok(PlayerSelector::Filtered {
+                                base: Box::new(base),
+                                condition: Box::new(cond),
+                            });
+                        }
+                        [v2::FilterPredicate::PlayerDiscardedSharedCardType] => {
+                            let all_discarded = ctx
+                                .last_moved_binding
+                                .ok_or(LoweringError::Unsupported("v2:stage4c:filter:pred"))?;
+                            let your_discarded = ctx.alloc_binding()?;
+                            let mut bind_spec = spellwake_engine::toolbox::ZoneOpSpec::simple(
+                                ObjectQuery::BoundFiltered {
+                                    binding: all_discarded,
+                                    filter: Box::new(EngineObjectFilter::any().owned()),
+                                },
+                                ZoneSelection::All,
+                                EngineZoneDest::None,
+                            );
+                            bind_spec.bind_moved = Some(your_discarded);
+                            acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+
+                            let mut opp_filter = EngineObjectFilter::any();
+                            if let EngineObjectFilter::Clause(ref mut clause) = opp_filter {
+                                clause.flags = clause.flags.union(
+                                    spellwake_engine::program::ObjectFilterFlags::OWNED_BY_LOOP_PLAYER,
+                                );
+                                clause.bound_relation =
+                                    Some(spellwake_engine::program::BoundObjectRelation {
+                                        binding: your_discarded,
+                                        relation:
+                                            spellwake_engine::program::ObjectRelation::SharesCardType,
+                                    });
+                            }
+                            let cond = EngineConditionExpr::from_resolution(
+                                spellwake_engine::program::ResolutionCondition {
+                                    left: EngineValueExpr::QueryCount(Box::new(
+                                        ObjectQuery::BoundFiltered {
+                                            binding: all_discarded,
+                                            filter: Box::new(opp_filter),
+                                        },
+                                    )),
+                                    comparison: Comparison::GreaterOrEqual,
+                                    right: EngineValueExpr::literal(1),
                                 },
                             );
                             return Ok(PlayerSelector::Filtered {
@@ -5254,6 +5390,54 @@ pub(crate) fn lower_subject_to_query(
     ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f)
+            if f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::InSectorOfChoice)) =>
+        {
+            let mut cleaned = f.clone();
+            cleaned
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::InSectorOfChoice));
+            let ef = super::filter::lower_object_filter(&cleaned, ctx)?;
+            let bind_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::labeled_option(vec![
+                    "alpha".to_owned(),
+                    "beta".to_owned(),
+                    "gamma".to_owned(),
+                ]),
+                bind_to: bind_slot,
+                bind_unchosen: None,
+                category: ChoiceCategory::Generic,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(ObjectQuery::Tagged {
+                key: spellwake_engine::toolbox::TagKey::Partition(1),
+                value: Some(spellwake_engine::toolbox::TagValue::ChosenOptionIndex),
+                zone: Some(QueryZone::Battlefield),
+                filter: Some(Box::new(ef)),
+            })
+        }
+        v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f)
+            if f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::InEachSector)) =>
+        {
+            let mut cleaned = f.clone();
+            cleaned
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::InEachSector));
+            let ef = super::filter::lower_object_filter(&cleaned, ctx)?;
+            Ok(ObjectQuery::ZoneScan {
+                zone: QueryZone::Battlefield,
+                filter: Box::new(ef),
+                slice: spellwake_engine::toolbox::QuerySlice::All,
+            })
+        }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => {
             if let Some((chosen, _)) = ctx.bindings.last_chosen_pile {
                 Ok(ObjectQuery::Bound(chosen))

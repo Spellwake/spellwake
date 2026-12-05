@@ -478,7 +478,9 @@ impl EffectWindow {
                     continue;
                 }
                 if let Some(obj_ctrl) = pre_eval.get(id).and_then(|o| o.controller)
-                    && self.opposing_sacrifice_prohibited(&pre_eval, obj_ctrl, controller)?
+                    && self.effect_prohibits_sacrifice_or_exile(
+                        &pre_eval, obj_ctrl, id, controller, false,
+                    )?
                 {
                     continue;
                 }
@@ -825,8 +827,9 @@ impl EffectWindow {
                             continue;
                         }
                         if let Some(obj_ctrl) = evaluated.get(id).and_then(|o| o.controller)
-                            && self
-                                .opposing_sacrifice_prohibited(&evaluated, obj_ctrl, controller)?
+                            && self.effect_prohibits_sacrifice_or_exile(
+                                &evaluated, obj_ctrl, id, controller, false,
+                            )?
                         {
                             continue;
                         }
@@ -1145,26 +1148,27 @@ impl EffectWindow {
                 let to_move: Vec<(ObjectId, ObjectDestination)> = if skip_until_leaves {
                     Vec::new()
                 } else {
-                    selected
-                        .iter()
-                        .copied()
-                        .filter(|id| {
-                            if Some(*id) == resolving_spell_id {
-                                deferred_self = true;
-                                false
-                            } else if let Some(card) = self.window.cards().get(*id) {
-                                if card.zone() == ObjectZone::Exile {
-                                    already_exiled.push(*id);
-                                    false
-                                } else {
-                                    true
-                                }
+                    let pre_eval = self.evaluated_characteristics()?;
+                    let mut moves = Vec::with_capacity(selected.len());
+                    for id in selected.iter().copied() {
+                        if Some(id) == resolving_spell_id {
+                            deferred_self = true;
+                        } else if let Some(card) = self.window.cards().get(id) {
+                            if card.zone() == ObjectZone::Exile {
+                                already_exiled.push(id);
+                            } else if card.zone() == ObjectZone::Battlefield
+                                && let Some(obj_ctrl) = pre_eval.get(id).and_then(|o| o.controller)
+                                && self.effect_prohibits_sacrifice_or_exile(
+                                    &pre_eval, obj_ctrl, id, controller, true,
+                                )?
+                            {
+                                continue;
                             } else {
-                                false
+                                moves.push((id, ObjectDestination::Exile));
                             }
-                        })
-                        .map(|id| (id, ObjectDestination::Exile))
-                        .collect()
+                        }
+                    }
+                    moves
                 };
                 if deferred_self
                     && let Some(StackPayload::Instructions(payload)) =
@@ -1848,6 +1852,46 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        if spec.enter_with_noted_counters
+                            && let Some(noted) = self.noted_object_counters.remove(&mv.before.id())
+                        {
+                            for (ck, amount) in noted {
+                                if !amount.is_positive() {
+                                    continue;
+                                }
+                                match ck {
+                                    CounterKind::PlusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: amount,
+                                                minus_one: 0.into(),
+                                            },
+                                        );
+                                    }
+                                    CounterKind::MinusOne => {
+                                        let _ = self.characteristics.place_counters(
+                                            new_id,
+                                            &PowerToughnessCounters {
+                                                plus_one: 0.into(),
+                                                minus_one: amount,
+                                            },
+                                        );
+                                    }
+                                    other => {
+                                        if let Some(map) =
+                                            self.characteristics.named_permanent_counters_mut(other)
+                                        {
+                                            let cur = map
+                                                .get(&new_id)
+                                                .cloned()
+                                                .unwrap_or_else(|| 0.into());
+                                            map.insert(new_id, cur.plus(&amount));
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if !spec.conditional_entering_counters.is_empty()
                             && let Ok(post_eval) = self.evaluated_characteristics()
                             && let Some(view) = post_eval.get(new_id)
@@ -2294,6 +2338,31 @@ impl EffectWindow {
             }
             self.splice_replacing_current(entry.id(), index, &as_enters_ops)?;
             return Ok(StepOutcome::Continue);
+        }
+
+        if let Some(bend_kind) = spec.emit_elementbend
+            && self
+                .resolution_cursor()
+                .is_some_and(|c| !c.results.last_moved_objects.is_empty())
+        {
+            let before_bend = self.rules_snapshot(None)?;
+            self.emit_from(
+                crate::occurrence::EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before_bend,
+                None,
+                ctx.append,
+                |_, _, _| {
+                    Ok(vec![
+                        crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                            player: entry.controller(),
+                            action: crate::program::PlayerTriggerAction::Elementbended(bend_kind),
+                        },
+                    ])
+                },
+            )?;
         }
 
         self.advance_instruction()?;

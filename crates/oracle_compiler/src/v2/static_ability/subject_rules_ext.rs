@@ -999,11 +999,16 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
             }
             ts.restore(act_cp);
             if ts.eat_word("sacrifice") {
-                let _ = ts.eat_phrase(&["or", "exile"]);
+                let also_exile = ts.eat_phrase(&["or", "exile"]);
                 if let Ok(flt) = try_parse(ts, parse_object_filter)
                     && !flt.is_empty()
                 {
-                    return Ok(RuleRestrictionKind::CantCauseSacrificeOrExile { player });
+                    return Ok(RuleRestrictionKind::CantCauseSacrificeOrExile {
+                        player,
+                        also_exile,
+                        objects: Some(Box::new(flt)),
+                        triggered_abilities_only: false,
+                    });
                 }
             }
         }

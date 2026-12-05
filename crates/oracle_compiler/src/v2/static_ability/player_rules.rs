@@ -2741,18 +2741,42 @@ pub(super) fn parse_player_static_ability(
                         }
                         ts.restore(by_cp);
                     }
-                    if filter
+                    let matched_exiled_from_among = if filter
                         .flags
                         .contains(crate::v2::ir::FilterFlags::EXILED_WITH_SELF)
-                        || (ts.eat_any_phrase(&[
-                            &["from", "among", "cards", "you", "own", "exiled", "with"],
-                            &[
+                    {
+                        true
+                    } else {
+                        let from_cp = ts.checkpoint();
+                        if ts
+                            .eat_phrase(&["from", "among", "cards", "you", "own", "exiled", "with"])
+                            && ts.eat_tilde()
+                        {
+                            filter.owner = Some(crate::ast::ControllerRelation::You);
+                            true
+                        } else {
+                            ts.restore(from_cp);
+                            if ts.eat_phrase(&[
                                 "from", "among", "the", "cards", "they", "don't", "own", "exiled",
                                 "with",
-                            ],
-                            &["from", "among", "cards", "exiled", "with"],
-                        ]) && ts.eat_tilde())
-                    {
+                            ]) && ts.eat_tilde()
+                            {
+                                filter.owner = Some(crate::ast::ControllerRelation::Opponent);
+                                true
+                            } else {
+                                ts.restore(from_cp);
+                                if ts.eat_phrase(&["from", "among", "cards", "exiled", "with"])
+                                    && ts.eat_tilde()
+                                {
+                                    true
+                                } else {
+                                    ts.restore(from_cp);
+                                    false
+                                }
+                            }
+                        }
+                    };
+                    if matched_exiled_from_among {
                         let mut mode = CastPermissionMode::PlayFromZone {
                             top_only: false,
                             lands: false,

@@ -584,6 +584,8 @@ pub struct EntryModifiers {
     pub face_down: bool,
     #[serde(default)]
     pub cloak: bool,
+    #[serde(default)]
+    pub airbend: bool,
     pub transformed: bool,
     pub with_counter: Option<(CounterKind, u16)>,
     pub attached_to: Option<Box<SubjectRef>>,
@@ -652,6 +654,7 @@ pub enum PriorActionKind {
     DestroyedThisWay,
     DiscardedThisWay,
     RevealedThisWay,
+    RevealedByOtherPlayer,
     ReturnedThisWay,
     MilledThisWay,
     TappedThisWay,

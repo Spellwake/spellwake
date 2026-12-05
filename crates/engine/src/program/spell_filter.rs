@@ -108,6 +108,7 @@ impl SpellTargetObjectFilter {
             && c.required_counter_kind.is_none()
             && c.forbidden_counter_kind.is_none()
             && c.exact_name.is_none()
+            && c.original_expansion.is_none()
             && c.bound_color_filter.is_none()
             && c.bound_relation.is_none()
             && c.controller_controls_land_type.is_none()
@@ -268,8 +269,8 @@ pub enum SpellTargetShape {
     Any,
     /// Has exactly one chosen target.
     SingleTarget,
-    /// Targets at least one player.
-    TargetingPlayer,
+    /// Targets at least one player (or the permanent's enchanted player when `enchanted_only` is true).
+    TargetingPlayer { enchanted_only: bool },
     /// Targets only a single player (CR 115.7, e.g. Rebound).
     TargetingOnlyPlayer,
     /// Targets only the ability source permanent (and at least one target).
@@ -495,7 +496,9 @@ impl SpellFilter {
     /// Restrict to spells targeting at least one player.
     #[must_use]
     pub const fn targeting_player(mut self) -> Self {
-        self.target_shape = SpellTargetShape::TargetingPlayer;
+        self.target_shape = SpellTargetShape::TargetingPlayer {
+            enchanted_only: false,
+        };
         self
     }
 
@@ -610,6 +613,11 @@ impl SpellFilter {
             }
             if let Some(exact) = c.exact_name
                 && !exact.matches_exact_names(&spell.current_names)
+            {
+                return false;
+            }
+            if let Some(expansion) = c.original_expansion
+                && !expansion.matches_object_names(&spell.current_names)
             {
                 return false;
             }

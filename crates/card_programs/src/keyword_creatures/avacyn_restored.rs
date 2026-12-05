@@ -814,6 +814,7 @@ fn enchantment(
                     id: StaticAbilityId(0),
                     modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
                         any_player: true,
+                        opponents_only: false,
                         matching: spellwake_engine::program::SpellFilter::instant_or_sorcery(),
                         amount: spellwake_engine::characteristics::SpellDiscount::Fixed(
                             std::num::NonZeroU8::new(2)?,
@@ -1468,7 +1469,7 @@ fn creature(
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying, hexproof"))
                     .ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice { source_controller: spellwake_engine::program::PlayerRelation::Opponent, triggered_abilities_only: false, affected_objects: None, prohibit_exile: false } });
             return Some(program);
         }
 
@@ -1700,7 +1701,8 @@ fn creature(
         {
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::Discount { any_player: false, matching: spellwake_engine::program::SpellFilter::either_subtype(vocabulary.resolve_label("Angel")?, vocabulary.resolve_label("Human")?), amount: SpellDiscount::SourcePlusOneCounters } });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::Discount { any_player: false,
+                opponents_only: false, matching: spellwake_engine::program::SpellFilter::either_subtype(vocabulary.resolve_label("Angel")?, vocabulary.resolve_label("Human")?), amount: SpellDiscount::SourcePlusOneCounters } });
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::self_attacks(),

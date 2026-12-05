@@ -6,6 +6,8 @@
 //! values borrowed from the caller's actual physical/definition/state cut.
 mod colors;
 mod evaluation;
+mod expansion;
+pub use expansion::OriginalExpansion;
 mod inheritance;
 pub use inheritance::{ActivationOriginPath, ActivationTerms, InheritedAbilities};
 #[cfg(test)]
@@ -24,7 +26,8 @@ pub(crate) mod world_eval;
 
 pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
 pub(crate) use evaluation::{
-    colors_among_permanents, count_permanents, evaluate, selector_matches_permanent,
+    colors_among_permanents, count_permanents, defending_player_for_source, evaluate,
+    selector_matches_permanent,
 };
 pub use static_rules::*;
 pub use types::*;
@@ -170,12 +173,15 @@ pub(crate) struct CharacteristicState {
     >,
     mutated_entry_faces: BTreeMap<ObjectId, crate::program::Program>,
     pub(crate) commander_chosen_colors: BTreeMap<CardId, Color>,
-    pub(crate) exhausted: BTreeSet<(
-        ObjectId,
-        Option<CharacteristicTimestamp>,
-        crate::activated::ActivatedAbilityId,
-        ActivationOriginPath,
-    )>,
+    pub(crate) exhausted: BTreeMap<
+        (
+            ObjectId,
+            Option<CharacteristicTimestamp>,
+            crate::activated::ActivatedAbilityId,
+            ActivationOriginPath,
+        ),
+        u16,
+    >,
     pub(crate) attachments: BTreeMap<ObjectId, crate::targets::TargetRef>,
     pub(crate) paired_creatures: BTreeMap<ObjectId, ObjectId>,
     pub(crate) suspend_haste:
@@ -216,6 +222,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) committed_crime_this_turn: BTreeSet<SeatId>,
     pub(crate) entered_types_this_turn: BTreeMap<SeatId, BTreeMap<CardType, u16>>,
     pub(crate) permanents_entered_this_turn: BTreeMap<SeatId, u16>,
+    pub(crate) nontoken_permanents_entered_this_turn: BTreeSet<SeatId>,
     pub(crate) cast_spell_types_this_turn: BTreeMap<SeatId, BTreeMap<CardType, u16>>,
     pub(crate) noncreature_spells_cast_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) spells_cast_from_hand_this_turn: BTreeMap<SeatId, u16>,
@@ -272,10 +279,14 @@ pub(crate) struct CharacteristicState {
     pub(crate) players_dealt_combat_damage_by_name_this_game: BTreeSet<(SeatId, String)>,
     /// Greatest amount of damage dealt by a single source in a single damage event this turn.
     pub(crate) max_damage_dealt_by_single_source_this_turn: RulesInteger,
+    /// Cumulative damage dealt this turn by each spell on the stack, keyed by `(controller, card_type, source)`.
+    pub(crate) damage_dealt_by_spell_of_type_this_turn:
+        BTreeMap<(SeatId, CardType, ObjectId), RulesInteger>,
     /// Players under whose control a permanent entered the battlefield face down this turn.
     pub(crate) players_entered_face_down_this_turn: BTreeSet<SeatId>,
     /// Players who turned a permanent face up this turn.
     pub(crate) players_turned_face_up_this_turn: BTreeSet<SeatId>,
+    pub(crate) players_bent_elements_this_turn: BTreeMap<SeatId, u8>,
     /// Total number of times each player has cast a commander from the command zone this game.
     pub(crate) commander_casts_by_seat: BTreeMap<SeatId, RulesInteger>,
     pub(crate) players_dealt_noncombat_damage_this_turn: BTreeSet<SeatId>,
@@ -320,6 +331,13 @@ pub(crate) struct CharacteristicState {
         BTreeMap<SeatId, crate::program::CardTypeMask>,
     /// Seats that were directly attacked during the current step (CR 508.1).
     pub(crate) players_attacked_this_step: BTreeSet<SeatId>,
+    /// Per active player, seats directly attacked by each permanent during that player's current
+    /// combat phase (rotated into `last_combat_attacked_players` on that player's next BeginningCombat).
+    pub(crate) current_combat_attacked_players:
+        BTreeMap<SeatId, BTreeMap<ObjectId, BTreeSet<SeatId>>>,
+    /// Per active player, seats directly attacked by each permanent during that player's last
+    /// combat phase (CR 508.1, e.g. Territorial Hellkite).
+    pub(crate) last_combat_attacked_players: BTreeMap<SeatId, BTreeMap<ObjectId, BTreeSet<SeatId>>>,
     /// Objects that attacked during the previous turn (rotated on turn start).
     pub(crate) attacked_objects_last_turn: BTreeSet<ObjectId>,
     /// Objects that attacked during each player's most recent completed turn (updated at cleanup).
@@ -346,6 +364,16 @@ pub(crate) struct CharacteristicState {
     pub(crate) surveilled_this_turn: BTreeSet<ObjectId>,
     /// Permanents that had one or more counters put on them this turn.
     pub(crate) counters_put_on_objects_this_turn: BTreeSet<ObjectId>,
+    /// `(source_object, target_object, counter_kind)` tuples where `source_object` placed
+    /// at least one counter of `counter_kind` onto `target_object` (CR 400.7; e.g. Cyclopean Tomb).
+    pub(crate) counters_put_by_source: BTreeSet<(ObjectId, ObjectId, crate::effects::CounterKind)>,
+    /// `(source_object, target_object, counter_kind)` tuples where `source_object` removed
+    /// at least one counter of `counter_kind` from `target_object` (e.g. Cyclopean Tomb).
+    pub(crate) counters_removed_by_source:
+        BTreeSet<(ObjectId, ObjectId, crate::effects::CounterKind)>,
+    /// Distinct stack entries (spells or abilities) that caused one or more players to guess
+    /// or to group cards or permanents into a pile this turn (e.g. The Celestial Toymaker).
+    pub(crate) guess_or_pile_entries_this_turn: BTreeSet<crate::stack_window::StackEntryId>,
     /// Map from Vehicle object to creatures that crewed it this turn.
     pub(crate) crewed_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// Map from Mount object to creatures that saddled it this turn.
@@ -382,6 +410,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) entered_under_control_last_turn: BTreeMap<SeatId, u16>,
     /// Seats that cast a spell or put a permanent onto the battlefield during the previous turn.
     pub(crate) cast_spell_or_put_permanent_last_turn: BTreeSet<SeatId>,
+    pub(crate) cast_spell_or_put_nontoken_during_own_last_turn: BTreeSet<SeatId>,
     /// Colors of the most recently cast spell in the game.
     pub(crate) most_recent_spell_colors: BTreeSet<Color>,
     /// Color mask of the most recently cast spell during the current turn (for Mana Maze).
@@ -531,8 +560,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) named_counters:
         BTreeMap<crate::effects::CounterKind, BTreeMap<ObjectId, RulesInteger>>,
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// Last exiled creature card chosen when an Equipment with `AsBecomesAttachedChoice` became attached.
+    pub(crate) chosen_attached_copy_card: BTreeMap<ObjectId, ObjectId>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// Permanents previously phased out by each source permanent incarnation (e.g. Ferris Wheel).
+    pub(crate) phased_out_with_source: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// CR 610.3: exiled cards linked via `UntilSourceLeaves` that came from a hand return to hand.
     pub(crate) linked_exile_return_to_hand: BTreeSet<ObjectId>,
     /// Linked-exile objects tied to a source without an automatic Banishing-Light LTB return
@@ -548,6 +581,18 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_player_option_choices: BTreeMap<(ObjectId, SeatId), u8>,
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
     pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
+    pub(crate) ability_stickers: BTreeMap<ObjectId, Vec<crate::program::StickerAbilityRow>>,
+    pub(crate) pt_stickers: BTreeMap<ObjectId, Vec<(i64, i64)>>,
+    pub(crate) art_stickers: BTreeMap<ObjectId, u16>,
+    /// Die roll results stored on a permanent (e.g. Centaur of Attention).
+    pub(crate) stored_die_results: BTreeMap<ObjectId, Vec<u16>>,
+    pub(crate) noted_draft_numbers: BTreeMap<(SeatId, String), u32>,
+    pub(crate) noted_draft_creature_types:
+        BTreeMap<(SeatId, String), BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>>,
+    pub(crate) noted_draft_players: BTreeMap<(SeatId, String), BTreeSet<SeatId>>,
+    pub(crate) noted_draft_card_names: BTreeMap<(SeatId, String), BTreeSet<String>>,
+    pub(crate) noted_draft_colors: BTreeMap<(SeatId, String), BTreeSet<crate::mana::ManaType>>,
+    pub(crate) noted_draft_exiled_cards: BTreeMap<(SeatId, String), BTreeSet<ObjectId>>,
     pub(crate) indestructible_counters: BTreeMap<ObjectId, RulesInteger>,
     indestructible_grants: BTreeMap<ObjectId, ContinuousEffectId>,
     keyword_counter_grants: BTreeMap<(ObjectId, crate::effects::CounterKind), ContinuousEffectId>,
@@ -591,6 +636,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) initiative: Option<SeatId>,
     /// Per-player dungeon venture progress (CR 309).
     pub(crate) dungeons: BTreeMap<SeatId, DungeonProgress>,
+    /// Number of times each player has ventured into a dungeon this turn (CR 701.46).
+    pub(crate) ventures_this_turn: BTreeMap<SeatId, u32>,
     /// Unlocked doors for Room enchantments on the battlefield (CR 709.5).
     pub(crate) unlocked_doors: BTreeMap<ObjectId, RoomDoors>,
     /// Battlefield permanents exerted this turn (CR 701.39).
@@ -623,6 +670,9 @@ pub(crate) struct CharacteristicState {
     /// Mirror of object-scoped integer `StateTrack` entries for pure world evaluation
     /// (e.g. as-enters sacrificed count or convoked count read by static CDAs).
     pub(crate) object_state_track_ints: BTreeMap<(ObjectId, String), RulesInteger>,
+    /// Mirror of player-scoped integer `StateTrack` entries for pure world evaluation
+    /// (e.g. Attractions visited this turn read by static continuous abilities).
+    pub(crate) player_state_track_ints: BTreeMap<(SeatId, String), RulesInteger>,
 }
 impl Default for CharacteristicState {
     fn default() -> Self {
@@ -634,7 +684,7 @@ impl Default for CharacteristicState {
             mutated_copies: BTreeMap::new(),
             mutated_entry_faces: BTreeMap::new(),
             commander_chosen_colors: BTreeMap::new(),
-            exhausted: BTreeSet::new(),
+            exhausted: BTreeMap::new(),
             attachments: BTreeMap::new(),
             paired_creatures: BTreeMap::new(),
             saddled: BTreeSet::new(),
@@ -666,6 +716,7 @@ impl Default for CharacteristicState {
             committed_crime_this_turn: BTreeSet::new(),
             entered_types_this_turn: BTreeMap::new(),
             permanents_entered_this_turn: BTreeMap::new(),
+            nontoken_permanents_entered_this_turn: BTreeSet::new(),
             cast_spell_types_this_turn: BTreeMap::new(),
             noncreature_spells_cast_this_turn: BTreeMap::new(),
             spells_cast_from_hand_this_turn: BTreeMap::new(),
@@ -704,8 +755,10 @@ impl Default for CharacteristicState {
             players_dealt_combat_damage_since_last_turn: BTreeSet::new(),
             players_dealt_combat_damage_by_name_this_game: BTreeSet::new(),
             max_damage_dealt_by_single_source_this_turn: 0.into(),
+            damage_dealt_by_spell_of_type_this_turn: BTreeMap::new(),
             players_entered_face_down_this_turn: BTreeSet::new(),
             players_turned_face_up_this_turn: BTreeSet::new(),
+            players_bent_elements_this_turn: BTreeMap::new(),
             commander_casts_by_seat: BTreeMap::new(),
             cast_spells_this_turn: BTreeMap::new(),
             activated_graveyard_ability_this_turn: BTreeSet::new(),
@@ -727,6 +780,8 @@ impl Default for CharacteristicState {
             excess_damage_received_this_turn: BTreeMap::new(),
             excess_damage_received_by_controller_this_turn: BTreeMap::new(),
             players_attacked_this_step: BTreeSet::new(),
+            current_combat_attacked_players: BTreeMap::new(),
+            last_combat_attacked_players: BTreeMap::new(),
             attacked_objects_last_turn: BTreeSet::new(),
             attacked_during_controllers_last_turn: BTreeMap::new(),
             goaded_objects: BTreeSet::new(),
@@ -740,6 +795,9 @@ impl Default for CharacteristicState {
             milled_this_turn: BTreeSet::new(),
             surveilled_this_turn: BTreeSet::new(),
             counters_put_on_objects_this_turn: BTreeSet::new(),
+            counters_put_by_source: BTreeSet::new(),
+            counters_removed_by_source: BTreeSet::new(),
+            guess_or_pile_entries_this_turn: BTreeSet::new(),
             crewed_by_this_turn: BTreeMap::new(),
             saddled_by_this_turn: BTreeMap::new(),
             tapped_land_for_mana_this_turn: BTreeSet::new(),
@@ -758,6 +816,7 @@ impl Default for CharacteristicState {
             returned_to_hand_from_bf_this_turn: BTreeMap::new(),
             entered_under_control_last_turn: BTreeMap::new(),
             cast_spell_or_put_permanent_last_turn: BTreeSet::new(),
+            cast_spell_or_put_nontoken_during_own_last_turn: BTreeSet::new(),
             most_recent_spell_colors: BTreeSet::new(),
             last_cast_spell_colors: crate::program::ColorMask::EMPTY,
             attacked_player_this_turn: BTreeSet::new(),
@@ -836,8 +895,10 @@ impl Default for CharacteristicState {
             hatchling_counters: BTreeMap::new(),
             named_counters: BTreeMap::new(),
             imprinted_cards: BTreeMap::new(),
+            chosen_attached_copy_card: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
+            phased_out_with_source: BTreeMap::new(),
             linked_exile_return_to_hand: BTreeSet::new(),
             linked_exile_no_auto_return: BTreeSet::new(),
             linked_put_onto_battlefield: BTreeMap::new(),
@@ -850,6 +911,16 @@ impl Default for CharacteristicState {
             entry_player_option_choices: BTreeMap::new(),
             entry_player_choices: BTreeMap::new(),
             name_stickers: BTreeMap::new(),
+            ability_stickers: BTreeMap::new(),
+            pt_stickers: BTreeMap::new(),
+            art_stickers: BTreeMap::new(),
+            stored_die_results: BTreeMap::new(),
+            noted_draft_numbers: BTreeMap::new(),
+            noted_draft_creature_types: BTreeMap::new(),
+            noted_draft_players: BTreeMap::new(),
+            noted_draft_card_names: BTreeMap::new(),
+            noted_draft_colors: BTreeMap::new(),
+            noted_draft_exiled_cards: BTreeMap::new(),
             indestructible_counters: BTreeMap::new(),
             indestructible_grants: BTreeMap::new(),
             keyword_counter_grants: BTreeMap::new(),
@@ -883,6 +954,7 @@ impl Default for CharacteristicState {
             ring_bearer: BTreeMap::new(),
             initiative: None,
             dungeons: BTreeMap::new(),
+            ventures_this_turn: BTreeMap::new(),
             unlocked_doors: BTreeMap::new(),
             exerted_objects_this_turn: BTreeSet::new(),
             monstrous: BTreeSet::new(),
@@ -905,11 +977,40 @@ impl Default for CharacteristicState {
             next_world_tenure: 1,
             world_tenures: BTreeMap::new(),
             object_state_track_ints: BTreeMap::new(),
+            player_state_track_ints: BTreeMap::new(),
         }
     }
 }
 #[allow(dead_code)]
 impl CharacteristicState {
+    pub(crate) fn player_state_track_int(&self, seat: SeatId, name: &str) -> RulesInteger {
+        self.player_state_track_ints
+            .get(&(seat, name.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    }
+
+    pub(crate) fn add_player_state_track_int(
+        &mut self,
+        seat: SeatId,
+        name: String,
+        delta: &RulesInteger,
+    ) {
+        let key = (seat, name);
+        let next = self
+            .player_state_track_ints
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+            .plus(delta);
+        self.player_state_track_ints.insert(key, next);
+    }
+
+    pub(crate) fn clear_player_state_track_key(&mut self, name: &str) {
+        self.player_state_track_ints
+            .retain(|(_, key_name), _| key_name != name);
+    }
+
     pub(crate) fn object_state_track_int(&self, object: ObjectId, name: &str) -> RulesInteger {
         self.object_state_track_ints
             .get(&(object, name.to_owned()))
@@ -1743,6 +1844,7 @@ impl CharacteristicState {
         self.cards_entered_graveyard_this_turn.clear();
         self.counters_placed_on_creatures_this_turn.clear();
         self.lands_entered_this_turn.clear();
+        self.nontoken_permanents_entered_this_turn.clear();
         self.dice_rolled_this_turn.clear();
         self.coin_flips_this_turn.clear();
         self.other_spells_mv_this_turn.clear();
@@ -1757,12 +1859,15 @@ impl CharacteristicState {
         self.forced_attackers_this_turn.clear();
         self.could_attack_this_turn.clear();
         self.max_damage_dealt_by_single_source_this_turn = 0.into();
+        self.damage_dealt_by_spell_of_type_this_turn.clear();
         self.players_entered_face_down_this_turn.clear();
         self.players_turned_face_up_this_turn.clear();
+        self.players_bent_elements_this_turn.clear();
         self.fought_this_turn.clear();
         self.milled_this_turn.clear();
         self.surveilled_this_turn.clear();
         self.counters_put_on_objects_this_turn.clear();
+        self.guess_or_pile_entries_this_turn.clear();
         self.crewed_by_this_turn.clear();
         self.saddled_by_this_turn.clear();
         self.tapped_land_for_mana_this_turn.clear();
@@ -1835,6 +1940,26 @@ impl CharacteristicState {
                 .collect();
             self.attacked_player_during_own_last_turn
                 .insert(prev_active, players_attacked_by_prev);
+            let prev_acted = self
+                .spells_cast_this_turn
+                .get(&prev_active)
+                .copied()
+                .unwrap_or(0)
+                > 0
+                || self
+                    .cast_spells_this_turn
+                    .get(&prev_active)
+                    .is_some_and(|records| !records.is_empty())
+                || self
+                    .nontoken_permanents_entered_this_turn
+                    .contains(&prev_active);
+            if prev_acted {
+                self.cast_spell_or_put_nontoken_during_own_last_turn
+                    .insert(prev_active);
+            } else {
+                self.cast_spell_or_put_nontoken_during_own_last_turn
+                    .remove(&prev_active);
+            }
         }
         self.current_turn_number = turn.max(1);
         self.active_player_seat = Some(active);
@@ -2335,6 +2460,8 @@ impl CharacteristicState {
         });
         self.imprinted_cards
             .retain(|source, _| live.contains(source));
+        self.chosen_attached_copy_card
+            .retain(|source, _| live.contains(source));
         self.ability_donors_in_exile
             .retain(|source, _| live.contains(source));
         self.linked_put_onto_battlefield
@@ -2468,9 +2595,13 @@ impl CharacteristicState {
         self.exerted_objects_this_turn
             .retain(|object| live.contains(object));
         self.exhausted
-            .retain(|(object, _, _, _)| live.contains(object));
+            .retain(|(object, _, _, _), _| live.contains(object));
         self.counters
             .retain(|object, _| live.contains(object) || linked_counter_sources.contains(object));
+        self.counters_put_by_source
+            .retain(|(_, target, _)| live.contains(target));
+        self.counters_removed_by_source
+            .retain(|(_, target, _)| live.contains(target));
         self.controlled_continuously_since_turn_start
             .retain(|object| live.contains(object));
         self.object_timestamps
@@ -2739,6 +2870,63 @@ impl CharacteristicState {
     }
 
     #[must_use]
+    pub(crate) fn has_sticker_kind(
+        &self,
+        object: ObjectId,
+        kind: crate::program::StickerKindFilter,
+    ) -> bool {
+        let has_name = self
+            .name_stickers
+            .get(&object)
+            .is_some_and(|v| !v.is_empty());
+        let has_art = self.art_stickers.get(&object).copied().unwrap_or(0) > 0;
+        let has_ability = self
+            .ability_stickers
+            .get(&object)
+            .is_some_and(|v| !v.is_empty());
+        let has_pt = self.pt_stickers.get(&object).is_some_and(|v| !v.is_empty());
+        match kind {
+            crate::program::StickerKindFilter::Any => has_name || has_art || has_ability || has_pt,
+            crate::program::StickerKindFilter::Name => has_name,
+            crate::program::StickerKindFilter::Art => has_art,
+            crate::program::StickerKindFilter::Ability => has_ability,
+            crate::program::StickerKindFilter::PowerToughness => has_pt,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn stored_die_max_frequency(&self, object: ObjectId) -> usize {
+        let Some(rolls) = self.stored_die_results.get(&object) else {
+            return 0;
+        };
+        let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
+        let mut best: usize = 0;
+        for &roll in rolls {
+            let entry = counts.entry(roll).or_insert(0);
+            *entry += 1;
+            if *entry > best {
+                best = *entry;
+            }
+        }
+        best
+    }
+
+    pub(crate) fn sticker_pt_total(&self, object: ObjectId, toughness: bool) -> i64 {
+        self.pt_stickers.get(&object).map_or(0, |entries| {
+            entries
+                .iter()
+                .map(|&(power, tough)| if toughness { tough } else { power })
+                .sum()
+        })
+    }
+
+    pub(crate) fn highest_noted_draft_number(&self, seat: SeatId, card_name: &str) -> u32 {
+        self.noted_draft_numbers
+            .get(&(seat, card_name.to_owned()))
+            .copied()
+            .unwrap_or(0)
+    }
+
     pub(crate) fn regenerated_this_turn(&self, object: ObjectId) -> u16 {
         self.regenerated_this_turn
             .get(&object)

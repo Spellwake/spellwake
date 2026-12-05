@@ -449,6 +449,71 @@ impl EffectWindow {
         let cursor = self
             .resolution_cursor()
             .ok_or(EffectError::WrongResolutionFrame)?;
+        if let Ok(Instruction::MutateObject(spec)) = self.current_instruction()
+            && let crate::toolbox::ObjectMutation::Combat(
+                crate::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender {
+                    attacking_player,
+                },
+            ) = &spec.op
+        {
+            let Some(combat) = self.combat.as_ref() else {
+                return Ok(None);
+            };
+            let Some(attacker) = self
+                .eval_object_query_at(entry.controller(), Some(entry), &spec.source, Some(cursor))?
+                .into_iter()
+                .next()
+            else {
+                return Ok(None);
+            };
+            let Some(attacker_obj) = self.window.cards().get(attacker) else {
+                return Ok(None);
+            };
+            if attacker_obj.zone() != ObjectZone::Battlefield {
+                return Ok(None);
+            }
+            let eval = self.evaluated_characteristics()?;
+            if !eval.get(attacker).is_some_and(|e| e.is_creature()) {
+                return Ok(None);
+            }
+            let Some(att_seat) = self
+                .eval_player_selector_at(
+                    entry.controller(),
+                    Some(entry),
+                    attacking_player,
+                    Some(cursor),
+                )?
+                .into_iter()
+                .next()
+            else {
+                return Ok(None);
+            };
+            let mut defenders = BTreeMap::new();
+            for member in combat.attackers() {
+                if member.combatant().controller() != att_seat {
+                    continue;
+                }
+                let defender_seat = member.defender();
+                if attacker_obj.controller() == Some(defender_seat) {
+                    continue;
+                }
+                let target_ref = member
+                    .defending_planeswalker()
+                    .map_or(TargetRef::Player(defender_seat), TargetRef::Object);
+                defenders.insert(target_ref, defender_seat);
+            }
+            if defenders.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(AttackDefenderFrame {
+                revision: self.revision,
+                entry: entry.id(),
+                instruction: cursor.instruction,
+                chooser: entry.controller(),
+                attacker,
+                defenders,
+            }));
+        }
         let attacker_opt = if let Ok(Instruction::MutateObject(spec)) = self.current_instruction()
             && !matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
         {
@@ -492,6 +557,16 @@ impl EffectWindow {
         if actor != frame.chooser {
             return Err(EffectError::WrongChooser);
         }
+        let is_join_attack = matches!(
+            self.current_instruction()?,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::Combat(
+                        crate::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. }
+                    )
+                )
+        );
         let is_reselect = matches!(
             self.current_instruction()?,
             Instruction::MutateObject(spec)
@@ -502,13 +577,34 @@ impl EffectWindow {
                     )
                 )
         );
-        if !is_reselect || self.attack_defender_frame()?.as_ref() != Some(frame) {
+        if (!is_reselect && !is_join_attack)
+            || self.attack_defender_frame()?.as_ref() != Some(frame)
+        {
             return Err(EffectError::WrongResolutionFrame);
         }
         let mut next = self.clone();
         next.revision = revision;
         let mut append = RulesJournal::default();
-        if let Some(to) = selected {
+        if is_join_attack {
+            let to = selected.ok_or(CombatError::IllegalDefender)?;
+            let &player = frame
+                .defenders
+                .get(&to)
+                .ok_or(CombatError::IllegalDefender)?;
+            let walker = match to {
+                TargetRef::Player(_) => None,
+                TargetRef::Object(id) => Some(id),
+                TargetRef::Stack(_) => return Err(CombatError::IllegalDefender.into()),
+            };
+            let combatant = next
+                .window
+                .cards()
+                .get(frame.attacker)
+                .and_then(crate::combat::Combatant::from_object)
+                .ok_or(CombatError::IllegalAttacker)?;
+            let combat = next.combat.as_mut().ok_or(CombatError::IllegalAttacker)?;
+            combat.enter_attacking_target(combatant, player, walker);
+        } else if let Some(to) = selected {
             let &player = frame
                 .defenders
                 .get(&to)
@@ -799,6 +895,17 @@ impl EffectWindow {
         selected: Vec<crate::combat::AttackDeclaration>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        for decl in &selected {
+            if decl.defending_planeswalker.is_none() {
+                self.characteristics
+                    .current_combat_attacked_players
+                    .entry(actor)
+                    .or_default()
+                    .entry(decl.attacker)
+                    .or_default()
+                    .insert(decl.defender);
+            }
+        }
         self.emit_from(
             EventCause::AttackersDeclared {
                 position: turn.position(),
@@ -1717,9 +1824,57 @@ impl EffectWindow {
                     return Err(CombatError::WrongFrame.into());
                 }
                 bound.validate(&selected)?;
+                if self.turn_randomize_blocker_piles {
+                    let ordered_attackers: Vec<ObjectId> = bound.attackers().to_vec();
+                    let mut shuffled_attackers = ordered_attackers.clone();
+                    if shuffled_attackers.len() > 1 {
+                        let mut seed = self
+                            .revision
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(u64::from(defender.0))
+                            .wrapping_add(shuffled_attackers.len() as u64);
+                        for i in (1..shuffled_attackers.len()).rev() {
+                            seed = seed
+                                .wrapping_mul(6_364_136_223_846_793_005)
+                                .wrapping_add(1_442_695_040_888_963_407);
+                            let j = usize::try_from(seed % ((i + 1) as u64)).unwrap_or(0);
+                            shuffled_attackers.swap(i, j);
+                        }
+                    }
+                    let pile_map: BTreeMap<ObjectId, ObjectId> = ordered_attackers
+                        .into_iter()
+                        .zip(shuffled_attackers)
+                        .collect();
+                    let strict = self.blocking_domain_strict(defender)?;
+                    let mut remapped: Vec<crate::combat::BlockDeclaration> = selected
+                        .into_iter()
+                        .filter_map(|decl| {
+                            let assigned = pile_map.get(&decl.attacker).copied()?;
+                            strict.can_block(decl.blocker, assigned).then_some(
+                                crate::combat::BlockDeclaration {
+                                    blocker: decl.blocker,
+                                    attacker: assigned,
+                                },
+                            )
+                        })
+                        .collect();
+                    // Enforce per-attacker minimums (e.g. menace) and single-blocker limits:
+                    // if a creature in a pile cannot legally block its assigned attacker, it doesn't block.
+                    let mut counts_by_attacker: BTreeMap<ObjectId, usize> = BTreeMap::new();
+                    for decl in &remapped {
+                        *counts_by_attacker.entry(decl.attacker).or_insert(0) += 1;
+                    }
+                    remapped.retain(|decl| {
+                        let count = counts_by_attacker.get(&decl.attacker).copied().unwrap_or(0);
+                        count >= strict.block_minimum(decl.attacker)
+                            && (!strict.allows_only_one_blocker(decl.attacker) || count <= 1)
+                    });
+                    selected = remapped;
+                }
                 let distinct_blockers: BTreeSet<ObjectId> =
                     selected.iter().map(|b| b.blocker).collect();
-                if distinct_blockers.len() == 1
+                if !self.turn_randomize_blocker_piles
+                    && distinct_blockers.len() == 1
                     && let Some(&sole_blocker) = distinct_blockers.iter().next()
                     && self
                         .current_characteristics(sole_blocker)?

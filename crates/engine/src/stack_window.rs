@@ -101,6 +101,7 @@ pub struct StackEntry {
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     pub(crate) cannot_be_copied: bool,
     pub(crate) entry_chosen_permanent: Option<ObjectId>,
+    pub(crate) optional_entry_counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -317,6 +318,7 @@ pub(crate) struct DrawBatch<'a> {
     cards: GameObjects,
     player: SeatId,
     remaining: RulesInteger,
+    from_bottom: bool,
     journal: DrawJournal,
 }
 
@@ -345,7 +347,12 @@ impl<'a> DrawBatch<'a> {
     pub(crate) fn next_draw(mut self) -> Result<DrawBatchProgress<'a>, StackWindowError> {
         if self.remaining > 0.into() {
             let before = self.cards().clone();
-            if let Some(movement) = self.cards.draw_card_in_place(self.player)? {
+            let drawn = if self.from_bottom {
+                self.cards.draw_bottom_card_in_place(self.player)?
+            } else {
+                self.cards.draw_card_in_place(self.player)?
+            };
+            if let Some(movement) = drawn {
                 self.journal.record_draw(self.player, &movement);
                 self.remaining = self.remaining.minus(&1.into());
                 return Ok(DrawBatchProgress::Drawn {
@@ -1250,11 +1257,21 @@ impl StackWindow {
     /// Reserve the outer revision once, retaining the existing work/player/count
     /// checks even when no physical card will move. Every advance uses the actual
     /// one-card registry primitive, with no intermediate priority or check work.
+    #[cfg(test)]
     pub(crate) fn begin_draw_batch(
         &self,
         expected: u64,
         player: SeatId,
         amount: RulesInteger,
+    ) -> Result<DrawBatch<'_>, StackWindowError> {
+        self.begin_draw_batch_with_bottom(expected, player, amount, false)
+    }
+    pub(crate) fn begin_draw_batch_with_bottom(
+        &self,
+        expected: u64,
+        player: SeatId,
+        amount: RulesInteger,
+        from_bottom: bool,
     ) -> Result<DrawBatch<'_>, StackWindowError> {
         let revision = self.validate_draw(expected, player, &amount)?;
         Ok(DrawBatch {
@@ -1263,6 +1280,7 @@ impl StackWindow {
             cards: self.cards.clone(),
             player,
             remaining: amount,
+            from_bottom,
             journal: DrawJournal::default(),
         })
     }
@@ -1362,6 +1380,7 @@ impl StackWindow {
             triggered_ability_id: None,
             cannot_be_copied: false,
             entry_chosen_permanent: None,
+            optional_entry_counters: Vec::new(),
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -1382,6 +1401,17 @@ impl StackWindow {
     pub(crate) fn record_entry_chosen_permanent(&mut self, id: StackEntryId, chosen: ObjectId) {
         if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
             entry.entry_chosen_permanent = Some(chosen);
+        }
+    }
+
+    /// Record bonus entry counters granted by an optional variable-mana additional cast cost (CR 601.2b).
+    pub(crate) fn record_optional_entry_counters(
+        &mut self,
+        id: StackEntryId,
+        counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
+    ) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.optional_entry_counters = counters;
         }
     }
     /// Trusted continuation only after the caller actually settles checks/triggers.
@@ -2363,6 +2393,23 @@ impl StackWindow {
         self.cards.set_orientation(object, kind)?;
         Ok(())
     }
+
+    pub(crate) fn set_turn_up_before_events(
+        &mut self,
+        object: ObjectId,
+        mask: u8,
+    ) -> Result<(), StackWindowError> {
+        self.cards.set_turn_up_before_events(object, mask)?;
+        Ok(())
+    }
+
+    pub(crate) fn turn_face_up_before_event(
+        &mut self,
+        object: ObjectId,
+        event_bit: u8,
+    ) -> Result<bool, StackWindowError> {
+        Ok(self.cards.turn_face_up_before_event(object, event_bit)?)
+    }
     /// Record a non-stack special action (e.g. unlocking a Room door, CR 116.2m) that resets
     /// the priority round to `actor` without placing a stack entry.
     pub(crate) fn record_special_action(&self, actor: SeatId) -> Result<Self, StackWindowError> {
@@ -2866,6 +2913,58 @@ impl StackWindow {
         next.revision = revision;
         Ok(next)
     }
+    /// Put an exiled card onto the stack as a copy of its original spell (NOT cast; CR 707.10, e.g. Ertai's Meddling).
+    pub(crate) fn put_exiled_card_onto_stack_as_copy(
+        &self,
+        expected: u64,
+        exiled_id: ObjectId,
+        controller: SeatId,
+        template: &StackEntry,
+    ) -> Result<(Self, StackEntryId, ObjectId), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        self.validate_player(controller)?;
+        let Some(obj) = self.cards.get(exiled_id) else {
+            return Err(StackWindowError::InconsistentStack);
+        };
+        if obj.zone() != ObjectZone::Exile || obj.is_token() {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let moved = self
+            .cards
+            .apply_zone_move(
+                self.cards.revision(),
+                exiled_id,
+                ObjectDestination::Stack { controller },
+            )?
+            .require_moved()?;
+        let new_obj_id = moved.after.id();
+        let mut next = self.clone();
+        next.cards = moved.next;
+        let mut entry = next.allocate(controller, StackKind::CardSpell(new_obj_id))?;
+        entry.chosen_x = template.chosen_x.clone();
+        entry.targets = template.targets.clone();
+        entry.kicked = template.kicked.clone();
+        entry.replicated = template.replicated.clone();
+        entry.bargained = template.bargained;
+        entry.buyback = template.buyback;
+        entry.conditional_cost = template.conditional_cost;
+        entry.sunburst_colors = template.sunburst_colors;
+        entry.cast_summary = template.cast_summary.clone();
+        entry.optional_entry_counters = template.optional_entry_counters.clone();
+        entry.protected_by_spent_mana = template.protected_by_spent_mana;
+        entry.entry_chosen_permanent = template.entry_chosen_permanent;
+        entry.cannot_be_copied = template.cannot_be_copied;
+        // Per Ertai's Meddling rulings, the card is put onto the stack, not cast.
+        entry.caster = None;
+        let entry_id = entry.id;
+        next.stack.push(entry);
+        next.revision = revision;
+        Ok((next, entry_id, new_obj_id))
+    }
+
     /// Push a spell copy created directly from a card in a non-stack zone (CR 707.12, e.g. God-Eternal Kefnet).
     pub(crate) fn push_card_spell_copy(
         &self,

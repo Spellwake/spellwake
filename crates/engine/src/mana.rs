@@ -95,12 +95,18 @@ pub enum CastResource {
     SacrificeForSpell(crate::object_identity::ObjectId),
     /// Object selected to satisfy a composable `Program::extra_cast_costs` requirement.
     ExtraCost(crate::object_identity::ObjectId),
+    /// Remove `count` counters from `object` to pay an optional counter-removal cost reduction.
+    RemoveCountersForReduction {
+        object: crate::object_identity::ObjectId,
+        count: u16,
+    },
 }
 impl CastResource {
     /// Exact incarnation selected to pay this cost.
     pub fn object(self) -> crate::object_identity::ObjectId {
         match self {
             Self::Convoke { creature, .. } => creature,
+            Self::RemoveCountersForReduction { object, .. } => object,
             Self::ExileHandForAlternative(id)
             | Self::RevealColorlessCreature(id)
             | Self::TapForFlashback(id)
@@ -220,6 +226,10 @@ pub struct CastingPayment {
     pub objects: Vec<CastResource>,
     /// Creature type chosen as an additional cast cost (e.g. Celestial Reunion).
     pub chosen_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+    /// Number of colored mana symbols paid with life via `OptionalPayLifeColorDiscount` (e.g. K'rrik, Defiler cycle).
+    pub pay_life_for_mana: BTreeMap<ManaType, u8>,
+    /// Optional variable generic mana paid for `OptionalVariableManaEntryCounters` (e.g. Chorus of the Conclave).
+    pub optional_variable_mana: Option<RulesInteger>,
 }
 
 /// An explicit cost; a zero cost is distinct from an absent, unpayable cost.
@@ -1401,6 +1411,10 @@ pub enum CounterManaYield {
 pub enum SpecialColorYield {
     /// Add one mana of a color in the activating player's commander color identity.
     CommanderColorIdentity,
+    /// Add one mana of either of the colors circled on this card during deckbuilding (e.g. Cryptic Spires).
+    CircledColors,
+    /// Add one mana of any color chosen while drafting cards with this name (e.g. Paliano, the High City).
+    DraftColorsForCardName(String),
     /// Add one mana of any color a land an opponent controls could produce (CR 106.7).
     OpponentsLandColors,
     /// Add one mana of any color among battlefield permanents matching `selector`.
@@ -1707,6 +1721,8 @@ impl ManaOutput {
             Self::Counted { permanents, .. } => permanents.validate(vocabulary).is_ok(),
             Self::SpecialColor(yield_kind) => match yield_kind {
                 SpecialColorYield::CommanderColorIdentity
+                | SpecialColorYield::CircledColors
+                | SpecialColorYield::DraftColorsForCardName(_)
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ExiledWithSource
                 | SpecialColorYield::ChosenPlayerColor
@@ -1783,6 +1799,8 @@ impl ManaOutput {
                             output.base(),
                             Self::Dynamic(DynamicManaYield::GreatestCreaturePower)
                                 | Self::SpecialColor(SpecialColorYield::CommanderColorIdentity)
+                                | Self::SpecialColor(SpecialColorYield::CircledColors)
+                                | Self::SpecialColor(SpecialColorYield::DraftColorsForCardName(_))
                         );
                         cost.valid() && (allows_zero || cost.total().is_positive())
                     }

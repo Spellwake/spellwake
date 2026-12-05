@@ -11329,4 +11329,288 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b72_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Invasion Plans",
+            "Sanctum Lurker",
+            "Elvish Refueler",
+            "Wonder Man, Hollywood Hero",
+            "Swirl the Mists",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Invasion Plans" => {
+                    assert!(
+                        dbg.contains("AllDefendingCreaturesMustBlock")
+                            && dbg.contains("AttackingPlayerChoosesBlockers"),
+                        "Invasion Plans: expected AllDefendingCreaturesMustBlock + AttackingPlayerChoosesBlockers"
+                    );
+                }
+                "Sanctum Lurker" => {
+                    assert!(
+                        dbg.contains("SbaExemption")
+                            && dbg.contains("ZeroLoyalty")
+                            && dbg.contains("GrantLoyalty"),
+                        "Sanctum Lurker: expected SbaExemption(ZeroLoyalty) + GrantLoyalty"
+                    );
+                }
+                "Elvish Refueler" => {
+                    assert!(
+                        dbg.contains("ActivateExhaustAsThoughNotActivated")
+                            && dbg.contains("ExhaustActivatedThisTurn")
+                            && dbg.contains("Exhaust"),
+                        "Elvish Refueler: expected Exhaust restriction + conditional ActivateExhaustAsThoughNotActivated"
+                    );
+                }
+                "Wonder Man, Hollywood Hero" => {
+                    assert!(
+                        dbg.contains("ExtraPowerUpActivation") && dbg.contains("PowerUp"),
+                        "Wonder Man, Hollywood Hero: expected PowerUp restriction + ExtraPowerUpActivation"
+                    );
+                }
+                "Swirl the Mists" => {
+                    assert!(
+                        dbg.contains("ChooseColor")
+                            && dbg.contains("AllColorWordsToSourceEntryColor"),
+                        "Swirl the Mists: expected ChooseColor + AllColorWordsToSourceEntryColor"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_a60_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in ["Share the Spoils", "Ian Malcolm, Chaotician"] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Share the Spoils" => {
+                    assert!(
+                        dbg.contains("ZoneCastExt")
+                            && dbg.contains("lands_allowed: true")
+                            && dbg.contains("any_player: true")
+                            && dbg.contains("spend_mana_as_any_color: true")
+                            && dbg.contains("on_cast_trigger: Some("),
+                        "Share the Spoils: expected ZoneCastExt with lands_allowed + any_player + spend_mana_as_any_color + on_cast_trigger"
+                    );
+                }
+                "Ian Malcolm, Chaotician" => {
+                    assert!(
+                        dbg.contains("ZoneCastExt")
+                            && dbg.contains("any_player: true")
+                            && dbg.contains("own_turn_only: true")
+                            && dbg.contains("any_type: true")
+                            && dbg.contains("owner: OwnerOpponent"),
+                        "Ian Malcolm, Chaotician: expected ZoneCastExt with any_player + own_turn_only + any_type + owner: OwnerOpponent"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b78_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Kang the Conqueror",
+            "Magus Lucea Kane",
+            "Nissa of Shadowed Boughs",
+            "Sawblade Skinripper",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            println!("=== {name} ===\n{prog:#?}");
+            let dbg = format!("{prog:?}");
+            match name {
+                "Kang the Conqueror" => {
+                    assert!(
+                        dbg.contains("CantActivatePowerUpAbilities")
+                            && dbg.contains("PowerUp")
+                            && dbg.contains("ExtraTurn"),
+                        "Kang the Conqueror: expected PowerUp + ExtraTurn + CantActivatePowerUpAbilities"
+                    );
+                }
+                "Magus Lucea Kane" => {
+                    assert!(
+                        dbg.contains("HasXInCost")
+                            && dbg.contains("ScheduleDelayedEventTrigger")
+                            && dbg.contains("once: true")
+                            && dbg.contains("AnyOf("),
+                        "Magus Lucea Kane: expected one-shot AnyOf ScheduleDelayedEventTrigger with HasXInCost"
+                    );
+                }
+                "Nissa of Shadowed Boughs" => {
+                    assert!(
+                        dbg.contains("PlusOne") && dbg.contains("Battlefield"),
+                        "Nissa of Shadowed Boughs: expected Battlefield move with +1/+1 counters"
+                    );
+                }
+                "Sawblade Skinripper" => {
+                    assert!(
+                        dbg.contains("SacrificedMatchingThisTurn") && dbg.contains("DealDamage"),
+                        "Sawblade Skinripper: expected SacrificedMatchingThisTurn damage"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_a64_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in ["Tawnos's Coffin", "Winter's Chill", "Noxious Vapors"] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Tawnos's Coffin" => {
+                    assert!(
+                        dbg.contains("MayChooseNotToUntapSource")
+                            && dbg.contains("ObjectCounters")
+                            && dbg.contains("enter_with_noted_counters: true")
+                            && dbg.contains("ScheduleDelayedEventTrigger")
+                            && dbg.contains("AnyOf(")
+                            && dbg.contains("attach_to: Some("),
+                        "Tawnos's Coffin: expected MayChooseNotToUntapSource + ObjectCounters + delayed return with noted counters and Aura re-attachment"
+                    );
+                }
+                "Winter's Chill" => {
+                    assert!(
+                        dbg.contains("DuringCombatBeforeBlockers")
+                            && dbg.contains("XAtMost(")
+                            && dbg.contains("x_target_count: true")
+                            && dbg.contains("ManaPayment")
+                            && dbg.contains("PreventDamageShield")
+                            && dbg.contains("DamageRule")
+                            && dbg.contains("ScheduleDelayedStepTrigger")
+                            && dbg.contains("EndCombat"),
+                        "Winter's Chill: expected combat timing, snow-land X bound, tiered ManaPayment, combat damage prevention, and EndCombat delayed destroy"
+                    );
+                }
+                "Noxious Vapors" => {
+                    assert!(
+                        dbg.contains("RevealOnly")
+                            && dbg.contains("ForEachPlayerQuery")
+                            && dbg.contains("append_bindings: true")
+                            && dbg.contains("Difference(")
+                            && dbg.contains("semantics: Discard"),
+                        "Noxious Vapors: expected RevealOnly + ForEachPlayerQuery WUBRG selection + Difference nonland Discard"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_a65_unlocked_cards_program_sanity() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Sorrow's Path",
+            "General Jarkeld",
+            "Gollum, Scheming Guide",
+            "Territorial Hellkite",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Sorrow's Path" => {
+                    assert!(
+                        dbg.contains("ExchangeBlocking { as_attackers: false }")
+                            && dbg.contains("SameController")
+                            && dbg.contains("Opponent")
+                            && dbg.contains("BecomesTapped")
+                            && dbg.contains("DealDamage"),
+                        "Sorrow's Path: expected ExchangeBlocking(false), SameController + Opponent, and BecomesTapped 2 damage trigger"
+                    );
+                }
+                "General Jarkeld" => {
+                    assert!(
+                        dbg.contains("ExchangeBlocking { as_attackers: true }")
+                            && dbg.contains("combat: Blocked")
+                            && dbg.contains("DeclareBlockers"),
+                        "General Jarkeld: expected ExchangeBlocking(true), combat: Blocked target filter, and DeclareBlockers timing restriction"
+                    );
+                }
+                "Gollum, Scheming Guide" => {
+                    assert!(
+                        dbg.contains("land")
+                            && dbg.contains("nonland")
+                            && dbg.contains("RevealOnly")
+                            && dbg.contains("Top(Literal(RulesInteger(1)))")
+                            && dbg.contains("RemoveFromCombat")
+                            && dbg.contains("CannotBeBlocked"),
+                        "Gollum, Scheming Guide: expected land/nonland choice, guess, top-1 reveal, RemoveFromCombat, and draw + unblockable"
+                    );
+                }
+                "Territorial Hellkite" => {
+                    assert!(
+                        dbg.contains("NotAttackedBySourceLastCombat")
+                            && dbg.contains("random: true")
+                            && dbg.contains("MustAttackTarget { defender_player: Some(Bound(")
+                            && dbg.contains("TapState(Set(true))"),
+                        "Territorial Hellkite: expected NotAttackedBySourceLastCombat random opponent choice, MustAttackTarget(Bound), and tap fallback"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

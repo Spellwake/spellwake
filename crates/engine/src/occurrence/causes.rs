@@ -31,6 +31,7 @@ impl TriggerCauseMember {
             | TriggerRelated::ManaSource(id)
             | TriggerRelated::MiracleRevealed(id)
             | TriggerRelated::LeftGame(id) => Some(*id),
+            TriggerRelated::CardDrawn { card: Some(id), .. } => Some(*id),
             TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
             TriggerRelated::CombatDamageToPlayer { source, .. } => Some(*source),
             TriggerRelated::CombatDamageToPlaneswalker { planeswalker, .. } => Some(*planeswalker),

@@ -523,10 +523,14 @@ fn same_layer_dependencies_use_rewritten_static_selectors_and_substitution_opera
     rewritten.continuous = Some(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: selector(&v, "Elf"),
-        parts: StaticParts(vec![StaticPart::Text(CreatureTypeTextChange {
-            from: kind(&v, "Elf"),
-            to: kind(&v, "Goblin"),
-        })]),
+        parts: StaticParts(vec![StaticPart::Text(
+            spellwake_engine::characteristics::StaticTextChange::CreatureType(
+                CreatureTypeTextChange {
+                    from: kind(&v, "Elf"),
+                    to: kind(&v, "Goblin"),
+                },
+            ),
+        )]),
     });
     let mut rewriter = Program::artifact(None, vec![]);
     rewriter.continuous = Some(StaticContinuousAbility::Battlefield {
@@ -538,10 +542,14 @@ fn same_layer_dependencies_use_rewritten_static_selectors_and_substitution_opera
             exclude_source: true,
             ..PermanentSelector::default()
         },
-        parts: StaticParts(vec![StaticPart::Text(CreatureTypeTextChange {
-            from: kind(&v, "Elf"),
-            to: kind(&v, "Vampire"),
-        })]),
+        parts: StaticParts(vec![StaticPart::Text(
+            spellwake_engine::characteristics::StaticTextChange::CreatureType(
+                CreatureTypeTextChange {
+                    from: kind(&v, "Elf"),
+                    to: kind(&v, "Vampire"),
+                },
+            ),
+        )]),
     });
     let game = world(
         v.clone(),
@@ -581,10 +589,14 @@ fn same_layer_dependencies_use_rewritten_static_selectors_and_substitution_opera
     assert_eq!(selector.creature_subtype, Some(kind(&v, "Vampire")));
     assert_eq!(
         parts.0,
-        vec![StaticPart::Text(CreatureTypeTextChange {
-            from: kind(&v, "Vampire"),
-            to: kind(&v, "Goblin")
-        })]
+        vec![StaticPart::Text(
+            spellwake_engine::characteristics::StaticTextChange::CreatureType(
+                CreatureTypeTextChange {
+                    from: kind(&v, "Vampire"),
+                    to: kind(&v, "Goblin")
+                }
+            )
+        )]
     );
 }
 
@@ -598,7 +610,7 @@ fn text_changes_update_later_operands_without_reselecting_an_earlier_started_eff
         id: StaticAbilityId(1),
         selector: counted.clone(),
         parts: StaticParts(vec![
-            StaticPart::ControlSourceController,
+            StaticPart::ControlSourceController { monarch: false },
             StaticPart::ModifyPT(NumericPair {
                 power: NumericExpression::count(counted.clone()),
                 toughness: NumericExpression::count(counted),

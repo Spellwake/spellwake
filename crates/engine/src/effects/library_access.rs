@@ -13,6 +13,7 @@ pub(super) struct StaticExileCastGrant {
     pub(super) allowed: bool,
     pub(super) free: bool,
     pub(super) any_color: bool,
+    pub(super) any_type: bool,
     pub(super) consumed_once: Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
 }
 
@@ -642,11 +643,17 @@ impl EffectWindow {
                 && source.has_battlefield_rule(|rule| match rule {
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         permission:
-                            crate::characteristics::CastPermissionRule::RevealHands {
-                                opponents_only,
-                            },
+                            crate::characteristics::CastPermissionRule::RevealHands { players },
                         ..
-                    } => !opponents_only || source.controller.is_some_and(|ctrl| ctrl != owner),
+                    } => match players {
+                        crate::program::PlayerRelation::Controller => {
+                            source.controller == Some(owner)
+                        }
+                        crate::program::PlayerRelation::Opponent => {
+                            source.controller.is_some_and(|ctrl| ctrl != owner)
+                        }
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    },
                     _ => false,
                 })
         })
@@ -716,6 +723,7 @@ impl EffectWindow {
                     card.zone() == ObjectZone::Exile
                 }
                 crate::characteristics::CastPermissionZone::LibraryTop => is_library_top,
+                crate::characteristics::CastPermissionZone::LibraryWhileSearching => false,
                 crate::characteristics::CastPermissionZone::Command => {
                     card.zone() == ObjectZone::Command
                 }
@@ -1016,9 +1024,11 @@ impl EffectWindow {
         let mut unlimited_allowed = false;
         let mut unlimited_free = false;
         let mut unlimited_any_color = false;
+        let mut unlimited_any_type = false;
         let mut once_candidate: Option<(
             ObjectId,
             crate::characteristics::StaticAbilityId,
+            bool,
             bool,
             bool,
         )> = None;
@@ -1062,6 +1072,7 @@ impl EffectWindow {
                         false,
                         false,
                         false,
+                        false,
                         None,
                     )),
                     crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1082,6 +1093,7 @@ impl EffectWindow {
                         *linked_to_source,
                         *free,
                         *any_color,
+                        false,
                         *once_each_turn,
                         *own_turn_only,
                         false,
@@ -1101,6 +1113,7 @@ impl EffectWindow {
                             spec.linked_to_source,
                             spec.without_paying_mana_cost,
                             spec.spend_mana_as_any_color,
+                            spec.any_type,
                             spec.once_each_turn,
                             spec.own_turn_only,
                             spec.exiled_this_turn,
@@ -1115,6 +1128,7 @@ impl EffectWindow {
                     linked_to_source,
                     free,
                     any_color,
+                    any_type,
                     once_each_turn,
                     own_turn_only,
                     exiled_this_turn,
@@ -1174,12 +1188,14 @@ impl EffectWindow {
                         .contains(&(permanent.object, ability_id))
                         && once_candidate.is_none()
                     {
-                        once_candidate = Some((permanent.object, ability_id, free, any_color));
+                        once_candidate =
+                            Some((permanent.object, ability_id, free, any_color, any_type));
                     }
                 } else {
                     unlimited_allowed = true;
                     unlimited_free |= free;
                     unlimited_any_color |= any_color;
+                    unlimited_any_type |= any_type;
                 }
             }
         }
@@ -1283,14 +1299,118 @@ impl EffectWindow {
         let free = unlimited_free || (!unlimited_allowed && once_candidate.is_some_and(|c| c.2));
         let any_color =
             unlimited_any_color || (!unlimited_allowed && once_candidate.is_some_and(|c| c.3));
+        let any_type =
+            unlimited_any_type || (!unlimited_allowed && once_candidate.is_some_and(|c| c.4));
         let consumed_once = once_candidate
-            .and_then(|(src, ab_id, _, _)| (!unlimited_allowed).then_some((src, ab_id)));
+            .and_then(|(src, ab_id, _, _, _)| (!unlimited_allowed).then_some((src, ab_id)));
         StaticExileCastGrant {
             allowed,
             free,
             any_color,
+            any_type,
             consumed_once,
         }
+    }
+
+    /// Collect `(source_permanent, on_cast_trigger_body)` for active battlefield
+    /// `ZoneCastExt` permissions that permit `actor` to cast or play `card_id` and
+    /// carry a reflexive follow-up trigger (CR 603.12, e.g. Share the Spoils).
+    pub(super) fn zone_cast_ext_on_cast_triggers(
+        &self,
+        card_id: ObjectId,
+        actor: SeatId,
+        is_land_play: bool,
+        current: &EvaluatedCharacteristics,
+    ) -> Vec<(ObjectId, crate::program::ExecutableBody)> {
+        let Some(card) = self.window.cards().get(card_id) else {
+            return Vec::new();
+        };
+        let Some(card_view) = current.get(card_id) else {
+            return Vec::new();
+        };
+        let is_library_top = self.window.cards().library(actor).first() == Some(&card_id);
+        let excluded = BTreeSet::new();
+        let mut triggers = Vec::new();
+        for permanent in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let controlled_by_actor = permanent.controller == Some(actor);
+            for ab in permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+            {
+                let active = permanent.abilities.continuous == Some(ab.id())
+                    || permanent
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                let Some(body) = spec.on_cast_trigger.as_deref() else {
+                    continue;
+                };
+                if (!controlled_by_actor && !spec.any_player)
+                    || (is_land_play && !spec.lands_allowed)
+                    || (spec.own_turn_only && self.window.active_player() != actor)
+                    || spec.plot_from_zone
+                    || spec.grant_plot_equal_to_mana_cost
+                {
+                    continue;
+                }
+                let zone_ok = spec.zones.iter().any(|z| match z {
+                    crate::characteristics::CastPermissionZone::Hand => {
+                        card.zone() == ObjectZone::Hand(actor)
+                    }
+                    crate::characteristics::CastPermissionZone::Graveyard => {
+                        matches!(card.zone(), ObjectZone::Graveyard(_))
+                    }
+                    crate::characteristics::CastPermissionZone::Exile => {
+                        card.zone() == ObjectZone::Exile
+                    }
+                    crate::characteristics::CastPermissionZone::LibraryTop => is_library_top,
+                    crate::characteristics::CastPermissionZone::LibraryWhileSearching => false,
+                    crate::characteristics::CastPermissionZone::Command => {
+                        card.zone() == ObjectZone::Command
+                    }
+                });
+                if !zone_ok {
+                    continue;
+                }
+                if spec.linked_to_source
+                    && card.zone() == ObjectZone::Exile
+                    && !self.is_linked_exile_of_for_player(permanent.object, card_id, actor)
+                {
+                    continue;
+                }
+                if spec.exiled_this_turn && card_id < self.turn_start_incarnation {
+                    continue;
+                }
+                if !self.matches_object_filter(
+                    *spec.filter,
+                    card_view,
+                    actor,
+                    Some(permanent.object),
+                    &excluded,
+                    current,
+                ) {
+                    continue;
+                }
+                triggers.push((permanent.object, body.clone()));
+            }
+        }
+        triggers
     }
 
     pub(super) fn graveyard_land_play_permitted(

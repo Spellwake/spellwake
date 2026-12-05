@@ -53,6 +53,33 @@ pub(crate) fn lower_zone_op(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let start_len = acc.instructions.len();
+    lower_zone_op_inner(
+        actor, op, subject, from, to, modifiers, except, count, acc, ctx,
+    )?;
+    if modifiers.airbend {
+        for instr in &mut acc.instructions[start_len..] {
+            if let Instruction::ZoneOp(spec) = instr {
+                spec.emit_elementbend = Some(spellwake_engine::program::ElementbendKind::Air);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_zone_op_inner(
+    actor: v2::PlayerRef,
+    op: &v2::ZoneOpKind,
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+    except: Option<&v2::SubjectRef>,
+    count: Option<&v2::CountSpec>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     if matches!(
         actor,
         v2::PlayerRef::ItsOwner | v2::PlayerRef::ItsController
@@ -1012,6 +1039,12 @@ fn lower_exile(
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile)
     ) && prev_exile_binding.is_some()
     {
+        if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
+            && prev != curr
+            && ctx.bindings.last_partition.is_none()
+        {
+            ctx.bindings.last_explicit_piles = Some((prev, curr));
+        }
         ctx.last_moved_binding = prev_exile_binding;
     } else if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
         && prev != curr
@@ -4182,6 +4215,12 @@ fn lower_group_with_clean_filter(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
     if f.zones.is_empty() {
+        if f.predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::ExiledWithCardsNamed(_)))
+        {
+            return Ok(ObjectQuery::zone(QueryZone::Exile, ef));
+        }
         if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
             return Ok(if ef == EngineObjectFilter::any() {
                 ObjectQuery::LinkedExile { group: None }
@@ -4836,6 +4875,8 @@ pub(crate) fn is_multi_player_ref(player: v2::PlayerRef) -> bool {
             | v2::PlayerRef::EachOpponent
             | v2::PlayerRef::EachOtherPlayer
             | v2::PlayerRef::EachOtherOpponent
+            | v2::PlayerRef::EachPlayerOnYourTeam
+            | v2::PlayerRef::EachTeammate
             | v2::PlayerRef::Targeted { .. }
             | v2::PlayerRef::ThosePlayers
             | v2::PlayerRef::ThoseOpponents
@@ -4909,7 +4950,8 @@ pub(crate) fn value_expr_references_player_or_that_player(
         | v2::ValueExpr::PlayerStat { player, .. }
         | v2::ValueExpr::Speed(player)
         | v2::ValueExpr::CommanderCastCount(player)
-        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player)
+        | v2::ValueExpr::ItemsRevealed(player) => {
             *player == v2::PlayerRef::ThatPlayer || *player == target
         }
         v2::ValueExpr::EventCountThisTurn {
@@ -7292,4 +7334,155 @@ pub(crate) fn try_lower_repeat_exiled_pool_round_robin(
         },
     )));
     Ok(true)
+}
+
+/// CR 701 / CR 608.2g: Lower resolution-time play-lands-and-cast-spells from a chosen pile
+/// (`Optional([ZoneOp(ChoosePile), MutatePlayer(GrantPlayPermission(OnePile|OtherPile), Instant)])`,
+/// optionally fused with `If you cast a spell this way, cast it without paying its mana cost`)
+/// into `emit_choose_pile` + a `RepeatLoop` of `StackOpKind::ImmediateCast` over the chosen pile.
+pub(super) fn try_lower_choose_pile_immediate_play(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::Optional { actor, body } = &effects[i] else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::ChoosePile,
+            ..
+        },
+        v2::Effect::MutatePlayer {
+            mutation:
+                v2::PlayerMutation::GrantPlayPermission {
+                    cast_only,
+                    subject,
+                    free,
+                },
+            duration: v2::Duration::Instant,
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let is_other_pile = match subject.as_ref() {
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => false,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::OtherPile) => true,
+        _ => return Ok(None),
+    };
+    let mut effective_free = *free;
+    let mut next_i = i + 1;
+    if let Some(v2::Effect::BranchCondition {
+        condition:
+            v2::ConditionExpr::PriorActionMatched {
+                action: v2::PriorActionKind::CastThisWay,
+                ..
+            },
+        then_body,
+        else_body,
+    }) = effects.get(i + 1)
+        && else_body.is_empty()
+        && matches!(
+            then_body.as_slice(),
+            [v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::GrantPlayPermission { free: true, .. },
+                ..
+            }]
+        )
+    {
+        effective_free = true;
+        next_i = i + 2;
+    }
+
+    let chooser = atoms::lower_player_ref(*actor, acc, ctx)?;
+    let (chosen_slot, other_slot) = emit_choose_pile(chooser.clone(), acc, ctx)?;
+    let pile_slot = if is_other_pile {
+        other_slot
+    } else {
+        chosen_slot
+    };
+    let ok_slot = ctx.alloc_binding()?;
+    let cast_insn = Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec {
+        target: spellwake_engine::toolbox::StackTargetSelector::Source,
+        op: spellwake_engine::toolbox::StackOpKind::ImmediateCast(Box::new(
+            spellwake_engine::toolbox::ImmediateCastSpec {
+                query: ObjectQuery::Bound(pile_slot),
+                caster: chooser,
+                optional: true,
+                without_paying_mana_cost: effective_free,
+                allow_lands: !*cast_only,
+                extra_mana_cost: None,
+                cost_reduction: None,
+                copy_card: false,
+                pay_life_equal_to_mv: false,
+                pay_suspend_cost: false,
+                exile_if_would_go_to_graveyard: false,
+                face_down: None,
+                land_mana_only: false,
+                bind_succeeded: Some(ok_slot),
+            },
+        )),
+    }));
+    acc.push(Instruction::RepeatLoop(Box::new(
+        spellwake_engine::program::RepeatLoopSpec {
+            body: ExecutableBody::new(BodyTarget::None, vec![cast_insn]),
+            count: None,
+            continue_if: Some(spellwake_engine::toolbox::ConditionExpr::BoundBool(ok_slot)),
+            check_before_first: false,
+            optional_repeat_by: None,
+            reset_continue_slot: Some(ok_slot),
+            player_rebind: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        },
+    )));
+    Ok(Some(next_i))
+}
+
+pub(super) fn delayed_body_moves_under_its_owner(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp {
+            to:
+                Some(
+                    v2::ZoneDest {
+                        under_control: Some(v2::ZoneOwner::ItsOwner),
+                        ..
+                    }
+                    | v2::ZoneDest {
+                        owner: v2::ZoneOwner::ItsOwner,
+                        ..
+                    },
+                ),
+            ..
+        }
+        | v2::Effect::EntersTappedAndAttacking {
+            to:
+                v2::ZoneDest {
+                    under_control: Some(v2::ZoneOwner::ItsOwner),
+                    ..
+                }
+                | v2::ZoneDest {
+                    owner: v2::ZoneOwner::ItsOwner,
+                    ..
+                },
+            ..
+        } => true,
+        v2::Effect::Optional { body: inner, .. }
+        | v2::Effect::ScopedDuration { body: inner, .. }
+        | v2::Effect::Unless { body: inner, .. }
+        | v2::Effect::IfPrevious { body: inner, .. }
+        | v2::Effect::BindVariable { body: inner, .. } => delayed_body_moves_under_its_owner(inner),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            delayed_body_moves_under_its_owner(then_body)
+                || delayed_body_moves_under_its_owner(else_body)
+        }
+        _ => false,
+    })
 }

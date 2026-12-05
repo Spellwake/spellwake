@@ -334,6 +334,17 @@ impl EffectWindow {
                 SpecialColorYield::CommanderColorIdentity => {
                     self.commander_mana_colors(controller)?
                 }
+                SpecialColorYield::CircledColors => self
+                    .circled_colors
+                    .get(&source)
+                    .cloned()
+                    .unwrap_or_default(),
+                SpecialColorYield::DraftColorsForCardName(card_name) => self
+                    .characteristics
+                    .noted_draft_colors
+                    .get(&(controller, card_name.clone()))
+                    .cloned()
+                    .unwrap_or_default(),
                 SpecialColorYield::EntryChosenColor { fixed } => fixed
                     .iter()
                     .copied()

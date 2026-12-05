@@ -401,6 +401,7 @@ pub enum ActivationRestriction {
     BeforeAttackers,
     OnceEachTurn,
     Boast,
+    PowerUp,
     MaxTimesPerTurn(u8),
     Once,
     OnlyIf(Box<ConditionExpr>),
@@ -770,6 +771,8 @@ pub enum PlayerMutation {
     Retarget {
         subject: Box<SubjectRef>,
         new_target: Option<Box<SubjectRef>>,
+        #[serde(default)]
+        at_random: bool,
     },
     RollDie {
         sides: u8,
@@ -1161,6 +1164,8 @@ pub enum DelayedTriggerKind {
         owner: StepOwner,
     },
     Event(TriggerSpec),
+    /// One-shot delayed event trigger ("When you next cast ... or activate ...").
+    NextEvent(TriggerSpec),
     // --- Stage 4B Pillar 5 ---
     NextAction {
         player: PlayerRef,
@@ -1637,6 +1642,9 @@ pub enum RuleRestrictionKind {
     CanBeTargetedWithoutHexproof,
     CantCauseSacrificeOrExile {
         player: PlayerRef,
+        also_exile: bool,
+        objects: Option<Box<ObjectFilter>>,
+        triggered_abilities_only: bool,
     },
     // --- Stage 4B Pillar 5 ---
     CantPhaseIn,
@@ -1825,6 +1833,7 @@ pub enum TriggerModifierKind {
     AdditionalOnAttacks,
     AdditionalOnSpellCastOrCopy,
     AdditionalOnCombatDamageToPlayer,
+    AdditionalOnDealtDamage,
     EntersDontTrigger,
     AdditionalOnAbility,
     // --- Stage 4B Pillar 5 ---
@@ -2894,6 +2903,7 @@ pub enum PlayerTriggerKind {
     OpenAttraction,
     VisitAttraction,
     ClaimAttractionPrize,
+    ClaimThisAttractionPrize,
     RollToVisitAttractions,
     PlaceSticker,
 }

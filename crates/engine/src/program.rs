@@ -357,6 +357,10 @@ pub enum EntryOptionEffect {
     PutCounters(Vec<(crate::effects::CounterKind, RulesInteger)>),
     /// Apply permanent characteristic parts to self as this permanent enters.
     ApplySelfParts(Vec<crate::characteristics::ResolvedPart>),
+    /// Enter untapped with no additional entry effect (CR 614.1c optional enter-tapped decline).
+    EnterUntapped,
+    /// Enter tapped and execute the rider body inline as this permanent enters (CR 614.1c; e.g. Mariposa Military Base).
+    EnterTappedWithEffects(Box<ExecutableBody>),
 }
 /// Static counters applied as a permanent enters (CR 702.44 and 702.54).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -466,6 +470,13 @@ pub enum CastReduction {
     },
     /// Optional additional untapped creature taps, reducing generic mana by `per_card` each.
     TapCreatures { per_card: u8 },
+    /// Optional counter removal from matching controlled permanents, reducing generic mana by
+    /// `per_counter` for each counter removed (CR 601.2f / 601.2h; Hierophant Bio-Titan).
+    RemoveCounters {
+        filter: Box<ObjectFilter>,
+        kind: crate::effects::CounterKind,
+        per_counter: u8,
+    },
     /// Reduce the generic cost by one per matching object.
     PerObject(CastCostCount),
     /// Compute the reduction from permanents the caster currently controls.
@@ -527,9 +538,9 @@ use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
     AttachedHostFilter, BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter,
-    ControllerFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject,
-    ExactNameFingerprint, ExactNameKey, FilterStatKind, GraveyardPositionFilter, KeywordTag,
-    ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags,
+    ControllerFilter, DraftNoteFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound,
+    EffectSubject, ExactNameFingerprint, ExactNameKey, FilterStatKind, GraveyardPositionFilter,
+    KeywordTag, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags,
     ObjectRelation, ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, RelationReference,
     SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement,
     StackTargetedByFilter, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask,
@@ -539,11 +550,11 @@ pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
 };
 pub use trigger_spec::{
-    ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
-    CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter, DiesTriggerMode,
-    KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
-    StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent,
-    TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
+    ActivatedAbilityKindFilter, AttackTriggerMode, AttractionTriggerKind, BlockTriggerKind,
+    CastEntryKind, CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter,
+    DiesTriggerMode, ElementbendKind, KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction,
+    StateThresholdKind, StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone,
+    TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, ManaSourceTrait,
@@ -1009,6 +1020,9 @@ pub enum AffectedPlayers {
     OpponentsOf(ResolvingPlayer),
     /// All current participants except the resolved player, in APNAP order.
     EachPlayerExcept(ResolvingPlayer),
+    /// All participants on the resolving controller's team, in APNAP order.
+    /// When `include_controller` is false, excludes the controller (teammates only).
+    ControllersTeam { include_controller: bool },
 }
 /// Alias for player-agnostic zone kind used across casting/cost/replacement specs.
 pub type ZoneKind = SourceZoneKind;
@@ -1023,9 +1037,11 @@ impl AffectedPlayers {
             Self::One(player) | Self::OpponentsOf(player) | Self::EachPlayerExcept(player) => {
                 player.validate(context, target, definitely_exiled_target)
             }
-            Self::EachPlayer | Self::EachOtherPlayer | Self::EachOpponent | Self::BoundSlot(_) => {
-                Ok(None)
-            }
+            Self::EachPlayer
+            | Self::EachOtherPlayer
+            | Self::EachOpponent
+            | Self::BoundSlot(_)
+            | Self::ControllersTeam { .. } => Ok(None),
         }
     }
 }
@@ -1947,6 +1963,8 @@ pub enum TempPlayerRestrictionKind {
     /// Affected players may play lands and cast spells from other players' graveyards as though
     /// those cards were in their own graveyard (e.g. Shaman's Trance).
     PlayFromOtherGraveyardsAsOwn,
+    /// Affected players can't activate power-up abilities while this rule lasts (CR 702.193, e.g. Kang the Conqueror).
+    CantActivatePowerUpAbilities,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -2660,6 +2678,10 @@ pub enum BlockDeclarationRule {
     EachOpponentOneBlocker,
     ControllerChooses,
     ControllerChoosesAttackers,
+    /// Instead of normal blocker declarations, each defending player divides chosen creatures
+    /// into piles equal to the number of attacking creatures attacking them and assigns each
+    /// pile to a different attacking creature at random (e.g. Camouflage).
+    RandomizeBlockerPiles,
 }
 /// Recipients of a resolving instruction that grants protection from one chosen color.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3634,7 +3656,8 @@ impl Instruction {
             } => {
                 *bind_target
                     || (body.target == BodyTarget::None
-                        && body.instructions.iter().any(Self::uses_mode_target))
+                        && (body.instructions.iter().any(Self::uses_mode_target)
+                            || body.uses_unique_related_player()))
             }
             Self::ZoneOp(spec) => spec.uses_target(),
             Self::DrawCards(spec) => spec.uses_target(),
@@ -3702,6 +3725,7 @@ impl Instruction {
                             | crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. }
                             | crate::toolbox::DelayedZoneAction::ExileObjects(_)
+                            | crate::toolbox::DelayedZoneAction::TickDelayedSpellExile { .. }
                     ),
                     _ => true,
                 }
@@ -4634,7 +4658,8 @@ fn validate_toolbox_condition_expr(
         | ConditionExpr::ControlsMeldPair
         | ConditionExpr::ControlsSameNameCount { .. }
         | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
-        | ConditionExpr::TurnDamageSources { .. } => Ok(None),
+        | ConditionExpr::TurnDamageSources { .. }
+        | ConditionExpr::SpellWouldDestroy { .. } => Ok(None),
         ConditionExpr::TargetIsPlayer => Ok(None),
         ConditionExpr::Compare { .. } | ConditionExpr::Resolution(_) => Ok(None),
         ConditionExpr::NonEmpty(q)
@@ -4684,7 +4709,8 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
         | PlayerSelector::WithDesignation { base, .. }
         | PlayerSelector::SeatingNeighbor { base, .. }
-        | PlayerSelector::WithoutBound { base, .. } => {
+        | PlayerSelector::WithoutBound { base, .. }
+        | PlayerSelector::NotAttackedBySourceLastCombat { base } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => Ok(None),
@@ -5126,6 +5152,23 @@ impl BodyTarget {
 }
 
 impl ExecutableBody {
+    /// Returns `true` when this body references `ResolvingPlayer::UniqueRelatedPlayer`
+    /// (e.g. a delayed trigger that binds an enclosing ability's target player).
+    #[must_use]
+    pub fn uses_unique_related_player(&self) -> bool {
+        self.instructions.iter().any(|ins| match ins {
+            Instruction::OptionalSequence { chooser, .. } => {
+                matches!(chooser, ResolvingPlayer::UniqueRelatedPlayer)
+            }
+            Instruction::DrawCards(spec) => {
+                matches!(
+                    spec.players,
+                    crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::UniqueRelatedPlayer)
+                )
+            }
+            _ => false,
+        })
+    }
     /// Returns `true` when this body is a Ward triggered ability body (`Counter { ward_source: true }`).
     #[must_use]
     pub fn is_ward_trigger(&self) -> bool {
@@ -5954,6 +5997,16 @@ impl ExecutableBody {
                                 }
                                 None
                             }
+                            crate::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                                count,
+                                ..
+                            } => {
+                                count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                                match &self.target {
+                                    BodyTarget::Spell { .. } => Some(OperandFamily::Spell),
+                                    _ => return Err(DefinitionError::InvalidInstruction),
+                                }
+                            }
                             crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
                             | crate::toolbox::DelayedZoneAction::ReturnPermanentToHand(_)
                             | crate::toolbox::DelayedZoneAction::ReturnGraveyardCard(_)
@@ -5961,7 +6014,8 @@ impl ExecutableBody {
                             | crate::toolbox::DelayedZoneAction::SacrificeObjects(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExile(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
-                            | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_) => {
+                            | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_)
+                            | crate::toolbox::DelayedZoneAction::TickDelayedSpellExile { .. } => {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                         }
@@ -10582,7 +10636,9 @@ impl ExecutableBody {
                             selector_allowed(selector)
                         }
                         StaticUntapRule::UntapCap { .. }
-                        | StaticUntapRule::PermanentsCannotPhaseIn => true,
+                        | StaticUntapRule::PermanentsCannotPhaseIn
+                        | StaticUntapRule::DrawDuringOtherPlayersDrawStep { .. }
+                        | StaticUntapRule::OnlyUntapChosenType { .. } => true,
                         _ => false,
                     },
                     StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -10592,7 +10648,8 @@ impl ExecutableBody {
                     ),
                     StaticContinuousAbility::Modifier { rule, .. } => matches!(
                         rule,
-                        StaticModifierRule::DoubleCreatedTokens
+                        StaticModifierRule::LingerStaticAbilitiesUntilEot
+                            | StaticModifierRule::DevotionBonus(_)
                             | StaticModifierRule::DoublePlacedCounters
                             | StaticModifierRule::OthersEnterWithCounters { .. }
                             | StaticModifierRule::OthersEnterWithCountersExpr { .. }
@@ -10603,15 +10660,14 @@ impl ExecutableBody {
                             | StaticModifierRule::StealCreatedTokens { .. }
                             | StaticModifierRule::CrewAndSaddlePowerBonus { .. }
                             | StaticModifierRule::ModifyMaxHandSize { .. }
-                            | StaticModifierRule::ConvertUnspentMana { .. }
+                            | StaticModifierRule::UnspentMana(_)
                             | StaticModifierRule::BonusTokenOnCreate { .. }
                             | StaticModifierRule::HalveOpponentCounters
                             | StaticModifierRule::ModifyLifeGain { .. }
-                            | StaticModifierRule::ConditionalModifyLifeGain { .. }
-                            | StaticModifierRule::IgnoreLegendRule
-                            | StaticModifierRule::IgnoreLegendForSelector(_)
+                            | StaticModifierRule::GainLifeFromRadiation
+                            | StaticModifierRule::SbaExemption { .. }
+                            | StaticModifierRule::ActivationLimitModifier(_)
                             | StaticModifierRule::AttachmentRestriction(_)
-                            | StaticModifierRule::RetainMana { .. }
                             | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
                             | StaticModifierRule::SpendManaAsAnyColor { .. }
@@ -10622,7 +10678,8 @@ impl ExecutableBody {
                             amount: SpellDiscount::Fixed(_)
                                 | SpellDiscount::PerExperienceCounter(_)
                                 | SpellDiscount::ControlledCreaturesWithPlusOneCounters
-                                | SpellDiscount::Dynamic(_),
+                                | SpellDiscount::Dynamic(_)
+                                | SpellDiscount::PerTarget(_),
                             ..
                         } | SpellCostModifier::IncreaseExceptType { .. }
                             | SpellCostModifier::Increase { .. }
@@ -10636,6 +10693,9 @@ impl ExecutableBody {
                             | SpellCostModifier::HighManaValueProtected { .. }
                             | SpellCostModifier::FirstSpellRule { .. }
                             | SpellCostModifier::AlternativeForMatching { .. }
+                            | SpellCostModifier::OptionalPayLifeColorDiscount { .. }
+                            | SpellCostModifier::OptionalVariableManaEntryCounters { .. }
+                            | SpellCostModifier::MinimumTotalCost { .. }
                     ),
                     StaticContinuousAbility::CastPermission { permission, .. } => !matches!(
                         permission,
@@ -10662,7 +10722,8 @@ impl ExecutableBody {
                     | StaticContinuousAbility::CastTargetRestriction { .. }
                     | StaticContinuousAbility::PayLifeAsManaAbility { .. }
                     | StaticContinuousAbility::DynamicCardCopy { .. }
-                    | StaticContinuousAbility::AsYouCascade { .. } => true,
+                    | StaticContinuousAbility::AsYouCascade { .. }
+                    | StaticContinuousAbility::InstantSpecialAction { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. }
                     | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {
@@ -10677,6 +10738,10 @@ impl ExecutableBody {
                 };
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);
+                }
+                if let StaticContinuousAbility::InstantSpecialAction { body, .. } = ability.as_ref()
+                {
+                    body.validate_in(vocabulary, context)?;
                 }
                 if let StaticContinuousAbility::EventReplacement { event, action, .. } =
                     ability.as_ref()
@@ -11699,6 +11764,7 @@ pub struct StickerAbilityRow {
     pub ticket_cost: u8,
     pub keywords: BTreeSet<KeywordAbility>,
     pub activated: Vec<ActivatedAbility>,
+    pub mana: Vec<ManaAbility>,
     pub triggered: Vec<TriggeredAbility>,
     pub continuous: Vec<crate::characteristics::StaticContinuousAbility>,
     pub graveyard_self_cast: Option<GraveyardSelfCast>,
@@ -11917,6 +11983,9 @@ pub enum OpeningHandAction {
     /// Reveal this card from your opening hand to schedule pregame delayed triggers
     /// (e.g. Chancellors, Providence, Sphinx of Foresight, Devourer of Destiny).
     RevealAndExecute(Vec<Instruction>),
+    /// Any time you could mulligan and this card is in your hand, you may exile all cards from
+    /// your hand, then draw that many cards (Serum Powder, CR 103.5).
+    MulliganExileHandDraw,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13442,6 +13511,10 @@ impl Program {
                                             })
                                         }
                                     }
+                                    EntryOptionEffect::EnterUntapped => false,
+                                    EntryOptionEffect::EnterTappedWithEffects(body) => {
+                                        body.instructions.is_empty()
+                                    }
                                 })
                             }
                         }
@@ -13465,6 +13538,7 @@ impl Program {
                     | CastReduction::ExileHandCards { per_card: 0, .. }
                     | CastReduction::SacrificePermanents { per_card: 0, .. }
                     | CastReduction::TapCreatures { per_card: 0 }
+                    | CastReduction::RemoveCounters { per_counter: 0, .. }
                     | CastReduction::CountZone { per_card: 0, .. }
                     | CastReduction::Conditional { discount: 0, .. }
                     | CastReduction::IfTargets { discount: 0, .. }
@@ -13473,7 +13547,8 @@ impl Program {
             }
             if let CastReduction::CountZone { filter, .. }
             | CastReduction::IfTargets { filter, .. }
-            | CastReduction::SacrificePermanents { filter, .. } = reduction
+            | CastReduction::SacrificePermanents { filter, .. }
+            | CastReduction::RemoveCounters { filter, .. } = reduction
             {
                 filter
                     .validate_vocabulary(vocabulary)
@@ -13695,7 +13770,7 @@ impl Program {
             return Err(DefinitionError::InvalidInstruction);
         }
         match &self.opening_hand_action {
-            OpeningHandAction::None => {}
+            OpeningHandAction::None | OpeningHandAction::MulliganExileHandDraw => {}
             OpeningHandAction::PutOntoBattlefield
             | OpeningHandAction::PutOntoBattlefieldConditional { .. } => {
                 if self.permanent().is_none() {
@@ -14322,7 +14397,13 @@ impl Program {
         }
         if let Some(flash) = &self.conditional_flash {
             match flash {
-                SelfFlashPermission::Condition(cond) => cond.validate_world(vocabulary)?,
+                SelfFlashPermission::Condition(cond) => {
+                    for side in [&cond.left, &cond.right] {
+                        if !side.is_chosen_x() {
+                            side.validate_world_condition(vocabulary)?;
+                        }
+                    }
+                }
                 SelfFlashPermission::PayExtraMana(cost) => {
                     if !cost.valid() {
                         return Err(DefinitionError::CastingCost);
@@ -14970,18 +15051,6 @@ impl Program {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-            } else if self.activation_tables.restrictions.get(&ability.id)
-                == Some(&crate::activated::ActivationRestriction::PowerUp)
-            {
-                if ability.body.target != BodyTarget::None
-                    || !matches!(
-                        ability.body.instructions.as_slice(),
-                        [Instruction::MutateObject(_)]
-                            | [Instruction::MutateObject(_), Instruction::DrawCards(_)]
-                    )
-                {
-                    return Err(DefinitionError::InvalidInstruction);
-                }
             } else if ability.body.target == BodyTarget::None
                 && !has_fixed_clauses
                 && !self
@@ -15479,6 +15548,7 @@ mod mega_wave_c2_tests {
                 ticket_cost: 2,
                 keywords: BTreeSet::from([KeywordAbility::Flying]),
                 activated: vec![],
+                mana: vec![],
                 triggered: vec![],
                 continuous: vec![],
                 graveyard_self_cast: None,

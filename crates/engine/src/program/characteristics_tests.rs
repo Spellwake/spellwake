@@ -261,10 +261,12 @@ fn text_parts_validate_singular_words_local_scope_and_strict_wire_context() {
     let live = static_program(
         &[],
         &[],
-        vec![StaticPart::Text(CreatureTypeTextChange {
-            from: elf,
-            to: vampire,
-        })],
+        vec![StaticPart::Text(
+            crate::characteristics::StaticTextChange::CreatureType(CreatureTypeTextChange {
+                from: elf,
+                to: vampire,
+            }),
+        )],
     );
     assert_eq!(codec::decode(codec::view(&live), &v).unwrap(), live);
     let mut bad_live = codec::view(&live);
@@ -339,7 +341,11 @@ fn control_parts_bind_resolution_context_and_reject_foreign_operand_families() {
             assert!(codec::decode(encoded, &v).is_err());
         }
     }
-    let live = static_program(&[], &[], vec![StaticPart::ControlSourceController]);
+    let live = static_program(
+        &[],
+        &[],
+        vec![StaticPart::ControlSourceController { monarch: false }],
+    );
     assert_eq!(codec::decode(codec::view(&live), &v).unwrap(), live);
     let mut wrong_live = codec::view(&live);
     wrong_live["continuous"]["parts"][0] =

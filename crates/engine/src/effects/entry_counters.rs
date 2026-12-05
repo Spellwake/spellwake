@@ -291,9 +291,10 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
             _ => false,
         },
         StaticContinuousAbility::Modifier { rule, .. } => match rule {
-            StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
-                condition_uses_damage_pairs(condition)
-            }
+            StaticModifierRule::ModifyLifeGain {
+                condition: Some(condition),
+                ..
+            } => condition_uses_damage_pairs(condition),
             StaticModifierRule::OthersEnterWithCountersExpr { amount, .. } => {
                 value_expr_uses_damage_pairs(amount)
             }
@@ -514,9 +515,10 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
             _ => false,
         },
         StaticContinuousAbility::Modifier { rule, .. } => match rule {
-            StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
-                condition_uses_damage_dealt_by(condition)
-            }
+            StaticModifierRule::ModifyLifeGain {
+                condition: Some(condition),
+                ..
+            } => condition_uses_damage_dealt_by(condition),
             StaticModifierRule::OthersEnterWithCountersExpr { amount, .. } => {
                 value_expr_uses_damage_dealt_by(amount)
             }
@@ -964,6 +966,7 @@ impl EffectWindow {
                             self.characteristics
                                 .entry_option_choices
                                 .insert(object, idx);
+                            let mut option_enters_tapped = false;
                             for ability in &current.printed_text.entry_counter_abilities {
                                 if let EntryCounterAbility::OptionChoiceEffect(effects) = ability
                                     && let Some(effect) = effects.get(usize::from(idx))
@@ -1001,10 +1004,19 @@ impl EffectWindow {
                                             }
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
+                                        crate::program::EntryOptionEffect::EnterTappedWithEffects(
+                                            _,
+                                        ) => {
+                                            option_enters_tapped = true;
+                                        }
                                         crate::program::EntryOptionEffect::PutCounters(_)
-                                        | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
+                                        | crate::program::EntryOptionEffect::ApplySelfParts(_)
+                                        | crate::program::EntryOptionEffect::EnterUntapped => {}
                                     }
                                 }
+                            }
+                            if option_enters_tapped {
+                                return Ok(true);
                             }
                         }
                         false
@@ -1120,6 +1132,7 @@ impl EffectWindow {
                         self.characteristics
                             .entry_option_choices
                             .insert(object, idx);
+                        let mut option_enters_tapped = false;
                         if matches!(rule, EntryTap::ChooseOptions(_)) {
                             for ability in &current.printed_text.entry_counter_abilities {
                                 if let EntryCounterAbility::OptionChoiceEffect(effects) = ability
@@ -1158,13 +1171,19 @@ impl EffectWindow {
                                             }
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
+                                        crate::program::EntryOptionEffect::EnterTappedWithEffects(
+                                            _,
+                                        ) => {
+                                            option_enters_tapped = true;
+                                        }
                                         crate::program::EntryOptionEffect::PutCounters(_)
-                                        | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
+                                        | crate::program::EntryOptionEffect::ApplySelfParts(_)
+                                        | crate::program::EntryOptionEffect::EnterUntapped => {}
                                     }
                                 }
                             }
                         }
-                        false
+                        option_enters_tapped
                     }
                     EntryTap::ChooseModalFace => {
                         if let Some(crate::land::EntryChoice::OptionIndex(idx)) =
@@ -1704,6 +1723,32 @@ impl EffectWindow {
         if let Some(count) = self.prospective_devour_counters.remove(&object) {
             placement.plus_one = placement.plus_one.plus(&RulesInteger::from_usize(count));
         }
+        if let Some(entry) = spell {
+            for (kind, amount) in &entry.optional_entry_counters {
+                if !amount.is_positive() {
+                    continue;
+                }
+                match kind {
+                    CounterKind::PlusOne => {
+                        placement.plus_one = placement.plus_one.plus(amount);
+                    }
+                    CounterKind::MinusOne => {
+                        placement.minus_one = placement.minus_one.plus(amount);
+                    }
+                    other => {
+                        if let Some(map) = self.characteristics.named_permanent_counters_mut(*other)
+                        {
+                            let next = map
+                                .get(&object)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into())
+                                .plus(amount);
+                            map.insert(object, next);
+                        }
+                    }
+                }
+            }
+        }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&object) {
             for (kind, amount) in staged {
                 if !amount.is_positive() {
@@ -1840,13 +1885,65 @@ impl EffectWindow {
                         matches!(
                             rule,
                             crate::characteristics::StaticContinuousAbility::Modifier {
-                                rule: crate::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters,
+                                rule: crate::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                                    crate::characteristics::SourceCounterCopyMode::PlusOnePerSourcePlusOne,
+                                ),
                                 ..
                             }
                         )
                     })
                 {
                     placement.plus_one = placement.plus_one.plus(&source.plus_one_counters);
+                }
+                for ability in source.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                                crate::characteristics::SourceCounterCopyMode::OneOfEachSourceKind(selector),
+                            ),
+                        ..
+                    } = ability
+                        && crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &current_eval,
+                            source.object,
+                            source_controller,
+                            selector.as_ref(),
+                            object,
+                            &self.name_rules,
+                        )
+                    {
+                        for kind in self.characteristics.present_permanent_counter_kinds(source.object) {
+                            if self.permanent_counter_prevented(&current_eval, object, kind) {
+                                continue;
+                            }
+                            let one = RulesInteger::from(1);
+                            match kind {
+                                CounterKind::PlusOne => {
+                                    placement.plus_one = placement.plus_one.plus(&one);
+                                }
+                                CounterKind::MinusOne => {
+                                    placement.minus_one = placement.minus_one.plus(&one);
+                                }
+                                other => {
+                                    let mult =
+                                        controlled_counter_multiplier(&previous.evaluated, controller);
+                                    let added = one.times(&mult);
+                                    if let Some(map) =
+                                        self.characteristics.named_permanent_counters_mut(other)
+                                    {
+                                        let entry = map.entry(object).or_insert_with(|| 0.into());
+                                        *entry = entry.plus(&added);
+                                    }
+                                    self.characteristics.refresh_keyword_counter_grant(
+                                        grant_entry,
+                                        object,
+                                        other,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
                 }
                 for ability in source.active_battlefield_rules() {
                     let entry_spec: Option<(
@@ -2376,13 +2473,47 @@ impl EffectWindow {
                                         crate::characteristics::ResolvedDuration::NoStatedDuration,
                                     )?;
                                 }
+                                crate::program::EntryOptionEffect::EnterTappedWithEffects(body) => {
+                                    if let Some(ctrl) = self
+                                        .window
+                                        .cards()
+                                        .get(object)
+                                        .and_then(GameObject::controller)
+                                    {
+                                        let rep = super::event_replacement::EventBodyReplacement {
+                                            source: Some(object),
+                                            ability: crate::characteristics::StaticAbilityId(0),
+                                            controller: ctrl,
+                                            affected_player: ctrl,
+                                            optional: false,
+                                            body: (**body).clone(),
+                                        };
+                                        let mut rider_journal = RulesJournal::default();
+                                        self.execute_inline_replacement_body(
+                                            &rep,
+                                            spell.map_or(
+                                                crate::occurrence::EventCause::LandPlay {
+                                                    actor: ctrl,
+                                                },
+                                                |entry| {
+                                                    crate::occurrence::EventCause::Instruction {
+                                                        entry: entry.id(),
+                                                        instruction: 0,
+                                                    }
+                                                },
+                                            ),
+                                            &mut rider_journal,
+                                        )?;
+                                    }
+                                }
                                 crate::program::EntryOptionEffect::ChooseColor(_)
                                 | crate::program::EntryOptionEffect::ChooseColorMask(_)
                                 | crate::program::EntryOptionEffect::ChooseCreatureType(_)
                                 | crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
                                     _,
                                     _,
-                                ) => {}
+                                )
+                                | crate::program::EntryOptionEffect::EnterUntapped => {}
                             }
                         }
                     }

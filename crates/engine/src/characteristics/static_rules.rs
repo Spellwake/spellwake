@@ -23,6 +23,8 @@ pub enum SpellDiscount {
     Fixed(NonZeroU8),
     ControlledCreaturesWithPlusOneCounters,
     Dynamic(Box<crate::program::ValueExpr>),
+    /// Generic cost delta scaled by the number of targets chosen for the spell (CR 601.2f, e.g. Hinata, Dawn-Crowned).
+    PerTarget(NonZeroU8),
 }
 
 /// Which kinds of cards a permission lets its controller play from their library.
@@ -173,9 +175,10 @@ pub enum CastKeywordCostKind {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpellCostModifier {
-    /// Reduce generic cost of qualifying spells (either controller's spells or all players' spells).
+    /// Reduce generic cost of qualifying spells (controller's, opponents', or all players' spells).
     Discount {
         any_player: bool,
+        opponents_only: bool,
         matching: SpellFilter,
         amount: SpellDiscount,
     },
@@ -198,6 +201,7 @@ pub enum SpellCostModifier {
     /// When `colored_only` is true, colored symbols reduce only matching colored pips (CR 118.7b exception: Ragemonger, Edgewalker, Bard Class).
     DiscountMana {
         any_player: bool,
+        opponents_only: bool,
         matching: SpellFilter,
         mana: crate::mana::ManaCost,
         colored_only: bool,
@@ -257,11 +261,19 @@ pub enum SpellCostModifier {
         /// Optional replacement base mana cost (e.g. `{0}` for the first foretell each turn).
         set_cost: Option<Box<crate::mana::ManaCost>>,
     },
-    /// Controller may pay `life` life instead of one `color` mana while casting spells matching `filter`.
+    /// Controller may pay `life` life instead of a `color` mana symbol in a cost.
+    /// When `filter` is `Some`, applies to at most one `color` symbol per matching spell (Defiler cycle).
+    /// When `filter` is `None`, applies to each `color` symbol in any spell or activated ability cost (CR 118.9, e.g. K'rrik, Son of Yawgmoth).
     OptionalPayLifeColorDiscount {
-        filter: Box<crate::program::ObjectFilter>,
+        filter: Option<Box<crate::program::ObjectFilter>>,
         life: u8,
         color: ManaType,
+    },
+    /// As an additional cost to cast matching spells, controller may pay any amount of generic mana;
+    /// the resulting permanent enters with that many additional `counter` counters (CR 601.2b, e.g. Chorus of the Conclave).
+    OptionalVariableManaEntryCounters {
+        filter: Box<crate::program::ObjectFilter>,
+        counter: crate::effects::CounterKind,
     },
     /// Spells or activated/mana abilities matching `filter` require an additional non-mana cost.
     AdditionalExtraCost {
@@ -272,6 +284,8 @@ pub enum SpellCostModifier {
         self_only: bool,
         scale: AdditionalCostScale,
     },
+    /// Spells that would cost less than `minimum` total mana cost `minimum` mana instead (CR 601.2f: Trinisphere).
+    MinimumTotalCost { minimum: NonZeroU8 },
 }
 
 /// Scaling mode for [`SpellCostModifier::AdditionalExtraCost`].
@@ -299,8 +313,10 @@ pub enum CastPermissionRule {
     SeeLibraryTop { public: bool },
     /// Every player plays with the top card of their library revealed (Field of Dreams, Lantern of Insight).
     AllPlayersRevealLibraryTop,
-    /// Players play with their hands revealed (`opponents_only`: Telepathy; false: Revelation / Wandering Eye).
-    RevealHands { opponents_only: bool },
+    /// Players matching `players` play with their hands revealed (CR 701.16: Telepathy, Revelation, Enduring Renewal).
+    RevealHands {
+        players: crate::program::PlayerRelation,
+    },
     /// Play qualifying cards from the top of controller's library.
     PlayLibraryTop(LibraryTopPermission),
     /// Play qualifying cards matching an orthogonal object filter from the top of controller's library.
@@ -457,8 +473,8 @@ pub enum GrantedSpellKeyword {
     Casualty(u8),
     Warp(crate::mana::ManaCost),
     Evoke(crate::mana::ManaCost),
-    Emerge(crate::mana::ManaCost),
-    EmergeEqualToManaCost,
+    Emerge(Option<crate::mana::ManaCost>),
+    StickerKicker(crate::mana::ManaCost),
     Embalm(Option<crate::mana::ManaCost>),
     Offspring(crate::mana::ManaCost),
     WebSlinging(crate::mana::ManaCost),
@@ -476,6 +492,8 @@ pub enum CastPermissionZone {
     Graveyard,
     Exile,
     LibraryTop,
+    /// Cast directly from controller's library while searching that library (CR 701.19, Panglacial Wurm).
+    LibraryWhileSearching,
     Command,
 }
 
@@ -743,6 +761,13 @@ pub enum StaticDamageRule {
     DamagedCreaturesCannotBeRegenerated,
     /// Damage this source would deal to permanents matching `filter` can't be prevented or redirected (Lava Burst).
     DamageToFilterCantBePreventedOrRedirected(Box<crate::program::ObjectFilter>),
+    /// Damage dealt to matching recipients is dealt as though its source had wither (`infect: false`)
+    /// or infect (`infect: true`), per CR 120.3b / 120.3d / 702.80a / 702.90b.
+    /// (Everlasting Torment, Phyrexian Unlife.)
+    DealDamageAsThough {
+        recipient: StaticDamageRecipient,
+        infect: bool,
+    },
 }
 
 /// Event kind intercepted by [`StaticContinuousAbility::EventReplacement`] (CR 614.1).
@@ -894,6 +919,11 @@ pub enum ReplaceableEvent {
     Planeswalk {
         player: crate::program::AffectedPlayers,
     },
+    /// Contraption assembly replacement when a permanent matching `filter` would assemble a
+    /// Contraption (CR 701.40 / 614.1a, e.g. Steamflogger Boss).
+    AssembleContraption {
+        filter: crate::program::ObjectFilter,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -979,6 +1009,15 @@ pub enum StaticReplacementAction {
     ExchangeDieResultWithSourceBaseStat,
     /// Permanent enters the battlefield under this rule's controller's control instead (Gather Specimens).
     EnterUnderRuleController,
+    /// Permanent enters the battlefield as a creature with the specified card types, creature subtypes,
+    /// and base power/toughness via an indefinite Layer 4 + 7b continuous effect (CR 614.1c / 614.12;
+    /// e.g. Displaced Dinosaurs).
+    EnterAsCreatureTypesAndBasePt {
+        add_types: BTreeSet<CardType>,
+        add_subtypes: BTreeSet<CreatureTypeId>,
+        keep_existing_types: bool,
+        base_pt: (i32, i32),
+    },
     /// Permanent enters the battlefield, then if its controller controlled at least as many
     /// permanents matching `filter` as this rule's controller before the entry, its controller
     /// sacrifices a permanent matching `filter` (CR 614.1a, e.g. Land Equilibrium).
@@ -1058,6 +1097,12 @@ pub enum DieRollModifyCost {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticDrawRule {
     OpponentsAtMostOne,
+    /// Each player can't draw more than one card each turn (CR 101.2 / 121.2, Spirit of the Labyrinth).
+    PlayersAtMostOne,
+    /// Affected player(s) draw cards from the bottom of their library rather than the top (CR 121.1 / 614.1, River Song).
+    DrawFromBottom {
+        player: crate::program::PlayerRelation,
+    },
     EmptyDrawWins,
     /// Instead of drawing from an empty library, put `amount` counters of `kind` on source.
     EmptyDrawPutCounters {
@@ -1116,6 +1161,10 @@ pub enum StaticDrawRule {
     OptionalSkipDraw {
         player: crate::program::AffectedPlayers,
     },
+    /// Affected player(s) reveal each card they draw (CR 701.16 / 121: Booby Trap).
+    RevealEachCardDrawn {
+        player: crate::program::TriggerPlayerScope,
+    },
 }
 
 /// Static untap-step modification rule.
@@ -1137,6 +1186,70 @@ pub enum StaticUntapRule {
     },
     /// Permanents can't phase in (Disciple of Caelus Nin).
     PermanentsCannotPhaseIn,
+    /// CR 504.1: Players matching `player` draw a card during each opponent's (or each other
+    /// player's) draw step (e.g. Teferi, Who Slows the Sunset emblem).
+    DrawDuringOtherPlayersDrawStep {
+        player: crate::program::PlayerRelation,
+        opponents_only: bool,
+    },
+    /// CR 502.3: Players matching `player` choose one card type from `allowed_types` during their
+    /// untap step and can untap only permanents of the chosen type this step (e.g. Storage Matrix).
+    OnlyUntapChosenType {
+        player: crate::program::PlayerRelation,
+        allowed_types: Vec<CardType>,
+    },
+}
+
+/// Scope of triggers suppressed by [`StaticRestriction::SuppressEntersTriggers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerSuppressionScope {
+    /// Enters-the-battlefield triggers only (Torpor Orb, Doorkeeper Thrull, Elesh Norn).
+    Enters,
+    /// Ward triggered abilities only (CR 702.21, Nowhere to Run).
+    Ward,
+    /// Both enters-the-battlefield and dying triggers (CR 603.6a / 603.10a, Hushbringer).
+    EntersOrDies,
+}
+
+/// How [`StaticModifierRule::OtherCreaturesEnterWithSourceCounters`] derives entry counters
+/// from counters currently on the static source (CR 614.1c).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceCounterCopyMode {
+    /// Other creatures you control enter with an additional +1/+1 counter for each +1/+1 counter
+    /// on the static source (Master Biomancer).
+    PlusOnePerSourcePlusOne,
+    /// Matching permanents enter with one counter of each kind currently on the static source
+    /// (Blue, Loyal Raptor).
+    OneOfEachSourceKind(Box<PermanentSelector>),
+}
+
+/// State-based action exempted by [`StaticModifierRule::SbaExemption`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SbaExemptionKind {
+    /// CR 704.5j: The "legend rule" doesn't apply (Mirror Gallery, Mirror Box, Cadric).
+    LegendRule,
+    /// CR 704.5i: Matching planeswalkers aren't put into their owners' graveyards for having 0 loyalty (Sanctum Lurker).
+    ZeroLoyalty,
+}
+
+/// Source object copied by [`StaticModifierRule::EnterControlledCreaturesAsCopy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EntryCopySource {
+    /// Entering creatures copy the permanent with this static ability (e.g. Essence of the Wild).
+    Source,
+    /// Entering creatures copy the permanent enchanted by this Aura (e.g. Infinite Reflection).
+    Enchanted,
+}
+
+/// Activation-limit modification applied by [`StaticModifierRule::ActivationLimitModifier`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActivationLimitRule {
+    /// CR 702.180: Controller may activate exhaust abilities as though they haven't been activated
+    /// (e.g. Elvish Refueler).
+    ActivateExhaustAsThoughNotActivated,
+    /// CR 702.193: Each power-up ability of permanents matching `selector` can be activated
+    /// an additional time (e.g. Wonder Man, Hollywood Hero).
+    ExtraPowerUpActivation(Box<PermanentSelector>),
 }
 
 /// Scope of cost payments prohibited by [`StaticRestriction::ProhibitLifeAndCreatureCosts`].
@@ -1162,13 +1275,26 @@ pub enum StaticRestriction {
         during_controller_turn_only: bool,
     },
     ProhibitLifeAndCreatureCosts(ProhibitedCostScope),
-    ProhibitOpponentsCausingSacrifice,
-    OpponentsCannotGainLife,
-    PlayersCannotGainLife,
+    /// Spells/abilities matching `source_controller` (optionally only triggered abilities)
+    /// cannot cause the permanent's controller to sacrifice (and optionally exile) matching
+    /// permanents (CR 701.17 / 406 / 101.2; e.g. Sigarda, Tajuru Preserver, The Master, Multiplied).
+    ProhibitOpponentsCausingSacrifice {
+        source_controller: crate::program::PlayerRelation,
+        triggered_abilities_only: bool,
+        affected_objects: Option<Box<crate::program::ObjectFilter>>,
+        prohibit_exile: bool,
+    },
+    /// Players matching `players` (and/or the enchanted player when `enchanted_player` is true)
+    /// can't gain life (CR 119.7: Erebos, Sulfuric Vortex, Grievous Wound).
+    PlayersCannotGainLife {
+        players: Option<crate::program::PlayerRelation>,
+        enchanted_player: bool,
+    },
     OthersEnterTapped(Box<PermanentSelector>),
     PreventMatchingActivations {
         selector: Box<PermanentSelector>,
         tap_cost_only: bool,
+        player_condition: Option<Box<crate::program::ResolutionCondition>>,
     },
     RestrictOpponentsDuringOwnTurn,
     EnchantedPlayerCastLimit,
@@ -1185,10 +1311,14 @@ pub enum StaticRestriction {
     ControllerCantLoseForZeroLife,
     /// Controller cannot win the game and opponents cannot lose the game (Abyssal Persecutor).
     ControllerCantWinOpponentsCantLose,
-    /// Players matching this relation cannot play lands (optionally gated by a per-player condition).
+    /// Players matching this relation cannot play lands (optionally gated by a per-player
+    /// condition, optionally restricted to lands played from hand when `from_hand_only` is true,
+    /// and optionally restricted to lands matching `filter`, e.g. Null Chamber).
     CantPlayLands {
         player: crate::program::PlayerRelation,
         player_condition: Option<Box<crate::program::ResolutionCondition>>,
+        from_hand_only: bool,
+        filter: Option<Box<crate::program::ObjectFilter>>,
     },
     /// Counters (optionally restricted to `counter_kind`) cannot be placed on (or removed from, when
     /// `prevent_removal` is true, or exceed `max_counters` on) matching permanents and/or players.
@@ -1201,18 +1331,20 @@ pub enum StaticRestriction {
     },
     /// Each player can't cast more than one spell each turn (CR 101.2 / Rule of Law).
     OneSpellPerTurn,
-    /// Matching permanents entering the battlefield don't cause abilities of matching permanents to trigger (Torpor Orb, Doorkeeper Thrull, Elesh Norn),
-    /// or when `ward_only` is true, ward abilities of permanents matching `entering` don't trigger (CR 702.21, Nowhere to Run).
+    /// Matching permanents entering (or dying, or ward abilities of matching permanents) don't cause abilities to trigger
+    /// (CR 603.2 / 603.6a / 603.6c / 702.21: Torpor Orb, Hushbringer, Doorkeeper Thrull, Elesh Norn, Nowhere to Run).
     SuppressEntersTriggers {
         entering: Box<PermanentSelector>,
         source: Option<Box<PermanentSelector>>,
-        ward_only: bool,
+        kind: TriggerSuppressionKind,
     },
-    /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition).
+    /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition),
+    /// or when `cant_spend_mana_self` is true, mana cannot be spent to cast the source spell itself (CR 101.2 / 601.2h, e.g. Hogaak).
     ProhibitCasting {
         player: crate::program::PlayerRelation,
         filter: Box<SpellFilter>,
         player_condition: Option<Box<crate::program::ResolutionCondition>>,
+        cant_spend_mana_self: bool,
     },
     /// Matching permanents enter the battlefield untapped.
     EnterUntapped(Box<PermanentSelector>),
@@ -1231,12 +1363,14 @@ pub enum StaticRestriction {
     ActivateAbilitiesAsThoughHaste(Box<PermanentSelector>),
     /// Activated abilities of matching permanents (or of `players` across all zones when `players`
     /// is `Some`) can't be activated unless they're mana abilities (or loyalty abilities when
-    /// `allow_loyalty` is true; Faith's Fetters, Damping Matrix, Overwhelming Splendor).
+    /// `allow_loyalty` is true; or only cycling abilities when `cycling_only` is true;
+    /// Faith's Fetters, Damping Matrix, Overwhelming Splendor, Stabilizer).
     PreventMatchingNonManaActivations {
         selector: Box<PermanentSelector>,
         players: Option<crate::program::PlayerRelation>,
         enchanted_player: bool,
         allow_loyalty: bool,
+        cycling_only: bool,
     },
     /// Cards in graveyards can't be the targets of spells or abilities (Ground Seal, Silent Gravestone).
     PreventGraveyardTargeting,
@@ -1276,8 +1410,12 @@ pub enum StaticRestriction {
     ControllerLifeTotalCantChange {
         damage_only: bool,
     },
-    /// Players matching this relation can't search libraries (Stranglehold, Ashiok, Shadow of Doubt).
-    PlayersCantSearchLibraries(crate::program::PlayerRelation),
+    /// Players matching `player` can't search libraries (Stranglehold, Ashiok, Shadow of Doubt),
+    /// or when `venture_once_per_turn` is true, can't venture into the dungeon more than once each turn (Keen-Eared Sentry).
+    PlayersCantSearchLibraries {
+        player: crate::program::PlayerRelation,
+        venture_once_per_turn: bool,
+    },
     /// Players matching `player` skip their `step` each turn (e.g. Stasis, Sands of Time, Maralen).
     SkipStep {
         player: crate::program::PlayerRelation,
@@ -1306,10 +1444,13 @@ pub enum PowerAbilityContribution {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticModifierRule {
-    DoubleCreatedTokens,
+    /// When this permanent leaves the battlefield while it has this ability, its active
+    /// `StaticContinuousAbility::Battlefield` effects continue until end of turn
+    /// (CR 611.2a / 611.3b; Titania's Song).
+    LingerStaticAbilitiesUntilEot,
     DoublePlacedCounters,
     AdditionalSelfPlusOneCounter,
-    OtherCreaturesEnterWithSourceCounters,
+    OtherCreaturesEnterWithSourceCounters(SourceCounterCopyMode),
     /// Matching permanents enter with `count` additional `kind` counters (Good-Fortune Unicorn, Grumgully).
     OthersEnterWithCounters {
         selector: Box<PermanentSelector>,
@@ -1357,14 +1498,10 @@ pub enum StaticModifierRule {
         add: u8,
         multiply: u8,
         lose_instead: bool,
+        condition: Option<Box<crate::program::ResolutionCondition>>,
     },
-    /// Conditionally modify life gained by players matching `player` (Phial of Galadriel).
-    ConditionalModifyLifeGain {
-        condition: Box<crate::program::ResolutionCondition>,
-        player: crate::program::PlayerRelation,
-        add: u8,
-        multiply: u8,
-    },
+    /// Controller gains life rather than losing life from radiation (CR 725.1; Strong, the Brutish Thespian).
+    GainLifeFromRadiation,
     /// If it is neither day nor night as this permanent enters / is on battlefield, it becomes day.
     BecomesDayIfNeither,
     ExtraEntryLoyalty,
@@ -1379,19 +1516,17 @@ pub enum StaticModifierRule {
     AdditionalCreatureDeathTrigger,
     /// Generalized CR 603.2d trigger multiplier (Panharmonicon, Teysa, Isshin, Yarok, Roaming Throne, etc.).
     AdditionalTrigger(Box<TriggerMultiplierRule>),
-    EnterControlledCreaturesAsEnchantedCopy,
-    EnterControlledCreaturesAsSourceCopy,
-    /// The "legend rule" doesn't apply to permanents matching `selector` (Mirror Box, Cadric, The Master Multiplied, etc.).
-    IgnoreLegendForSelector(Box<PermanentSelector>),
-    /// The "legend rule" doesn't apply to permanents any player controls (Mirror Gallery).
-    IgnoreLegendRule,
-    RetainMana {
-        colors: crate::program::ColorMask,
-        include_colorless: bool,
-        players: crate::program::PlayerRelation,
+    /// Creatures entering under controller's control enter as a copy of the given source.
+    EnterControlledCreaturesAsCopy(EntryCopySource),
+    /// Controller's devotion to each color and each combination of colors is increased by `amount` (CR 700.5; Altar of the Pantheon).
+    DevotionBonus(u8),
+    /// Exempt matching permanents (or all permanents when `selector` is `None`) from the given SBA.
+    SbaExemption {
+        kind: SbaExemptionKind,
+        selector: Option<Box<PermanentSelector>>,
     },
-    /// Unspent mana becomes `ManaType` instead of emptying as steps and phases end (Kruphix, Horizon Stone).
-    ConvertUnspentMana(ManaType),
+    /// Unspent mana policy as steps and phases end (CR 500.4: Omnath, Kruphix, Horizon Stone, Yurlok).
+    UnspentMana(UnspentManaPolicy),
     /// Modify the number of tokens matching `filter` created by players matching `controller` (Ojer Taq, Kaya).
     ModifyTokensFiltered {
         filter: Box<crate::program::ObjectFilter>,
@@ -1458,6 +1593,8 @@ pub enum StaticModifierRule {
     },
     /// This Equipment/Fortification can be attached only to permanents matching `filter` (Gate Smasher, O-Naginata, Konda's Banner).
     AttachmentRestriction(Box<crate::program::ObjectFilter>),
+    /// Modify per-incarnation activation limits on exhaust or power-up abilities (CR 702.180 / 702.193).
+    ActivationLimitModifier(ActivationLimitRule),
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -1498,6 +1635,8 @@ pub enum ActivatedCostScope {
     GraveyardCardFilter(Box<crate::program::ObjectFilter>),
     /// Equip abilities of the source permanent itself (e.g. granted by Firion, Wild Rose Warrior).
     SelfEquip,
+    /// Room door unlock special actions (CR 709.5e; e.g. Inquisitive Glimmer).
+    Unlock,
     /// Category-scoped activated abilities of permanents matching `source` (e.g. Bladehold War-Whip, Boom Scholar, Hulk).
     CategoryOnPermanent {
         category: Box<ActivatedCostScope>,
@@ -1518,6 +1657,8 @@ pub enum TriggerMultiplierEvent {
     LeavesBattlefield(crate::program::ObjectFilter),
     /// A creature matching `ObjectFilter` attacks (Isshin, Wulfgar).
     Attacks(crate::program::ObjectFilter),
+    /// A permanent matching `ObjectFilter` is turned face up (CR 708.8; Panoptic Projektor).
+    TurnedFaceUp(crate::program::ObjectFilter),
     /// Casting or copying a spell matching `SpellFilter` (Veyran).
     SpellCastOrCopy(crate::program::SpellFilter),
     /// Dealing combat or any damage (Felix Five-Boots).
@@ -1526,6 +1667,8 @@ pub enum TriggerMultiplierEvent {
         to_player_only: bool,
         source_controller: crate::program::ControllerFilter,
     },
+    /// A permanent matching `ObjectFilter` being dealt damage (CR 603.2d; Wayta, Trainer Prodigy).
+    DealtDamage(crate::program::ObjectFilter),
     /// A room ability of a dungeon you own triggers (CR 309.4c; Hama Pashar, Dungeon Delver).
     DungeonRoom,
     /// A player drawing a card causes a triggered ability to trigger (CR 603.2d; Krang, the All-Powerful).
@@ -1538,9 +1681,12 @@ impl TriggerMultiplierEvent {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         match self {
             Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom | Self::PlayerDraw => {}
-            Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => {
-                f.rewrite_creature_type(from, to)
-            }
+            Self::Enters(f)
+            | Self::Dies(f)
+            | Self::LeavesBattlefield(f)
+            | Self::Attacks(f)
+            | Self::TurnedFaceUp(f)
+            | Self::DealtDamage(f) => f.rewrite_creature_type(from, to),
             Self::SpellCastOrCopy(f) => f.rewrite_creature_type(from, to),
             Self::AnyOf(items) => {
                 for item in items {
@@ -1556,7 +1702,12 @@ impl TriggerMultiplierEvent {
     ) -> Result<(), CharacteristicDefinitionError> {
         match self {
             Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom | Self::PlayerDraw => Ok(()),
-            Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => f
+            Self::Enters(f)
+            | Self::Dies(f)
+            | Self::LeavesBattlefield(f)
+            | Self::Attacks(f)
+            | Self::TurnedFaceUp(f)
+            | Self::DealtDamage(f) => f
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
             Self::SpellCastOrCopy(f) => f
@@ -1715,10 +1866,12 @@ pub enum StaticContinuousAbility {
         inner: Vec<StaticContinuousAbility>,
     },
     /// As this Equipment/Aura becomes attached to a permanent, choose characteristic(s)
-    /// stored as the permanent's last chosen value (Sanctuary Blade, Psychic Paper).
+    /// stored as the permanent's last chosen value (Sanctuary Blade, Psychic Paper, Dinosaur Headdress).
     AsBecomesAttachedChoice {
         id: StaticAbilityId,
         choices: Vec<crate::land::EntryTap>,
+        /// When true, choose an exiled creature card used to craft this permanent (CR 607.2a).
+        choose_crafted_exile_creature: bool,
     },
     /// Controller gets `count` additional vote(s) while voting (Brago's Representative, Ballot Broker, Tivit).
     AdditionalVotes { id: StaticAbilityId, count: u8 },
@@ -1728,13 +1881,17 @@ pub enum StaticContinuousAbility {
         selector: PermanentSelector,
         rule: CombatTargetRule,
     },
-    /// Attacker may assign combat damage flexibly to defending player and/or creatures defending player controls (Cunning Giant, Butcher Orgg).
+    /// Attacker combat damage assignment override: flexible target division (Cunning Giant, Butcher Orgg)
+    /// or defending player assigning attacker's combat damage (CR 510.1c; Defensive Formation).
     FlexibleCombatDamage {
         id: StaticAbilityId,
         selector: PermanentSelector,
         target_filter: Box<crate::program::ObjectFilter>,
         divided_among_defending_and_creatures: bool,
         single_defending_creature: bool,
+        /// When true, the defending player assigns combat damage of matching attacking creatures
+        /// rather than the attacking player, dividing it freely among blocking creatures.
+        defending_player_assigns: bool,
     },
     /// While `chooser` is choosing targets for a spell or ability they control, they must choose
     /// at least one legal permanent matching `filter` if able (CR 115.9, Flagbearer).
@@ -1795,6 +1952,17 @@ pub enum StaticContinuousAbility {
         source: DynamicCardCopySource,
         mode: DynamicCardCopyMode,
     },
+    /// Duration-scoped instant-speed special action installed via `TemporaryRuleKind::TemporaryStatic`
+    /// (CR 116.2 / CR 611.2a, e.g. Guardian Angel). Activated via `GameCommand::ActivateGranted`
+    /// with `effect: EffectInstanceKey::TemporaryStatic(rule_id)` whenever the player has priority.
+    InstantSpecialAction {
+        id: StaticAbilityId,
+        cost: crate::mana::ManaCost,
+        body: Box<crate::program::ExecutableBody>,
+        /// When true, this special action is active while this card is in its owner's hand
+        /// (CR 116.2; e.g. Circling Vultures). When false, it is installed via `TemporaryStatic`.
+        from_hand: bool,
+    },
 }
 
 /// Referenced donor card for [`StaticContinuousAbility::DynamicCardCopy`].
@@ -1805,6 +1973,12 @@ pub enum DynamicCardCopySource {
     /// The top card of this permanent's controller's graveyard, if it is a creature card
     /// (e.g. Volrath's Shapeshifter).
     TopOfControllerGraveyardCreature,
+    /// The last exiled creature card chosen when this Equipment became attached to the creature
+    /// (CR 607.2a / 613.1a; e.g. Paleontologist's Pick-Axe // Dinosaur Headdress).
+    LastChosenCraftedCardOfAttachedEquipment,
+    /// The permanent chosen as this attached Aura/Equipment entered the battlefield
+    /// (CR 707.2 / 613.1a; e.g. Metamorphic Alteration).
+    EntryChosenPermanentOfAttachedSource,
 }
 
 /// Which characteristics [`StaticContinuousAbility::DynamicCardCopy`] copies from the donor card.
@@ -1860,6 +2034,15 @@ pub enum CombatTargetRule {
     /// Matching creatures with negative power assign combat damage as though their power were
     /// positive (CR 510.1a, e.g. Loot, the Anomaly).
     AssignCombatDamageAsPositivePower,
+    /// Matching creatures cannot attack a player unless that player cast a spell or put a
+    /// nontoken permanent onto the battlefield during their last turn (CR 508.1c, e.g. Arboria).
+    CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
+    /// The attacking player chooses how each creature blocks each combat (CR 509.1, e.g. Invasion Plans).
+    AttackingPlayerChoosesBlockers,
+    /// Matching attacking creatures can be blocked only by creatures with the same `TagKey::Partition(partition)` value (CR 702.159).
+    BlockedOnlyBySamePartition { partition: u16 },
+    /// Matching attacking creatures can't be blocked except by creatures with flying and creatures with the same `TagKey::Partition(partition)` value (Raging River).
+    CantBeBlockedExceptByFlyingAndPartition { partition: u16 },
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].
@@ -1869,6 +2052,8 @@ pub enum MustAttackPlayerTarget {
     OpponentWithMostLife,
     /// The controller of the permanent the rule's source is attached to (Public Enemy).
     AttachedController,
+    /// A player noted during draft by the attacker's controller for cards with the source's name (e.g. Cogwork Tracker).
+    NotedDraftPlayer,
 }
 
 impl StaticContinuousAbility {
@@ -1892,6 +2077,7 @@ impl StaticContinuousAbility {
             | Self::PayLifeAsManaAbility { id, .. }
             | Self::DynamicCardCopy { id, .. }
             | Self::AsYouCascade { id, .. }
+            | Self::InstantSpecialAction { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1932,6 +2118,7 @@ impl StaticContinuousAbility {
             | Self::PayLifeAsManaAbility { id, .. }
             | Self::DynamicCardCopy { id, .. }
             | Self::AsYouCascade { id, .. }
+            | Self::InstantSpecialAction { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1980,6 +2167,7 @@ impl StaticContinuousAbility {
             | Self::ManaSpendConversion { .. }
             | Self::IgnorableStatic { .. }
             | Self::AsYouCascade { .. }
+            | Self::InstantSpecialAction { .. }
             | Self::AsBecomesAttachedChoice { .. }
             | Self::AdditionalVotes { .. }
             | Self::CombatTargetRule { .. }
@@ -2018,7 +2206,7 @@ impl StaticContinuousAbility {
             Self::Restriction { rule, .. } => !matches!(
                 rule,
                 StaticRestriction::ProhibitLifeAndCreatureCosts(_)
-                    | StaticRestriction::ProhibitOpponentsCausingSacrifice
+                    | StaticRestriction::ProhibitOpponentsCausingSacrifice { .. }
             ),
             Self::Modifier { rule, .. } => {
                 !matches!(rule, StaticModifierRule::AdditionalBlockWhileMonarch)
@@ -2089,6 +2277,7 @@ impl StaticContinuousAbility {
                 | Self::PayLifeAsManaAbility { .. }
                 | Self::DynamicCardCopy { .. }
                 | Self::AsYouCascade { .. }
+                | Self::InstantSpecialAction { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
@@ -2096,12 +2285,15 @@ impl StaticContinuousAbility {
                         | StaticDrawRule::MaxHandSize(_)
                         | StaticDrawRule::MaxHandSizeExpr { .. }
                         | StaticDrawRule::OpponentsAtMostOne
+                        | StaticDrawRule::PlayersAtMostOne
+                        | StaticDrawRule::DrawFromBottom { .. }
                         | StaticDrawRule::SkipControllerDrawStep
                         | StaticDrawRule::ModifyDraw { .. }
                         | StaticDrawRule::EmptyDrawPutCounters { .. }
                         | StaticDrawRule::PlayersCannotDraw
                         | StaticDrawRule::OpponentsCannotDraw
-                        | StaticDrawRule::RevealFirstCardDrawn { .. },
+                        | StaticDrawRule::RevealFirstCardDrawn { .. }
+                        | StaticDrawRule::RevealEachCardDrawn { .. },
                     ..
                 }
                 | Self::UntapRule { .. }
@@ -2111,9 +2303,8 @@ impl StaticContinuousAbility {
                         | StaticRestriction::PreventArtifactActivations
                         | StaticRestriction::PreventControlledTransform { .. }
                         | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
-                        | StaticRestriction::ProhibitOpponentsCausingSacrifice
-                        | StaticRestriction::OpponentsCannotGainLife
-                        | StaticRestriction::PlayersCannotGainLife
+                        | StaticRestriction::ProhibitOpponentsCausingSacrifice { .. }
+                        | StaticRestriction::PlayersCannotGainLife { .. }
                         | StaticRestriction::OthersEnterTapped(_)
                         | StaticRestriction::PreventMatchingActivations { .. }
                         | StaticRestriction::PreventMatchingNonManaActivations { .. }
@@ -2128,7 +2319,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::OpponentsCantCastDuringCombat
                         | StaticRestriction::OpponentsSorceryOnly
                         | StaticRestriction::ControllerLifeTotalCantChange { .. }
-                        | StaticRestriction::PlayersCantSearchLibraries(_)
+                        | StaticRestriction::PlayersCantSearchLibraries { .. }
                         | StaticRestriction::SkipStep { .. }
                         | StaticRestriction::RestrictOpponentsDuringOwnTurn
                         | StaticRestriction::RestrictGraveyardAndLibrary
@@ -2149,14 +2340,13 @@ impl StaticContinuousAbility {
                     ..
                 }
                 | Self::Modifier {
-                    rule: StaticModifierRule::IgnoreLegendForSelector(_)
-                        | StaticModifierRule::IgnoreLegendRule
+                    rule: StaticModifierRule::SbaExemption { .. }
                         | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
-                        | StaticModifierRule::DoubleCreatedTokens
+                        | StaticModifierRule::LingerStaticAbilitiesUntilEot
                         | StaticModifierRule::AdditionalSelfPlusOneCounter
-                        | StaticModifierRule::OtherCreaturesEnterWithSourceCounters
+                        | StaticModifierRule::OtherCreaturesEnterWithSourceCounters(_)
                         | StaticModifierRule::OthersEnterWithCounters { .. }
                         | StaticModifierRule::OthersEnterWithCountersExpr { .. }
                         | StaticModifierRule::ModifyCounters { .. }
@@ -2165,9 +2355,8 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::ModifyTokenSubtype { .. }
                         | StaticModifierRule::BonusTokenOnCreate { .. }
                         | StaticModifierRule::ModifyLifeGain { .. }
-                        | StaticModifierRule::ConditionalModifyLifeGain { .. }
-                        | StaticModifierRule::RetainMana { .. }
-                        | StaticModifierRule::ConvertUnspentMana(_)
+                        | StaticModifierRule::GainLifeFromRadiation
+                        | StaticModifierRule::UnspentMana(_)
                         | StaticModifierRule::ModifyTokensFiltered { .. }
                         | StaticModifierRule::BonusTokenFiltered { .. }
                         | StaticModifierRule::StealCreatedTokens { .. }
@@ -2178,7 +2367,8 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::ExtraEntryLoyalty
                         | StaticModifierRule::AdditionalCreatureDeathTrigger
                         | StaticModifierRule::AdditionalTrigger(_)
-                        | StaticModifierRule::SpendManaAsAnyColor { .. },
+                        | StaticModifierRule::SpendManaAsAnyColor { .. }
+                        | StaticModifierRule::DevotionBonus(_),
                     ..
                 }
         )
@@ -2308,7 +2498,8 @@ impl StaticContinuousAbility {
                 | ReplaceableEvent::Connive { filter }
                 | ReplaceableEvent::Untap { filter, .. }
                 | ReplaceableEvent::Destroy { filter }
-                | ReplaceableEvent::CyclingDraw { filter, .. } = event
+                | ReplaceableEvent::CyclingDraw { filter, .. }
+                | ReplaceableEvent::AssembleContraption { filter } = event
                 {
                     filter.rewrite_creature_type(change.from, change.to);
                 }
@@ -2327,6 +2518,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                     | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -2367,10 +2559,16 @@ impl StaticContinuousAbility {
                     }
                 }
                 StaticRestriction::CantPlayLands {
-                    player_condition: Some(cond),
+                    player_condition,
+                    filter,
                     ..
                 } => {
-                    cond.rewrite_creature_type(change.from, change.to);
+                    if let Some(cond) = player_condition {
+                        cond.rewrite_creature_type(change.from, change.to);
+                    }
+                    if let Some(f) = filter {
+                        f.rewrite_creature_type(change.from, change.to);
+                    }
                 }
                 StaticRestriction::OthersEnterTapped(sel)
                 | StaticRestriction::PreventControlledTransform { selector: sel, .. }
@@ -2414,13 +2612,27 @@ impl StaticContinuousAbility {
                 _ => {}
             },
             Self::Modifier { rule, .. } => match rule {
-                StaticModifierRule::IgnoreLegendForSelector(sel) => {
+                StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                    SourceCounterCopyMode::OneOfEachSourceKind(sel),
+                ) => {
+                    crate::characteristics::text::rewrite_selector_creature_type(change, sel);
+                }
+                StaticModifierRule::SbaExemption {
+                    selector: Some(sel),
+                    ..
+                }
+                | StaticModifierRule::ActivationLimitModifier(
+                    ActivationLimitRule::ExtraPowerUpActivation(sel),
+                ) => {
                     crate::characteristics::text::rewrite_selector_creature_type(change, sel);
                 }
                 StaticModifierRule::AttachmentRestriction(filter) => {
                     filter.rewrite_creature_type(change.from, change.to);
                 }
-                StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
+                StaticModifierRule::ModifyLifeGain {
+                    condition: Some(condition),
+                    ..
+                } => {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
                 StaticModifierRule::ActivatedAbilityCost { scope, scale, .. } => {
@@ -2530,7 +2742,15 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. }
+                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. } => {
+                    if let Some(f) = filter {
+                        return f
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                    }
+                    return Ok(());
+                }
+                SpellCostModifier::OptionalVariableManaEntryCounters { filter, .. }
                 | SpellCostModifier::AdditionalExtraCost { filter, .. } => {
                     return filter
                         .validate_vocabulary(vocabulary)
@@ -2566,7 +2786,8 @@ impl StaticContinuousAbility {
                 | SpellCostModifier::FreeColorlessHandSpellOnce
                 | SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce
                 | SpellCostModifier::NonartifactSpellsHaveImprovise
-                | SpellCostModifier::HighManaValueProtected { .. } => return Ok(()),
+                | SpellCostModifier::HighManaValueProtected { .. }
+                | SpellCostModifier::MinimumTotalCost { .. } => return Ok(()),
             },
             Self::CastPermission { permission, .. } => match permission {
                 CastPermissionRule::Flash { matching, .. } => {
@@ -2840,6 +3061,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::EnterAsCreatureTypesAndBasePt { .. }
                     | StaticReplacementAction::EnterThenSacrificeExcess { .. }
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
@@ -2979,7 +3201,7 @@ impl StaticContinuousAbility {
                 }
                 return Ok(());
             }
-            Self::AsYouCascade { body, .. } => {
+            Self::AsYouCascade { body, .. } | Self::InstantSpecialAction { body, .. } => {
                 if body.instructions.is_empty() {
                     return Err(CharacteristicDefinitionError::EmptyParts);
                 }
@@ -3021,8 +3243,8 @@ impl StaticContinuousAbility {
                 return selector.validate(vocabulary);
             }
             Self::IgnoreOpponentsPlayerHexproof { .. }
-            | Self::ManaSpendConversion { .. }
             | Self::AsBecomesAttachedChoice { .. }
+            | Self::ManaSpendConversion { .. }
             | Self::AdditionalVotes { .. }
             | Self::OpponentEffectProhibition { .. }
             | Self::CountersRemainOnZoneChange { .. } => {
@@ -3076,6 +3298,11 @@ impl StaticContinuousAbility {
                             .validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                     }
+                    StaticUntapRule::OnlyUntapChosenType { allowed_types, .. }
+                        if allowed_types.is_empty() =>
+                    {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
                     _ => {}
                 }
                 return Ok(());
@@ -3085,7 +3312,18 @@ impl StaticContinuousAbility {
             }
             Self::Modifier { rule, .. } => {
                 match rule {
-                    StaticModifierRule::IgnoreLegendForSelector(selector) => {
+                    StaticModifierRule::OtherCreaturesEnterWithSourceCounters(
+                        SourceCounterCopyMode::OneOfEachSourceKind(selector),
+                    ) => {
+                        selector.validate(vocabulary)?;
+                    }
+                    StaticModifierRule::SbaExemption {
+                        selector: Some(selector),
+                        ..
+                    }
+                    | StaticModifierRule::ActivationLimitModifier(
+                        ActivationLimitRule::ExtraPowerUpActivation(selector),
+                    ) => {
                         selector.validate(vocabulary)?;
                     }
                     StaticModifierRule::AttachmentRestriction(filter) => {
@@ -3255,6 +3493,7 @@ impl StaticContinuousAbility {
                         add,
                         multiply,
                         lose_instead,
+                        condition,
                         ..
                     } => {
                         if (*multiply == 0 && (*add != 0 || *lose_instead))
@@ -3262,19 +3501,10 @@ impl StaticContinuousAbility {
                         {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
-                    }
-                    StaticModifierRule::ConditionalModifyLifeGain {
-                        condition,
-                        add,
-                        multiply,
-                        ..
-                    } => {
-                        if *multiply == 0 || (*add == 0 && *multiply == 1) {
-                            return Err(CharacteristicDefinitionError::EmptyParts);
+                        if let Some(cond) = condition {
+                            cond.validate_world(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                         }
-                        condition
-                            .validate_world(vocabulary)
-                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticModifierRule::AdditionalTrigger(mult) => {
                         if mult.additional == 0 {
@@ -3307,6 +3537,11 @@ impl StaticContinuousAbility {
                             }
                             for expression in power.iter().chain(toughness) {
                                 expression.validate(vocabulary)?;
+                            }
+                        }
+                        DefiningPart::LandTypes { types, .. } => {
+                            if types.is_empty() {
+                                return Err(CharacteristicDefinitionError::EmptyParts);
                             }
                         }
                         DefiningPart::CreatureTypes(DefiningCreatureTypes::All)
@@ -3545,9 +3780,10 @@ impl StaticContinuousAbility {
                         .validate_body(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
                 }
-                StaticPart::Text(change) => {
+                StaticPart::Text(super::StaticTextChange::CreatureType(change)) => {
                     validate_subtypes(&BTreeSet::from([change.from, change.to]), vocabulary)?;
                 }
+                StaticPart::Text(super::StaticTextChange::AllColorWordsToSourceEntryColor) => {}
                 StaticPart::Type(change) | StaticPart::TypeWithSubtypes { base: change, .. } => {
                     validate_battlefield_types(&change.types)?;
                     match &change.subtypes {
@@ -3601,7 +3837,7 @@ impl StaticContinuousAbility {
                 | StaticPart::InheritCounteredCreatureAbilities
                 | StaticPart::InheritZoneAbilities { .. }
                 | StaticPart::InheritExiledCreatureAbilities
-                | StaticPart::ControlSourceController
+                | StaticPart::ControlSourceController { .. }
                 | StaticPart::Color(_)
                 | StaticPart::Abilities(_)
                 | StaticPart::GrantFixedColorMana(_)
@@ -3612,7 +3848,7 @@ impl StaticContinuousAbility {
                 | StaticPart::SetPTToOwnManaValue
                 | StaticPart::GrantProtectionChosenColor
                 | StaticPart::GrantProtectionChosenPlayer
-                | StaticPart::RetainSourceAttachmentOnProtection
+                | StaticPart::RetainSourceAttachmentOnProtection(_)
                 | StaticPart::GrantProtectionControlledColors
                 | StaticPart::ModifyPTPerOwnColor { .. }
                 | StaticPart::SwitchPT => {}
@@ -3642,11 +3878,20 @@ fn validate_static_restriction(
             Ok(())
         }
         StaticRestriction::CantPlayLands {
-            player_condition: Some(cond),
+            player_condition,
+            filter,
             ..
-        } => cond
-            .validate_trigger_world(vocabulary)
-            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
+        } => {
+            if let Some(cond) = player_condition {
+                cond.validate_trigger_world(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
+            if let Some(f) = filter {
+                f.validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
+            Ok(())
+        }
         StaticRestriction::ProhibitCastingChosenName(names) => {
             if names.options().is_empty() {
                 return Err(CharacteristicDefinitionError::EmptyParts);
@@ -3689,6 +3934,32 @@ fn validate_static_restriction(
     }
 }
 
+/// Trigger event family suppressed by [`StaticRestriction::SuppressEntersTriggers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TriggerSuppressionKind {
+    /// Suppress enters-the-battlefield triggers (CR 603.6a: Torpor Orb, Doorkeeper Thrull, Elesh Norn).
+    Enters,
+    /// Suppress both enters-the-battlefield and dies triggers (CR 603.6a / 603.6c: Hushbringer).
+    EntersOrDies,
+    /// Suppress ward triggers of matching permanents (CR 702.21: Nowhere to Run).
+    Ward,
+}
+
+/// Unspent mana expiration policy as steps and phases end (CR 500.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnspentManaPolicy {
+    /// Retain unspent mana of the specified colors and/or colorless for matching players (Omnath, Leyline Tyrant).
+    Retain {
+        colors: crate::program::ColorMask,
+        include_colorless: bool,
+        players: crate::program::PlayerRelation,
+    },
+    /// Convert unspent mana into `ManaType` instead of emptying (Kruphix, Horizon Stone).
+    Convert(ManaType),
+    /// A player losing unspent mana loses that much life (Yurlok of Scorch Thrash).
+    LoseLife,
+}
+
 impl StaticModifierRule {
     /// Construct a single-mana-type retention rule for the controller.
     #[must_use]
@@ -3701,11 +3972,11 @@ impl StaticModifierRule {
             ManaType::Green => (crate::program::ColorMask::GREEN, false),
             ManaType::Colourless => (crate::program::ColorMask::EMPTY, true),
         };
-        Self::RetainMana {
+        Self::UnspentMana(UnspentManaPolicy::Retain {
             colors,
             include_colorless,
             players: crate::program::PlayerRelation::Controller,
-        }
+        })
     }
 }
 

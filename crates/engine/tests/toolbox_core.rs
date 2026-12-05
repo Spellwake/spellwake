@@ -158,6 +158,8 @@ fn zone_op_exile_captures_lki_and_chains_through_exec_env() {
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                emit_elementbend: None,
+                enter_with_noted_counters: false,
             })),
             // Skip state-track update if nothing was exiled.
             Instruction::BranchCondition {
@@ -265,6 +267,8 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }))],
         &vocab,
     );
@@ -321,6 +325,8 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }))],
         &vocab,
     );
@@ -341,6 +347,8 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }))],
         &vocab,
     );
@@ -566,6 +574,8 @@ fn instant_custom_card_partition_sectors_dilemma_trigger_and_atomic_rejection() 
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                emit_elementbend: None,
+                enter_with_noted_counters: false,
             })),
             Instruction::UpdateStateTrack {
                 key: Box::new(StateTrackKeySpec {
@@ -1201,6 +1211,8 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                emit_elementbend: None,
+                enter_with_noted_counters: false,
             })),
         ],
         &vocab,
@@ -1910,6 +1922,8 @@ fn apply_continuous_play_permission_and_prevent_damage() {
                 blocking_attacker: None,
                 append_bindings: false,
                 conditional_entering_counters: Vec::new(),
+                emit_elementbend: None,
+                enter_with_noted_counters: false,
             })),
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::play_permission(
                 ObjectQuery::Bound(BindingId(0)),
@@ -3311,6 +3325,8 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
                 restricted_mana: Vec::new(),
                 objects: Vec::new(),
                 chosen_creature_type: None,
+                pay_life_for_mana: std::collections::BTreeMap::new(),
+                optional_variable_mana: None,
             },
         },
     );
@@ -3799,6 +3815,8 @@ fn phase15_per_extra_target_cost_strive_charges_for_second_target() {
             restricted_mana: Vec::new(),
             objects: Vec::new(),
             chosen_creature_type: None,
+            pay_life_for_mana: std::collections::BTreeMap::new(),
+            optional_variable_mana: None,
         },
     };
 

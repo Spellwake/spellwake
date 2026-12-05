@@ -143,6 +143,16 @@ impl ActivationRestriction {
         }
     }
 
+    /// Whether this restriction is specifically the CR 702.180 Exhaust keyword (not Power-up).
+    #[must_use]
+    pub fn is_exhaust_keyword(&self) -> bool {
+        match self {
+            Self::Exhaust => true,
+            Self::All(items) => items.iter().any(Self::is_exhaust_keyword),
+            _ => false,
+        }
+    }
+
     /// Whether this activated ability cannot be copied while on the stack.
     #[must_use]
     pub fn is_cant_be_copied(&self) -> bool {

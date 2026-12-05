@@ -225,6 +225,20 @@ pub enum DelayedZoneAction {
         maximum: u16,
         tapped: bool,
     },
+    /// Exile a target stack spell with `count` counters of `counter_kind` and schedule a
+    /// recurring upkeep trigger for its controller to remove a counter each upkeep and put
+    /// the card onto the stack as a copy of the original spell when the last counter is removed
+    /// (CR 603.7 / CR 707.10, e.g. Ertai's Meddling).
+    ExileSpellWithDelayCounters {
+        count: Box<ValueExpr>,
+        counter_kind: CounterKind,
+    },
+    /// Internal delayed upkeep tick for [`Self::ExileSpellWithDelayCounters`].
+    TickDelayedSpellExile {
+        exiled_id: ObjectId,
+        controller: crate::priority::SeatId,
+        counter_kind: CounterKind,
+    },
 }
 
 impl ZoneDest {
@@ -365,6 +379,12 @@ pub struct ZoneOpSpec {
     /// Conditional entering counters placed on each object entering the battlefield whose
     /// characteristics match the paired [`ObjectFilter`] (CR 614.1c, e.g. Semester's End).
     pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
+    /// Optional elementbending keyword action emitted when at least one object is moved.
+    pub emit_elementbend: Option<crate::program::ElementbendKind>,
+    /// When `true`, restore any counters previously recorded via
+    /// [`crate::toolbox::NoteCharacteristicAction::ObjectCounters`] for each moved object's
+    /// pre-move ID as it enters the battlefield.
+    pub enter_with_noted_counters: bool,
 }
 
 impl ZoneOpSpec {
@@ -385,6 +405,8 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -462,6 +484,8 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -495,6 +519,8 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -633,6 +659,8 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 
@@ -653,6 +681,8 @@ impl ZoneOpSpec {
             blocking_attacker: None,
             append_bindings: false,
             conditional_entering_counters: Vec::new(),
+            emit_elementbend: None,
+            enter_with_noted_counters: false,
         }
     }
 

@@ -179,7 +179,10 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
-            ObjectMutation::Combat(ObjectCombatOp::ReselectAttackDefender) => {
+            ObjectMutation::Combat(
+                ObjectCombatOp::ReselectAttackDefender
+                | ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. },
+            ) => {
                 if let Some(domain) = self.attack_defender_frame()? {
                     return Ok(StepOutcome::Pending(
                         EffectDecision::ReselectAttackDefender(domain),
@@ -394,6 +397,24 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?;
                     self.triggers
                         .delay_earthbend_return(target, source_appearance, controller);
+                    let before_bend = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_bend,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                player: controller,
+                                action: crate::program::PlayerTriggerAction::Elementbended(
+                                    crate::program::ElementbendKind::Earth,
+                                ),
+                            }])
+                        },
+                    )?;
                 }
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
@@ -517,6 +538,91 @@ impl EffectWindow {
                             min: 1,
                             max: 1,
                             hidden: false,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.pending_counter_kinds = Some(kinds);
+                        cur.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                }
+            }
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.last_action_succeeded = placed_any;
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        if let ObjectMutation::Counters(CounterOp::EachKind(
+            crate::toolbox::EachCounterKindOp::ChooseKindFromObjects { from, missing_only },
+        )) = &spec.op
+        {
+            let cause = EventCause::Instruction {
+                entry: entry.id(),
+                instruction: index,
+            };
+            let mut placed_any = false;
+            let mut apply_kind =
+                |engine: &mut Self, kind: CounterKind| -> Result<(), EffectError> {
+                    for &recipient in &candidates {
+                        if *missing_only
+                            && engine
+                                .characteristics
+                                .present_permanent_counter_kinds(recipient)
+                                .contains(&kind)
+                        {
+                            continue;
+                        }
+                        engine.place_divided_counters(
+                            kind,
+                            vec![(recipient, RulesInteger::from(1))],
+                            cause.clone(),
+                            ctx.append,
+                        )?;
+                        placed_any = true;
+                    }
+                    Ok(())
+                };
+            if let Some(PromptChoiceReply::Options(chosen)) = pending_reply {
+                let kinds = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.results.pending_counter_kinds.take())
+                    .unwrap_or_default();
+                if let Some(&kind) = chosen.first().and_then(|&idx| kinds.get(usize::from(idx))) {
+                    apply_kind(self, kind)?;
+                }
+            } else {
+                let donors = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    from,
+                    self.resolution_cursor(),
+                )?;
+                let mut distinct_kinds = std::collections::BTreeSet::new();
+                for donor_id in donors {
+                    for k in self
+                        .characteristics
+                        .present_permanent_counter_kinds(donor_id)
+                    {
+                        distinct_kinds.insert(k);
+                    }
+                }
+                let kinds: Vec<CounterKind> = distinct_kinds.into_iter().collect();
+                if kinds.len() == 1 {
+                    apply_kind(self, kinds[0])?;
+                } else if kinds.len() > 1 {
+                    let labels: Vec<String> = kinds.iter().map(|k| format!("{k:?}")).collect();
+                    let frame = PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: controller,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: ResolvedPromptDomain::Options {
+                            labels,
+                            min: 1,
+                            max: 1,
+                            allow_repeat: false,
                         },
                     };
                     if let Some(cur) = self.resolution_cursor_mut() {
@@ -900,6 +1006,73 @@ impl EffectWindow {
                         let holds = self.phased_out_until_source_leaves.entry(src).or_default();
                         for &id in &changed {
                             holds.push((id, *tap_on_phase_in));
+                        }
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: true,
+                            }])
+                        })?;
+                    }
+                }
+            }
+            ObjectMutation::Orientation(OrientationOp::PhaseOutUntilAttractionVisitRoll {
+                roller,
+                max_roll,
+            }) => {
+                if !selected.is_empty() {
+                    let roller_seat = self
+                        .eval_player_selector_at(
+                            entry.controller(),
+                            Some(entry),
+                            &crate::toolbox::PlayerSelector::Resolving(*roller),
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or_else(|| entry.controller());
+                    let source_id = match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    };
+                    let before = self.rules_snapshot(None)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
+                    if !changed.is_empty() {
+                        if let Some(combat) = &mut self.combat {
+                            combat.reconcile(|combatant, _| {
+                                changed.binary_search(&combatant.object()).is_err()
+                            });
+                        }
+                        for &id in &changed {
+                            self.phased_out_until_visit_roll
+                                .push((id, roller_seat, *max_roll));
+                            if let Some(src) = source_id {
+                                self.characteristics
+                                    .phased_out_with_source
+                                    .entry(src)
+                                    .or_default()
+                                    .insert(id);
+                            }
                         }
                         mutated = changed.clone();
                         succeeded = true;
@@ -1750,7 +1923,8 @@ impl EffectWindow {
                         }
                     }
                 }
-                crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { .. } => {
+                crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { .. }
+                | crate::toolbox::EachCounterKindOp::ChooseKindFromObjects { .. } => {
                     unreachable!("handled before selection dispatch")
                 }
                 crate::toolbox::EachCounterKindOp::FromObjects {
@@ -2091,14 +2265,68 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AssignPartition {
+                partition,
+                bucket_count,
+                only_unassigned,
+            }) => {
+                let key = crate::toolbox::TagKey::Partition(*partition);
+                let buckets = usize::from((*bucket_count).max(1));
+                for (pos, id) in selected.into_iter().enumerate() {
+                    if *only_unassigned && self.object_tags.get(id, &key).is_some() {
+                        continue;
+                    }
+                    let bucket = pos % buckets;
+                    self.object_tags.set(
+                        id,
+                        key.clone(),
+                        crate::toolbox::TagValue::Int(RulesInteger::from_usize(bucket)),
+                    );
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AssignPartitionFromChosenOption {
+                partition,
+            }) => {
+                let key = crate::toolbox::TagKey::Partition(*partition);
+                let chosen_idx = self
+                    .resolution_cursor()
+                    .and_then(|c| c.chosen_option_index)
+                    .unwrap_or(0);
+                for id in selected {
+                    self.object_tags.set(
+                        id,
+                        key.clone(),
+                        crate::toolbox::TagValue::Int(RulesInteger::from_usize(usize::from(
+                            chosen_idx,
+                        ))),
+                    );
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker { kind, optional: _ }) => {
-                let kind_str = match kind {
-                    crate::toolbox::StickerKind::Any => "any",
-                    crate::toolbox::StickerKind::Name => "name",
-                    crate::toolbox::StickerKind::Art => "art",
-                    crate::toolbox::StickerKind::Ability => "ability",
-                    crate::toolbox::StickerKind::PowerToughness => "power_toughness",
+                let (kind_str, placed_kind) = match kind {
+                    crate::toolbox::StickerKind::Any => {
+                        ("any", crate::program::StickerKindFilter::Any)
+                    }
+                    crate::toolbox::StickerKind::Name => {
+                        ("name", crate::program::StickerKindFilter::Name)
+                    }
+                    crate::toolbox::StickerKind::Art => {
+                        ("art", crate::program::StickerKindFilter::Art)
+                    }
+                    crate::toolbox::StickerKind::Ability => {
+                        ("ability", crate::program::StickerKindFilter::Ability)
+                    }
+                    crate::toolbox::StickerKind::PowerToughness => (
+                        "power_toughness",
+                        crate::program::StickerKindFilter::PowerToughness,
+                    ),
                 };
+                let before = self.rules_snapshot(None)?;
+                let mut sticker_occs: Vec<RulesOccurrence> = Vec::new();
                 for id in selected {
                     if self.window.cards().get(id).is_some() {
                         let sheet_card = {
@@ -2139,6 +2367,36 @@ impl EffectWindow {
                                 .or_default()
                                 .push(name.clone());
                         }
+                        if *kind == crate::toolbox::StickerKind::Art {
+                            *self.characteristics.art_stickers.entry(id).or_insert(0) += 1;
+                        }
+                        if *kind == crate::toolbox::StickerKind::PowerToughness
+                            && let Some(pt) = sheet_card
+                                .and_then(|cid| self.programs.get(&cid))
+                                .and_then(|prog| prog.sticker_sheet.as_deref())
+                                .and_then(|sheet| sheet.pt_rows.first())
+                        {
+                            self.characteristics
+                                .pt_stickers
+                                .entry(id)
+                                .or_default()
+                                .push((i64::from(pt.power), i64::from(pt.toughness)));
+                        }
+                        if matches!(
+                            kind,
+                            crate::toolbox::StickerKind::Ability | crate::toolbox::StickerKind::Any
+                        ) && let Some(row) = sheet_card
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|prog| prog.sticker_sheet.as_deref())
+                            .and_then(|sheet| sheet.ability_rows.first())
+                            .cloned()
+                        {
+                            self.characteristics
+                                .ability_stickers
+                                .entry(id)
+                                .or_default()
+                                .push(row);
+                        }
                         self.object_tags.set(
                             id,
                             crate::toolbox::TagKey::Label(format!("sticker:{kind_str}")),
@@ -2149,9 +2407,23 @@ impl EffectWindow {
                             crate::toolbox::TagKey::Label("STICKERED".to_owned()),
                             crate::toolbox::TagValue::Flag(true),
                         );
+                        sticker_occs.push(RulesOccurrence::StickerPlaced {
+                            object: id,
+                            player: controller,
+                            kind: placed_kind,
+                        });
                         mutated.push(id);
                         succeeded = true;
                     }
+                }
+                if !sticker_occs.is_empty() {
+                    let cause = EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    };
+                    self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                        Ok(sticker_occs.clone())
+                    })?;
                 }
             }
             ObjectMutation::Control(ControlOp::Gain {
@@ -2385,6 +2657,15 @@ impl EffectWindow {
                     succeeded = !mutated.is_empty();
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::ExchangeBlocking { as_attackers }) => {
+                if let [first, second] = selected.as_slice()
+                    && self.exchange_blocking(*first, *second, *as_attackers)?
+                {
+                    mutated.push(*first);
+                    mutated.push(*second);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled) => {
                 for &id in &selected {
                     if self
@@ -2429,6 +2710,7 @@ impl EffectWindow {
             | ObjectMutation::Combat(
                 ObjectCombatOp::Enlist
                 | ObjectCombatOp::ReselectAttackDefender
+                | ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. }
                 | ObjectCombatOp::SoulbondPair { .. },
             )
             | ObjectMutation::Attach(AttachOp::ToObject {

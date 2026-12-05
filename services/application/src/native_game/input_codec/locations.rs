@@ -445,6 +445,9 @@ impl Location {
                 keep: match value {
                     MulliganChoice::Keep => true,
                     MulliganChoice::Mulligan => false,
+                    MulliganChoice::ExileHandAndDraw => {
+                        return Err(NativeCodecError::InvalidRecord);
+                    }
                 },
             },
             NativeReference::CopyTargets(value) => match value {

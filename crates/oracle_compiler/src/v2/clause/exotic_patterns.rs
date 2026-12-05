@@ -1056,7 +1056,7 @@ pub(super) fn parse_exotic_leading_sentence(ts: &mut TokenStream<'_>) -> PResult
             && let Ok(tgh_val @ ValueExpr::StickerStatTotal { .. }) =
                 try_parse(ts, parse_value_expr)
         {
-            let dur = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            let dur = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
             if ts.is_eof() {
                 return Ok(vec![Effect::Optional {
                     actor: PlayerRef::You,
@@ -2769,6 +2769,7 @@ pub(super) fn parse_exotic_clause(
                         PlayerMutation::Retarget {
                             subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSpell)),
                             new_target: None,
+                            at_random: false,
                         },
                         Duration::Instant,
                     )])

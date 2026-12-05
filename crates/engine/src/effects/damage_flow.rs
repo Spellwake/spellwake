@@ -1004,6 +1004,28 @@ impl EffectWindow {
                 }
             }
         }
+        for input in &inputs {
+            if input.amount.is_positive() {
+                if let crate::damage::DamageSource::Object {
+                    object: src_obj, ..
+                } = &input.source
+                {
+                    let _ = self.window.turn_face_up_before_event(
+                        src_obj.id(),
+                        crate::object_identity::GameObjects::TURN_UP_ON_DAMAGE,
+                    );
+                }
+                if let DamageRecipient::Creature(obj)
+                | DamageRecipient::Planeswalker(obj)
+                | DamageRecipient::Battle(obj) = input.target
+                {
+                    let _ = self.window.turn_face_up_before_event(
+                        obj,
+                        crate::object_identity::GameObjects::TURN_UP_ON_DEALT_DAMAGE,
+                    );
+                }
+            }
+        }
         let evaluated = self.evaluated_characteristics()?;
         if matches!(origin, DamageOrigin::Resolution { .. }) && inputs.len() == 1 {
             let cap = match inputs[0].target {
@@ -1867,6 +1889,77 @@ impl EffectWindow {
         false
     }
 
+    /// Returns `(as_wither, as_infect)` for damage dealt to `target` under active
+    /// `StaticDamageRule::DealDamageAsThough` continuous abilities (CR 120.3b / 120.3d).
+    pub(super) fn damage_dealt_as_though(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+        target: DamageRecipient,
+        damage_source_controller: Option<SeatId>,
+    ) -> Result<(bool, bool), EffectError> {
+        let affected = self.damage_recipient_controller_at(evaluated, target)?;
+        let mut as_wither = false;
+        let mut as_infect = false;
+        let mut check_rule = |rule: &crate::characteristics::StaticDamageRule,
+                              src_id: Option<ObjectId>,
+                              src_ctrl: SeatId|
+         -> Result<(), EffectError> {
+            if let crate::characteristics::StaticDamageRule::DealDamageAsThough {
+                recipient,
+                infect,
+            } = rule
+            {
+                let opponents = self
+                    .combat_rules
+                    .opponents(self.window.participants(), src_ctrl)?;
+                if self.damage_recipient_matches_static(
+                    *recipient,
+                    target,
+                    affected,
+                    src_ctrl,
+                    src_id,
+                    None,
+                    damage_source_controller,
+                    &opponents,
+                    evaluated,
+                ) {
+                    if *infect {
+                        as_infect = true;
+                    } else {
+                        as_wither = true;
+                    }
+                }
+            }
+            Ok(())
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_static_abilities() {
+                if let crate::characteristics::StaticContinuousAbility::DamageRule {
+                    rule, ..
+                } = ab
+                {
+                    check_rule(rule, Some(perm.object), ctrl)?;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::DamageRule {
+                rule, ..
+            }) = self.active_temporary_static(active, evaluated)
+            {
+                check_rule(rule, active.source_object, active.controller)?;
+            }
+        }
+        Ok((as_wither, as_infect))
+    }
+
     fn commit_damage_results(
         &mut self,
         journal: &mut DamageJournal,
@@ -1965,7 +2058,13 @@ impl EffectWindow {
                     .or_insert_with(Vec::new)
                     .push(fact);
             }
-            let infect = keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Infect));
+            let (as_wither, as_infect) = self.damage_dealt_as_though(
+                &previous.evaluated,
+                fact.target,
+                Some(fact.source.controller()),
+            )?;
+            let infect =
+                as_infect || keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Infect));
             match fact.target {
                 DamageRecipient::Creature(id)
                 | DamageRecipient::Planeswalker(id)
@@ -1994,6 +2093,7 @@ impl EffectWindow {
                         deathtouch.insert(id);
                     }
                     let amounts = if infect
+                        || as_wither
                         || keywords.is_some_and(|keys| keys.contains(&KeywordAbility::Wither))
                     {
                         converted.insert(fact.attempt);

@@ -89,6 +89,9 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         exclude: BindingId,
     },
+    /// Players from `base` whom the resolving source permanent did not directly attack during
+    /// its controller's last combat phase (CR 508.1, e.g. Territorial Hellkite).
+    NotAttackedBySourceLastCombat { base: Box<PlayerSelector> },
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -162,7 +165,9 @@ impl PlayerSelector {
                 attackers,
                 blockers,
             } => attackers.uses_target() || blockers.uses_target(),
-            Self::WithoutBound { base, .. } => base.uses_target(),
+            Self::WithoutBound { base, .. } | Self::NotAttackedBySourceLastCombat { base } => {
+                base.uses_target()
+            }
         }
     }
 
@@ -221,7 +226,9 @@ impl PlayerSelector {
                 attackers.validate_vocabulary(vocabulary)?;
                 blockers.validate_vocabulary(vocabulary)
             }
-            Self::WithoutBound { base, .. } => base.validate_vocabulary(vocabulary),
+            Self::WithoutBound { base, .. } | Self::NotAttackedBySourceLastCombat { base } => {
+                base.validate_vocabulary(vocabulary)
+            }
         }
     }
 }

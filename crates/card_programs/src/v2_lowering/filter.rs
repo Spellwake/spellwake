@@ -3711,6 +3711,12 @@ fn apply_predicates_to_clause(
                         }
                         v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
                         v2::PlayerRef::EnchantedPlayer => ControllerFilter::EnchantedPlayer,
+                        v2::PlayerRef::PlayerToYourLeft | v2::PlayerRef::PlayerToTheirLeft => {
+                            ControllerFilter::PlayerToLeft
+                        }
+                        v2::PlayerRef::PlayerToYourRight | v2::PlayerRef::PlayerToTheirRight => {
+                            ControllerFilter::PlayerToRight
+                        }
                         v2::PlayerRef::ThatPlayer => {
                             if ctx.in_trigger && ctx.trigger_has_participant {
                                 ControllerFilter::RelatedPlayer
@@ -4773,24 +4779,92 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::CYCLED_OR_DISCARDED_THIS_TURN);
             }
+            v2::FilterPredicate::CouldProduceAnyManaOf(reference) => {
+                use spellwake_engine::program::{
+                    ObjectRelationPredicate, RelationReference, SharedObjectProperty,
+                };
+                if clause.relation_predicate.is_some() {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                }
+                let rel_ref = match reference.as_ref() {
+                    v2::SubjectRef::SelfObject => RelationReference::Source,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::It,
+                    ) => {
+                        if ctx.in_trigger {
+                            RelationReference::TriggerSubject
+                        } else if ctx.has_object_target {
+                            RelationReference::Target
+                        } else if ctx.last_moved_binding.is_some() {
+                            RelationReference::LastMoved
+                        } else {
+                            return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                        }
+                    }
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                        | v2::AnaphoraRef::EquippedCreature,
+                    ) => RelationReference::AttachedHost,
+                    _ => return Err(LoweringError::Unsupported("v2:stage4c:filter:pred")),
+                };
+                clause.relation_predicate = Some(ObjectRelationPredicate {
+                    property: SharedObjectProperty::ProducibleMana,
+                    reference: rel_ref,
+                    negated: false,
+                    match_all: false,
+                });
+            }
+            v2::FilterPredicate::OriginallyPrintedInExpansion(expansion_name) => {
+                let Some(expansion) =
+                    spellwake_engine::characteristics::OriginalExpansion::from_expansion_name(
+                        expansion_name,
+                    )
+                else {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                };
+                clause.original_expansion = Some(expansion);
+            }
+            v2::FilterPredicate::CounterPutNotRemovedWithSelf(ck) => {
+                let kind = lower_counter_kind(ck)?;
+                clause.counter_put_not_removed_by_source = Some(kind);
+            }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CardName,
+                for_cards_named: Some(_),
+            } => {
+                clause.draft_note = Some(spellwake_engine::program::DraftNoteFilter::NotedCardName);
+            }
+            v2::FilterPredicate::ExiledWithCardsNamed(_) => {
+                clause.draft_note =
+                    Some(spellwake_engine::program::DraftNoteFilter::ExiledWithCardsNamed);
+                clause.flags = clause.flags.difference(ObjectFilterFlags::IN_LAST_MOVED);
+            }
+            v2::FilterPredicate::DraftColorsForCardsNamed(_) => {
+                clause.draft_note =
+                    Some(spellwake_engine::program::DraftNoteFilter::DraftChosenColors);
+            }
+            v2::FilterPredicate::NotPhasedOutWithSelf => {
+                clause.source_relation = SourceRelation::NotPhasedOutWithAbilitySource;
+            }
+            v2::FilterPredicate::ManaCostPayableBySpentX => {
+                clause.source_relation = SourceRelation::ManaCostPayableBySpentX;
+            }
             v2::FilterPredicate::WithSticker { .. }
-            | v2::FilterPredicate::OriginallyPrintedInExpansion(_)
             | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
             | v2::FilterPredicate::OfNotedCharacteristic { .. }
-            | v2::FilterPredicate::ExiledWithCardsNamed(_)
             | v2::FilterPredicate::DraftedNotInDeck
             | v2::FilterPredicate::InSectorOfChoice
             | v2::FilterPredicate::InSameSector
             | v2::FilterPredicate::InPileWithChosenLabel
-            | v2::FilterPredicate::CouldProduceAnyManaOf(_)
             | v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(_)
             | v2::FilterPredicate::CycledOrDiscardedThisTurn(_)
-            | v2::FilterPredicate::CounterPutNotRemovedWithSelf(_)
             | v2::FilterPredicate::CausedGuessOrPileThisTurn
-            | v2::FilterPredicate::NotPhasedOutWithSelf
             | v2::FilterPredicate::NotAttackedBySelfLastCombat
             | v2::FilterPredicate::CanBlockAdditionalCreatures
-            | v2::FilterPredicate::ManaCostPayableBySpentX
             | v2::FilterPredicate::WithVotesAtLeast(_)
             | v2::FilterPredicate::ChosenForOpponent
             | v2::FilterPredicate::PlayerStatComparison { .. }
@@ -4809,7 +4883,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::CardOfEachColor { .. }
             | v2::FilterPredicate::WithNotedCounters
             | v2::FilterPredicate::WithFirstChosenType
-            | v2::FilterPredicate::DraftColorsForCardsNamed(_)
             | v2::FilterPredicate::InEachSector
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
             | v2::FilterPredicate::OfChosenKind
@@ -7122,7 +7195,12 @@ fn apply_excluded_subject_to_clause(
             | v2::AnaphoraRef::EquippedCreature,
         ) => apply_exclude_attached_host(clause),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
-            clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+            let flag = if !ctx.has_object_target && ctx.last_moved_binding.is_some() {
+                ObjectFilterFlags::OTHER_THAN_CHOSEN
+            } else {
+                ObjectFilterFlags::OTHER_THAN_TARGET
+            };
+            clause.flags = clause.flags.union(flag);
             Ok(())
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ChosenObject) => {
@@ -10489,6 +10567,18 @@ pub(crate) fn lower_filter_to_permanent_selector(
             | v2::FilterPredicate::OfChosenPlaneswalkerType => {
                 sel.matches_source_entry_type = true;
             }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CreatureType,
+                for_cards_named: Some(card_name),
+            } => {
+                sel.noted_draft_creature_types_for = Some(card_name.clone());
+            }
+            v2::FilterPredicate::OfNotedCharacteristic {
+                kind: v2::CharacteristicKind::CardName,
+                for_cards_named: Some(card_name),
+            } => {
+                sel.noted_draft_card_names_for = Some(card_name.clone());
+            }
             v2::FilterPredicate::OfChosenName => {
                 if sel.name != NameFilter::Any && sel.name != NameFilter::MatchesSourceChosenName {
                     return Err(LoweringError::Unsupported(
@@ -11554,6 +11644,11 @@ pub(crate) fn lower_spell_filter(
                             SpellTargetShape::TargetingObject(compact)
                         }
                     }
+                    v2::SubjectRef::Player(v2::PlayerRef::EnchantedPlayer) => {
+                        SpellTargetShape::TargetingPlayer {
+                            enchanted_only: true,
+                        }
+                    }
                     v2::SubjectRef::Player(
                         v2::PlayerRef::AnyPlayer
                         | v2::PlayerRef::You
@@ -11566,7 +11661,9 @@ pub(crate) fn lower_spell_filter(
                         if single_only {
                             SpellTargetShape::TargetingOnlyPlayer
                         } else {
-                            SpellTargetShape::TargetingPlayer
+                            SpellTargetShape::TargetingPlayer {
+                                enchanted_only: false,
+                            }
                         }
                     }
                     v2::SubjectRef::Group(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) => {
@@ -11846,6 +11943,9 @@ fn lower_dynamic_stat_bound(
     let cmp = lower_compare_op(op);
     let value = match val {
         v2::ValueExpr::Devotion(mask) => DynamicBoundValue::Devotion(lower_color_mask(*mask)),
+        v2::ValueExpr::HighestNotedNumberForCardsNamed(_) => {
+            DynamicBoundValue::HighestNotedDraftNumber
+        }
         v2::ValueExpr::DomainCount(v2::PlayerRef::You) => DynamicBoundValue::ControllerDomain,
         v2::ValueExpr::PlayerStat {
             player: v2::PlayerRef::ThatPlayer,

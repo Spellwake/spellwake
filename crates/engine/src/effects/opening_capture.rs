@@ -344,6 +344,8 @@ impl EffectWindow {
                             crate::characteristics::ResolvedDuration::NoStatedDuration,
                             *once,
                             None,
+                            None,
+                            None,
                         );
                     }
                     _ => return Err(EffectError::InconsistentProgram),

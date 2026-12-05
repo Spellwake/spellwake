@@ -145,6 +145,12 @@ pub enum OrientationOp {
     PhaseIn,
     /// Phase out each selected permanent until the ability's source leaves the battlefield (CR 702.26o).
     PhaseOutUntilSourceLeaves { tap_on_phase_in: bool },
+    /// Phase out and remain phased out until `roller` rolls `max_roll` or less while rolling to visit
+    /// their Attractions (e.g. Ferris Wheel).
+    PhaseOutUntilAttractionVisitRoll {
+        roller: crate::program::ResolvingPlayer,
+        max_roll: u8,
+    },
     /// Transform each selected double-faced permanent (CR 701.28).
     Transform,
     /// Turn each selected face-down permanent face up (CR 708).
@@ -210,6 +216,14 @@ pub enum EachCounterKindOp {
     /// Copy the counter kind and count recorded on the triggering `CounterDelta` event
     /// onto each selected permanent.
     CopyFromTriggerEvent,
+    /// Prompt the controller to choose one counter kind present among objects matching `from`
+    /// (auto-resolving when only one kind exists) and put one counter of that kind on each
+    /// selected permanent (skipping permanents that already have that kind when `missing_only`
+    /// is true; e.g. Aven Courier).
+    ChooseKindFromObjects {
+        from: Box<ObjectQuery>,
+        missing_only: bool,
+    },
 }
 
 /// Counter mutations executed by [`ObjectMutation::Counters`].
@@ -281,11 +295,23 @@ pub enum ObjectCombatOp {
         defender_player: Option<PlayerSelector>,
         defender_object: Option<Box<ObjectQuery>>,
     },
+    /// Choose a player or planeswalker currently being attacked by `attacking_player` and put
+    /// the selected creature into combat attacking that player or planeswalker (CR 508.4).
+    PutAttackingPlayersCurrentDefender { attacking_player: PlayerSelector },
     /// Redirect selected attacking creatures so they are now attacking the resolved player.
     ChangeAttackDefender(PlayerSelector),
     /// Put selected battlefield creatures into combat blocking the resolved attacking creature
     /// (CR 509.1 / 509.5, e.g. False Orders, Balduvian Warlord).
     PutBlockingTarget(Box<ObjectQuery>),
+    /// Exchange blocking assignments between two combat creatures if each can legally assume
+    /// the other's blocking relationships.
+    /// - `as_attackers: false` (e.g. Sorrow's Path): selected pair are blocking creatures; if
+    ///   each could block all creatures the other is blocking, remove both from combat and put
+    ///   each blocking all creatures the other was blocking.
+    /// - `as_attackers: true` (e.g. General Jarkeld): selected pair are blocked attacking
+    ///   creatures; if each could be blocked by all creatures the other is blocked by, every
+    ///   creature blocking exactly one of them stops blocking it and blocks the other.
+    ExchangeBlocking { as_attackers: bool },
 }
 
 /// Graveyard-activated keyword ability granted until end of turn with cost equal to the card's
@@ -337,6 +363,16 @@ pub enum ObjectStateMarkerOp {
     RememberPermanentTarget,
     /// Put a sticker of `kind` onto each selected permanent (CR 701.51).
     PutSticker { kind: StickerKind, optional: bool },
+    /// Assign each selected permanent to a numbered bucket (`0..bucket_count`) under `TagKey::Partition(partition)`.
+    /// When `only_unassigned` is true, preserves existing partition assignments (e.g. Space Sculptor).
+    AssignPartition {
+        partition: u16,
+        bucket_count: u8,
+        only_unassigned: bool,
+    },
+    /// Assign each selected permanent to the bucket index chosen by the most recent option choice
+    /// under `TagKey::Partition(partition)` (e.g. Raging River per-attacker pile label).
+    AssignPartitionFromChosenOption { partition: u16 },
 }
 
 /// Category of sticker placed on an object (CR 123 / 701.51).
@@ -463,7 +499,8 @@ impl ObjectMutation {
             | Self::Earthbend { amount } => amount.uses_target(),
             Self::Counters(CounterOp::EachKind(each_op)) => match each_op {
                 EachCounterKindOp::FromObjects { from, .. }
-                | EachCounterKindOp::ChooseRecipientFromObjects { from } => from.uses_target(),
+                | EachCounterKindOp::ChooseRecipientFromObjects { from }
+                | EachCounterKindOp::ChooseKindFromObjects { from, .. } => from.uses_target(),
                 EachCounterKindOp::AddOrRemoveOne
                 | EachCounterKindOp::AddOneChosenPresent
                 | EachCounterKindOp::CopyFromTriggerEvent => false,
@@ -495,6 +532,9 @@ impl ObjectMutation {
                         .as_deref()
                         .is_some_and(ObjectQuery::uses_target)
             }
+            Self::Combat(ObjectCombatOp::PutAttackingPlayersCurrentDefender {
+                attacking_player,
+            }) => attacking_player.uses_target(),
             Self::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => defender.uses_target(),
             Self::Combat(ObjectCombatOp::PutBlockingTarget(attacker)) => attacker.uses_target(),
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
@@ -529,7 +569,8 @@ impl ObjectMutation {
                 ObjectCombatOp::RemoveFromCombat
                 | ObjectCombatOp::ReselectAttackDefender
                 | ObjectCombatOp::Enlist
-                | ObjectCombatOp::SoulbondPair { .. },
+                | ObjectCombatOp::SoulbondPair { .. }
+                | ObjectCombatOp::ExchangeBlocking { .. },
             )
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
@@ -544,7 +585,9 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
-                | ObjectStateMarkerOp::AdvanceClassLevel(_),
+                | ObjectStateMarkerOp::AdvanceClassLevel(_)
+                | ObjectStateMarkerOp::AssignPartition { .. }
+                | ObjectStateMarkerOp::AssignPartitionFromChosenOption { .. },
             )
             | Self::Explore
             | Self::ResolveCounterKeyword(_)
@@ -590,7 +633,8 @@ impl ObjectMutation {
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::Counters(CounterOp::EachKind(
                 EachCounterKindOp::FromObjects { from, .. }
-                | EachCounterKindOp::ChooseRecipientFromObjects { from },
+                | EachCounterKindOp::ChooseRecipientFromObjects { from }
+                | EachCounterKindOp::ChooseKindFromObjects { from, .. },
             )) => from.validate_vocabulary(vocabulary),
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.validate_vocabulary(vocabulary)?;
@@ -685,7 +729,9 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
-                | ObjectStateMarkerOp::RememberPermanentTarget,
+                | ObjectStateMarkerOp::RememberPermanentTarget
+                | ObjectStateMarkerOp::AssignPartition { .. }
+                | ObjectStateMarkerOp::AssignPartitionFromChosenOption { .. },
             )
             | Self::Explore
             | Self::ResolveCounterKeyword(_)

@@ -111,6 +111,11 @@ pub(crate) struct LowerCtx<'a> {
     pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
     /// Battlefield object filter introduced by an enclosing trigger's intervening-if (e.g. Haphazard Bombardment, Quicksilver Fountain).
     pub intervening_if_object_filter: Option<spellwake_engine::program::ObjectFilter>,
+    /// Listed `AnyOf` branches from an enclosing trigger's `Controls` intervening-if (e.g. Done for the Day).
+    pub intervening_if_all_listed: Option<(
+        spellwake_oracle_compiler::v2::ir::PlayerRef,
+        Vec<spellwake_oracle_compiler::v2::ir::ObjectFilter>,
+    )>,
     /// True when an enclosing trigger's intervening-if counts cards exiled with this source (e.g. Colfenor's Urn).
     pub intervening_if_linked_exile: bool,
     pub is_spell_body: bool,
@@ -175,6 +180,9 @@ pub(crate) struct LowerCtx<'a> {
     /// High-level event family of the enclosing trigger, if any.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
     pub trigger_event_kind: Option<TriggerEventKind>,
+    /// Turn-event count expression implied by a trigger's intervening-if condition (e.g.
+    /// `if you sacrificed one or more permanents this turn, ... deals that much damage`).
+    pub intervening_if_count_expr: Option<spellwake_engine::program::ValueExpr>,
     /// Ordered as-enters choice labels (`ChooseNamedOptions`) on this face, for `ChosenModeLabel`.
     #[allow(dead_code)] // Populated in card.rs and consumed in condition.rs/replacement.rs.
     pub entry_choice_labels: Vec<String>,
@@ -248,6 +256,12 @@ pub(crate) struct BindingEnv {
     pub second_player_binding: Option<BindingId>,
     /// Binding holding the chosen option index from the most recent `ChooseFromNamedOptions`.
     pub last_option_choice_binding: Option<BindingId>,
+    /// Binding holding `Bool(true)` when "land" was chosen or `Bool(false)` when "nonland" was
+    /// chosen in a two-option land/nonland `ChooseFromNamedOptions` prompt (e.g. Gollum, Scheming Guide).
+    pub chosen_kind_is_land_binding: Option<BindingId>,
+    /// Binding holding the chosen player(s) from the most recent `PromptChoice(Players)` in the
+    /// current body (used for "If you can't choose an opponent this way" checks).
+    pub last_player_choice_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -327,6 +341,7 @@ impl<'a> LowerCtx<'a> {
             delayed_tag_key: None,
             extremum_player_stat: None,
             intervening_if_object_filter: None,
+            intervening_if_all_listed: None,
             intervening_if_linked_exile: false,
             is_spell_body: false,
             last_damage_was_self: false,
@@ -355,6 +370,7 @@ impl<'a> LowerCtx<'a> {
             had_counters_target: false,
             last_prevented_damage: false,
             trigger_event_kind: None,
+            intervening_if_count_expr: None,
             entry_choice_labels: Vec::new(),
             entry_chosen_ability_combos: Vec::new(),
             vote_option_labels: Vec::new(),
@@ -420,6 +436,7 @@ impl<'a> LowerCtx<'a> {
         self.had_counters_target = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;
+        self.intervening_if_count_expr = None;
         self.color_loop_binding = None;
         self.counter_kind_binding = None;
         self.last_exiled_pool_binding = None;
@@ -2725,4 +2742,26 @@ pub(crate) fn extend_shifted_instructions(
         }
     }
     acc.instructions.extend(added);
+}
+
+/// Normalize target bounds so `x_target_count` and `up_to_x_target_count`
+/// satisfy `ExecutableBody::validate_in_with_facts` invariants.
+pub(super) fn normalize_body_target_bounds(acc: &mut BodyAcc) {
+    if (acc.x_target_count || acc.up_to_x_target_count) && acc.target_bounds.is_none() {
+        let supports_bounds = matches!(
+            acc.target,
+            BodyTarget::Object {
+                zone: TargetZone::Battlefield
+                    | TargetZone::OwnGraveyard
+                    | TargetZone::AnyGraveyard { .. }
+                    | TargetZone::Exile {
+                        owned_flashback_only: false
+                    },
+                ..
+            }
+        );
+        if supports_bounds {
+            acc.target_bounds = Some((0, u16::MAX));
+        }
+    }
 }

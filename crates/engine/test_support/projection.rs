@@ -1988,7 +1988,7 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::TargetingEntry(entry) => {
             json!({"tag":"TargetingEntry","entry":opaque(entry)})
         }
-        TriggerRelated::CardDrawn { player } => json!({"tag":"CardDrawn","player":player.0}),
+        TriggerRelated::CardDrawn { player, .. } => json!({"tag":"CardDrawn","player":player.0}),
         TriggerRelated::PlayerLost(player) => json!({"tag":"PlayerLost","player":player.0}),
         TriggerRelated::Planar { event, plane } => {
             json!({"tag":"Planar","event":format!("{event:?}"),"plane":opaque(plane)})
@@ -2169,6 +2169,9 @@ fn cast_resource(resource: spellwake_engine::mana::CastResource) -> Value {
         CastResource::Delve(card) => json!({"tag":"Delve","card":opaque(card)}),
         CastResource::FlashbackSacrifice(object) => {
             json!({"tag":"FlashbackSacrifice","object":opaque(object)})
+        }
+        CastResource::RemoveCountersForReduction { object, count } => {
+            json!({"tag":"RemoveCountersForReduction","object":opaque(object),"count":count})
         }
     }
 }
@@ -4569,6 +4572,23 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         }
         RulesOccurrence::RingBearerChosen { player, bearer } => {
             json!({"tag":"RingBearerChosen","player":player.0,"bearer":opaque(bearer)})
+        }
+        RulesOccurrence::StickerPlaced {
+            object,
+            player,
+            kind,
+        } => {
+            json!({"tag":"StickerPlaced","object":opaque(object),"player":player.0,"kind":format!("{kind:?}")})
+        }
+        RulesOccurrence::AttractionEvent {
+            player,
+            attraction,
+            kind,
+        } => {
+            json!({"tag":"AttractionEvent","player":player.0,"attraction":attraction.map(opaque),"kind":format!("{kind:?}")})
+        }
+        RulesOccurrence::TargetsChosen { player, entry } => {
+            json!({"tag":"TargetsChosen","player":player.0,"entry":opaque(entry)})
         }
     }
 }

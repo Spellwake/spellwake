@@ -346,7 +346,12 @@ pub enum PlayerTriggerAction {
     Saddled,
     Exerted,
     Plotted,
-    Clashed,
+    /// Player clashed (when `won_only` is true, only matches winning a clash; CR 701.23).
+    Clashed {
+        won_only: bool,
+    },
+    /// Player chose one or more targets for a spell or ability (e.g. Psychic Battle).
+    ChoseTargets,
     Exhausted,
     Evolved,
     RingTemptsYou,
@@ -358,22 +363,42 @@ pub enum PlayerTriggerAction {
     ManifestedDread,
     PaidLife,
     GaveGift,
-    WonClash,
     /// Player copied a spell or ability (optionally restricted by `SpellFilter`).
     CopiedSpellOrAbility(Option<SpellFilter>),
     Enlisted,
     Trained,
     KickedSpell,
     ScryToBottom,
-    Waterbended,
+    /// Player performed an elementbending keyword action (waterbend, earthbend, firebend, or airbend).
+    Elementbended(ElementbendKind),
     /// Players finish voting (CR 701.32).
     FinishedVoting,
     /// A spell cast by `player` is countered.
     OwnSpellCountered,
-    /// Player earthbends a land.
-    Earthbent,
     /// Player created one or more tokens matching `ObjectFilter`.
     TokenCreatedFiltered(Box<ObjectFilter>),
+}
+
+/// Elementbending keyword action family (Avatar: The Last Airbender).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ElementbendKind {
+    Water,
+    Earth,
+    Fire,
+    Air,
+}
+
+impl ElementbendKind {
+    /// Single-bit mask identifying this element within a per-turn 4-bit bitmask.
+    #[must_use]
+    pub const fn bit(self) -> u8 {
+        match self {
+            Self::Water => 1 << 0,
+            Self::Earth => 1 << 1,
+            Self::Fire => 1 << 2,
+            Self::Air => 1 << 3,
+        }
+    }
 }
 
 /// Status or physical-transition trigger on a permanent.
@@ -436,6 +461,8 @@ pub enum TriggeredAbilityCause {
     Entering,
     Attacking,
     TurningFaceUp,
+    /// Any triggered ability placed onto the stack (used by generic stack-entry triggers).
+    Other,
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.
@@ -509,6 +536,9 @@ pub enum ActivatedAbilityKindFilter {
     Unearth,
     /// An encore activated ability (CR 702.141).
     Encore,
+    /// Any spell, spell copy, activated ability, or triggered ability put onto the stack
+    /// (optionally restricted to stack entries with a single target, e.g. Grip of Chaos).
+    AnyStackEntry { single_target_only: bool },
     /// An outlast activated ability (CR 702.107).
     Outlast,
     /// A mana ability that resolved and produced mana (CR 605.1 / 605.3).
@@ -536,6 +566,28 @@ pub enum TargetSourceKind {
 }
 
 /// Core orthogonal trigger event replacing the flat 135-variant `OrdinaryCondition` enum.
+/// Sub-kind for [`TriggerEvent::Attraction`] (CR 701.49 / CR 701.51).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttractionTriggerKind {
+    /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
+    SelfVisited,
+    /// A player matching `player` visits any Attraction (e.g. Motion Sickness).
+    AnyVisited { player: TriggerPlayerScope },
+    /// A player matching `player` visits a specific bound Attraction (e.g. Myra the Magnificent).
+    SpecificVisited { player: TriggerPlayerScope },
+    /// A player matching `player` opens an Attraction (CR 701.49a).
+    Opened { player: TriggerPlayerScope },
+    /// A player matching `player` rolls to visit their Attractions (CR 505.5).
+    RolledToVisit {
+        player: TriggerPlayerScope,
+        result_filter: Option<DieRollTriggerFilter>,
+    },
+    /// A player matching `player` claims the prize of any Attraction (CR 701.51).
+    ClaimedPrize { player: TriggerPlayerScope },
+    /// The prize of this specific Attraction is claimed (CR 701.51).
+    SelfClaimedPrize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TriggerEvent {
     Enters {
@@ -714,11 +766,12 @@ pub enum TriggerEvent {
         exact: bool,
         combat_only: Option<bool>,
     },
-    /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
-    AttractionVisited,
-    /// A sticker is put on a permanent matching `subject` (CR 701.51).
+    /// Attraction lifecycle event (CR 701.49 / CR 701.51).
+    Attraction(AttractionTriggerKind),
+    /// A sticker matching `kind` is put on a permanent matching `subject` (CR 701.51).
     PutSticker {
         subject: ObjectFilter,
+        kind: super::StickerKindFilter,
     },
     /// Counters of `kind` (or any kind when `None`) are added to (`added = true`) or removed from (`added = false`) a matching player.
     PlayerCountersChanged {
@@ -848,7 +901,7 @@ impl TriggerEvent {
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
-            | Self::PutSticker { subject }
+            | Self::PutSticker { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. } => subject.rewrite_creature_type(from, to),
             Self::Targeted {
                 subject,
@@ -886,7 +939,7 @@ impl TriggerEvent {
                     _ => {}
                 }
             }
-            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => {}
+            Self::Attraction(_) | Self::PlayerCountersChanged { .. } => {}
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.rewrite_creature_type(from, to);
             }
@@ -1015,7 +1068,7 @@ impl TriggerEvent {
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
-            | Self::PutSticker { subject }
+            | Self::PutSticker { subject, .. }
             | Self::PlayerTapsPermanent { subject, .. } => subject.validate_vocabulary(vocabulary),
             Self::Targeted {
                 subject,
@@ -1055,7 +1108,7 @@ impl TriggerEvent {
                 }
                 Ok(())
             }
-            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => Ok(()),
+            Self::Attraction(_) | Self::PlayerCountersChanged { .. } => Ok(()),
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.validate_vocabulary(vocabulary)
             }

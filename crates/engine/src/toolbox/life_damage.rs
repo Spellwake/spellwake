@@ -628,6 +628,10 @@ pub enum TurnControlScope {
     NextTurn,
     /// Control the target player during their next combat phase (Secret of Bloodbending).
     NextCombatPhase,
+    /// Control the target player until the current stack entry finishes resolving (Word of Command).
+    UntilSourceFinishesResolving,
+    /// Control the target player while the spell most recently cast during this resolution is resolving.
+    WhileLastCastSpellResolves,
 }
 
 /// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
@@ -693,6 +697,8 @@ pub enum PlayerDesignationOp {
     ChaosEnsues,
     /// Roll the planar die (CR 901.9; no effect outside a Planechase game).
     RollPlanarDie,
+    /// Roll a six-sided die to visit Attractions controlled by each selected player (CR 701.49 / CR 505.5).
+    RollToVisitAttractions,
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].
@@ -736,6 +742,14 @@ pub enum RandomEventOp {
         subject: Box<super::ObjectQuery>,
         kinds: Vec<crate::effects::CounterKind>,
     },
+    /// Roll `count` dice with `sides` faces and store the results on each permanent matched by `target`.
+    RollDieAndStore {
+        sides: std::num::NonZeroU16,
+        count: ValueExpr,
+        target: Box<super::ObjectQuery>,
+    },
+    /// Reroll any number of stored die results on each permanent matched by `target`.
+    RerollStoredResults { target: Box<super::ObjectQuery> },
 }
 
 /// Domain for [`PlayerKeywordAction::SecretChoice`].
@@ -759,6 +773,12 @@ pub enum NoteCharacteristicAction {
     ActivationMana,
     /// Note one creature type of the triggering spell that has not yet been noted on the source.
     UnnotedCreatureTypeFromTrigger,
+    /// Note the number and kind of counters from pre-move snapshots (`snapshots`) onto the
+    /// corresponding post-move object IDs (`objects`) so a later battlefield return can restore them.
+    ObjectCounters {
+        objects: super::BindingId,
+        snapshots: super::BindingId,
+    },
 }
 
 /// Keyword actions executed by [`PlayerMutation::KeywordAction`].
@@ -975,6 +995,12 @@ impl PlayerMutation {
             }
             Self::RandomEvent(RandomEventOp::PutRandomMissingCounter { subject, .. }) => {
                 subject.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::RollDieAndStore { count, target, .. }) => {
+                count.uses_target() || target.uses_target()
+            }
+            Self::RandomEvent(RandomEventOp::RerollStoredResults { target }) => {
+                target.uses_target()
             }
             Self::RandomEvent(RandomEventOp::FlipCoins {
                 mode,

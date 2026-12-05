@@ -813,7 +813,7 @@ impl EffectWindow {
                     }
                     crate::occurrence::TriggerRelated::Discard { player, .. } => Some(*player),
                     crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.controller()),
-                    crate::occurrence::TriggerRelated::CardDrawn { player }
+                    crate::occurrence::TriggerRelated::CardDrawn { player, .. }
                     | crate::occurrence::TriggerRelated::PlayerLost(player) => Some(*player),
                     _ => None,
                 };
@@ -1369,16 +1369,31 @@ impl EffectWindow {
                 crate::toolbox::PlayerMutation::KeywordAction(
                     crate::toolbox::PlayerKeywordAction::Blight { .. },
                 ) => {
-                    let player = spec
-                        .resolving_player()
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    let actor = self.resolving_player_identity_at(player, None)?;
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let players = match &spec.players {
+                        crate::toolbox::PlayerSelector::Resolving(p) => {
+                            crate::program::AffectedPlayers::One(*p)
+                        }
+                        crate::toolbox::PlayerSelector::Group(group) => *group,
+                        crate::toolbox::PlayerSelector::Bound(slot) => {
+                            crate::program::AffectedPlayers::BoundSlot(*slot)
+                        }
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let actors =
+                        self.selection_players(players, controller, self.resolution_cursor())?;
                     let evaluated = self.evaluated_characteristics()?;
-                    Ok(evaluated.objects.values().any(|v| {
-                        v.zone == ObjectZone::Battlefield
-                            && v.controller == Some(actor)
-                            && v.is_creature()
-                            && self.window.cards().phased_out_under(v.object).is_none()
+                    Ok(actors.into_iter().any(|actor| {
+                        evaluated.objects.values().any(|v| {
+                            v.zone == ObjectZone::Battlefield
+                                && v.controller == Some(actor)
+                                && v.is_creature()
+                                && self.window.cards().phased_out_under(v.object).is_none()
+                        })
                     }))
                 }
                 crate::toolbox::PlayerMutation::LibraryTop(
@@ -1615,9 +1630,13 @@ impl EffectWindow {
                         crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
                         | crate::toolbox::DelayedZoneAction::ExileObjects(_)
                         | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_)
-                        | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. } => {
+                        | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. }
+                        | crate::toolbox::DelayedZoneAction::TickDelayedSpellExile { .. } => {
                             Err(EffectError::InconsistentProgram)
                         }
+                        crate::toolbox::DelayedZoneAction::ExileSpellWithDelayCounters {
+                            ..
+                        } => Ok(true),
                         crate::toolbox::DelayedZoneAction::ReturnGraveyardCard(object) => {
                             Ok(self.delayed_graveyard_return_player(*object).is_some())
                         }
@@ -1866,6 +1885,7 @@ impl EffectWindow {
                     ) | crate::toolbox::ObjectMutation::Combat(
                         crate::toolbox::ObjectCombatOp::Enlist
                             | crate::toolbox::ObjectCombatOp::ReselectAttackDefender
+                            | crate::toolbox::ObjectCombatOp::PutAttackingPlayersCurrentDefender { .. }
                     ) | crate::toolbox::ObjectMutation::Explore
                         | crate::toolbox::ObjectMutation::Connive { .. }
                         | crate::toolbox::ObjectMutation::TokenAttach(_)

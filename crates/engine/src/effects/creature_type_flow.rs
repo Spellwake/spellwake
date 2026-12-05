@@ -88,6 +88,9 @@ impl EffectWindow {
                     .copied()
                     .unwrap_or(0),
             )),
+            ObjectStatKind::StickerStatTotal { toughness } => Some(RulesInteger::from(
+                self.characteristics.sticker_pt_total(id, toughness),
+            )),
             ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
             | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
@@ -143,7 +146,8 @@ impl EffectWindow {
             | ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
             | ObjectStatKind::ExcessDamageDealtThisResolution
-            | ObjectStatKind::ModesChosen => Some(0.into()),
+            | ObjectStatKind::ModesChosen
+            | ObjectStatKind::StickerStatTotal { .. } => Some(0.into()),
             ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
@@ -271,6 +275,10 @@ impl EffectWindow {
                     .get(&app.object.id())
                     .copied()
                     .unwrap_or(0),
+            )),
+            ObjectStatKind::StickerStatTotal { toughness } => Some(RulesInteger::from(
+                self.characteristics
+                    .sticker_pt_total(app.object.id(), toughness),
             )),
             ObjectStatKind::TotalToxic
             | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -1784,6 +1792,9 @@ impl EffectWindow {
                                     .copied()
                                     .unwrap_or(0),
                             ),
+                            ObjectStatKind::StickerStatTotal { toughness } => RulesInteger::from(
+                                self.characteristics.sticker_pt_total(source_id, *toughness),
+                            ),
                             ObjectStatKind::TimesAttackedThisTurn => RulesInteger::from(i64::from(
                                 self.characteristics.times_attacked_this_turn(source_id),
                             )),
@@ -1882,7 +1893,12 @@ impl EffectWindow {
                     let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
                         return Ok(0.into());
                     };
-                    let id = cur.env.target_objects(*slot).into_iter().next();
+                    let id = cur
+                        .env
+                        .objects(*slot)
+                        .first()
+                        .copied()
+                        .or_else(|| cur.env.target_objects(*slot).into_iter().next());
                     let snap = cur.env.snapshots(*slot).first();
                     let evaluated = self.evaluated_characteristics()?;
                     Ok(self
@@ -2013,6 +2029,9 @@ impl EffectWindow {
                                 .get(&id)
                                 .copied()
                                 .unwrap_or(0),
+                        )),
+                        ObjectStatKind::StickerStatTotal { toughness } => Ok(RulesInteger::from(
+                            self.characteristics.sticker_pt_total(id, *toughness),
                         )),
                         ObjectStatKind::TotalToxic
                         | ObjectStatKind::SharedCardTypesWithSourceExiled
@@ -2807,6 +2826,9 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -3013,6 +3035,9 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -3140,6 +3165,11 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().iter().copied().collect()
                         }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
+                                .into_iter()
+                                .collect()
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -3200,6 +3230,9 @@ impl EffectWindow {
                         }
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
                         }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
@@ -3801,6 +3834,9 @@ impl EffectWindow {
                         }
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, include_controller)?
                         }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
@@ -4480,6 +4516,9 @@ impl EffectWindow {
                             .unwrap_or_default(),
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
+                        }
+                        crate::program::AffectedPlayers::ControllersTeam { include_controller } => {
+                            self.controllers_team_seats(controller, *include_controller)?
                         }
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
@@ -5701,6 +5740,9 @@ impl EffectWindow {
                 }]
             }
             AffectedPlayers::EachPlayer => self.window.participants().to_vec(),
+            AffectedPlayers::ControllersTeam { include_controller } => {
+                self.controllers_team_seats(controller, include_controller)?
+            }
             AffectedPlayers::EachOtherPlayer => self
                 .window
                 .participants()
@@ -6617,6 +6659,11 @@ impl EffectWindow {
                                     }
                                     SharedObjectProperty::PairedWith => {
                                         a.paired_with == Some(b.object)
+                                    }
+                                    SharedObjectProperty::ProducibleMana => {
+                                        crate::characteristics::world_eval::objects_share_producible_mana(
+                                            a, b,
+                                        )
                                     }
                                     SharedObjectProperty::CanEnchant
                                     | SharedObjectProperty::CanBeEnchantedBy

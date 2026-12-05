@@ -354,7 +354,7 @@ fn controller_static() -> Program {
             ..PermanentSelector::default()
         },
         parts: StaticParts(vec![
-            StaticPart::ControlSourceController,
+            StaticPart::ControlSourceController { monarch: false },
             StaticPart::ModifyPT(NumericPair {
                 power: NumericExpression::count(count.clone()),
                 toughness: NumericExpression::count(count),

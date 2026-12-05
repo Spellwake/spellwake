@@ -2104,7 +2104,13 @@ impl EffectWindow {
                 if let Some(player) = evaluated
                     .get(intent.before)
                     .and_then(|card| card.controller)
-                    && self.opposing_sacrifice_prohibited(&evaluated, player, entry.controller())?
+                    && self.effect_prohibits_sacrifice_or_exile(
+                        &evaluated,
+                        player,
+                        intent.before,
+                        entry.controller(),
+                        false,
+                    )?
                 {
                     return Err(EffectError::InconsistentSelectionWork);
                 }

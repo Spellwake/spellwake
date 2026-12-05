@@ -1115,6 +1115,49 @@ impl EffectWindow {
             }
             EffectDecision::EntryChoice(bound) => {
                 let revision = self.next_revision(expected)?;
+                if let Some(expected_attach) = self.pending_attach_choice_frame() {
+                    if &expected_attach != bound {
+                        return Err(EffectError::WrongResolutionFrame);
+                    }
+                    if actor != bound.chooser {
+                        return Err(EffectError::WrongChooser);
+                    }
+                    let DecisionReply::EntryChoice(choice) = reply else {
+                        return Err(EffectError::WrongDecisionKind);
+                    };
+                    if !self.valid_entry_choice(bound, choice) {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    let mut next = self.clone();
+                    next.revision = revision;
+                    next.pending_attach_choices.pop_front();
+                    match choice {
+                        crate::land::EntryChoice::CardName(index) => {
+                            if let Some(card_name) = bound.card_names().get(index.0).cloned() {
+                                next.characteristics
+                                    .named_cards
+                                    .insert(bound.object, card_name.as_str().to_owned());
+                            }
+                            next.entry_choices.insert(bound.object, choice);
+                        }
+                        crate::land::EntryChoice::CreatureType(kind) => {
+                            next.entry_creature_type_choices.insert(bound.object, kind);
+                        }
+                        crate::land::EntryChoice::Color(color) => {
+                            next.entry_color_choices.insert(bound.object, color);
+                        }
+                        other => {
+                            next.entry_choices.insert(bound.object, other);
+                        }
+                    }
+                    return next.progress_rules(
+                        DamageJournal::default(),
+                        vec![],
+                        vec![],
+                        DrawJournal::default(),
+                        RulesJournal::default(),
+                    );
+                }
                 let linked = self.linked_return_work.is_some();
                 if linked {
                     if self.linked_return_decision()?.as_ref() != Some(frame) {
