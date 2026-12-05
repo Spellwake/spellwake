@@ -583,7 +583,7 @@ function renderArtWindow(
     </g>`;
   }
 
-  // Refined dark-atelier placeholder crest when no artwork has been uploaded yet.
+  // Quiet obsidian placeholder crest when no artwork has been uploaded yet.
   const midX = x + w / 2;
   const midY = y + h / 2;
   return `<g clip-path="url(#${clipId})">
@@ -594,10 +594,9 @@ function renderArtWindow(
       <stop offset="100%" stop-color="#0b0e14" stop-opacity="0.96"/>
     </radialGradient>
     <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${clipId}-bg)"/>
-    <circle cx="${midX}" cy="${midY}" r="${Math.min(w, h) * 0.31}" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.24" stroke-width="2"/>
-    <circle cx="${midX}" cy="${midY}" r="${Math.min(w, h) * 0.22}" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="8 8"/>
-    <path d="M ${midX} ${midY - 96} L ${midX + 68} ${midY} L ${midX} ${midY + 96} L ${midX - 68} ${midY} Z" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.34" stroke-width="2.5"/>
-    <text x="${midX}" y="${midY + 140}" text-anchor="middle" font-family="'Lora', Georgia, serif" font-size="24" letter-spacing="4" fill="${palette.accentGlow}" opacity="0.52">SPELLWAKE ATELIER</text>
+    <circle cx="${midX}" cy="${midY}" r="${Math.min(w, h) * 0.31}" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.22" stroke-width="2"/>
+    <circle cx="${midX}" cy="${midY}" r="${Math.min(w, h) * 0.22}" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="8 8"/>
+    <path d="M ${midX} ${midY - 88} L ${midX + 62} ${midY} L ${midX} ${midY + 88} L ${midX - 62} ${midY} Z" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.3" stroke-width="2.5"/>
   </g>`;
 }
 

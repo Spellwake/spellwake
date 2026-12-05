@@ -57,6 +57,7 @@ import {
   customSetIconDataUrl,
   customSetsAtom,
   useCustomCardPreviewUrl,
+  useResolvedCustomCardFaces,
   type BuiltinSetIconId,
   type CustomCardPrinting,
   type CustomSet,
@@ -343,17 +344,27 @@ export function CustomCardBuilderPage({
     };
   }, [compileKey, source]);
 
+  const resolvedFaces = useResolvedCustomCardFaces(
+    faces,
+    source.apiOrigin,
+    source.bearer,
+  );
+  const resolvedArtUrl =
+    activePrinting.artDataUrls[faceIndex] ??
+    resolvedFaces[faceIndex]?.artUrl ??
+    null;
+
   const frameInput = useMemo(
     () =>
       buildCustomCardFrameInput({
         layout,
         rarity,
-        faces,
+        faces: resolvedFaces,
         faceIndex,
         printing: activePrinting,
         setCode: activeSet?.code ?? null,
       }),
-    [layout, rarity, faces, faceIndex, activePrinting, activeSet],
+    [layout, rarity, resolvedFaces, faceIndex, activePrinting, activeSet],
   );
   const previewUrl = useCustomCardPreviewUrl(frameInput, 90);
 
@@ -619,8 +630,12 @@ export function CustomCardBuilderPage({
   };
 
   const playable = compileReport?.stage2Playable ?? false;
-  const astReading = compileReport?.astReading ?? [];
   const diagnostics = compileReport?.diagnostics ?? [];
+  const engineState = isCompiling
+    ? "compiling"
+    : playable
+      ? "playable"
+      : "blocked";
   const isCreature = activeFace.typeLine.toLowerCase().includes("creature");
   const isPlaneswalker =
     layout === "planeswalker" ||
@@ -953,9 +968,22 @@ export function CustomCardBuilderPage({
                   )}
 
                   <div className={s.fieldGroup}>
-                    <label className={s.fieldLabel} htmlFor="cc-rules">
-                      Rules text
-                    </label>
+                    <div className={s.fieldLabelRow}>
+                      <label className={s.fieldLabel} htmlFor="cc-rules">
+                        Rules text
+                      </label>
+                      <ActionButton
+                        treatment="compact-form"
+                        icon={<Sparkles />}
+                        pending={isStandardizing}
+                        disabled={
+                          isStandardizing || !activeFace.oracleText.trim()
+                        }
+                        onClick={() => void handleStandardize()}
+                      >
+                        Standardize phrasing
+                      </ActionButton>
+                    </div>
                     <textarea
                       ref={rulesTextareaRef}
                       id="cc-rules"
@@ -971,55 +999,30 @@ export function CustomCardBuilderPage({
                     />
                   </div>
 
-                  <div>
-                    <div className={s.sectionHead}>
-                      <span
-                        className={s.statusBadge}
-                        data-state={
-                          isCompiling
-                            ? "compiling"
-                            : playable
-                              ? "playable"
-                              : "blocked"
-                        }
-                      >
+                  <div className={s.engineCard} data-state={engineState}>
+                    <div className={s.engineCardHead}>
+                      <span className={s.engineTitle}>Rules engine</span>
+                      <span className={s.engineStatus} data-state={engineState}>
+                        <span className={s.engineDot} aria-hidden="true" />
                         {isCompiling
-                          ? "Checking parser & rules engine…"
+                          ? "Checking…"
                           : playable
-                            ? "● Playable · Parser & Rules Engine verified"
-                            : "● Needs rules fix"}
+                            ? "Playable"
+                            : "Not playable"}
                       </span>
-                      <ActionButton
-                        treatment="compact-form"
-                        icon={<Sparkles />}
-                        pending={isStandardizing}
-                        disabled={isStandardizing || !activeFace.oracleText.trim()}
-                        onClick={() => void handleStandardize()}
-                      >
-                        Standardize phrasing
-                      </ActionButton>
                     </div>
-                    <div className={s.rulesList}>
-                      {astReading.map((item, idx) => (
-                        <div key={`${item.kind}-${idx}`} className={s.ruleRow}>
-                          <span className={s.ruleKind}>
-                            {item.kind.replace(/_/g, " ")}
-                          </span>
-                          <span className={s.ruleSummary}>
-                            {item.summary || item.label}
-                          </span>
-                        </div>
-                      ))}
-                      {!playable &&
-                        diagnostics.slice(0, 4).map((d, idx) => (
-                          <div
+                    {!isCompiling && !playable && diagnostics.length > 0 && (
+                      <div className={s.engineIssues}>
+                        {diagnostics.slice(0, 2).map((d, idx) => (
+                          <p
                             key={`${d.code}-${idx}`}
-                            className={s.diagnosticRow}
+                            className={s.engineIssueText}
                           >
                             {d.message}
-                          </div>
+                          </p>
                         ))}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1145,6 +1148,13 @@ export function CustomCardBuilderPage({
                   <div className={s.fieldGroup}>
                     <span className={s.fieldLabel}>Artwork</span>
                     <div className={s.quietInlineRow}>
+                      {resolvedArtUrl && (
+                        <img
+                          src={resolvedArtUrl}
+                          alt=""
+                          className={s.artThumb}
+                        />
+                      )}
                       <input
                         ref={artFileInputRef}
                         type="file"
@@ -1157,10 +1167,9 @@ export function CustomCardBuilderPage({
                         icon={<ImagePlus />}
                         onClick={() => artFileInputRef.current?.click()}
                       >
-                        Upload artwork
+                        {resolvedArtUrl ? "Replace artwork" : "Upload artwork"}
                       </ActionButton>
-                      {(activePrinting.artDataUrls[faceIndex] ||
-                        activeFace.artUrl) && (
+                      {resolvedArtUrl && (
                         <ActionButton
                           treatment="compact-form"
                           onClick={() => {

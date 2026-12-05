@@ -1,7 +1,6 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
-import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 /* Gallery Inspector Extensions (sits cleanly inside shared InspectorStage) -- */
 
@@ -38,11 +37,43 @@ export const sectionLabel = style({
   color: t.color.muted,
 });
 
-export const statusBadge = style({
+export const engineCard = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  padding: "11px 14px",
+  marginTop: "12px",
+  borderRadius: "10px",
+  background: "rgba(255, 255, 255, 0.03)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  selectors: {
+    '&[data-state="playable"]': {
+      borderColor: "rgba(138, 215, 164, 0.22)",
+    },
+    '&[data-state="blocked"]': {
+      borderColor: "rgba(227, 163, 154, 0.24)",
+    },
+  },
+});
+
+export const engineCardHead = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+});
+
+export const engineTitle = style({
+  margin: 0,
+  font: `500 12px/1.2 ${t.font.face}`,
+  color: t.color.muted,
+});
+
+export const engineStatus = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "5px",
-  font: `600 11px/1.2 ${t.font.face}`,
+  gap: "6px",
+  font: `600 12px/1.2 ${t.font.face}`,
   selectors: {
     '&[data-state="playable"]': { color: "#8ad7a4" },
     '&[data-state="blocked"]': { color: "#e3a39a" },
@@ -50,76 +81,41 @@ export const statusBadge = style({
   },
 });
 
-export const rulesList = style({
-  position: "relative",
+export const engineDot = style({
+  width: "7px",
+  height: "7px",
+  borderRadius: "999px",
+  background: "currentColor",
+  flexShrink: 0,
+});
+
+export const engineIssues = style({
   display: "flex",
   flexDirection: "column",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
+  gap: "4px",
 });
 
-export const ruleRow = style({
-  position: "relative",
-  display: "grid",
-  gridTemplateColumns: "82px minmax(0, 1fr)",
-  gap: "10px",
-  alignItems: "baseline",
-  padding: "7px 0",
-  font: `400 ${t.font.hint}/1.4 ${t.font.face}`,
-  color: shellTokens.ink,
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      bottom: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
-});
-
-export const ruleKind = style({
-  font: `600 11px/1.3 ${t.font.face}`,
-  color: t.color.gold,
-  textTransform: "capitalize",
-  whiteSpace: "nowrap",
-});
-
-export const ruleSummary = style({
-  color: shellTokens.ink,
-  wordBreak: "break-word",
-});
-
-export const diagnosticRow = style({
-  position: "relative",
-  padding: "7px 0",
+export const engineIssueText = style({
+  margin: 0,
   font: `400 ${t.font.hint}/1.4 ${t.font.face}`,
   color: "#e3a39a",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      bottom: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
+});
+
+export const fieldLabelRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+});
+
+export const artThumb = style({
+  width: "48px",
+  height: "36px",
+  borderRadius: "6px",
+  objectFit: "cover",
+  border: `1px solid ${t.color.edge}`,
+  background: "rgba(12, 16, 23, 0.72)",
+  flexShrink: 0,
 });
 
 export const inspectorActions = style({
@@ -328,57 +324,6 @@ export const symbolImg = style({
   width: "18px",
   height: "18px",
   display: "block",
-});
-
-export const printingList = style({
-  position: "relative",
-  display: "flex",
-  flexDirection: "column",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
-});
-
-export const printingItem = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  padding: "8px 6px",
-  cursor: "pointer",
-  background: "transparent",
-  border: 0,
-  width: "100%",
-  textAlign: "left",
-  color: t.color.muted,
-  font: `400 ${t.font.hint}/1.3 ${t.font.face}`,
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      bottom: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-    "&:hover": { color: shellTokens.ink },
-    '&[data-active="true"]': {
-      color: shellTokens.ink,
-      fontWeight: 600,
-    },
-  },
 });
 
 export const iconPickerGrid = style({

@@ -200,7 +200,7 @@ export function ImportCardModal({
           setPhase("error");
           return;
         }
-        const cropped = await processFaceArtFile(file);
+        const cropped = await processFaceArtFile(file, firstCard.artCropBox);
         const faces: StudioDraftFace[] = firstCard.faces.map((face, idx) => ({
           name: face.name,
           manaCost: face.manaCost,

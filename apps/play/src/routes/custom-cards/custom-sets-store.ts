@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { atomWithStorage } from "jotai/utils";
 import type {
   CustomCardFrameAccent,
@@ -9,7 +9,8 @@ import {
   renderCardFrameToPngBytes,
   type CardFaceFrameInput,
 } from "@spellwake/ui";
-import type { StudioDraftFace } from "../../custom-cards/studio-draft";
+import type { StudioDraftFace, VaultCard } from "../../custom-cards/studio-draft";
+import { useAuthenticatedCustomArt } from "../../data/custom-art-cache";
 
 export type BuiltinSetIconId =
   | "crown"
@@ -159,6 +160,57 @@ export const customCardPrintingsAtom = atomWithStorage<
 >("spellwake:custom-card-printings:v1", {});
 
 const previewUrlCache = new Map<string, string>();
+
+/** Returns the authenticated API path for a saved custom card revision's face art, if present. */
+export function customCardArtPath(
+  card: VaultCard | null | undefined,
+  faceIndex: 0 | 1,
+): string | null {
+  if (!card) return null;
+  const rev = card.currentRevision;
+  const meta = rev.art.find((a) => a.faceIndex === faceIndex);
+  if (!meta?.hasArt) return null;
+  return `/v1/custom-cards/revisions/${encodeURIComponent(rev.revisionId)}/art/${faceIndex}`;
+}
+
+/**
+ * Resolves authenticated server-stored face artwork (`blob:` URLs via `custom-art-cache`)
+ * for any face that has saved revision artwork (`copyFromRevisionId`) without a local data URL.
+ */
+export function useResolvedCustomCardFaces(
+  faces: readonly StudioDraftFace[],
+  apiOrigin: string,
+  bearer: string | null,
+): readonly StudioDraftFace[] {
+  const frontRev = faces[0]?.artUrl ? null : (faces[0]?.copyFromRevisionId ?? null);
+  const backRev = faces[1]?.artUrl ? null : (faces[1]?.copyFromRevisionId ?? null);
+  const frontPath = frontRev
+    ? `/v1/custom-cards/revisions/${encodeURIComponent(frontRev)}/art/0`
+    : null;
+  const backPath = backRev
+    ? `/v1/custom-cards/revisions/${encodeURIComponent(backRev)}/art/1`
+    : null;
+
+  const frontArtUrl = useAuthenticatedCustomArt(apiOrigin, frontPath, bearer);
+  const backArtUrl = useAuthenticatedCustomArt(apiOrigin, backPath, bearer);
+
+  return useMemo(() => {
+    const f0 = faces[0];
+    const f1 = faces[1];
+    const needs0 = Boolean(f0 && !f0.artUrl && frontArtUrl);
+    const needs1 = Boolean(f1 && !f1.artUrl && backArtUrl);
+    if (!needs0 && !needs1) return faces;
+    return faces.map((face, idx) => {
+      if (idx === 0 && !face.artUrl && frontArtUrl) {
+        return { ...face, artUrl: frontArtUrl };
+      }
+      if (idx === 1 && !face.artUrl && backArtUrl) {
+        return { ...face, artUrl: backArtUrl };
+      }
+      return face;
+    });
+  }, [faces, frontArtUrl, backArtUrl]);
+}
 
 export function buildCustomCardFrameInput(params: {
   layout: CustomCardLayout;
