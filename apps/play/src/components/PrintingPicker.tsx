@@ -37,9 +37,12 @@ export function PrintingPicker({
   /** Currently rendered face URL, used as a tie-breaker when selectedPrintingId is null. */
   currentFaceUrl?: string | null;
   mode: "collection" | "open";
-  onSelect: (choice: PrintingChoice) => void;
+  onSelect: (choice: PrintingChoice, allChoices: readonly PrintingChoice[]) => void;
   /** Optional callback invoked when the currently selected printing resolves from the catalogue. */
-  onResolveActive?: (choice: PrintingChoice | null) => void;
+  onResolveActive?: (
+    choice: PrintingChoice | null,
+    allChoices: readonly PrintingChoice[],
+  ) => void;
 }): ReactElement | null {
   const { state, services } = useAccount();
   const session =
@@ -146,8 +149,8 @@ export function PrintingPicker({
   onResolveActiveRef.current = onResolveActive;
 
   useEffect(() => {
-    onResolveActiveRef.current?.(active);
-  }, [active]);
+    onResolveActiveRef.current?.(active, choices);
+  }, [active, choices]);
 
   if (!definitionId || choices.length === 0 || !active) return null;
 
@@ -181,7 +184,7 @@ export function PrintingPicker({
         }))}
         onValueChange={(nextId) => {
           const picked = choices.find((c) => c.printingId === nextId);
-          if (picked) onSelect(picked);
+          if (picked) onSelect(picked, choices);
         }}
         disabled={choices.length <= 1}
       />

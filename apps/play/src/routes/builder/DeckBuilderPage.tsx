@@ -68,21 +68,27 @@ import {
   type DeckDraft,
   type SourceGap,
 } from "../../decks/deck-sources";
+import { useWholeInventory } from "../../collection/connected-inventory";
 import {
   addCopy,
+  addCopyWithSpillover,
+  assignLinePrinting,
   assignRole,
   BUILDER_SECTIONS,
   clearRole,
   copiesOf,
   exportDeckText,
   groupSection,
+  incrementLineWithSpillover,
   moveAll,
   sectionCount,
   setCopies,
+  setLineCopiesWithSpillover,
   type BuilderSection,
   type CardRef,
   type DeckLine,
   type DeckGroup,
+  type PrintingCapacity,
   type DeckRole,
 } from "../../data/deck-draft";
 import {
@@ -269,10 +275,79 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [activePrinting, setActivePrinting] = useState<{
     key: string;
     choice: PrintingChoice;
+    choices: readonly PrintingChoice[];
   } | null>(null);
   const [printingFaces, setPrintingFaces] = useState<Record<string, string>>(
     {},
   );
+  const [choicesByDefId, setChoicesByDefId] = useState<
+    Record<string, readonly PrintingChoice[]>
+  >({});
+  const collectionInventory = useWholeInventory(deck.mode !== "open");
+  const ownedByPrinting = useMemo(() => {
+    const map = new Map<string, number>();
+    if (deck.mode === "open") return map;
+    for (const page of collectionInventory.pages) {
+      for (const item of page) {
+        if (item.asset.kind !== "card") continue;
+        const avail = Number(item.available);
+        if (!Number.isSafeInteger(avail) || avail <= 0) continue;
+        map.set(
+          item.asset.printingId,
+          (map.get(item.asset.printingId) ?? 0) + avail,
+        );
+      }
+    }
+    return map;
+  }, [deck.mode, collectionInventory.pages]);
+
+  const getAvailablePrintings = (
+    definitionId: string | null | undefined,
+    selectionKey?: string,
+    fallbackPrintingId?: string | null,
+  ): readonly PrintingCapacity[] => {
+    if (
+      selectionKey &&
+      activePrinting?.key === selectionKey &&
+      activePrinting.choices.length > 0
+    ) {
+      return activePrinting.choices;
+    }
+    if (definitionId) {
+      const cached = choicesByDefId[definitionId];
+      if (cached && cached.length > 0) return cached;
+    }
+    if (fallbackPrintingId && ownedByPrinting.has(fallbackPrintingId)) {
+      return [
+        {
+          printingId: fallbackPrintingId,
+          ownedCopies: ownedByPrinting.get(fallbackPrintingId) ?? 0,
+        },
+      ];
+    }
+    return [];
+  };
+
+  const cachePrintingChoices = (
+    definitionId: string,
+    choices: readonly PrintingChoice[],
+  ): void => {
+    setChoicesByDefId((prev) =>
+      prev[definitionId] === choices
+        ? prev
+        : { ...prev, [definitionId]: choices },
+    );
+    setPrintingFaces((prev) => {
+      let next: Record<string, string> | null = null;
+      for (const c of choices) {
+        if (c.faceUrl && prev[c.printingId] !== c.faceUrl) {
+          if (!next) next = { ...prev };
+          next[c.printingId] = c.faceUrl;
+        }
+      }
+      return next ?? prev;
+    });
+  };
   /** Set once the deck is being left on purpose, so the unsaved-changes dialog stays out of the way. */
   const isLeaving = useRef(false);
 
@@ -414,10 +489,54 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     to: BuilderSection,
     card?: CardRef,
     customCardRevisionId?: string,
-  ): void =>
-    editEntries((entries) =>
-      addCopy(entries, name, to, newId, card, customCardRevisionId),
-    );
+  ): void => {
+    const res = addCopyWithSpillover({
+      entries: draft.lines,
+      name,
+      section: to,
+      card,
+      customCardRevisionId,
+      mode: deck.mode === "open" ? "open" : "collection",
+      availablePrintings: getAvailablePrintings(
+        card?.definitionId,
+        `search:${name}`,
+        card?.printingId ?? null,
+      ),
+      newId,
+    });
+    if (res.added === 0n && deck.mode !== "open" && to !== "considering") {
+      toast("All owned copies of this card are already in this deck.");
+      return;
+    }
+    setDraft((current) => ({ ...current, lines: res.entries }));
+  };
+  const increaseEntry = (entry: DeckLine): void => {
+    setQuantityDraft(null);
+    const res = incrementLineWithSpillover({
+      entries: draft.lines,
+      entryId: entry.id,
+      definitionId: entry.card?.definitionId ?? null,
+      mode: deck.mode === "open" ? "open" : "collection",
+      availablePrintings: getAvailablePrintings(
+        entry.card?.definitionId,
+        `deck:${entry.id}`,
+        entry.card?.printingId ?? null,
+      ),
+      newId,
+    });
+    if (res.added === 0n && deck.mode !== "open" && entry.section !== "considering") {
+      toast("All owned copies of this card are already in this deck.");
+      return;
+    }
+    setDraft((current) => ({ ...current, lines: res.entries }));
+    if (
+      selection?.origin === "deck" &&
+      selection.entryId === entry.id &&
+      res.selectedEntryId !== entry.id
+    ) {
+      setSelection({ origin: "deck", entryId: res.selectedEntryId });
+    }
+  };
   const select = (next: Selection): void => {
     setSelection(next);
     setQuantityDraft(null);
@@ -464,10 +583,35 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       setQuantityError(block);
       return;
     }
-    editEntries((entries) => setCopies(entries, entry.id, next));
+    const res = setLineCopiesWithSpillover({
+      entries: draft.lines,
+      entryId: entry.id,
+      targetCopies: next,
+      definitionId: entry.card?.definitionId ?? null,
+      mode: deck.mode === "open" ? "open" : "collection",
+      availablePrintings: getAvailablePrintings(
+        entry.card?.definitionId,
+        `deck:${entry.id}`,
+        entry.card?.printingId ?? null,
+      ),
+      newId,
+    });
+    if (
+      delta > 0n &&
+      res.added < delta &&
+      deck.mode !== "open" &&
+      entry.section !== "considering"
+    ) {
+      toast("All owned copies of this card are already in this deck.");
+    }
+    setDraft((current) => ({ ...current, lines: res.entries }));
     setQuantityDraft(null);
     setQuantityError(null);
-    if (next === 0n) setSelection(null);
+    if (next === 0n) {
+      selectAfterRemoving(entry.id);
+    } else if (res.selectedEntryId !== entry.id) {
+      setSelection({ origin: "deck", entryId: res.selectedEntryId });
+    }
   }
   /** The role button for a card, or nothing when the card has no role to offer here. */
   const roleAction = (
@@ -745,7 +889,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             const donor = draft.lines.find(
               (line) =>
                 line.section === sourceSection &&
-                line.name.toLowerCase() === current.name.toLowerCase(),
+                line.name.toLowerCase() === current.name.toLowerCase() &&
+                (line.card?.printingId ?? null) ===
+                  (current.card?.printingId ?? null),
             );
             if (!donor || copiesOf(donor) <= 0n) return;
             setQuantityDraft(null);
@@ -756,10 +902,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             return;
           }
           if (addBlock(current.name) !== null) return;
-          setQuantityDraft(null);
-          editEntries((entries) =>
-            setCopies(entries, current.id, copiesOf(current) + 1n),
-          );
+          increaseEntry(current);
         } else if (event.shiftKey || event.ctrlKey || event.metaKey) {
           const targetSection: BuilderSection =
             event.ctrlKey || event.metaKey
@@ -1129,7 +1272,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               const nextMain = nextEntries.find(
                                 (entry) =>
                                   entry.section === "main" &&
-                                  entry.name === selectedEntry.name,
+                                  entry.name === selectedEntry.name &&
+                                  (entry.card?.printingId ?? null) ===
+                                    (selectedEntry.card?.printingId ?? null),
                               );
                               setDraft((current) => ({
                                 ...current,
@@ -1183,16 +1328,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                 selectAfterRemoving(selectedEntry.id);
                               }
                             }}
-                            onIncrease={() => {
-                              setQuantityDraft(null);
-                              editEntries((entries) =>
-                                setCopies(
-                                  entries,
-                                  selectedEntry.id,
-                                  copiesOf(selectedEntry) + 1n,
-                                ),
-                              );
-                            }}
+                            onIncrease={() => increaseEntry(selectedEntry)}
                           />
                           {quantityError && (
                             <p className={s.fieldError} role="alert">
@@ -1217,7 +1353,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                     const moved = nextEntries.find(
                                       (entry) =>
                                         entry.section === other &&
-                                        entry.name === selectedEntry.name,
+                                        entry.name === selectedEntry.name &&
+                                        (entry.card?.printingId ?? null) ===
+                                          (selectedEntry.card?.printingId ??
+                                            null),
                                     );
                                     setDraft((current) => ({
                                       ...current,
@@ -1292,7 +1431,24 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               </ActionButton>
                             );
                           })}
-                          {roleAction(selectedCard, selection)}
+                          {(() => {
+                            const searchKey = `search:${selection.name}`;
+                            const chosenPrinting =
+                              activePrinting?.key === searchKey
+                                ? activePrinting.choice
+                                : null;
+                            const roleCardRef =
+                              selection.card && chosenPrinting
+                                ? {
+                                    definitionId: selection.card.definitionId,
+                                    printingId: chosenPrinting.printingId,
+                                  }
+                                : selection.card;
+                            return roleAction(selectedCard, {
+                              name: selection.name,
+                              ...(roleCardRef ? { card: roleCardRef } : {}),
+                            });
+                          })()}
                         </div>
                       )
                     )}
@@ -1321,47 +1477,64 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                           selectedPrintingId={currentPrintingId}
                           currentFaceUrl={selectedCard?.faceUrl ?? null}
                           mode={deck.mode === "open" ? "open" : "collection"}
-                          onResolveActive={(choice) => {
+                          onResolveActive={(choice, choices) => {
+                            cachePrintingChoices(defId, choices);
                             setActivePrinting(
-                              choice ? { key: selectionKey, choice } : null,
+                              choice
+                                ? { key: selectionKey, choice, choices }
+                                : null,
                             );
-                            if (choice?.faceUrl) {
-                              setPrintingFaces((prev) =>
-                                prev[choice.printingId] === choice.faceUrl
-                                  ? prev
-                                  : {
-                                      ...prev,
-                                      [choice.printingId]: choice.faceUrl!,
-                                    },
-                              );
-                            }
                           }}
-                          onSelect={(choice) => {
-                            setActivePrinting({ key: selectionKey, choice });
-                            if (choice.faceUrl) {
-                              setPrintingFaces((prev) =>
-                                prev[choice.printingId] === choice.faceUrl
-                                  ? prev
-                                  : {
-                                      ...prev,
-                                      [choice.printingId]: choice.faceUrl!,
-                                    },
-                              );
+                          onSelect={(choice, choices) => {
+                            cachePrintingChoices(defId, choices);
+                            if (!selectedEntry) {
+                              setActivePrinting({
+                                key: selectionKey,
+                                choice,
+                                choices,
+                              });
+                              return;
                             }
-                            if (!selectedEntry) return;
-                            editEntries((entries) =>
-                              entries.map((entry) =>
-                                entry.id === selectedEntry.id
-                                  ? {
-                                      ...entry,
-                                      card: {
-                                        definitionId: defId,
-                                        printingId: choice.printingId,
-                                      },
-                                    }
-                                  : entry,
-                              ),
-                            );
+                            const result = assignLinePrinting({
+                              entries: draft.lines,
+                              entryId: selectedEntry.id,
+                              definitionId: defId,
+                              targetPrintingId: choice.printingId,
+                              mode:
+                                deck.mode === "open" ? "open" : "collection",
+                              availablePrintings: choices,
+                              newId,
+                            });
+                            const unchanged =
+                              result.selectedEntryId === selectedEntry.id &&
+                              result.entries.length === draft.lines.length &&
+                              result.entries.every(
+                                (e, idx) =>
+                                  e.card?.printingId ===
+                                    draft.lines[idx]?.card?.printingId &&
+                                  e.quantity === draft.lines[idx]?.quantity,
+                              );
+                            if (unchanged && deck.mode !== "open") {
+                              toast(
+                                "All owned copies of that printing are already in this deck.",
+                              );
+                              return;
+                            }
+                            setActivePrinting({
+                              key: `deck:${result.selectedEntryId}`,
+                              choice,
+                              choices,
+                            });
+                            setDraft((current) => ({
+                              ...current,
+                              lines: result.entries,
+                            }));
+                            if (result.selectedEntryId !== selectedEntry.id) {
+                              setSelection({
+                                origin: "deck",
+                                entryId: result.selectedEntryId,
+                              });
+                            }
                           }}
                         />
                       );
@@ -1690,14 +1863,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                               }
                                               onClick={(event) => {
                                                 event.stopPropagation();
-                                                setQuantityDraft(null);
-                                                editEntries((entries) =>
-                                                  setCopies(
-                                                    entries,
-                                                    entry.id,
-                                                    copiesOf(entry) + 1n,
-                                                  ),
-                                                );
+                                                increaseEntry(entry);
                                               }}
                                             >
                                               <Plus aria-hidden="true" />
@@ -1793,14 +1959,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                             }
                                             onClick={(event) => {
                                               event.stopPropagation();
-                                              setQuantityDraft(null);
-                                              editEntries((entries) =>
-                                                setCopies(
-                                                  entries,
-                                                  entry.id,
-                                                  copiesOf(entry) + 1n,
-                                                ),
-                                              );
+                                              increaseEntry(entry);
                                             }}
                                           >
                                             <Plus aria-hidden="true" />
