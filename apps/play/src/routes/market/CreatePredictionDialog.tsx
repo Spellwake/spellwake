@@ -15,6 +15,8 @@ import {
 } from "@spellwake/ui/icons";
 import { Dialog, EmptyState, TextField } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
+import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { useScryfallSets } from "../../data/scryfall-sets";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import type { ListingItem } from "../../market/listing-sources";
 import {
@@ -32,7 +34,7 @@ import {
   type ReadyPredictions,
   type Schedule,
 } from "../../market/prediction-sources";
-import { isSpecialFinish, SplitShowcase } from "./ListingDialogs";
+import { formatDisplayTreatment, SplitShowcase } from "./ListingDialogs";
 import * as m from "./market.css";
 import * as s from "./predictions.css";
 
@@ -68,7 +70,7 @@ function toShowcaseCard(card: PrintingLabel): ListingItem {
     cardId: card.printingId,
     name: card.name,
     setCode: card.setCode,
-    setName: card.setCode ?? "",
+    setName: card.setName ?? card.setCode ?? "",
     number: card.collectorNumber ?? null,
     finish: card.finish,
     ...(card.promoTypes ? { promoTypes: card.promoTypes } : {}),
@@ -305,6 +307,24 @@ export function CreatePredictionDialog({
             : source.commandFailure;
 
   const { cards } = source;
+  const scryfallSets = useScryfallSets();
+  const setNameByCode = useMemo(
+    () =>
+      new Map(
+        scryfallSets.map((entry) => [entry.code.toLowerCase(), entry.name]),
+      ),
+    [scryfallSets],
+  );
+  const setNameOf = (setCode: string | null | undefined): string | null => {
+    if (!setCode) return null;
+    return setNameByCode.get(setCode.toLowerCase()) ?? null;
+  };
+  const activePick = useMemo(() => {
+    if (pick && cards.items.some((item) => item.printingId === pick.printingId)) {
+      return pick;
+    }
+    return cards.items[0] ?? pick;
+  }, [pick, cards.items]);
 
   return (
     <Dialog
@@ -320,11 +340,11 @@ export function CreatePredictionDialog({
     >
       {stage === "pick" ? (
         <div className={m.splitStageGrid}>
-          <SplitShowcase item={pick ? toShowcaseCard(pick) : null} />
+          <SplitShowcase item={activePick ? toShowcaseCard(activePick) : null} />
 
           <div className={m.splitControls}>
             <div className={m.splitHeader}>
-              <h3 className={m.splitTitle}>Choose card</h3>
+              <h3 className={m.splitTitle}>Select card</h3>
             </div>
 
             <div className={m.modalPickerSearch}>
@@ -362,8 +382,8 @@ export function CreatePredictionDialog({
               ) : cards.items.length > 0 ? (
                 <>
                   {cards.items.map((item) => {
-                    const selected = pick?.printingId === item.printingId;
-                    const special = isSpecialFinish(item.finish);
+                    const selected = activePick?.printingId === item.printingId;
+                    const treatment = formatDisplayTreatment(item.finish);
                     return (
                       <button
                         key={item.printingId}
@@ -390,15 +410,18 @@ export function CreatePredictionDialog({
                             <span className={m.myMarketRowName}>
                               {item.name}
                             </span>
-                            {special && (
-                              <span className={m.foilPill}>{item.finish}</span>
-                            )}
                           </span>
                           <span className={m.myMarketRowMeta}>
-                            <SetBadge setCode={item.setCode} size="sm" />
+                            <SetBadge
+                              setCode={item.setCode}
+                              setName={setNameOf(item.setCode)}
+                              variant="full"
+                              size="sm"
+                            />
                             {item.collectorNumber && (
                               <span>{`#${item.collectorNumber}`}</span>
                             )}
+                            {treatment && <span>{` · ${treatment}`}</span>}
                           </span>
                         </span>
                       </button>
@@ -429,8 +452,8 @@ export function CreatePredictionDialog({
               <button
                 type="button"
                 className={m.splitPrimaryBtn}
-                disabled={!pick}
-                onClick={() => pick && enterTerms(pick)}
+                disabled={!activePick}
+                onClick={() => activePick && enterTerms(activePick)}
               >
                 Continue
               </button>
@@ -459,8 +482,15 @@ export function CreatePredictionDialog({
 
             <div className={m.splitHeader}>
               <p className={m.splitSubtitle}>
-                <SetBadge setCode={card.setCode} variant="full" size="sm" />
-                {card.finish && <span>{`· ${card.finish}`}</span>}
+                <SetBadge
+                  setCode={card.setCode}
+                  setName={setNameOf(card.setCode)}
+                  variant="full"
+                  size="sm"
+                />
+                {visibleFinishLabel(card.finish) && (
+                  <span>{`· ${visibleFinishLabel(card.finish)}`}</span>
+                )}
                 {price?.state === "ready" && price.currentUsd ? (
                   <span>{`· Now ${usd(price.currentUsd)}`}</span>
                 ) : price?.state === "checking" ? (

@@ -15,6 +15,7 @@ import {
 } from "../../components/stage";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
 import { SetBadge } from "../../components/SetBadge";
+import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import {
@@ -22,13 +23,12 @@ import {
   CoinAmount,
   Dialog,
   EmptyState,
-  FeedbackMessages,
   QuantityStepper,
   SelectMenu,
-  SupplyIcon,
   TextField,
 } from "@spellwake/ui";
-import { Check } from "@spellwake/ui/icons";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { Check, CheckToSlot, LoaderCircle } from "@spellwake/ui/icons";
 import {
   AVAILABILITY_LABELS,
   BALLOT_LIMIT,
@@ -85,19 +85,20 @@ function displayTitles(tile: ProductTile): {
   primary: string;
   secondary: string;
 } {
+  const shortProduct = stripLeadingSetName(tile.setName, tile.product);
   if (tile.productLine && PRODUCT_FIRST_LINES.has(tile.productLine)) {
-    const specific = tile.product
+    const specific = shortProduct
       .replace(/^Commander\s+Deck\s*[-–:]\s*/i, "")
       .replace(/^Deck\s*[-–:]\s*/i, "")
       .trim();
     return {
-      primary: specific || tile.fullName,
+      primary: specific || stripLeadingSetName(tile.setName, tile.fullName),
       secondary: tile.setName,
     };
   }
   return {
     primary: tile.setName,
-    secondary: tile.product,
+    secondary: shortProduct,
   };
 }
 
@@ -371,7 +372,9 @@ function SupplyInspector({
             size="sm"
           />
         </p>
-        <h2 className={m.inspectorTitle}>{product.fullName}</h2>
+        <h2 className={m.inspectorTitle}>
+          {stripLeadingSetName(product.setName, product.fullName)}
+        </h2>
       </div>
 
       <div className={m.bidAskCard}>
@@ -421,7 +424,7 @@ function SupplyInspector({
           }}
         >
           {isPending ? (
-            "Buying…"
+            <LoaderCircle className={m.buttonSpinner} aria-label="Buying" />
           ) : isUnconfirmed ? (
             "Check status"
           ) : soldOut ? (
@@ -552,6 +555,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         ]
       : []),
   ];
+  useToastFeedback(messages);
   const hasVote =
     ballot?.status === "ready" && ballot.saved.length > 0 && ballot.isOpen;
   const showDesktopInspector =
@@ -611,7 +615,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           <BannerCursorTrail hostRef={bannerRef} className={s.bannerTrailCanvas} />
           <div className={s.bannerIconWrap} aria-hidden="true">
             <span className={s.bannerIconBadge}>
-              <SupplyIcon className={s.bannerIcon} />
+              <CheckToSlot className={s.bannerIcon} />
             </span>
           </div>
           <div className={s.bannerCopy}>
@@ -831,12 +835,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           returnFocusRef={voteButton}
         />
       )}
-
-      <FeedbackMessages
-        label="Supply messages"
-        presentation="toast"
-        items={messages}
-      />
     </section>
   );
 }

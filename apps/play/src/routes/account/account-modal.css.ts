@@ -850,10 +850,22 @@ export const artSkeletonFrame = style({
 export const emptyBox = style({
   flex: 1,
   minHeight: "200px",
-  display: "grid",
-  placeContent: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   gap: "6px",
+  padding: "16px",
   textAlign: "center",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const emptyTitle = style({
@@ -946,6 +958,8 @@ export const ledger = style({
   position: "relative",
   flex: "1 1 auto",
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   border: `1px solid ${hairline}`,
   borderRadius: "10px",
@@ -955,110 +969,119 @@ export const ledger = style({
   selectors: { "&:focus-visible": focus },
 });
 
-export const table = style({
+export const ledgerEmptyBox = style({
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  textAlign: "center",
+  paddingInline: "20px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "4 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "6 1 0",
+    },
+  },
+});
+
+export const ledgerTable = style({
   width: "100%",
-  borderCollapse: "separate",
-  borderSpacing: 0,
+  display: "flex",
+  flexDirection: "column",
   font: `400 15px/1.35 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
 });
 
-globalStyle(`${table} th, ${table} td`, {
-  padding: "12px 16px",
-  height: "48px",
-  textAlign: "start",
-  whiteSpace: "nowrap",
-});
-
-globalStyle(`${table} th`, {
-  position: "sticky",
-  top: 0,
-  zIndex: 1,
-  height: "40px",
-  fontSize: "12.5px",
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: quietInk,
-  background: "#10151e",
-  borderBottom: `1px solid ${hairline}`,
-});
-
-globalStyle(`${table} tbody tr + tr td`, {
-  borderTop: "1px solid rgba(248, 234, 204, 0.08)",
-});
-
-globalStyle(`${table} td:first-child`, {
-  whiteSpace: "normal",
-  overflowWrap: "anywhere",
-  fontWeight: 500,
-  color: shellTokens.ink,
-});
-
-globalStyle(`${table} td:nth-child(2)`, {
-  color: quietInk,
-});
-
-globalStyle(`${table}, ${table} tbody`, {
-  "@container": { [LEDGER_COMPACT]: { display: "block" } },
-});
-
-globalStyle(`${table} thead`, {
-  "@container": {
-    [LEDGER_COMPACT]: {
-      position: "absolute",
-      width: "1px",
-      height: "1px",
-      overflow: "hidden",
-      clipPath: "inset(50%)",
+export const ledgerHeader = style([
+  dividerBottom,
+  {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    fontSize: "12.5px",
+    fontWeight: 600,
+    letterSpacing: "0.06em",
+    textTransform: "uppercase",
+    color: quietInk,
+    background: "rgba(12, 14, 20, 0.92)",
+    backdropFilter: "blur(12px)",
+    WebkitBackdropFilter: "blur(12px)",
+    "@container": {
+      [LEDGER_COMPACT]: {
+        position: "absolute",
+        width: "1px",
+        height: "1px",
+        overflow: "hidden",
+        clipPath: "inset(50%)",
+      },
     },
   },
+]);
+
+export const ledgerBody = style({
+  display: "flex",
+  flexDirection: "column",
 });
 
-globalStyle(`${table} tbody tr`, {
+export const ledgerRow = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) auto auto auto",
+  alignItems: "center",
+  gap: "0 20px",
+  padding: "12px 16px",
+  minHeight: "48px",
   "@container": {
     [LEDGER_COMPACT]: {
-      display: "grid",
       gridTemplateColumns: "minmax(0, 1fr) auto",
       gridTemplateAreas: '"item amount" "date status"',
       gap: "4px 12px",
       padding: "12px 14px",
+      minHeight: "auto",
     },
   },
 });
 
-globalStyle(`${table} tbody tr + tr`, {
-  "@container": { [LEDGER_COMPACT]: { borderTop: `1px solid ${hairline}` } },
+globalStyle(`${ledgerBody} ${ledgerRow} + ${ledgerRow}`, {
+  position: "relative",
 });
 
-globalStyle(`${table} tbody tr + tr td`, {
-  "@container": { [LEDGER_COMPACT]: { borderTop: 0 } },
+globalStyle(`${ledgerBody} ${ledgerRow} + ${ledgerRow}::before`, {
+  content: '""',
+  position: "absolute",
+  top: 0,
+  left: "12px",
+  right: "12px",
+  height: "1px",
+  background:
+    "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1) 18%, rgba(255, 255, 255, 0.1) 82%, transparent)",
 });
 
-globalStyle(`${table} tbody td`, {
-  "@container": {
-    [LEDGER_COMPACT]: {
-      display: "block",
-      height: "auto",
-      padding: 0,
-      border: 0,
-    },
-  },
+export const ledgerItem = style({
+  minWidth: 0,
+  overflowWrap: "anywhere",
+  fontWeight: 500,
+  color: shellTokens.ink,
+  "@container": { [LEDGER_COMPACT]: { gridArea: "item" } },
 });
 
-globalStyle(`${table} tbody td:nth-child(1)`, {
-  "@container": { [LEDGER_COMPACT]: { gridArea: "item", minWidth: 0 } },
+export const ledgerDate = style({
+  color: quietInk,
+  whiteSpace: "nowrap",
+  "@container": { [LEDGER_COMPACT]: { gridArea: "date" } },
 });
 
-globalStyle(`${table} tbody td:nth-child(2)`, {
-  "@container": { [LEDGER_COMPACT]: { gridArea: "date", color: quietInk } },
-});
-
-globalStyle(`${table} tbody td:nth-child(3)`, {
+export const ledgerAmount = style({
+  whiteSpace: "nowrap",
+  color: shellTokens.ink,
   "@container": { [LEDGER_COMPACT]: { gridArea: "amount", justifySelf: "end" } },
 });
 
-globalStyle(`${table} tbody td:nth-child(4)`, {
+export const ledgerStatusCell = style({
+  whiteSpace: "nowrap",
   "@container": { [LEDGER_COMPACT]: { gridArea: "status", justifySelf: "end" } },
 });
 

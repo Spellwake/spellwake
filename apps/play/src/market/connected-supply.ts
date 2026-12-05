@@ -18,6 +18,7 @@ import {
   usePackQuote,
 } from "../data/economy-queries";
 import { useScryfallSets } from "../data/scryfall-sets";
+import { stripLeadingSetName } from "../data/sealed-product-name";
 import type {
   SealedProductLine,
   SealedProductModelKind,
@@ -198,6 +199,12 @@ export function useConnectedSupply(): SupplySource {
     },
   });
 
+  const scryfallSets = useScryfallSets();
+  const scryfallByCode = useMemo(
+    () => new Map(scryfallSets.map((entry) => [entry.code, entry] as const)),
+    [scryfallSets],
+  );
+
   const tiles = useMemo((): SupplyTile[] => {
     const setList = (sets.data?.pages ?? []).flatMap((page) => page.items);
     const setByCode = new Map(
@@ -251,9 +258,7 @@ export function useConnectedSupply(): SupplySource {
           pool.unlockedPackUnits < pool.startingPackUnits
             ? Math.max(availableNow, waveCap)
             : totalCap;
-        const label = sku.title.startsWith(setName)
-          ? sku.title.slice(setName.length).trim() || sku.title
-          : sku.title;
+        const label = stripLeadingSetName(setName, sku.title);
         const isSingleBooster =
           physicalModelKind === "booster_pack" && sku.packEquivalentUnits === 1;
 
@@ -264,6 +269,8 @@ export function useConnectedSupply(): SupplySource {
           setId,
           setName,
           setCode: code,
+          releasedAt:
+            set?.releasedAt ?? scryfallByCode.get(code)?.releasedAt ?? null,
           keyArtUrl,
           product: label,
           fullName: sku.title,
@@ -291,15 +298,21 @@ export function useConnectedSupply(): SupplySource {
           isCollectibleSupplySet(set) &&
           (!set.code || !offeredCodes.has(set.code.toUpperCase())),
       )
-      .map((set): SupplyTile => ({
-        kind: "set",
-        id: set.id,
-        setName: set.name,
-        setCode: set.code?.toUpperCase() ?? null,
-        keyArtUrl: set.keyArtUrl ?? null,
-      }));
+      .map((set): SupplyTile => {
+        const code = set.code?.toUpperCase() ?? null;
+        return {
+          kind: "set",
+          id: set.id,
+          setName: set.name,
+          setCode: code,
+          releasedAt:
+            set.releasedAt ??
+            (code ? (scryfallByCode.get(code)?.releasedAt ?? null) : null),
+          keyArtUrl: set.keyArtUrl ?? null,
+        };
+      });
     return [...productTiles, ...bare];
-  }, [sets.data, productList, supplyShop.data]);
+  }, [sets.data, productList, supplyShop.data, scryfallByCode]);
 
   // The open dialog's quote, for its product and quantity.
   const [target, setTarget] = useState<{
@@ -417,8 +430,6 @@ export function useConnectedSupply(): SupplySource {
   const queries = useQueryClient();
   const [ballotSave, setBallotSave] = useState<BallotSave | null>(null);
 
-  const scryfallSets = useScryfallSets();
-
   // Read active seasons and their supply ballot when available.
   const ballotQuery = useQuery({
     queryKey: ["supply-ballot", session?.accountId, session?.sessionId],
@@ -512,10 +523,6 @@ export function useConnectedSupply(): SupplySource {
         ),
       ),
     [sets.data],
-  );
-  const scryfallByCode = useMemo(
-    () => new Map(scryfallSets.map((entry) => [entry.code, entry] as const)),
-    [scryfallSets],
   );
 
   const ballot: Ballot | null = useMemo(() => {
@@ -612,7 +619,9 @@ export function useConnectedSupply(): SupplySource {
   }, [ballotQuery]);
 
   if (gap) return { status: gap };
-  if (sets.isPending && supplyShop.isPending) return { status: "loading" };
+  if (sets.isPending || supplyShop.isPending || products.isPending) {
+    return { status: "loading" };
+  }
   const readFailed =
     (sets.isError && !sets.data) || (supplyShop.isError && !supplyShop.data);
   const balance = Number(summary.data?.wallet.available);

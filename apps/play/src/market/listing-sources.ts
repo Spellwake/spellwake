@@ -1,3 +1,5 @@
+import { lookupFormatLegality } from "../data/card-metadata-adapter";
+import { stripLeadingSetName } from "../data/sealed-product-name";
 import type {
   CardColor,
   CardFacets,
@@ -62,6 +64,8 @@ export type Listing = {
   isMine: boolean;
   /** Higher is newer, or null where the source does not know. */
   listedAt: number | null;
+  /** Lifecycle state when included in My listings history. */
+  state?: "listed" | "sold" | "canceled";
 };
 
 /** An open coin-escrowed marketplace buy order (anonymous buyer). */
@@ -74,6 +78,8 @@ export type BuyOrder = {
   totalCoins: number;
   isMine: boolean;
   createdAt: number | null;
+  /** Lifecycle state when included in My listings history. */
+  state?: "open" | "filled" | "cancelled";
 };
 
 /** Something you own that a listing can offer: one printing and finish, or one pack product. */
@@ -200,7 +206,6 @@ export const FINISH_LABELS: Record<Finish, string> = {
 /** The card filters of Collection, plus Finish and the total price. */
 export type ListingQuery = Omit<CardQuery, "sort"> & {
   kind: ListingKind;
-  mine: boolean;
   finish: Finish;
   priceMin: number | null;
   priceMax: number | null;
@@ -218,7 +223,6 @@ export const NEUTRAL_LISTING_QUERY: ListingQuery = {
   manaMin: null,
   manaMax: null,
   kind: "all",
-  mine: false,
   finish: "any",
   priceMin: null,
   priceMax: null,
@@ -295,6 +299,10 @@ export type ListingsSource =
       >;
       /** Open marketplace buy orders (public + your own). */
       buyOrders?: readonly BuyOrder[];
+      /** Your own historical completed/cancelled listings for My listings. */
+      myListingHistory?: readonly Listing[];
+      /** Your own historical filled/cancelled buy orders for My listings. */
+      myBuyOrderHistory?: readonly BuyOrder[];
       /** Cancel one of your own open buy orders, releasing escrowed coins. */
       cancelBuyOrder?: (
         orderId: string,
@@ -315,6 +323,11 @@ export type ReadyListings = Extract<ListingsSource, { status: "ready" }>;
 
 export const listingName = (item: ListingItem): string =>
   item.kind === "card" ? item.name : item.product;
+/** Product display name when the set name is already rendered alongside it. */
+export const displayListingName = (item: ListingItem): string =>
+  item.kind === "card"
+    ? item.name
+    : stripLeadingSetName(item.setName, item.product);
 export const quantityLabel = (item: ListingItem, quantity: number): string =>
   item.kind === "pack"
     ? `${quantity} ${quantity === 1 ? "pack" : "packs"}`
@@ -331,8 +344,9 @@ export const purchasedMessage = (
 
 function cardMatches(card: ListingCard, query: ListingQuery): boolean {
   if (query.format) {
-    const record = card.legality?.[query.format.toLowerCase()];
-    if (record !== "legal" && record !== "restricted") return false;
+    if (lookupFormatLegality(card.legality, query.format) !== "legal") {
+      return false;
+    }
   }
   if (query.colors.length > 0 || query.colorless) {
     const colors = query.colorMode === "color" ? card.colors : card.identity;
@@ -405,7 +419,6 @@ export function matchListings(
   const needle = query.search.trim().toLowerCase();
   const matched = listings.filter((listing) => {
     const { item } = listing;
-    if (query.mine && !listing.isMine) return false;
     if (query.kind === "cards" && item.kind !== "card") return false;
     if (query.kind !== "all" && query.kind !== "cards") {
       if (item.kind !== "pack") return false;

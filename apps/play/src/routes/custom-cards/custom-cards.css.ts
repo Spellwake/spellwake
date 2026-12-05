@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -37,32 +37,77 @@ export const sectionLabel = style({
   color: t.color.muted,
 });
 
+const spin = keyframes({
+  from: { transform: "rotate(0deg)" },
+  to: { transform: "rotate(360deg)" },
+});
+
 export const headerPlayabilityBadge = style({
+  position: "relative",
   display: "inline-flex",
   alignItems: "center",
-  height: "32px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  background: "rgba(9, 13, 20, 0.72)",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  font: `600 12px/1 ${t.font.face}`,
-  letterSpacing: "0.02em",
+  justifyContent: "center",
+  gap: "8px",
+  padding: "0 8px",
+  minHeight: "36px",
+  background: "transparent",
+  border: "none",
+  font: `500 15px/1 ${t.font.face}`,
+  color: t.color.muted,
   whiteSpace: "nowrap",
   userSelect: "none",
+  cursor: "default",
   selectors: {
-    '&[data-state="playable"]': {
-      borderColor: "rgba(138, 215, 164, 0.36)",
-      background: "rgba(138, 215, 164, 0.1)",
-      color: "#9ce0b2",
-    },
     '&[data-state="blocked"]': {
-      borderColor: "rgba(227, 163, 154, 0.4)",
-      background: "rgba(227, 163, 154, 0.1)",
       color: "#ebb0a7",
     },
-    '&[data-state="compiling"]': {
-      borderColor: "rgba(255, 255, 255, 0.12)",
-      color: t.color.muted,
+  },
+});
+
+export const headerPlayabilityContent = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+});
+
+export const headerPlayabilityContentHidden = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  visibility: "hidden",
+});
+
+export const headerPlayabilityCenterLoader = style({
+  position: "absolute",
+  inset: 0,
+  display: "grid",
+  placeItems: "center",
+  color: t.color.muted,
+});
+
+export const headerPlayabilitySpinner = style({
+  width: "16px",
+  height: "16px",
+  animation: `${spin} 0.9s linear infinite`,
+  "@media": {
+    "(prefers-reduced-motion: reduce)": {
+      animation: "none",
+    },
+  },
+});
+
+export const headerPlayabilityDot = style({
+  width: "8px",
+  height: "8px",
+  borderRadius: "999px",
+  flexShrink: 0,
+  background: "rgba(255, 255, 255, 0.34)",
+  selectors: {
+    [`${headerPlayabilityBadge}[data-state="playable"] &`]: {
+      background: "#7fd39c",
+    },
+    [`${headerPlayabilityBadge}[data-state="blocked"] &`]: {
+      background: "#e39a8e",
     },
   },
 });
@@ -135,12 +180,6 @@ export const inspectorCornerBadge = style({
   letterSpacing: "0.04em",
   whiteSpace: "nowrap",
   pointerEvents: "none",
-});
-
-export const inspectorIssueNote = style({
-  margin: "6px 0 0",
-  font: `400 ${t.font.hint}/1.4 ${t.font.face}`,
-  color: "#e3a39a",
 });
 
 export const inspectorActions = style({
@@ -260,12 +299,12 @@ export const rulesTextarea = style({
   width: "100%",
   minHeight: "120px",
   resize: "vertical",
-  padding: "10px 12px",
+  padding: "12px 14px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.formEdge}`,
   background: t.color.surface,
   color: shellTokens.ink,
-  font: `400 14px/1.5 ${t.font.face}`,
+  font: `400 16px/1.55 ${t.font.face}`,
   outline: "none",
   selectors: {
     "&:focus": {
@@ -370,40 +409,90 @@ export const formSectionTitle = style({
   textTransform: "uppercase",
   color: t.color.muted,
   opacity: 0.78,
+  whiteSpace: "nowrap",
+});
+
+export const sectionHeader = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+});
+
+export const sectionCutLead = style({
+  height: "1px",
+  width: "18px",
+  background: dividerTokens.cutX,
+  flexShrink: 0,
+});
+
+export const sectionCutTail = style({
+  height: "1px",
+  flex: 1,
+  background: dividerTokens.cutX,
 });
 
 export const symbolMenu = style({
-  minWidth: "164px !important",
-  width: "178px",
+  minWidth: "204px !important",
+  width: "max-content",
+  whiteSpace: "nowrap",
+});
+
+export const diagnosticsSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  marginTop: "10px",
+});
+
+export const diagnosticsCount = style({
+  font: `600 11px/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: "#d99b91",
+  whiteSpace: "nowrap",
 });
 
 export const diagnosticsList = style({
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
-  marginTop: "6px",
-  padding: "10px 12px",
-  borderRadius: "8px",
-  borderLeft: "2px solid rgba(227, 163, 154, 0.65)",
-  background: "rgba(227, 163, 154, 0.06)",
+  gap: "10px",
 });
 
 export const diagnosticItem = style({
   display: "flex",
+  alignItems: "flex-start",
+  gap: "10px",
+});
+
+export const diagnosticBullet = style({
+  width: "6px",
+  height: "6px",
+  borderRadius: "999px",
+  background: "#e39a8e",
+  marginTop: "7px",
+  flexShrink: 0,
+});
+
+export const diagnosticBody = style({
+  display: "flex",
   flexDirection: "column",
-  gap: "2px",
+  gap: "3px",
+  minWidth: 0,
 });
 
 export const diagnosticSummary = style({
   margin: 0,
-  font: `500 12.5px/1.4 ${t.font.face}`,
-  color: "#f0bab2",
+  font: `400 14px/1.45 ${t.font.face}`,
+  color: shellTokens.ink,
 });
 
 export const diagnosticClause = style({
   margin: 0,
-  font: `400 12px/1.35 ${t.font.mono}`,
-  color: "rgba(240, 186, 178, 0.76)",
+  font: `italic 400 13px/1.4 ${t.font.face}`,
+  color: t.color.muted,
   overflowWrap: "anywhere",
 });
 
@@ -415,7 +504,440 @@ export const quietInlineRow = style({
 });
 
 export const ptRow = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
+  display: "inline-grid",
+  gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
+  alignItems: "center",
+  width: "152px",
+  height: "44px",
+  paddingInline: "6px",
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.edge}`,
+  backgroundColor: t.color.field,
+  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+  transition: "border-color 140ms ease, box-shadow 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(224, 204, 164, 0.34)",
+    },
+    "&:focus-within": {
+      borderColor: t.color.goldEdge,
+      boxShadow: "0 0 0 2px rgba(180, 149, 95, 0.14)",
+    },
+  },
+});
+
+export const ptInput = style({
+  width: "100%",
+  minWidth: 0,
+  height: "100%",
+  padding: "0 6px",
+  border: 0,
+  background: "transparent",
+  color: t.color.ink,
+  fontFamily: t.font.face,
+  fontSize: "15px",
+  fontWeight: 500,
+  textAlign: "center",
+  fontVariantNumeric: "tabular-nums",
+  outline: "none",
+  selectors: {
+    "&::placeholder": {
+      color: "rgba(189, 181, 167, 0.42)",
+    },
+  },
+});
+
+export const ptSlash = style({
+  color: "rgba(215, 183, 124, 0.52)",
+  fontFamily: t.font.face,
+  fontSize: "16px",
+  fontWeight: 500,
+  lineHeight: 1,
+  userSelect: "none",
+  pointerEvents: "none",
+  paddingInline: "2px",
+});
+
+/* Rich Text Editor (TipTap) for Rules Text & Flavor Text */
+
+export const richEditorShell = style({
+  display: "flex",
+  flexDirection: "column",
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.formEdge}`,
+  background: t.color.surface,
+  overflow: "hidden",
+  transition: "border-color 140ms ease",
+  selectors: {
+    "&:focus-within": {
+      borderColor: t.color.gold,
+    },
+  },
+});
+
+export const richEditorToolbar = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
   gap: "8px",
+  padding: "5px 8px",
+  background: "rgba(255, 255, 255, 0.02)",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const richToolbarGroup = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "2px",
+});
+
+export const richToolBtn = style({
+  appearance: "none",
+  border: "1px solid transparent",
+  background: "transparent",
+  color: t.color.muted,
+  width: "30px",
+  height: "28px",
+  borderRadius: "6px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  font: `500 13px/1 ${t.font.face}`,
+  cursor: "pointer",
+  transition: "background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.06)",
+      color: shellTokens.ink,
+    },
+    "&:disabled": {
+      opacity: 0.34,
+      cursor: "default",
+    },
+    '&[data-active="true"]': {
+      background: "rgba(215, 183, 124, 0.14)",
+      borderColor: "rgba(215, 183, 124, 0.32)",
+      color: shellTokens.ink,
+    },
+  },
+});
+
+export const richToolbarSep = style({
+  width: "1px",
+  height: "18px",
+  margin: "0 4px",
+  background: dividerTokens.cutY,
+  flexShrink: 0,
+});
+
+export const richSymbolTrigger = style({
+  appearance: "none",
+  border: "1px solid transparent",
+  background: "transparent",
+  color: t.color.muted,
+  height: "28px",
+  padding: "0 8px",
+  borderRadius: "6px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  font: `500 13px/1 ${t.font.face}`,
+  cursor: "pointer",
+  transition: "background 120ms ease, color 120ms ease",
+  selectors: {
+    "&:hover": {
+      background: "rgba(255, 255, 255, 0.06)",
+      color: shellTokens.ink,
+    },
+  },
+});
+
+export const richEditorContent = style({
+  minHeight: "126px",
+  padding: "12px 14px",
+  color: shellTokens.ink,
+  font: `400 17.5px/1.55 ${t.font.face}`,
+  outline: "none",
+});
+
+export const richEditorContentCompact = style({
+  minHeight: "88px",
+  fontSize: "16.5px",
+});
+
+export const richEditorItalic = style({
+  fontStyle: "italic",
+});
+
+export const richInlineSymbol = style({
+  width: "19px",
+  height: "19px",
+  display: "inline-block",
+  verticalAlign: "-0.2em",
+  margin: "0 1.5px",
+  selectors: {
+    '&[data-invert-dark="true"]': {
+      filter: "brightness(0) invert(0.9)",
+    },
+  },
+});
+
+globalStyle(`${richEditorContent} p`, {
+  margin: 0,
+});
+
+globalStyle(`${richEditorContent} p + p`, {
+  marginTop: "6px",
+});
+
+globalStyle(`${richEditorContent} ul`, {
+  margin: "4px 0",
+  paddingLeft: "20px",
+  listStyleType: "disc",
+});
+
+globalStyle(`${richEditorContent} li + li`, {
+  marginTop: "3px",
+});
+
+globalStyle(`${richEditorContent} hr`, {
+  border: "none",
+  height: "1px",
+  margin: "10px 0",
+  background: dividerTokens.cutX,
+});
+
+globalStyle(`${richEditorContent} p.is-editor-empty:first-child::before`, {
+  content: "attr(data-placeholder)",
+  color: t.color.muted,
+  opacity: 0.65,
+  pointerEvents: "none",
+  float: "left",
+  height: 0,
+});
+
+/* Single-line TipTap Mana Cost Input with right-side + symbol picker */
+
+export const manaCostShell = style({
+  display: "flex",
+  alignItems: "center",
+  height: t.size.compact,
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.formEdge}`,
+  background: t.color.surface,
+  paddingLeft: "12px",
+  paddingRight: "4px",
+  gap: "4px",
+  transition: "border-color 140ms ease",
+  selectors: {
+    "&:focus-within": {
+      borderColor: t.color.gold,
+    },
+  },
+});
+
+export const manaCostEditorWrap = style({
+  flex: 1,
+  minWidth: 0,
+  overflowX: "auto",
+  overflowY: "hidden",
+  scrollbarWidth: "none",
+  selectors: {
+    "&::-webkit-scrollbar": {
+      display: "none",
+    },
+  },
+});
+
+export const manaCostContent = style({
+  display: "block",
+  width: "100%",
+  minHeight: "24px",
+  lineHeight: "24px",
+  color: shellTokens.ink,
+  caretColor: shellTokens.ink,
+  font: `400 15px/24px ${t.font.face}`,
+  outline: "none",
+  whiteSpace: "nowrap",
+});
+
+globalStyle(`${manaCostContent} p`, {
+  margin: 0,
+  display: "block",
+  whiteSpace: "nowrap",
+  minHeight: "24px",
+  lineHeight: "24px",
+});
+
+globalStyle(`${manaCostContent} img`, {
+  width: "18px",
+  height: "18px",
+  display: "inline-block",
+  verticalAlign: "middle",
+  margin: "0 1.5px 2px",
+});
+
+globalStyle(`${manaCostContent} img[data-invert-dark="true"]`, {
+  filter: "brightness(0) invert(0.9)",
+});
+
+globalStyle(`${manaCostContent} p.is-editor-empty:first-child::before`, {
+  content: "attr(data-placeholder)",
+  color: t.color.muted,
+  opacity: 0.65,
+  pointerEvents: "none",
+  height: 0,
+  display: "inline-block",
+});
+
+export const manaCostAddBtn = style({
+  appearance: "none",
+  border: "1px solid transparent",
+  background: "transparent",
+  color: t.color.muted,
+  width: "28px",
+  height: "28px",
+  padding: 0,
+  borderRadius: "6px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  cursor: "pointer",
+  transition: "background 120ms ease, color 120ms ease",
+  selectors: {
+    "&:hover": {
+      background: "rgba(255, 255, 255, 0.07)",
+      color: shellTokens.ink,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.gold}`,
+      outlineOffset: "1px",
+    },
+  },
+});
+
+/** Aligns the Custom Card Builder printing selector flush with CardPreviewStage ("builder"). */
+export const printingPickerWrap = style({
+  width: "100%",
+  maxWidth: "368px",
+  paddingInline: "10px",
+  boxSizing: "border-box",
+  marginInline: "auto",
+});
+
+export const printingSetIcon = style({
+  display: "block",
+  width: "14px",
+  height: "14px",
+  objectFit: "contain",
+  objectPosition: "center",
+  flexShrink: 0,
+  opacity: 0.88,
+});
+
+/* Searchable Symbol Picker Popover (shared by Rules Text + Mana Cost) */
+
+export const symbolPickerAnchor = style({
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+});
+
+export const symbolPopover = style({
+  position: "fixed",
+  zIndex: 80,
+  width: "248px",
+  maxHeight: "340px",
+  display: "flex",
+  flexDirection: "column",
+  borderRadius: "10px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  background: "rgba(18, 22, 31, 0.98)",
+  backdropFilter: "blur(18px)",
+  WebkitBackdropFilter: "blur(18px)",
+  boxShadow: "0 18px 42px rgba(0, 0, 0, 0.52)",
+  overflow: "hidden",
+});
+
+export const symbolSearchWrap = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "7px",
+  padding: "8px 10px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+  color: t.color.muted,
+});
+
+export const symbolSearchInput = style({
+  flex: 1,
+  minWidth: 0,
+  appearance: "none",
+  border: "none",
+  background: "transparent",
+  color: shellTokens.ink,
+  font: `400 13px/1.25 ${t.font.face}`,
+  outline: "none",
+  selectors: {
+    "&::placeholder": {
+      color: t.color.muted,
+      opacity: 0.72,
+    },
+  },
+});
+
+export const symbolList = style({
+  overflowY: "auto",
+  padding: "4px",
+  display: "flex",
+  flexDirection: "column",
+  gap: "1px",
+  scrollbarWidth: "thin",
+});
+
+export const symbolDivider = style({
+  height: "1px",
+  margin: "4px 6px",
+  background: "rgba(255, 255, 255, 0.08)",
+  flexShrink: 0,
+});
+
+export const symbolOption = style({
+  appearance: "none",
+  border: "none",
+  background: "transparent",
+  color: shellTokens.ink,
+  width: "100%",
+  padding: "6px 8px",
+  borderRadius: "6px",
+  display: "flex",
+  alignItems: "center",
+  gap: "9px",
+  font: `400 13px/1.25 ${t.font.face}`,
+  textAlign: "left",
+  cursor: "pointer",
+  selectors: {
+    '&:hover, &[data-highlighted="true"]': {
+      background: "rgba(255, 255, 255, 0.08)",
+    },
+  },
+});
+
+export const symbolEmpty = style({
+  padding: "14px 10px",
+  textAlign: "center",
+  font: `400 12.5px/1.3 ${t.font.face}`,
+  color: t.color.muted,
 });

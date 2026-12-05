@@ -16,6 +16,7 @@ export interface PrintingLabel {
   printingId: string;
   name: string;
   setCode: string | null;
+  setName?: string | null;
   collectorNumber?: string | null;
   finish: string;
   promoTypes?: readonly string[] | null;
@@ -327,6 +328,15 @@ export interface PredictionDraft {
 export type Completed =
   { kind: "bet" } | { kind: "created"; predictionId: string };
 
+export interface OpenPredictionOrder {
+  id: string;
+  prediction: Prediction;
+  side: Side;
+  limitCost: number;
+  remainingQuantity: number;
+  reservedCoins: number;
+}
+
 export interface ReadyPredictions {
   status: "ready";
   balance: number | null;
@@ -338,6 +348,12 @@ export interface ReadyPredictions {
     loadMore: () => void;
   };
   mine: { bets: Group; created: Group };
+  /** Unfilled open resting prediction orders owned by the signed-in account. */
+  openOrders?: readonly OpenPredictionOrder[];
+  /** Cancel an open resting prediction order and release its reserved coins. */
+  cancelOrder?: (
+    orderId: string,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   /** A read failed: the passive notice. Known content stays. */
   failure: string | null;
   dismissFailure: () => void;

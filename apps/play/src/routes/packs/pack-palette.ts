@@ -1,5 +1,5 @@
 import { inferPackTier, type PackPrint } from "@spellwake/booster-pack";
-import { shellTokens } from "../../components/shell/shell.css";
+import { stripLeadingSetName } from "../../data/sealed-product-name";
 
 /**
  * Wrapper colours. A set always gets the same one, from an FNV-1a hash of its
@@ -88,9 +88,7 @@ export function paletteFor(name: string): WrapperPalette {
 
 /** The product kind under the set's name: "Foundations Play Booster" -> "Play Booster". */
 export function productKind(setName: string, product: string): string {
-  return product.startsWith(setName)
-    ? product.slice(setName.length).trim()
-    : product;
+  return stripLeadingSetName(setName, product);
 }
 
 /** Everything printed on a set's Pack Architecture v3 wrapper: colours, name, kind, key art, and official symbol. */
@@ -110,6 +108,6 @@ export function packPrint(
     palette: paletteFor(setName),
     symbolUrl,
     artUrl: artUrl ?? setKeyArt(setCode, setName, tier),
-    serif: shellTokens.serif,
+    serif: 'Cinzel, Georgia, "Times New Roman", serif',
   };
 }

@@ -353,6 +353,51 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     ]);
     expect(idx[0]?.productLine).toBe("prerelease_pack");
     expect(idx[0]?.physicalModelKind).toBe("prerelease_pack");
-    expect(idx[0]?.basePriceCoins).toBe(6500);
+    expect(idx[0]?.basePriceCoins).toBe(6000);
+
+    // Bulk discounts & Collector Box pack-equivalent parity
+    const bulkIdx = compileMtgjsonSetListToIndex([
+      {
+        code: "FDN",
+        name: "Foundations",
+        type: "core",
+        releaseDate: "2024-11-15",
+        sealedProduct: [
+          {
+            uuid: "fdn-bundle-1",
+            name: "Foundations Bundle",
+            category: "bundle",
+            subtype: "bundle",
+          },
+          {
+            uuid: "fdn-gift-1",
+            name: "Foundations Gift Bundle",
+            category: "bundle",
+            subtype: "gift_bundle",
+          },
+          {
+            uuid: "fdn-box-1",
+            name: "Foundations Play Booster Box",
+            category: "booster_box",
+            subtype: "play",
+            contents: { sealed: [{ count: 36, name: "Foundations Play Booster", set: "fdn", uuid: "p" }] },
+          },
+          {
+            uuid: "fdn-cbox-1",
+            name: "Foundations Collector Booster Box",
+            category: "booster_box",
+            subtype: "collector",
+            contents: { sealed: [{ count: 12, name: "Foundations Collector Booster", set: "fdn", uuid: "c" }] },
+          },
+        ],
+      },
+    ]);
+    const byTitle = (t: string) => bulkIdx.find((e) => e.title === t);
+    expect(byTitle("Foundations Bundle")?.basePriceCoins).toBe(8550); // 5% off 9,000
+    expect(byTitle("Foundations Gift Bundle")?.basePriceCoins).toBe(13300); // 5% off 14,000
+    expect(byTitle("Foundations Play Booster Box")?.basePriceCoins).toBe(32400); // 10% off 36,000
+    expect(byTitle("Foundations Play Booster Box")?.packEquivalentUnits).toBe(36);
+    expect(byTitle("Foundations Collector Booster Box")?.basePriceCoins).toBe(54000); // 10% off 60,000
+    expect(byTitle("Foundations Collector Booster Box")?.packEquivalentUnits).toBe(60);
   });
 });
