@@ -1,8 +1,3 @@
-/**
- * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
- * User review: Horrible design — repetitive dark grid cards must be completely reworked to match
- * Spellwake's newer Deck Shelf / Market / Deck Builder visual direction.
- */
 import {
   useEffect,
   useMemo,
@@ -10,22 +5,24 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Calendar, Eye, Layers, ShieldCheck, Trophy } from "@spellwake/ui/icons";
-import type {
-  AccountTrophy,
-  CollectionCalendarOccurrence,
-} from "@spellwake/application-contracts";
+import {
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+} from "@spellwake/ui/icons";
+import type { CollectionCalendarOccurrence } from "@spellwake/application-contracts";
 import {
   ActionButton,
-  Dialog,
   EmptyState,
-  FeedbackMessages,
   LoadingShape,
   LoadingState,
-  PanelTabs,
   SelectMenu,
+  SplitStageDialog,
+  toast,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
@@ -33,15 +30,17 @@ import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
   buildUpcomingCollectionCalendar,
   formatEventEntrySummary,
+  setDisplayName,
+  SYSTEM_EVENT_OPEN_WINDOW_MS,
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
-import {
-  describeEventEntry,
-  type LimitedEventTier,
-} from "../../league/swiss-standings";
-import { TitleTrail } from "../market/PredictionParts";
-import * as league from "./league.css";
+import { SealedPreviewStage, stageStyles } from "../../components/stage";
+import { BannerCursorTrail } from "../market/BannerCursorTrail";
+import { COIN } from "../market/ListingDialogs";
+import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
 import * as s from "./events.css";
+
+type EventPhase = "open" | "full" | "upcoming" | "ended";
 
 type DisplayEvent = {
   id: string;
@@ -62,51 +61,26 @@ type DisplayEvent = {
   entrySummary: string;
 };
 
-type OnDemandQueueSpec = {
-  tier: LimitedEventTier;
-  title: string;
-  cadence: string;
-  structure: string;
-  payoutNote: string;
+type ActiveHold = {
+  kind: "limited_enrollment" | "swiss_registration";
+  targetId: string;
+  eventId: string;
 };
 
-const ON_DEMAND_LIMITED_QUEUES: readonly OnDemandQueueSpec[] = [
-  {
-    tier: "new_player_phantom_draft",
-    title: "New Player Phantom Draft",
-    cadence: "24/7 On-Demand · 8-Player Pod",
-    structure: "3 rounds Swiss · Phantom cards · Open immediately",
-    payoutNote: "0–3 refunds 250 coins · Top-heavy coin prizes from 85% pool",
-  },
-  {
-    tier: "collection_phantom_draft",
-    title: "Phantom Draft",
-    cadence: "24/7 On-Demand · 8-Player Pod",
-    structure: "3 rounds Swiss · Blinded registration & draft seats",
-    payoutNote: "85% coin prize pool · 15% sink burn (225 coins)",
-  },
-  {
-    tier: "collection_phantom_sealed",
-    title: "Phantom Sealed League",
-    cadence: "24/7 On-Demand · 6-Pack Sealed",
-    structure: "5 matches · Play at your own pace · Phantom pool",
-    payoutNote: "85% coin prize pool · 15% sink burn (300 coins)",
-  },
-  {
-    tier: "collection_keeper_draft",
-    title: "Keeper Draft",
-    cadence: "24/7 On-Demand · 8-Player Pod",
-    structure: "3 rounds Swiss · Keep every card you draft",
-    payoutNote: "400 coins/player into prize pool · 200 coin burn",
-  },
-  {
-    tier: "collection_keeper_sealed",
-    title: "Keeper Sealed",
-    cadence: "24/7 On-Demand · 6-Pack Sealed",
-    structure: "5 matches · Keep every card you open",
-    payoutNote: "400 coins/player into prize pool · 200 coin burn",
-  },
-];
+const FORMAT_FALLBACK_SET: Record<string, string> = {
+  draft: "FDN",
+  sealed: "FDN",
+  standard: "FDN",
+  modern: "MH3",
+  pauper: "CMR",
+  premodern: "ONS",
+  legacy: "EMA",
+  vintage: "VMA",
+  pioneer: "RTR",
+  commander: "CMM",
+  "canadian-highlander": "CMM",
+  future: "FDN",
+};
 
 function defaultEntryForKind(kind: string): {
   entryCoins: number;
@@ -173,33 +147,128 @@ function summarizeEntry(entry: {
   return formatEventEntrySummary(entry as CollectionCalendarEvent);
 }
 
-type ActiveHold = {
-  kind: "limited_enrollment" | "swiss_registration";
-  targetId: string;
-  eventId: string;
-};
-
-function formatStart(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function isLimitedEvent(ev: DisplayEvent): boolean {
+  return (
+    ev.formatKey === "draft" ||
+    ev.formatKey === "sealed" ||
+    ev.eventKind.includes("draft") ||
+    ev.eventKind.includes("sealed") ||
+    ev.eventKind.includes("two_headed_giant")
+  );
 }
 
-function formatKindLabel(kind: string): string {
-  return kind
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+function effectiveSetCode(ev: DisplayEvent): string {
+  if (ev.setCode) return ev.setCode.toUpperCase();
+  if (ev.eventKind === "spotlight_flashback_draft") return "MH3";
+  return FORMAT_FALLBACK_SET[ev.formatKey.toLowerCase()] ?? "FDN";
+}
+
+function productLineForEvent(
+  ev: DisplayEvent,
+): "play_booster" | "draft_booster" | "prerelease_pack" {
+  if (ev.requiredProductKind === "draft_booster") return "draft_booster";
+  if (ev.requiredProductKind === "prerelease_pack") return "prerelease_pack";
+  return "play_booster";
 }
 
 function normalizeFormatSlug(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_]+/g, "-");
+}
+
+function formatDisplayName(formatKey: string): string {
+  if (formatKey === "canadian-highlander") return "Canadian Highlander";
+  return formatKey
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function compactCellTitle(title: string): string {
+  return title
+    .replace(
+      /^(Monday|Tuesday|Wednesday|Thursday|Saturday|Sunday)\s+/i,
+      "",
+    )
+    .replace(/\s+Tournament$/i, "")
+    .trim();
+}
+
+function productDisplayName(kind: string, qty: number): string {
+  const base = kind
+    .split("_")
+    .filter(Boolean)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(" ");
+  return qty === 1 ? base : `${base}s`;
+}
+
+function InlineCoin({ amount }: { amount: number }): ReactElement {
+  return (
+    <span className={s.inlineCoin}>
+      <img src={COIN} alt="" className={s.inlineCoinImg} />
+      <span>{amount.toLocaleString()}</span>
+    </span>
+  );
+}
+
+function EventEntryDisplay({
+  event,
+  compact = false,
+}: {
+  event: DisplayEvent;
+  compact?: boolean;
+}): ReactElement {
+  const hasPacks = Boolean(
+    event.requiredProductKind && event.requiredProductQty > 0,
+  );
+  const setLabel = setDisplayName(event.setCode);
+  const packPrefix = hasPacks
+    ? compact
+      ? `${event.requiredProductQty}× packs`
+      : `${event.requiredProductQty}× ${
+          setLabel ? `${setLabel} ` : ""
+        }${productDisplayName(event.requiredProductKind!, event.requiredProductQty)}`
+    : null;
+
+  if (!packPrefix && event.entryCoins <= 0) {
+    return <span>Free entry</span>;
+  }
+  return (
+    <>
+      {packPrefix && <span>{packPrefix}</span>}
+      {packPrefix && event.entryCoins > 0 && <span>+</span>}
+      {event.entryCoins > 0 && <InlineCoin amount={event.entryCoins} />}
+    </>
+  );
+}
+
+const DEFAULT_SUPPLY_PACK_COINS = 400;
+
+function eventPhase(ev: DisplayEvent, nowMs: number): EventPhase {
+  const state = ev.state.toLowerCase();
+  if (state === "full" || state === "filled" || state === "starting") {
+    return "full";
+  }
+  if (state === "open" || state === "registering") {
+    return "open";
+  }
+  if (
+    state === "completed" ||
+    state === "cancelled" ||
+    state === "finished" ||
+    state === "expired"
+  ) {
+    return "ended";
+  }
+  const startMs = Date.parse(ev.startsAt);
+  if (
+    Number.isFinite(startMs) &&
+    startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
+  ) {
+    return "ended";
+  }
+  return "upcoming";
 }
 
 function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
@@ -236,14 +305,335 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
   };
 }
 
+function mapGeneratedEvent(
+  ev: CollectionCalendarEvent,
+  state: string,
+  allowIds: boolean,
+): DisplayEvent {
+  const limited =
+    ev.kind.includes("draft") ||
+    ev.kind.includes("sealed") ||
+    ev.kind.includes("two_headed_giant");
+  return {
+    id: ev.idempotencyKey,
+    title: ev.title,
+    eventKind: ev.kind,
+    formatKey: ev.formatKey,
+    setCode: ev.setCode,
+    flightLabel: ev.flightLabel,
+    commanderBracket: ev.commanderBracket,
+    startsAt: ev.startsAtIso,
+    state,
+    limitedEventId: allowIds && limited ? ev.idempotencyKey : null,
+    swissTournamentId: allowIds && !limited ? ev.idempotencyKey : null,
+    entryCoins: ev.entryCoins,
+    burnCoins: ev.burnCoins,
+    requiredProductKind: ev.requiredProductKind,
+    requiredProductQty: ev.requiredProductQty,
+    entrySummary: formatEventEntrySummary(ev),
+  };
+}
+
+function startOfLocalWeek(anchor: Date, weekOffset: number): Date {
+  const d = new Date(
+    anchor.getFullYear(),
+    anchor.getMonth(),
+    anchor.getDate(),
+  );
+  const mondayShift = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - mondayShift + weekOffset * 7);
+  return d;
+}
+
+function localDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function formatLocalTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatFullLocalStart(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatWeekRange(monday: Date): string {
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  const sameMonth = monday.getMonth() === sunday.getMonth();
+  const startLabel = monday.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  const endLabel = sunday.toLocaleDateString(undefined, {
+    ...(sameMonth ? {} : { month: "short" }),
+    day: "numeric",
+  });
+  return `${startLabel} \u2013 ${endLabel}`;
+}
+
+function localTimezoneLabel(): string {
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, {
+      timeZoneName: "short",
+    }).formatToParts(new Date());
+    const tz = parts.find((p) => p.type === "timeZoneName")?.value;
+    return tz ? `Local time (${tz})` : "Local time";
+  } catch {
+    return "Local time";
+  }
+}
+
+function computeRemaining(targetMs: number, nowMs: number) {
+  const delta = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+  const days = Math.floor(delta / 86400);
+  const hours = Math.floor((delta % 86400) / 3600);
+  const minutes = Math.floor((delta % 3600) / 60);
+  const seconds = delta % 60;
+  return { days, hours, minutes, seconds };
+}
+
+function EventCountdown({
+  startsAt,
+  label = "Opens in",
+}: {
+  startsAt: string;
+  label?: string;
+}): ReactElement {
+  const targetMs = useMemo(() => {
+    const parsed = Date.parse(startsAt);
+    return Number.isFinite(parsed) ? parsed : Date.now();
+  }, [startsAt]);
+
+  const [rem, setRem] = useState(() => computeRemaining(targetMs, Date.now()));
+
+  useEffect(() => {
+    setRem(computeRemaining(targetMs, Date.now()));
+    const timer = window.setInterval(() => {
+      setRem(computeRemaining(targetMs, Date.now()));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [targetMs]);
+
+  return (
+    <div
+      className={s.countdownPill}
+      aria-label={`${label} ${rem.days} days, ${rem.hours} hours, ${rem.minutes} minutes, ${rem.seconds} seconds`}
+    >
+      <span className={s.countdownLabel}>{label}</span>
+      <NumberFlowGroup>
+        <span className={s.countdownUnits}>
+          {rem.days > 0 && (
+            <>
+              <span className={s.countdownUnit}>
+                <NumberFlow value={rem.days} trend={-1} />
+                <span className={s.countdownSuffix}>d</span>
+              </span>
+              <span className={s.countdownSep} aria-hidden="true">
+                :
+              </span>
+            </>
+          )}
+          <span className={s.countdownUnit}>
+            <NumberFlow
+              value={rem.hours}
+              trend={-1}
+              format={{ minimumIntegerDigits: 2 }}
+            />
+            <span className={s.countdownSuffix}>h</span>
+          </span>
+          <span className={s.countdownSep} aria-hidden="true">
+            :
+          </span>
+          <span className={s.countdownUnit}>
+            <NumberFlow
+              value={rem.minutes}
+              trend={-1}
+              format={{ minimumIntegerDigits: 2 }}
+            />
+            <span className={s.countdownSuffix}>m</span>
+          </span>
+          <span className={s.countdownSep} aria-hidden="true">
+            :
+          </span>
+          <span className={s.countdownUnit}>
+            <NumberFlow
+              value={rem.seconds}
+              trend={-1}
+              format={{ minimumIntegerDigits: 2 }}
+            />
+            <span className={s.countdownSuffix}>s</span>
+          </span>
+        </span>
+      </NumberFlowGroup>
+    </div>
+  );
+}
+
+function EventHeroBanner({
+  event,
+  phase,
+  entered,
+  onOpenEvent,
+}: {
+  event: DisplayEvent;
+  phase: EventPhase;
+  entered: boolean;
+  onOpenEvent: (ev: DisplayEvent) => void;
+}): ReactElement {
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const showcase = useSetShowcaseArt(effectiveSetCode(event), true);
+  const [artLoaded, setArtLoaded] = useState(false);
+
+  useEffect(() => {
+    setArtLoaded(false);
+  }, [showcase.artUrl]);
+
+  return (
+    <div ref={bannerRef} className={s.banner}>
+      {showcase.artUrl && (
+        <img
+          className={s.bannerBackdropArt}
+          data-loaded={artLoaded ? "true" : "false"}
+          src={showcase.artUrl}
+          alt=""
+          aria-hidden="true"
+          onLoad={() => setArtLoaded(true)}
+        />
+      )}
+      <BannerCursorTrail hostRef={bannerRef} className={s.bannerTrailCanvas} />
+
+      <div className={s.bannerIconWrap} aria-hidden="true">
+        <span className={s.bannerIconBadge}>
+          <Calendar className={s.bannerIcon} strokeWidth={1.8} />
+        </span>
+      </div>
+
+      <div className={s.bannerCopy}>
+        <div className={s.bannerTitleRow}>
+          <h1 className={s.bannerTitle}>{event.title}</h1>
+          {phase === "open" ? (
+            <span className={s.livePill}>Open now</span>
+          ) : phase === "full" ? (
+            <span className={s.fullPill}>Table full</span>
+          ) : (
+            <span className={s.upcomingPill}>Next up</span>
+          )}
+        </div>
+        <div className={s.bannerDetail}>
+          <span>
+            {formatDisplayName(event.formatKey)}
+            {event.commanderBracket !== null
+              ? ` · Bracket ${event.commanderBracket}`
+              : ""}
+          </span>
+          <span aria-hidden="true">·</span>
+          <EventEntryDisplay event={event} />
+          {phase === "upcoming" && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{formatFullLocalStart(event.startsAt)}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className={s.bannerRight}>
+        {phase === "open" || phase === "full" ? (
+          <button
+            type="button"
+            className={stageStyles.primaryPillAction}
+            disabled={phase === "full" && !entered}
+            onClick={() => onOpenEvent(event)}
+          >
+            {entered ? (
+              <>
+                <Check size={16} strokeWidth={2.5} aria-hidden="true" />
+                <span>Entered</span>
+              </>
+            ) : (
+              "Join event"
+            )}
+          </button>
+        ) : (
+          <EventCountdown startsAt={event.startsAt} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EventShowcaseChamber({
+  event,
+}: {
+  event: DisplayEvent;
+}): ReactElement {
+  const code = effectiveSetCode(event);
+  const limited = isLimitedEvent(event);
+  const symbol = useSetSymbol(code, formatDisplayName(event.formatKey));
+
+  if (limited) {
+    return (
+      <div className={s.modalShowcase}>
+        <SealedPreviewStage
+          setCode={code}
+          setName={formatDisplayName(event.formatKey)}
+          title={event.title}
+          productLine={productLineForEvent(event)}
+          size={232}
+          framed={false}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={s.modalShowcase}>
+      <div className={s.modalCrest} aria-hidden="true">
+        {symbol.url ? (
+          <span
+            className={s.modalSetSymbol}
+            style={{
+              maskImage: `url("${symbol.url}")`,
+              WebkitMaskImage: `url("${symbol.url}")`,
+            }}
+          />
+        ) : (
+          <Calendar size={42} strokeWidth={1.6} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
- * League · Events & Trophies: scheduled Collection Play Limited pods, Weekly
- * Swiss tournaments, blind pod roster inspection, entry holds, and earned
- * account trophies.
+ * League Events: top active/next-up atmospheric hero banner paired with a
+ * full-width Mon-Sun weekly calendar and SplitStageDialog event inspection.
  */
 export function EventsPage(): ReactElement {
   const [searchParams] = useSearchParams();
   const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
+  const demoBannerMode = isDemo ? searchParams.get("banner") : null;
   const { state: accountState, services } = useAccount();
   const owner =
     !isDemo && accountState.status === "ready" && accountState.session.accountId
@@ -256,23 +646,29 @@ export function EventsPage(): ReactElement {
     isFetchingNextPage: fetchingMoreDecks,
     fetchNextPage: fetchMoreDecks,
   } = decks;
+
   useEffect(() => {
     if (hasMoreDecks && !fetchingMoreDecks) void fetchMoreDecks();
   }, [hasMoreDecks, fetchingMoreDecks, fetchMoreDecks]);
 
-  const [activeTab, setActiveTab] = useState<string>("upcoming");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selectedEvent, setSelectedEvent] = useState<DisplayEvent | null>(null);
+  const [selectedDeckId, setSelectedDeckId] = useState<string>("");
+  const [ownedPacksUsed, setOwnedPacksUsed] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOwnedPacksUsed(0);
+  }, [selectedEvent?.id]);
   const [holdsByEvent, setHoldsByEvent] = useState<Record<string, ActiveHold>>(
     {},
   );
-  const [rosterEvent, setRosterEvent] = useState<{
-    occurrenceId: string;
-    limitedEventId: string;
-  } | null>(null);
-  const [swissRegisterEvent, setSwissRegisterEvent] =
-    useState<DisplayEvent | null>(null);
-  const [selectedDeckId, setSelectedDeckId] = useState<string>("");
   const returnFocusRef = useRef<HTMLButtonElement | null>(null);
 
   const calendarQuery = useQuery({
@@ -297,34 +693,29 @@ export function EventsPage(): ReactElement {
     },
   });
 
-  const trophiesQuery = useQuery({
-    queryKey: ["account-trophies", owner?.accountId],
-    enabled: !!owner && !!services,
-    staleTime: 60_000,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return [];
-      const res = await services.api.accountTrophies(
-        await ownerBearer(services, owner),
-        owner.accountId,
-        signal,
-      );
-      return res.status === "success" ? res.data.trophies : [];
-    },
-  });
+  const selectedPhase = selectedEvent
+    ? eventPhase(selectedEvent, nowMs)
+    : "upcoming";
+  const selectedLimitedId =
+    selectedEvent &&
+    (selectedPhase === "open" || selectedPhase === "full") &&
+    selectedEvent.limitedEventId
+      ? selectedEvent.limitedEventId
+      : null;
 
   const rosterQuery = useQuery({
     queryKey: [
       "limited-pod-roster",
       owner?.accountId,
-      rosterEvent?.limitedEventId ?? null,
+      selectedLimitedId,
     ],
-    enabled: !!owner && !!services && !!rosterEvent,
+    enabled: !!owner && !!services && !!selectedLimitedId,
     staleTime: 10_000,
     queryFn: async ({ signal }) => {
-      if (!owner || !services || !rosterEvent) return null;
+      if (!owner || !services || !selectedLimitedId) return null;
       const res = await services.api.limitedPodRoster(
         await ownerBearer(services, owner),
-        rosterEvent.limitedEventId,
+        selectedLimitedId,
         signal,
       );
       if (res.status !== "success") {
@@ -338,113 +729,189 @@ export function EventsPage(): ReactElement {
     },
   });
 
-  // Recover the caller's own Limited enrollment hold when inspecting a pod after reload.
   useEffect(() => {
-    if (!rosterEvent || !rosterQuery.data) return;
+    if (!selectedEvent || !selectedLimitedId || !rosterQuery.data) return;
     const ownSeat = rosterQuery.data.seats.find(
       (seat) => seat.isSelf && !seat.dropped && seat.enrollmentId,
     );
     if (!ownSeat?.enrollmentId) return;
     const enrollmentId = ownSeat.enrollmentId;
     setHoldsByEvent((prev) =>
-      prev[rosterEvent.occurrenceId]
+      prev[selectedEvent.id]
         ? prev
         : {
             ...prev,
-            [rosterEvent.occurrenceId]: {
+            [selectedEvent.id]: {
               kind: "limited_enrollment",
               targetId: enrollmentId,
-              eventId: rosterEvent.occurrenceId,
+              eventId: selectedEvent.id,
             },
           },
     );
-  }, [rosterEvent, rosterQuery.data]);
+  }, [selectedEvent, selectedLimitedId, rosterQuery.data]);
 
-  const events = useMemo<readonly DisplayEvent[]>(() => {
-    if (isDemo) {
-      // Curate a full 7-day cadence starting Wednesday so 3-Flight Premodern,
-      // Friday Keeper Draft, Saturday Majors, Sunday Commander Day Brackets 3/4/5,
-      // and EU-Prime Canadian Highlander are all visible immediately.
-      const generated = buildUpcomingCollectionCalendar("2026-12-09", 7);
-      const featuredKeys = new Set([
-        "wed-premodern-na",
-        "wed-premodern-apac",
-        "wed-premodern-eu",
-        "fri-draft-eu",
-        "sat-major-early",
-        "sat-flashback-draft",
-        "sun-commander-b3",
-        "sun-canlander-eu",
-        "sun-commander-b4",
-        "sun-commander-b5",
-        "sun-sealed-challenge",
-        "mon-pauper-na",
-      ]);
-      const ordered = [
-        ...generated.filter((ev) =>
-          featuredKeys.has(ev.idempotencyKey.split(":")[0] ?? ""),
-        ),
-        ...generated.filter(
-          (ev) => !featuredKeys.has(ev.idempotencyKey.split(":")[0] ?? ""),
-        ),
-      ];
-      return ordered.map((ev) => ({
-        id: ev.idempotencyKey,
-        title: ev.title,
-        eventKind: ev.kind,
-        formatKey: ev.formatKey,
-        setCode: ev.setCode,
-        flightLabel: ev.flightLabel,
-        commanderBracket: ev.commanderBracket,
-        startsAt: ev.startsAtIso,
-        state: "registering",
-        limitedEventId:
-          ev.kind.includes("draft") || ev.kind.includes("sealed")
-            ? ev.idempotencyKey
-            : null,
-        swissTournamentId:
-          !ev.kind.includes("draft") && !ev.kind.includes("sealed")
-            ? ev.idempotencyKey
-            : null,
-        entryCoins: ev.entryCoins,
-        burnCoins: ev.burnCoins,
-        requiredProductKind: ev.requiredProductKind,
-        requiredProductQty: ev.requiredProductQty,
-        entrySummary: formatEventEntrySummary(ev),
-      }));
-    }
+  const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
+  const todayKey = useMemo(() => localDateKey(todayDate), [todayDate]);
+  const weekMonday = useMemo(
+    () => startOfLocalWeek(todayDate, weekOffset),
+    [todayDate, weekOffset],
+  );
+  const weekDays = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const date = new Date(weekMonday);
+      date.setDate(weekMonday.getDate() + i);
+      return {
+        date,
+        key: localDateKey(date),
+        weekdayShort: date.toLocaleDateString(undefined, { weekday: "short" }),
+        dayNum: date.getDate(),
+        isToday: localDateKey(date) === todayKey,
+      };
+    });
+  }, [weekMonday, todayKey]);
+
+  // Build server occurrences + seamless generated schedule for any week navigated to.
+  const serverEvents = useMemo<readonly DisplayEvent[]>(() => {
+    if (isDemo) return [];
     return (calendarQuery.data ?? []).map(mapServerOccurrence);
   }, [calendarQuery.data, isDemo]);
 
-  const trophies: readonly AccountTrophy[] = useMemo(() => {
-    if (isDemo) {
-      return [
-        {
-          id: "demo-trophy-1",
-          sourceEventId: "wed-premodern-na:2026-12-02",
-          title: "Wednesday Premodern Champion",
-          formatKey: "premodern",
-          eventKind: "weekly_swiss",
-          recordLabel: "4-0",
-          awardedAt: "2026-12-02T22:00:00Z",
-        },
-        {
-          id: "demo-trophy-2",
-          sourceEventId: "fri-draft-eu:2026-11-28",
-          title: "FNM Draft 3-0 Trophy",
-          formatKey: "draft",
-          eventKind: "friday_night_draft",
-          recordLabel: "3-0",
-          awardedAt: "2026-11-28T03:30:00Z",
-        },
-      ];
+  const weekEvents = useMemo<readonly DisplayEvent[]>(() => {
+    const startUtc = new Date(weekMonday.getTime() - 86_400_000);
+    const generatedRaw = buildUpcomingCollectionCalendar(
+      utcDateKey(startUtc),
+      10,
+    );
+
+    const weekKeySet = new Set(weekDays.map((d) => d.key));
+    const serverInWeek = serverEvents.filter((ev) => {
+      const d = new Date(ev.startsAt);
+      return !Number.isNaN(d.getTime()) && weekKeySet.has(localDateKey(d));
+    });
+
+    if (!isDemo && serverInWeek.length > 0) {
+      return [...serverInWeek].sort(
+        (a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt),
+      );
     }
-    return trophiesQuery.data ?? [];
-  }, [isDemo, trophiesQuery.data]);
+
+    const horizonEndMs = startOfLocalWeek(todayDate, 2).getTime();
+    const inWeek = generatedRaw
+      .filter((ev) => {
+        const ms = Date.parse(ev.startsAtIso);
+        return (
+          ms < horizonEndMs &&
+          weekKeySet.has(localDateKey(new Date(ev.startsAtIso)))
+        );
+      })
+      .sort((a, b) => Date.parse(a.startsAtIso) - Date.parse(b.startsAtIso));
+
+    // In demo mode on the current week, mark the single slot closest to now as open (or full).
+    let demoActiveKey: string | null = null;
+    if (isDemo && demoBannerMode !== "next" && weekOffset === 0 && inWeek.length > 0) {
+      const todayEvents = inWeek.filter(
+        (ev) => localDateKey(new Date(ev.startsAtIso)) === todayKey,
+      );
+      const pool = todayEvents.length > 0 ? todayEvents : inWeek;
+      const closest = pool.reduce((best, cand) =>
+        Math.abs(Date.parse(cand.startsAtIso) - nowMs) <
+        Math.abs(Date.parse(best.startsAtIso) - nowMs)
+          ? cand
+          : best,
+      );
+      demoActiveKey = closest.idempotencyKey;
+    }
+
+    return inWeek.map((ev) => {
+      const startMs = Date.parse(ev.startsAtIso);
+      const state =
+        ev.idempotencyKey === demoActiveKey
+          ? demoBannerMode === "full"
+            ? "full"
+            : "open"
+          : startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
+            ? "completed"
+            : "scheduled";
+      return mapGeneratedEvent(ev, state, isDemo);
+    });
+  }, [weekMonday, weekDays, serverEvents, isDemo, demoBannerMode, weekOffset, todayKey, nowMs]);
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, DisplayEvent[]>();
+    for (const day of weekDays) map.set(day.key, []);
+    for (const ev of weekEvents) {
+      const key = localDateKey(new Date(ev.startsAt));
+      map.get(key)?.push(ev);
+    }
+    return map;
+  }, [weekDays, weekEvents]);
+
+  // Featured banner event: active open/full event first, otherwise next upcoming event.
+  const featuredEvent = useMemo<{
+    event: DisplayEvent;
+    phase: EventPhase;
+  } | null>(() => {
+    const pool =
+      !isDemo && serverEvents.length > 0
+        ? serverEvents
+        : (() => {
+            const currentMonday = startOfLocalWeek(todayDate, 0);
+            const raw = buildUpcomingCollectionCalendar(
+              utcDateKey(new Date(currentMonday.getTime() - 86_400_000)),
+              14,
+            );
+            const sorted = [...raw].sort(
+              (a, b) => Date.parse(a.startsAtIso) - Date.parse(b.startsAtIso),
+            );
+            let demoActiveKey: string | null = null;
+            if (isDemo && demoBannerMode !== "next") {
+              const todaySlots = sorted.filter(
+                (ev) => localDateKey(new Date(ev.startsAtIso)) === todayKey,
+              );
+              const pickPool = todaySlots.length > 0 ? todaySlots : sorted;
+              if (pickPool.length > 0) {
+                demoActiveKey = pickPool.reduce((best, cand) =>
+                  Math.abs(Date.parse(cand.startsAtIso) - nowMs) <
+                  Math.abs(Date.parse(best.startsAtIso) - nowMs)
+                    ? cand
+                    : best,
+                ).idempotencyKey;
+              }
+            }
+            return sorted.map((ev) => {
+              const startMs = Date.parse(ev.startsAtIso);
+              const state =
+                ev.idempotencyKey === demoActiveKey
+                  ? demoBannerMode === "full"
+                    ? "full"
+                    : "open"
+                  : startMs + SYSTEM_EVENT_OPEN_WINDOW_MS <= nowMs
+                    ? "completed"
+                    : "scheduled";
+              return mapGeneratedEvent(ev, state, isDemo);
+            });
+          })();
+
+    const active = pool.find((ev) => {
+      const p = eventPhase(ev, nowMs);
+      return p === "open" || p === "full";
+    });
+    if (active) return { event: active, phase: eventPhase(active, nowMs) };
+
+    const upcoming = pool
+      .filter(
+        (ev) =>
+          eventPhase(ev, nowMs) === "upcoming" &&
+          Date.parse(ev.startsAt) > nowMs,
+      )
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
+
+    return upcoming ? { event: upcoming, phase: "upcoming" } : null;
+  }, [isDemo, demoBannerMode, serverEvents, todayDate, todayKey, nowMs]);
 
   const eligibleDecks = useMemo(() => {
-    if (!swissRegisterEvent) return [];
-    const target = normalizeFormatSlug(swissRegisterEvent.formatKey);
+    if (!selectedEvent || isLimitedEvent(selectedEvent)) return [];
+    const target = normalizeFormatSlug(selectedEvent.formatKey);
     return (decks.data?.pages ?? [])
       .flatMap((page) => page.items)
       .filter(
@@ -453,7 +920,24 @@ export function EventsPage(): ReactElement {
           (normalizeFormatSlug(d.format.key) === target ||
             normalizeFormatSlug(d.format.name) === target),
       );
-  }, [decks.data, swissRegisterEvent]);
+  }, [decks.data, selectedEvent]);
+
+  useEffect(() => {
+    if (!selectedEvent || isLimitedEvent(selectedEvent)) {
+      setSelectedDeckId("");
+      return;
+    }
+    setSelectedDeckId((prev) =>
+      eligibleDecks.some((d) => d.id === prev)
+        ? prev
+        : (eligibleDecks[0]?.id ?? ""),
+    );
+  }, [selectedEvent, eligibleDecks]);
+
+  const selectedShowcase = useSetShowcaseArt(
+    selectedEvent ? effectiveSetCode(selectedEvent) : null,
+    Boolean(selectedEvent),
+  );
 
   const refreshAfterEventMutation = async (limitedId?: string | null) => {
     if (!owner || !services) return;
@@ -479,7 +963,6 @@ export function EventsPage(): ReactElement {
   const enrollLimited = async (ev: DisplayEvent) => {
     if (!owner || !services || !ev.limitedEventId) return;
     setBusyId(ev.id);
-    setNotice(null);
     try {
       const res = await services.api.enrollLimitedEvent(
         await ownerBearer(services, owner),
@@ -495,45 +978,37 @@ export function EventsPage(): ReactElement {
             eventId: ev.id,
           },
         }));
-        setNotice(
+        toast.success(
           `Enrolled in ${ev.title} (Seat ${res.data.seatIndex + 1}).`,
         );
         await refreshAfterEventMutation(ev.limitedEventId);
       } else {
-        setNotice(
+        toast.error(
           res.status === "fail"
             ? (Object.values(res.data)[0] ?? "Couldn’t enroll in event.")
             : res.message,
         );
       }
     } catch {
-      setNotice("Couldn’t reach the server to enroll.");
+      toast.error("Couldn’t reach the server to enroll.");
     } finally {
       setBusyId(null);
     }
   };
 
-  const confirmSwissRegistration = async () => {
-    if (
-      !owner ||
-      !services ||
-      !swissRegisterEvent?.swissTournamentId ||
-      !selectedDeckId
-    ) {
-      return;
-    }
-    setBusyId(swissRegisterEvent.id);
-    setNotice(null);
+  const registerSwiss = async (ev: DisplayEvent) => {
+    if (!owner || !services || !ev.swissTournamentId || !selectedDeckId) return;
+    setBusyId(ev.id);
     try {
       const bearer = await ownerBearer(services, owner);
       const detail = await services.api.deck(bearer, selectedDeckId);
       if (detail.status !== "success" || !detail.data.revision) {
-        setNotice("Save at least one deck revision before registering.");
+        toast.error("Save at least one deck revision before registering.");
         return;
       }
       const res = await services.api.registerSwissTournament(
         bearer,
-        swissRegisterEvent.swissTournamentId,
+        ev.swissTournamentId,
         {
           deckRevisionId: detail.data.revision.id,
           requestId: crypto.randomUUID(),
@@ -542,24 +1017,24 @@ export function EventsPage(): ReactElement {
       if (res.status === "success") {
         setHoldsByEvent((prev) => ({
           ...prev,
-          [swissRegisterEvent.id]: {
+          [ev.id]: {
             kind: "swiss_registration",
             targetId: res.data.resourceId,
-            eventId: swissRegisterEvent.id,
+            eventId: ev.id,
           },
         }));
-        setNotice(`Registered for ${swissRegisterEvent.title}.`);
-        setSwissRegisterEvent(null);
+        toast.success(`Registered for ${ev.title}.`);
+        setSelectedEvent(null);
         await refreshAfterEventMutation();
       } else {
-        setNotice(
+        toast.error(
           res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Couldn’t register for tournament.")
+            ? (Object.values(res.data)[0] ?? "Couldn’t register for event.")
             : res.message,
         );
       }
     } catch {
-      setNotice("Couldn’t reach the server to register.");
+      toast.error("Couldn’t reach the server to register.");
     } finally {
       setBusyId(null);
     }
@@ -572,7 +1047,6 @@ export function EventsPage(): ReactElement {
   ) => {
     if (!owner || !services) return;
     setBusyId(hold.eventId);
-    setNotice(null);
     try {
       const res = await services.api.cancelEventEntryHold(
         await ownerBearer(services, owner),
@@ -588,362 +1062,462 @@ export function EventsPage(): ReactElement {
           delete next[hold.eventId];
           return next;
         });
-        setNotice(`Released entry hold for ${title}.`);
+        toast.success(`Cancelled entry for ${title}.`);
         await refreshAfterEventMutation(limitedEventId);
       } else {
-        setNotice(
+        toast.error(
           res.status === "fail"
-            ? (Object.values(res.data)[0] ?? "Couldn’t cancel entry hold.")
+            ? (Object.values(res.data)[0] ?? "Couldn’t cancel entry.")
             : res.message,
         );
       }
     } catch {
-      setNotice("Couldn’t reach the server to cancel entry.");
+      toast.error("Couldn’t reach the server to cancel entry.");
     } finally {
       setBusyId(null);
     }
   };
 
-  const eventsPanel = (
-    <>
+  const tzLabel = useMemo(() => localTimezoneLabel(), []);
+  const selectedHold = selectedEvent ? holdsByEvent[selectedEvent.id] : undefined;
+  const isModalBusy = Boolean(selectedEvent && busyId === selectedEvent.id);
+
+  return (
+    <div className={s.page}>
+      {featuredEvent && (
+        <EventHeroBanner
+          event={featuredEvent.event}
+          phase={featuredEvent.phase}
+          entered={Boolean(holdsByEvent[featuredEvent.event.id])}
+          onOpenEvent={(ev) => setSelectedEvent(ev)}
+        />
+      )}
+
+      <div className={s.calToolbar}>
+        <div className={s.calNav}>
+          <button
+            type="button"
+            className={s.navIconBtn}
+            aria-label="Previous week"
+            onClick={() => setWeekOffset((w) => w - 1)}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <h2 className={s.weekRangeLabel}>{formatWeekRange(weekMonday)}</h2>
+          <button
+            type="button"
+            className={s.navIconBtn}
+            aria-label="Next week"
+            disabled={weekOffset >= 1}
+            onClick={() => setWeekOffset((w) => Math.min(1, w + 1))}
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          {weekOffset !== 0 && (
+            <button
+              type="button"
+              className={s.todayBtn}
+              onClick={() => setWeekOffset(0)}
+            >
+              Today
+            </button>
+          )}
+        </div>
+        <span className={s.tzLabel}>{tzLabel}</span>
+      </div>
+
       {!isDemo && calendarQuery.isPending ? (
-        <LoadingState label="Loading upcoming events…">
+        <LoadingState label="Loading weekly schedule…">
           <LoadingShape width={280} height={40} />
         </LoadingState>
       ) : !isDemo && calendarQuery.isError ? (
-        <EmptyState
-          title="Events unavailable"
-          description="Couldn’t load the scheduled Collection Play event calendar."
-        />
-      ) : events.length === 0 ? (
-        <EmptyState
-          title="No scheduled events"
-          description="Upcoming Limited pods and Weekly Swiss tournaments will appear here."
-        />
+        <EmptyState title="Schedule unavailable" />
       ) : (
-        <div className={s.grid}>
-          {events.map((ev) => {
-            const hold = holdsByEvent[ev.id];
-            const isBusy = busyId === ev.id;
-            const isOpenForEntry =
-              ev.state === "open" || ev.state === "registering";
+        <div className={s.calendarGrid} role="region" aria-label="Weekly event calendar">
+          {weekDays.map((day) => {
+            const list = eventsByDay.get(day.key) ?? [];
             return (
-              <article key={ev.id} className={s.card}>
-                <div className={s.cardHead}>
-                  <h2 className={s.cardTitle}>{ev.title}</h2>
-                  <span className={s.statusPill}>
-                    {formatKindLabel(ev.state)}
-                  </span>
-                </div>
-                <p className={s.metaLine}>
-                  <span className={s.metaAccent}>{ev.formatKey}</span>
-                  {ev.commanderBracket !== null && (
-                    <span>· Bracket {ev.commanderBracket}</span>
+              <section
+                key={day.key}
+                className={s.dayColumn}
+                data-today={day.isToday ? "true" : "false"}
+                aria-label={`${day.weekdayShort} ${day.dayNum}`}
+              >
+                <header className={s.dayHeader}>
+                  <span className={s.dayName}>{day.weekdayShort}</span>
+                  <span className={s.dayDate}>{day.dayNum}</span>
+                </header>
+                <div className={s.dayEvents}>
+                  {list.length === 0 ? (
+                    <p className={s.dayEmpty}>No events</p>
+                  ) : (
+                    list.map((ev) => {
+                      const phase = eventPhase(ev, nowMs);
+                      const entered = Boolean(holdsByEvent[ev.id]);
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          className={s.eventCell}
+                          data-state={phase}
+                          onClick={(e) => {
+                            returnFocusRef.current = e.currentTarget;
+                            setSelectedEvent(ev);
+                          }}
+                        >
+                          <span className={s.eventCellTop}>
+                            <span className={s.eventTime}>
+                              {formatLocalTime(ev.startsAt)}
+                            </span>
+                            {entered ? (
+                              <span className={s.eventEnteredTag}>Entered</span>
+                            ) : phase === "open" ? (
+                              <span
+                                className={s.eventLiveDot}
+                                aria-label="Open now"
+                              />
+                            ) : null}
+                          </span>
+                          <span className={s.eventTitle}>
+                            {compactCellTitle(ev.title)}
+                          </span>
+                          <span className={s.eventMeta}>
+                            {phase === "open" ? (
+                              "Open now"
+                            ) : phase === "full" ? (
+                              "Table full"
+                            ) : (
+                              <EventEntryDisplay event={ev} compact />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })
                   )}
-                  {ev.flightLabel &&
-                    !(
-                      ev.commanderBracket !== null &&
-                      ev.flightLabel.startsWith(
-                        `Bracket ${ev.commanderBracket}`,
-                      )
-                    ) && <span>· {ev.flightLabel}</span>}
-                  {ev.setCode && <span>· {ev.setCode.toUpperCase()}</span>}
-                  <span>· {formatStart(ev.startsAt)}</span>
-                </p>
-                <div className={s.actions}>
-                  <div className={s.entrySummary}>
-                    <span>{ev.entrySummary}</span>
-                    {ev.burnCoins > 0 && (
-                      <span className={s.entrySub}>
-                        {ev.burnCoins.toLocaleString("en-US")} coin burn ·{" "}
-                        {formatKindLabel(ev.eventKind)}
-                      </span>
-                    )}
-                  </div>
-                  <div className={s.actionGroup}>
-                    {ev.limitedEventId && (
-                      <ActionButton
-                        treatment="compact-form"
-                        icon={<Eye />}
-                        onClick={(event) => {
-                          returnFocusRef.current = event.currentTarget;
-                          setRosterEvent({
-                            occurrenceId: ev.id,
-                            limitedEventId: ev.limitedEventId!,
-                          });
-                        }}
-                      >
-                        Pod
-                      </ActionButton>
-                    )}
-                    {hold ? (
-                      <ActionButton
-                        treatment="compact-form"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void cancelHold(hold, ev.title, ev.limitedEventId)
-                        }
-                      >
-                        Cancel entry
-                      </ActionButton>
-                    ) : ev.limitedEventId ? (
-                      <ActionButton
-                        treatment="compact-form"
-                        emphasis="primary"
-                        disabled={isBusy || !isOpenForEntry}
-                        onClick={() => void enrollLimited(ev)}
-                      >
-                        Enroll
-                      </ActionButton>
-                    ) : ev.swissTournamentId ? (
-                      <ActionButton
-                        treatment="compact-form"
-                        emphasis="primary"
-                        disabled={isBusy || !isOpenForEntry}
-                        onClick={(event) => {
-                          returnFocusRef.current = event.currentTarget;
-                          setSwissRegisterEvent(ev);
-                          setSelectedDeckId("");
-                        }}
-                      >
-                        Register
-                      </ActionButton>
-                    ) : (
-                      <span className={s.statusPill}>Preview schedule</span>
-                    )}
-                  </div>
                 </div>
-              </article>
+              </section>
             );
           })}
         </div>
       )}
-    </>
-  );
 
-  const queuesPanel = (
-    <>
-      <div className={s.queueBanner}>
-        <strong>24/7 On-Demand Limited Queues:</strong> 8-player pods stay
-        blinded through registration and drafting until picks lock at
-        deckbuilding. Leaving a filling pod repeatedly triggers a 5-minute
-        dodge cooldown. Standard Collection Play queues require a mature account
-        (7 days + 25 PvP matches); New Player Phantom Draft is open immediately.
-      </div>
-      <div className={s.grid}>
-        {ON_DEMAND_LIMITED_QUEUES.map((queue) => {
-          const badge = describeEventEntry(queue.tier);
-          return (
-            <article key={queue.tier} className={s.card}>
-              <div className={s.cardHead}>
-                <h2 className={s.cardTitle}>{queue.title}</h2>
-                <span className={s.statusPill}>
-                  {badge.keepsCards ? "Keep Cards" : "Phantom"}
-                </span>
-              </div>
-              <p className={s.metaLine}>
-                <span className={s.metaAccent}>{queue.cadence}</span>
-              </p>
-              <p className={s.metaLine}>{queue.structure}</p>
-              <p className={s.metaLine}>{queue.payoutNote}</p>
-              <div className={s.actions}>
-                <div className={s.entrySummary}>
-                  <span>{badge.entryLabel}</span>
-                  <span className={s.entrySub}>{badge.sinkLabel}</span>
-                </div>
-                <div className={s.queueBadgeRow}>
-                  <span className={s.statusPill}>
-                    {badge.maturityRequired
-                      ? "7d + 25 PvP"
-                      : "Open to new accounts"}
-                  </span>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </>
-  );
-
-  const trophiesPanel = (
-    <>
-      {!isDemo && trophiesQuery.isPending ? (
-        <LoadingState label="Loading trophies…">
-          <LoadingShape width={240} height={36} />
-        </LoadingState>
-      ) : trophies.length === 0 ? (
-        <EmptyState
-          title="No trophies yet"
-          description="Finish undefeated in a Collection Play Limited pod or Weekly Swiss tournament to earn permanent account trophies."
-        />
-      ) : (
-        <div className={s.grid}>
-          {trophies.map((trophy) => (
-            <article key={trophy.id} className={s.card}>
-              <div className={s.cardHead}>
-                <h2 className={s.cardTitle}>{trophy.title}</h2>
-                <span className={s.trophyRecord}>{trophy.recordLabel}</span>
-              </div>
-              <p className={s.metaLine}>
-                <span className={s.metaAccent}>{trophy.formatKey}</span>
-                <span>· {formatKindLabel(trophy.eventKind)}</span>
-                <span>· {formatStart(trophy.awardedAt)}</span>
-              </p>
-            </article>
-          ))}
-        </div>
-      )}
-    </>
-  );
-
-  return (
-    <section className={league.root} aria-label="League Events" role="region">
-      <header>
-        <h1 className={league.title}>
-          Events
-          <span className={league.trailSpace}>
-            <TitleTrail />
-          </span>
-        </h1>
-        <p className={league.seasonLine}>
-          Collection Play Limited pods, 24/7 queues, Weekly Swiss tournaments,
-          and permanent account trophies
-        </p>
-      </header>
-
-      <div className={s.tabsWrap}>
-        <PanelTabs
-          label="League events views"
-          value={activeTab}
-          onValueChange={setActiveTab}
-          tabs={[
-            {
-              value: "upcoming",
-              label: `Upcoming (${events.length})`,
-              icon: <Calendar size={15} aria-hidden="true" />,
-              content: eventsPanel,
-            },
-            {
-              value: "queues",
-              label: `24/7 Queues (${ON_DEMAND_LIMITED_QUEUES.length})`,
-              icon: <Layers size={15} aria-hidden="true" />,
-              content: queuesPanel,
-            },
-            {
-              value: "trophies",
-              label: `Trophies (${trophies.length})`,
-              icon: <Trophy size={15} aria-hidden="true" />,
-              content: trophiesPanel,
-            },
-          ]}
-        />
-      </div>
-
-      <FeedbackMessages
-        label="Event status"
-        presentation="toast"
-        items={notice ? [{ id: "event-notice", text: notice }] : []}
-      />
-
-      <Dialog
-        open={rosterEvent !== null}
-        title="Limited Pod Roster"
-        onClose={() => setRosterEvent(null)}
+      <SplitStageDialog
+        open={selectedEvent !== null}
+        title={selectedEvent?.title ?? "Event"}
+        onClose={() => setSelectedEvent(null)}
+        busy={isModalBusy}
+        showCloseButton={false}
         returnFocusRef={returnFocusRef}
-      >
-        {rosterQuery.isPending ? (
-          <LoadingState label="Reading pod roster…">
-            <LoadingShape width={220} height={32} />
-          </LoadingState>
-        ) : rosterQuery.isError || !rosterQuery.data ? (
-          <EmptyState
-            title="Pod roster unavailable"
-            description="This pod roster could not be loaded."
-          />
-        ) : (
-          <div className={s.dialogStack}>
-            <p className={s.dialogLead}>
-              {rosterQuery.data.podBlinded
-                ? "Seats stay blinded through registration and drafting until picks lock at deckbuilding to prevent queue-sync sniping."
-                : "Current seated players for this Limited pod."}
-            </p>
-            <p className={s.metaLine}>
-              <ShieldCheck size={15} aria-hidden="true" />
-              <span>
-                {rosterQuery.data.seats.length} / {rosterQuery.data.maxSeats}{" "}
-                seated · {formatKindLabel(rosterQuery.data.state)}
-              </span>
-            </p>
-            <ul className={s.rosterList}>
-              {rosterQuery.data.seats.map((seat) => (
-                <li key={seat.seatIndex} className={s.rosterRow}>
-                  <span>
-                    {seat.seatLabel}
-                    {seat.isSelf ? " (You)" : ""}
-                  </span>
-                  <span>
-                    {seat.wins}-{seat.losses}
-                    {seat.draws > 0 ? `-${seat.draws}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </Dialog>
-
-      <Dialog
-        open={swissRegisterEvent !== null}
-        title={
-          swissRegisterEvent
-            ? `Register for ${swissRegisterEvent.title}`
-            : "Register for Swiss"
+        backdropArtUrl={selectedShowcase.artUrl}
+        showcaseBadge={
+          selectedEvent && selectedPhase !== "open" ? (
+            selectedPhase === "full" ? (
+              <span className={s.fullPill}>Table full</span>
+            ) : selectedPhase === "upcoming" ? (
+              <span className={s.upcomingPill}>Upcoming</span>
+            ) : (
+              <span className={s.endedPill}>Completed</span>
+            )
+          ) : null
         }
-        onClose={() => setSwissRegisterEvent(null)}
-        returnFocusRef={returnFocusRef}
+        showcase={
+          selectedEvent ? <EventShowcaseChamber event={selectedEvent} /> : null
+        }
       >
-        <div className={s.dialogStack}>
-          <p className={s.dialogLead}>
-            Choose a format-legal Collection Play deck to lock in for this Swiss
-            tournament.
-          </p>
-          {eligibleDecks.length === 0 ? (
-            <EmptyState
-              title="No matching Collection decks"
-              description={`Build a Collection Play ${swissRegisterEvent?.formatKey ?? ""} deck first to register.`}
-            />
-          ) : (
-            <>
-              <SelectMenu
-                label="Deck"
-                value={selectedDeckId}
-                options={eligibleDecks.map((d) => ({
-                  value: d.id,
-                  label: d.name,
-                }))}
-                onValueChange={setSelectedDeckId}
-              />
-              <div className={s.actionGroup}>
-                <ActionButton
-                  treatment="compact-form"
-                  emphasis="primary"
-                  disabled={!selectedDeckId || busyId !== null}
-                  onClick={() => void confirmSwissRegistration()}
-                >
-                  Confirm registration
-                </ActionButton>
-                <ActionButton
-                  treatment="compact-form"
-                  onClick={() => setSwissRegisterEvent(null)}
-                >
-                  Cancel
-                </ActionButton>
+        {selectedEvent && (() => {
+          const limited = isLimitedEvent(selectedEvent);
+          const isSealed =
+            selectedEvent.formatKey === "sealed" ||
+            selectedEvent.eventKind.includes("sealed");
+          const requiredPacks = selectedEvent.requiredProductQty;
+          const hasPackEntry = limited && requiredPacks > 0;
+          const clampedOwned = Math.min(ownedPacksUsed, requiredPacks);
+          const supplyPacksNeeded = Math.max(0, requiredPacks - clampedOwned);
+          const supplyPacksCoins = supplyPacksNeeded * DEFAULT_SUPPLY_PACK_COINS;
+          const totalCoinsDue = selectedEvent.entryCoins + supplyPacksCoins;
+          const setName = setDisplayName(selectedEvent.setCode);
+          const poolPerPlayer = Math.max(
+            0,
+            selectedEvent.entryCoins - selectedEvent.burnCoins,
+          );
+          const podPool = poolPerPlayer * 8;
+          const firstPrize = Math.round(podPool * 0.5);
+          const secondPrize = Math.round(podPool * 0.25);
+
+          return (
+            <div className={s.modalPane}>
+              <div className={s.modalHead}>
+                <h2 className={s.modalTitle}>{selectedEvent.title}</h2>
+                <p className={s.modalSubtitle}>
+                  {hasPackEntry
+                    ? `${setName ? `${setName} · ` : ""}${
+                        isSealed
+                          ? "Keep every card you open"
+                          : "Keep every card you draft"
+                      }`
+                    : `${formatDisplayName(selectedEvent.formatKey)}${
+                        selectedEvent.commanderBracket !== null
+                          ? ` · Bracket ${selectedEvent.commanderBracket}`
+                          : ""
+                      } · ${formatFullLocalStart(selectedEvent.startsAt)}`}
+                </p>
               </div>
-            </>
-          )}
-        </div>
-      </Dialog>
-    </section>
+
+              {hasPackEntry && selectedPhase === "open" && !selectedHold && (
+                <div className={s.packControlCard}>
+                  <div className={s.packControlCopy}>
+                    <span className={s.packControlTitle}>
+                      Use your own packs
+                    </span>
+                    <span className={s.packControlHint}>
+                      {setName
+                        ? `${setName} ${productDisplayName(
+                            selectedEvent.requiredProductKind ?? "play_booster",
+                            requiredPacks,
+                          )}`
+                        : productDisplayName(
+                            selectedEvent.requiredProductKind ?? "play_booster",
+                            requiredPacks,
+                          )}
+                    </span>
+                  </div>
+                  <div className={s.pillStepper}>
+                    <button
+                      type="button"
+                      className={s.pillStepBtn}
+                      aria-label="Use fewer of your own packs"
+                      disabled={clampedOwned <= 0 || isModalBusy}
+                      onClick={() =>
+                        setOwnedPacksUsed((n) => Math.max(0, n - 1))
+                      }
+                    >
+                      −
+                    </button>
+                    <span className={s.pillStepVal}>
+                      {clampedOwned} / {requiredPacks}
+                    </span>
+                    <button
+                      type="button"
+                      className={s.pillStepBtn}
+                      aria-label="Use more of your own packs"
+                      disabled={clampedOwned >= requiredPacks || isModalBusy}
+                      onClick={() =>
+                        setOwnedPacksUsed((n) =>
+                          Math.min(requiredPacks, n + 1),
+                        )
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <dl className={s.summaryCard}>
+                <div className={s.summaryRow}>
+                  <dt>Entry fee</dt>
+                  <dd className={s.summaryVal}>
+                    <InlineCoin amount={selectedEvent.entryCoins} />
+                  </dd>
+                </div>
+                {hasPackEntry && supplyPacksNeeded > 0 && (
+                  <div className={s.summaryRow}>
+                    <dt>
+                      {supplyPacksNeeded}×{" "}
+                      {supplyPacksNeeded === 1
+                        ? "Pack from Supply"
+                        : "Packs from Supply"}
+                    </dt>
+                    <dd className={s.summaryVal}>
+                      <InlineCoin amount={supplyPacksCoins} />
+                    </dd>
+                  </div>
+                )}
+                <div className={s.summaryRow}>
+                  <dt>{limited ? "Prizes (3–0 / 2–1)" : "Prizes"}</dt>
+                  <dd className={s.summaryVal}>
+                    {limited && podPool > 0 ? (
+                      <>
+                        <InlineCoin amount={firstPrize} />
+                        <span>/</span>
+                        <span>{secondPrize.toLocaleString()}</span>
+                      </>
+                    ) : selectedEvent.entryCoins > 0 ? (
+                      <span>
+                        {Math.round(
+                          (poolPerPlayer / selectedEvent.entryCoins) * 100,
+                        )}
+                        % of entry pool
+                      </span>
+                    ) : (
+                      <span>Standard payout</span>
+                    )}
+                  </dd>
+                </div>
+                {selectedPhase === "open" && !selectedHold && (
+                  <div className={s.summaryTotalRow}>
+                    <dt>Total due</dt>
+                    <dd className={s.summaryVal}>
+                      <InlineCoin amount={totalCoinsDue} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {(selectedPhase === "open" || selectedPhase === "full") &&
+                limited &&
+                selectedLimitedId &&
+                !isDemo && (
+                  <div className={s.summaryCard}>
+                    <span className={s.modalSectionLabel}>
+                      Pod roster
+                      {rosterQuery.data
+                        ? ` (${rosterQuery.data.seats.length})`
+                        : ""}
+                    </span>
+                    {rosterQuery.isPending ? (
+                      <LoadingShape width={180} height={24} />
+                    ) : rosterQuery.data &&
+                      rosterQuery.data.seats.length > 0 ? (
+                      <ul className={s.rosterList}>
+                        {rosterQuery.data.seats.map((seat) => (
+                          <li key={seat.seatIndex} className={s.rosterRow}>
+                            <span
+                              className={seat.isSelf ? s.rosterSelf : undefined}
+                            >
+                              Seat {seat.seatIndex + 1} · {seat.seatLabel}
+                              {seat.isSelf ? " (You)" : ""}
+                            </span>
+                            <span>{seat.dropped ? "Dropped" : "Ready"}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className={s.tzLabel}>No players seated yet.</span>
+                    )}
+                  </div>
+                )}
+
+              {selectedPhase === "open" && !limited && !selectedHold && (
+                <div className={s.modalSection}>
+                  <SelectMenu
+                    label="Collection deck"
+                    value={selectedDeckId}
+                    options={
+                      eligibleDecks.length > 0
+                        ? eligibleDecks.map((d) => ({
+                            value: d.id,
+                            label: d.name,
+                          }))
+                        : [
+                            {
+                              value: "",
+                              label: `No ${formatDisplayName(selectedEvent.formatKey)} collection decks`,
+                            },
+                          ]
+                    }
+                    disabled={eligibleDecks.length === 0}
+                    onValueChange={setSelectedDeckId}
+                  />
+                </div>
+              )}
+
+              <div className={s.modalFooter}>
+                {selectedHold ? (
+                  <ActionButton
+                    emphasis="neutral"
+                    pending={isModalBusy}
+                    onClick={() =>
+                      void cancelHold(
+                        selectedHold,
+                        selectedEvent.title,
+                        selectedEvent.limitedEventId,
+                      )
+                    }
+                  >
+                    Cancel entry
+                  </ActionButton>
+                ) : selectedPhase === "open" ? (
+                  limited ? (
+                    <button
+                      type="button"
+                      className={s.modalPrimaryBtn}
+                      disabled={
+                        isModalBusy || isDemo || !selectedEvent.limitedEventId
+                      }
+                      onClick={() => void enrollLimited(selectedEvent)}
+                    >
+                      {isModalBusy ? (
+                        "Joining…"
+                      ) : (
+                        <>
+                          <span>
+                            Join for {totalCoinsDue.toLocaleString()}
+                          </span>
+                          <img
+                            src={COIN}
+                            alt=""
+                            className={s.inlineCoinImg}
+                          />
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={s.modalPrimaryBtn}
+                      disabled={
+                        isModalBusy ||
+                        isDemo ||
+                        !selectedEvent.swissTournamentId ||
+                        !selectedDeckId
+                      }
+                      onClick={() => void registerSwiss(selectedEvent)}
+                    >
+                      {isModalBusy ? (
+                        "Joining…"
+                      ) : (
+                        <>
+                          <span>
+                            Join for {totalCoinsDue.toLocaleString()}
+                          </span>
+                          <img
+                            src={COIN}
+                            alt=""
+                            className={s.inlineCoinImg}
+                          />
+                        </>
+                      )}
+                    </button>
+                  )
+                ) : selectedPhase === "full" ? (
+                  <button
+                    type="button"
+                    className={s.modalPrimaryBtn}
+                    disabled
+                  >
+                    Table full
+                  </button>
+                ) : selectedPhase === "upcoming" ? (
+                  <EventCountdown startsAt={selectedEvent.startsAt} />
+                ) : (
+                  <span className={s.tzLabel}>Event has ended</span>
+                )}
+                <button
+                  type="button"
+                  className={s.modalCancelLink}
+                  disabled={isModalBusy}
+                  onClick={() => setSelectedEvent(null)}
+                >
+                  {selectedPhase === "open" && !selectedHold
+                    ? "Cancel"
+                    : "Close"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </SplitStageDialog>
+    </div>
   );
 }

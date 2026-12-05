@@ -1,10 +1,9 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 
 const STACKED = "settings (inline-size < 46rem)";
-const rule = "rgba(185, 166, 125, 0.22)";
 const sans = '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 const muted = "rgba(232, 222, 200, 0.68)";
 const focus = {
@@ -34,7 +33,14 @@ export const columns = style({
   },
 });
 
-export const divider = style({ background: rule });
+export const divider = style({
+  background: dividerTokens.cutY,
+  "@container": {
+    [STACKED]: {
+      background: dividerTokens.cutX,
+    },
+  },
+});
 
 export const sections = style({
   position: "relative",

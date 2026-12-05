@@ -504,3 +504,111 @@ export const option = style({
     "&[data-disabled]": { opacity: 0.45, cursor: "default" },
   },
 });
+
+/**
+ * Canonical tapered hairline cut tokens for internal dividers across Spellwake.
+ * Prefer these over raw `1px solid` borders inside cards, inspectors, modals,
+ * drawers, and ledgers so every internal separation fades cleanly at its ends.
+ */
+export const dividerTokens = {
+  cutX: "linear-gradient(90deg, transparent 0%, rgba(255, 244, 214, 0.16) 14%, rgba(255, 244, 214, 0.16) 86%, transparent 100%)",
+  cutY: "linear-gradient(180deg, transparent 0%, rgba(255, 244, 214, 0.16) 24%, rgba(255, 244, 214, 0.16) 76%, transparent 100%)",
+  cutAccentX:
+    "linear-gradient(90deg, transparent 0%, rgba(215, 183, 124, 0.36) 20%, rgba(215, 183, 124, 0.36) 80%, transparent 100%)",
+} as const;
+
+export const dividerTop = style({
+  position: "relative",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerBottom = style({
+  position: "relative",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerBottomUnlessLast = style([
+  dividerBottom,
+  {
+    selectors: {
+      "&:last-child::after": { display: "none" },
+    },
+  },
+]);
+
+export const dividerLeft = style({
+  position: "relative",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: "2px",
+      bottom: "2px",
+      left: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerRight = style({
+  position: "relative",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "2px",
+      bottom: "2px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const dividerLineHorizontal = style({
+  display: "block",
+  width: "100%",
+  height: "1px",
+  flexShrink: 0,
+  border: 0,
+  margin: 0,
+  background: dividerTokens.cutX,
+  selectors: {
+    '&[data-tone="accent"]': {
+      background: dividerTokens.cutAccentX,
+    },
+  },
+});
+
+export const dividerLineVertical = style({
+  display: "block",
+  width: "1px",
+  alignSelf: "stretch",
+  flexShrink: 0,
+  background: dividerTokens.cutY,
+});

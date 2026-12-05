@@ -1,5 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -114,44 +118,46 @@ const seasonColumns =
   "minmax(0,1fr) minmax(0,1.25fr) minmax(0,1.3fr) minmax(0,1.55fr) minmax(0,0.85fr)";
 const standingColumns =
   "minmax(0,0.6fr) minmax(0,2fr) minmax(0,1.3fr) minmax(0,0.9fr) minmax(0,0.9fr)";
-export const headRow = style({
-  flexShrink: 0,
-  display: "grid",
-  alignItems: "center",
-  gap: "16px",
-  padding: "14px 22px",
-  borderBottom: `1px solid ${rule}`,
-  font: `21px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  selectors: {
-    '&[data-table="season"]': { gridTemplateColumns: seasonColumns },
-    '&[data-table="standings"]': { gridTemplateColumns: standingColumns },
-  },
-  "@container": {
-    [STACK]: {
-      selectors: {
-        '&[data-table="season"]': {
-          position: "absolute",
-          width: "1px",
-          height: "1px",
-          overflow: "hidden",
-          clip: "rect(0 0 0 0)",
-          padding: 0,
+export const headRow = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "grid",
+    alignItems: "center",
+    gap: "16px",
+    padding: "14px 22px",
+    font: `21px/1.2 ${shellTokens.serif}`,
+    color: shellTokens.ink,
+    selectors: {
+      '&[data-table="season"]': { gridTemplateColumns: seasonColumns },
+      '&[data-table="standings"]': { gridTemplateColumns: standingColumns },
+    },
+    "@container": {
+      [STACK]: {
+        selectors: {
+          '&[data-table="season"]': {
+            position: "absolute",
+            width: "1px",
+            height: "1px",
+            overflow: "hidden",
+            clip: "rect(0 0 0 0)",
+            padding: 0,
+          },
+        },
+      },
+      [NARROW]: {
+        selectors: {
+          '&[data-table="standings"]': {
+            gridTemplateColumns: "34px minmax(0,1fr) 44px 64px 74px",
+            gap: "8px",
+            padding: "10px 8px",
+            fontSize: "17px",
+          },
         },
       },
     },
-    [NARROW]: {
-      selectors: {
-        '&[data-table="standings"]': {
-          gridTemplateColumns: "34px minmax(0,1fr) 44px 64px 74px",
-          gap: "8px",
-          padding: "10px 8px",
-          fontSize: "17px",
-        },
-      },
-    },
   },
-});
+]);
 export const end = style({ textAlign: "right" });
 export const center = style({ textAlign: "center" });
 export const body = style({
@@ -165,24 +171,25 @@ export const body = style({
 });
 globalStyle(`${body}:focus-visible`, focus);
 
-export const seasonRow = style({
-  display: "grid",
-  gridTemplateColumns: seasonColumns,
-  alignItems: "center",
-  gap: "16px",
-  minHeight: "100px",
-  padding: "8px 22px",
-  borderBottom: `1px solid ${rule}`,
-  selectors: { "&:last-child": { borderBottom: 0 } },
-  "@container": {
-    [STACK]: {
-      gridTemplateColumns: "minmax(0,1fr) auto",
-      gridTemplateAreas: '"format reward" "rank record" "progress progress"',
-      gap: "10px 12px",
-      padding: "16px 6px",
+export const seasonRow = style([
+  dividerBottomUnlessLast,
+  {
+    display: "grid",
+    gridTemplateColumns: seasonColumns,
+    alignItems: "center",
+    gap: "16px",
+    minHeight: "100px",
+    padding: "8px 22px",
+    "@container": {
+      [STACK]: {
+        gridTemplateColumns: "minmax(0,1fr) auto",
+        gridTemplateAreas: '"format reward" "rank record" "progress progress"',
+        gap: "10px 12px",
+        padding: "16px 6px",
+      },
     },
   },
-});
+]);
 export const format = style({
   font: `30px/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
@@ -267,34 +274,37 @@ export const tab = style({
   },
 });
 
-export const standingRow = style({
-  display: "grid",
-  gridTemplateColumns: standingColumns,
-  alignItems: "center",
-  gap: "16px",
-  minHeight: "90px",
-  padding: "6px 22px",
-  borderBottom: `1px solid ${rule}`,
-  font: `29px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  scrollMarginBlock: "8px",
-  selectors: {
-    '&[data-you="true"]': {
-      borderRadius: "10px",
-      border: `1px solid ${edge}aa`,
-      background: "linear-gradient(180deg,#3a3220e6,#211d14f0)",
+export const standingRow = style([
+  dividerBottom,
+  {
+    display: "grid",
+    gridTemplateColumns: standingColumns,
+    alignItems: "center",
+    gap: "16px",
+    minHeight: "90px",
+    padding: "6px 22px",
+    font: `29px/1.2 ${shellTokens.serif}`,
+    color: shellTokens.ink,
+    scrollMarginBlock: "8px",
+    selectors: {
+      '&[data-you="true"]': {
+        borderRadius: "10px",
+        border: `1px solid ${edge}aa`,
+        background: "linear-gradient(180deg,#3a3220e6,#211d14f0)",
+      },
+      '&[data-you="true"]::after': { display: "none" },
+    },
+    "@container": {
+      [NARROW]: {
+        gridTemplateColumns: "34px minmax(0,1fr) 44px 64px 74px",
+        gap: "8px",
+        minHeight: "64px",
+        padding: "6px 8px",
+        fontSize: "20px",
+      },
     },
   },
-  "@container": {
-    [NARROW]: {
-      gridTemplateColumns: "34px minmax(0,1fr) 44px 64px 74px",
-      gap: "8px",
-      minHeight: "64px",
-      padding: "6px 8px",
-      fontSize: "20px",
-    },
-  },
-});
+]);
 export const place = style({ textAlign: "center" });
 /** Your row below the list while it is out of view; its space stays when hidden. */
 export const pinned = style([

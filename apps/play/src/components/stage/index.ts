@@ -1,5 +1,15 @@
 export { BrowseTile, type BrowseTileProps } from "./BrowseTile";
+export {
+  CardWorkbench,
+  WorkbenchEmptyCard,
+  workbenchStyles,
+} from "./CardWorkbench";
 export { InspectorArtStage, InspectorStage } from "./InspectorStage";
+export {
+  ObjectShelfLayout,
+  ShelfTile,
+  shelfStyles,
+} from "./ObjectShelfLayout";
 export {
   SealedPreviewStage,
   type SealedPreviewStageProps,

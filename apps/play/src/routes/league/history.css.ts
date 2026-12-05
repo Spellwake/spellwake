@@ -1,5 +1,9 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+} from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /**
@@ -14,42 +18,44 @@ const focusColor = "#f5e9b9";
 const columns =
   "minmax(0,0.8fr) minmax(0,2.2fr) minmax(0,1.5fr) minmax(0,0.7fr) minmax(0,0.9fr)";
 
-export const head = style({
-  flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: columns,
-  alignItems: "center",
-  gap: "16px",
-  padding: "14px 22px",
-  borderBottom: `1px solid ${rule}`,
-  font: `21px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  "@container": {
-    // Stacked rows name their own facts.
-    [NARROW]: {
-      position: "absolute",
-      width: "1px",
-      height: "1px",
-      overflow: "hidden",
-      clip: "rect(0 0 0 0)",
-      padding: 0,
+export const head = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "grid",
+    gridTemplateColumns: columns,
+    alignItems: "center",
+    gap: "16px",
+    padding: "14px 22px",
+    font: `21px/1.2 ${shellTokens.serif}`,
+    color: shellTokens.ink,
+    "@container": {
+      // Stacked rows name their own facts.
+      [NARROW]: {
+        position: "absolute",
+        width: "1px",
+        height: "1px",
+        overflow: "hidden",
+        clip: "rect(0 0 0 0)",
+        padding: 0,
+      },
     },
   },
-});
-export const row = style({
-  position: "relative",
-  display: "grid",
-  gridTemplateColumns: columns,
-  alignItems: "center",
-  gap: "16px",
-  minHeight: "78px",
-  padding: "6px 22px",
-  borderBottom: `1px solid ${rule}`,
-  font: `26px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  selectors: {
-    "&:last-child": { borderBottom: 0 },
-    '&[data-opens="true"]:hover': { background: "#ffffff08" },
+]);
+export const row = style([
+  dividerBottomUnlessLast,
+  {
+    position: "relative",
+    display: "grid",
+    gridTemplateColumns: columns,
+    alignItems: "center",
+    gap: "16px",
+    minHeight: "78px",
+    padding: "6px 22px",
+    font: `26px/1.2 ${shellTokens.serif}`,
+    color: shellTokens.ink,
+    selectors: {
+      '&[data-opens="true"]:hover': { background: "#ffffff08" },
     '&[data-opens="true"]:has(button:focus-visible)': {
       outline: `2px solid ${focusColor}`,
       outlineOffset: "-2px",
@@ -66,7 +72,8 @@ export const row = style({
       fontSize: "21px",
     },
   },
-});
+  },
+]);
 /** A row that opens its replay is one press target, from edge to edge. */
 export const open = style({
   appearance: "none",

@@ -68,11 +68,25 @@ export function CardFilters({
   facets,
   sets,
   onChange,
+  hideSets = false,
+  customSetsOnly = false,
+  setsHeading = "Set",
 }: {
   query: CardQuery;
   facets: CardFacets;
-  sets: readonly { key: string; name: string; code: string | null }[];
+  sets: readonly {
+    key: string;
+    name: string;
+    code: string | null;
+    iconUrl?: string | null;
+  }[];
   onChange: (next: Partial<CardQuery>) => void;
+  /** Hide the Set facet entirely. */
+  hideSets?: boolean;
+  /** Use only the caller-supplied `sets` (e.g. Custom Sets) without merging Scryfall sets. */
+  customSetsOnly?: boolean;
+  /** Optional heading for the Set facet (defaults to "Set"). */
+  setsHeading?: string;
 }): ReactElement {
   const id = useId();
   const [setSearch, setSetSearch] = useState("");
@@ -104,12 +118,20 @@ export function CardFilters({
   };
   const scryfallSets = useScryfallSets();
   const allSets = useMemo(() => {
+    if (customSetsOnly) {
+      return sets.map((set) => ({
+        key: set.key,
+        name: set.name,
+        code: set.code,
+        iconUrl: set.iconUrl ?? null,
+      }));
+    }
     const scryfallByCode = new Map(
       scryfallSets.map((set) => [set.key.toUpperCase(), set] as const),
     );
     const byKey = new Map<
       string,
-      { key: string; name: string; code: string | null }
+      { key: string; name: string; code: string | null; iconUrl?: string | null }
     >();
     // Enrich any local listing set whose name is just its 3-letter code
     // (e.g. "2X2" -> "Double Masters 2022", "2XM" -> "Double Masters")
@@ -125,15 +147,21 @@ export function CardFilters({
         key: set.key,
         name: enrichedName,
         code: set.code ?? sf?.code ?? null,
+        iconUrl: set.iconUrl ?? null,
       });
     }
     for (const set of scryfallSets) {
       if (!byKey.has(set.key)) {
-        byKey.set(set.key, { key: set.key, name: set.name, code: set.code });
+        byKey.set(set.key, {
+          key: set.key,
+          name: set.name,
+          code: set.code,
+          iconUrl: null,
+        });
       }
     }
     return [...byKey.values()];
-  }, [sets, scryfallSets]);
+  }, [sets, scryfallSets, customSetsOnly]);
   const needle = setSearch.trim().toLowerCase();
   const shownSets = useMemo(
     () =>
@@ -182,45 +210,58 @@ export function CardFilters({
           </div>
         </section>
       )}
-      <section className={s.facet} aria-labelledby={`${id}-set`}>
-        <h3 className={s.facetLabel} id={`${id}-set`}>
-          Set
-        </h3>
-        <TextField
-          type="search"
-          label="Find sets"
-          placeholder="Find sets…"
-          value={setSearch}
-          onValueChange={setSetSearch}
-          hideLabel
-          treatment="compact-form"
-        />
-        {shownSets.length > 0 ? (
-          <div
-            ref={setListRef}
-            className={s.setList}
-            role="group"
-            aria-label="Sets"
-          >
-            {shownSets.map((set) => (
-              <span key={set.key} className={s.setOption}>
-                <Checkbox
-                  checked={query.sets.includes(set.key)}
-                  label={set.name}
-                  onCheckedChange={() =>
-                    onChange({ sets: toggle(query.sets, set.key) })
-                  }
-                />
-                {set.code && set.code !== set.name && (
-                  <SetBadge setCode={set.code} setName={set.name} size="md" />
-                )}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className={s.quiet}>No sets found</p>
-        )}
-      </section>
+      {!hideSets && (
+        <section className={s.facet} aria-labelledby={`${id}-set`}>
+          <h3 className={s.facetLabel} id={`${id}-set`}>
+            {setsHeading}
+          </h3>
+          <TextField
+            type="search"
+            label={`Find ${setsHeading.toLowerCase()}s`}
+            placeholder={`Find ${setsHeading.toLowerCase()}s…`}
+            value={setSearch}
+            onValueChange={setSetSearch}
+            hideLabel
+            treatment="compact-form"
+          />
+          {shownSets.length > 0 ? (
+            <div
+              ref={setListRef}
+              className={s.setList}
+              role="group"
+              aria-label={`${setsHeading}s`}
+            >
+              {shownSets.map((set) => (
+                <span key={set.key} className={s.setOption}>
+                  <Checkbox
+                    checked={query.sets.includes(set.key)}
+                    label={set.name}
+                    onCheckedChange={() =>
+                      onChange({ sets: toggle(query.sets, set.key) })
+                    }
+                  />
+                  {set.iconUrl ? (
+                    <img
+                      src={set.iconUrl}
+                      alt=""
+                      width={16}
+                      height={16}
+                      style={{ objectFit: "contain", opacity: 0.85 }}
+                    />
+                  ) : (
+                    set.code &&
+                    set.code !== set.name && (
+                      <SetBadge setCode={set.code} setName={set.name} size="md" />
+                    )
+                  )}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className={s.quiet}>No sets found</p>
+          )}
+        </section>
+      )}
       {facets.color && (
         <section className={s.facet} aria-labelledby={`${id}-color`}>
           <div className={s.facetHead}>

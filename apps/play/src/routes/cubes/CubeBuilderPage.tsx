@@ -302,6 +302,13 @@ function ReadyCubeBuilder({
 
   const deckScrollRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    searchWrapRef.current
+      ?.querySelector<HTMLInputElement>("input")
+      ?.focus({ preventScroll: true });
+  }, []);
   const searchListRef = useRef<HTMLDivElement>(null);
 
   useScrollTopOnChange(deckScrollRef, `${groupBy}|${tagFilter}`);
@@ -717,6 +724,7 @@ function ReadyCubeBuilder({
               label: "Archive cube",
               leading: <Trash2 />,
               danger: true,
+              disabled: cube.id === "new",
               dividerBefore: true,
             },
           ]}
@@ -771,7 +779,7 @@ function ReadyCubeBuilder({
             <div className={s.inspector}>
               {inspectedCard ? (
                 <div className={s.inspectorCardMotion}>
-                  <div className={s.faceWrap}>
+                  <div className={s.faceWrap} style={{ marginTop: "-14px" }}>
                     <CardPreviewStage
                       url={
                         resolvedPrinting?.faceUrl ||
@@ -824,6 +832,7 @@ function ReadyCubeBuilder({
                       <PrintingPicker
                         definitionId={selectedEntry.definitionId}
                         selectedPrintingId={selectedEntry.printingId}
+                        currentFaceUrl={inspectedCard.faceUrl}
                         mode={cube.mode === "open" ? "open" : "collection"}
                         onResolveActive={(choice) => {
                           setActivePrinting(
@@ -1026,30 +1035,18 @@ function ReadyCubeBuilder({
                         ? "This cube is empty"
                         : "No cards match that tag"
                     }
-                    {...(entries.length === 0
+                    {...(entries.length > 0
                       ? {
-                          description:
-                            "Search on the right or import a CubeCobra list.",
+                          action: (
+                            <ActionButton
+                              treatment="compact-form"
+                              onClick={() => setTagFilter("all")}
+                            >
+                              Show all cards
+                            </ActionButton>
+                          ),
                         }
                       : {})}
-                    action={
-                      entries.length === 0 ? (
-                        <ActionButton
-                          treatment="compact-form"
-                          icon={<Upload />}
-                          onClick={() => setDialog("import")}
-                        >
-                          Import list
-                        </ActionButton>
-                      ) : (
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={() => setTagFilter("all")}
-                        >
-                          Show all cards
-                        </ActionButton>
-                      )
-                    }
                   />
                 </div>
               ) : view === "list" ? (

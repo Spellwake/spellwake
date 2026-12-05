@@ -1,8 +1,11 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
-const hairline = "rgba(248, 234, 204, 0.14)";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -78,23 +81,27 @@ export const ranks = style({
   selectors: { "&:focus-visible": focus },
 });
 
-export const rankList = style({
-  listStyle: "none",
-  margin: 0,
-  padding: 0,
-  display: "flex",
-  flexDirection: "column",
-  borderTop: `1px solid ${hairline}`,
-});
+export const rankList = style([
+  dividerTop,
+  {
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+    display: "flex",
+    flexDirection: "column",
+  },
+]);
 
-export const rankRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  padding: "13px 4px",
-  borderBottom: `1px solid ${hairline}`,
-});
+export const rankRow = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "16px",
+    padding: "13px 4px",
+  },
+]);
 
 export const rankFormat = style({
   display: "flex",

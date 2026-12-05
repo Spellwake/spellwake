@@ -1,5 +1,9 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerTokens,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 const champagne = "#e2c489";
@@ -352,19 +356,21 @@ export const emptyText = style({
   color: "#9a958a",
 });
 
-export const dock = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  paddingTop: "14px",
-  borderTop: `1px solid ${rule}`,
-  flexWrap: "wrap",
-  selectors: {
-    [phone]: { paddingTop: "12px", gap: "12px" },
+export const dock = style([
+  dividerTop,
+  {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "16px",
+    paddingTop: "14px",
+    flexWrap: "wrap",
+    selectors: {
+      [phone]: { paddingTop: "12px", gap: "12px" },
+    },
   },
-});
+]);
 
 export const dockGroups = style({
   display: "flex",
@@ -375,13 +381,23 @@ export const dockGroups = style({
 });
 
 export const dockGroup = style({
+  position: "relative",
   display: "flex",
   flexDirection: "column",
   gap: "6px",
   selectors: {
     "&:not(:first-child)": {
       paddingLeft: "16px",
-      borderLeft: `1px solid ${rule}`,
+    },
+    "&:not(:first-child)::before": {
+      content: '""',
+      position: "absolute",
+      top: "2px",
+      bottom: "2px",
+      left: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
     },
   },
   "@media": {
@@ -389,7 +405,9 @@ export const dockGroup = style({
       selectors: {
         "&:not(:first-child)": {
           paddingLeft: 0,
-          borderLeft: 0,
+        },
+        "&:not(:first-child)::before": {
+          display: "none",
         },
       },
     },

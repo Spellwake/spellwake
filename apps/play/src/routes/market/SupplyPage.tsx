@@ -67,14 +67,8 @@ const CATEGORIES = Object.keys(PRODUCT_CATEGORY_LABELS) as ProductCategory[];
 const SORTS = Object.keys(SUPPLY_SORT_LABELS) as SupplySort[];
 
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to buy packs",
-    description: "Sealed products you buy belong to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start collecting.",
-  },
+  "signed-out": { title: "Sign in to buy packs" },
+  unregistered: { title: "Finish creating your account" },
 } as const;
 
 const PRODUCT_FIRST_LINES = new Set([

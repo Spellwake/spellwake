@@ -1,6 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
+import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 const champagne = "#e2c489";
 const edge = "rgba(255, 255, 255, 0.11)";
@@ -169,11 +170,23 @@ export const progressFill = style({
 });
 
 export const cardFoot = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   paddingTop: "12px",
-  borderTop: `1px solid ${rule}`,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const rewardLabel = style({

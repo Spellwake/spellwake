@@ -1,6 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
+import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 const STACKED = "event-lobby (inline-size < 74rem)";
 const champagne = "#e7cf9f";
@@ -311,16 +312,28 @@ export const feeRow = style({
 });
 
 export const feeTotal = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
   paddingTop: "10px",
   marginTop: "4px",
-  borderTop: `1px solid ${quietRule}`,
   font: `600 15px/1.2 ${shellTokens.serif}`,
   color: "#f7e2bb",
   fontVariantNumeric: "tabular-nums",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const prizeRow = style({

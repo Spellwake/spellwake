@@ -2,6 +2,10 @@ import { keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
+import {
+  HAIRLINE_CUT_X,
+  HAIRLINE_CUT_Y,
+} from "../../components/stage/split-stage.css";
 
 const ONE_COL = "cards (inline-size < 42rem)";
 
@@ -481,17 +485,29 @@ export const ladderMetaRow = style({
 });
 
 export const formatCardFoot = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
   paddingTop: "10px",
   marginTop: "2px",
-  borderTop: `1px solid ${rule}`,
   fontFamily: t.font.face,
   fontSize: "13px",
   color: muted,
   fontVariantNumeric: "tabular-nums",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: HAIRLINE_CUT_X,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const formatCardReward = style({
@@ -603,33 +619,127 @@ export const divisionStep = style({
   },
 });
 
+const cutHorizontal = HAIRLINE_CUT_X;
+const cutVertical = HAIRLINE_CUT_Y;
+
 export const ladderMetaStrip = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px 12px",
-  paddingTop: "10px",
-  borderTop: `1px solid ${rule}`,
+  position: "relative",
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  paddingTop: "12px",
   fontFamily: t.font.face,
-  fontSize: "12px",
-  color: muted,
   fontVariantNumeric: "tabular-nums",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: cutHorizontal,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const ladderMetaCell = style({
+  position: "relative",
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  minWidth: 0,
+  selectors: {
+    "&:nth-child(2)": {
+      paddingLeft: "14px",
+    },
+    "&:nth-child(2)::before": {
+      content: '""',
+      position: "absolute",
+      top: "2px",
+      bottom: "2px",
+      left: 0,
+      width: "1px",
+      background: cutVertical,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const ladderMetaLabel = style({
+  fontSize: "11px",
+  fontWeight: 500,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  color: muted,
 });
 
 export const ladderMetaStrong = style({
-  color: ivory,
+  fontSize: "14px",
   fontWeight: 600,
+  color: ivory,
+  selectors: {
+    '&[data-accent="true"]': {
+      color: champagne,
+    },
+    '&[data-muted="true"]': {
+      color: muted,
+      fontWeight: 500,
+    },
+  },
+});
+
+export const rewardCard = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  padding: "16px",
+  borderRadius: "14px",
+  border: `1px solid rgba(255, 255, 255, 0.10)`,
+  background:
+    "linear-gradient(180deg, rgba(231, 207, 159, 0.06) 0%, rgba(12, 13, 18, 0.62) 100%)",
+  selectors: {
+    '&[data-qualified="true"]': {
+      borderColor: "rgba(231, 207, 159, 0.28)",
+      background:
+        "linear-gradient(180deg, rgba(231, 207, 159, 0.10) 0%, rgba(12, 13, 18, 0.68) 100%)",
+    },
+  },
 });
 
 export const rewardHeroRow = style({
   display: "flex",
-  alignItems: "center",
+  alignItems: "baseline",
   justifyContent: "space-between",
   gap: "12px",
-  fontSize: "24px",
+  fontSize: "26px",
   fontWeight: 600,
-  color: ivory,
+  letterSpacing: "-0.01em",
+  color: "#fbf7ec",
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const rewardQualRatio = style({
+  fontFamily: t.font.face,
+  fontSize: "12px",
+  fontWeight: 600,
+  color: muted,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const qualTrack = style({
+  position: "relative",
+  height: "4px",
+  borderRadius: "999px",
+  backgroundColor: "rgba(255, 255, 255, 0.08)",
+  overflow: "hidden",
+});
+
+export const qualFill = style({
+  height: "100%",
+  borderRadius: "999px",
+  background: `linear-gradient(90deg, rgba(231, 207, 159, 0.65) 0%, ${champagne} 100%)`,
+  transition: "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
 });
 
 export const rewardCosmeticPill = style({
@@ -678,11 +788,23 @@ export const rewardSplitVal = style({
 });
 
 export const qualBlock = style({
+  position: "relative",
   display: "flex",
   flexDirection: "column",
-  gap: "6px",
-  paddingTop: "10px",
-  borderTop: `1px solid ${rule}`,
+  gap: "8px",
+  paddingTop: "12px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: cutHorizontal,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const qualHead = style({
@@ -703,15 +825,27 @@ export const qualValue = style({
 });
 
 export const nextMilestoneRow = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
-  paddingTop: "10px",
-  borderTop: `1px solid ${rule}`,
+  paddingTop: "12px",
   fontFamily: t.font.face,
   fontSize: "13px",
   color: muted,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: cutHorizontal,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const nextMilestoneRight = style({

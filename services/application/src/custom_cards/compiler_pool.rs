@@ -21,9 +21,9 @@ use std::{
     thread,
 };
 
-/// Explicit 16 MiB OS stack per compiler worker so deep oracle AST recursion
-/// never overflows Tokio's 2 MiB default blocking thread stack.
-const COMPILER_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
+/// Explicit 64 MiB OS stack per compiler worker so deep oracle AST recursion
+/// never overflows in debug or release builds.
+const COMPILER_WORKER_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 /// Bounded request queue depth so abusive traffic fails closed with 503.
 const MAX_QUEUED_JOBS: usize = 64;

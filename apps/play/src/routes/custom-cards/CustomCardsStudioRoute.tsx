@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useOwnProfile } from "../../data/account";
-import {
-  CustomCardsStudioPage,
-  type CustomCardsStudioSource,
-} from "./CustomCardsStudioPage";
+import { CustomCardBuilderPage } from "./CustomCardBuilderPage";
+import { CustomCardsGalleryPage } from "./CustomCardsGalleryPage";
+import type { CustomCardsStudioSource } from "./custom-cards-types";
 
 const CUSTOM_CARD_TIERS = new Set(["adept", "mage", "archmage", "benefactor"]);
 
@@ -14,7 +14,7 @@ function hasCustomCardsTier(supporterTier: string | null | undefined): boolean {
   return CUSTOM_CARD_TIERS.has(supporterTier.trim().toLowerCase());
 }
 
-export function CustomCardsStudioRoute(): ReactElement {
+function useCustomCardsSource(): CustomCardsStudioSource {
   const { state, services } = useAccount();
   const queries = useQueryClient();
   const profile = useOwnProfile();
@@ -206,5 +206,29 @@ export function CustomCardsStudioRoute(): ReactElement {
     ],
   );
 
-  return <CustomCardsStudioPage source={source} />;
+  return source;
+}
+
+export function CustomCardsStudioRoute(): ReactElement {
+  const source = useCustomCardsSource();
+  return <CustomCardsGalleryPage source={source} />;
+}
+
+export function CustomCardBuilderRoute(): ReactElement {
+  const { cardId } = useParams<{ cardId?: string }>();
+  const source = useCustomCardsSource();
+  const existingCard = useMemo(
+    () =>
+      cardId && cardId !== "new"
+        ? (source.cards.find((c) => c.id === cardId) ?? null)
+        : null,
+    [cardId, source.cards],
+  );
+  return (
+    <CustomCardBuilderPage
+      key={existingCard?.id ?? cardId ?? "new"}
+      source={source}
+      existingCard={existingCard}
+    />
+  );
 }

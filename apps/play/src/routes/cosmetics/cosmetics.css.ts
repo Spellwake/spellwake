@@ -1,5 +1,5 @@
 import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -258,7 +258,7 @@ export const columns = style({
   },
 });
 export const divider = style({
-  background: rule,
+  background: dividerTokens.cutY,
   "@container": { [STACKED]: { display: "none" } },
 });
 

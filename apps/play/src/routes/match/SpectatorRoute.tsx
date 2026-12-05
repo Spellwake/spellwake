@@ -247,14 +247,7 @@ function AuthorizedConnectedSpectator({
   if (source.status !== "ready") {
     return (
       <section className={s.empty} aria-label="Spectator unavailable">
-        <EmptyState
-          title="Spectator unavailable"
-          description={
-            source.status === "missing"
-              ? "This match has no broadcast stream available."
-              : "This spectator stream is unavailable."
-          }
-        />
+        <EmptyState title="Spectator unavailable" />
       </section>
     );
   }
@@ -301,10 +294,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   if (!owner || !services) {
     return (
       <section className={s.empty} aria-label="Spectator unavailable">
-        <EmptyState
-          title="Sign in to spectate"
-          description="Sign in with a registered Spellwake account to watch delayed spectator streams."
-        />
+        <EmptyState title="Sign in to spectate" />
       </section>
     );
   }
@@ -319,16 +309,9 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   }
   // Fail closed whenever the server policy cannot be verified or explicitly refuses spectating.
   if (streamWindow.isError || streamWindow.data?.status !== "success") {
-    const reason =
-      streamWindow.data?.status === "fail"
-        ? (Object.values(streamWindow.data.data)[0] ??
-          "Spectating is unavailable for this match.")
-        : streamWindow.data?.status === "error"
-          ? streamWindow.data.message
-          : "Couldn’t verify spectator permissions for this match.";
     return (
       <section className={s.empty} aria-label="Spectator unavailable">
-        <EmptyState title="Spectator unavailable" description={reason} />
+        <EmptyState title="Spectator unavailable" />
       </section>
     );
   }
@@ -357,10 +340,7 @@ export function SpectatorRoute(): ReactElement {
   if (!matchId) {
     return (
       <section className={s.empty} aria-label="Spectator unavailable">
-        <EmptyState
-          title="Choose a match to spectate"
-          description="Open a match from League or an event bracket to watch with anti-snipe delay."
-        />
+        <EmptyState title="Choose a match to spectate" />
       </section>
     );
   }

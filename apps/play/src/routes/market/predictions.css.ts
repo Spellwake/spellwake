@@ -2,6 +2,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
+import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 /**
  * Market -> Predictions (Concept B): consolidated smoked-obsidian Split Stage
@@ -512,9 +513,9 @@ export const splitTilePrinting = style({
 export const splitTileQuestion = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "17.5px",
+  fontSize: "20.5px",
   fontWeight: 500,
-  lineHeight: 1.28,
+  lineHeight: 1.24,
   color: "#f7f3e8",
   display: "-webkit-box",
   WebkitLineClamp: 3,
@@ -587,15 +588,29 @@ export const tileResolvedLine = style({
   },
 });
 
+const cutHorizontal = HAIRLINE_CUT_X;
+
 export const splitTileFoot = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "8px",
   paddingTop: "8px",
-  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
   fontSize: "12.5px",
   color: "rgba(246, 242, 232, 0.68)",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: cutHorizontal,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const splitTileBetHint = style({
@@ -612,8 +627,12 @@ export const splitTileBetHint = style({
 /* -------------------------------------------------------------------------- */
 
 export const inspectorQuestionTitle = style({
-  fontSize: "22px",
-  lineHeight: 1.24,
+  selectors: {
+    "&&": {
+      fontSize: "26px",
+      lineHeight: 1.22,
+    },
+  },
 });
 
 export const sideSegmented = style({
@@ -685,12 +704,24 @@ export const sideSegment = style({
 });
 
 export const payoutReceipt = style({
+  position: "relative",
   display: "flex",
   flexDirection: "column",
   gap: "10px",
   marginTop: "2px",
   paddingTop: "14px",
-  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: cutHorizontal,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const payoutRow = style({

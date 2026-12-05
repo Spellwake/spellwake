@@ -219,6 +219,7 @@ export {
   type ConfirmationDialogProps,
   type ConfirmationActionsProps,
 } from "./overlays/ConfirmationDialog";
+export { Divider, type DividerProps } from "./divider/Divider";
 export { ListingRow, type ListingRowProps } from "./market/ListingRow";
 export {
   ListingItemSummary,

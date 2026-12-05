@@ -593,13 +593,14 @@ export function useConnectedDeckBuilder(
   );
   const results = useMemo(() => {
     const q = sent.toLowerCase();
-    const customMatches = isOpenPlayDeck
-      ? (customVault.data ?? [])
-          .filter(
-            (card) =>
-              card.currentRevision.stage2Playable &&
-              (!q || card.currentRevision.name.toLowerCase().includes(q)),
-          )
+    const customMatches =
+      isOpenPlayDeck && q.length > 0
+        ? (customVault.data ?? [])
+            .filter(
+              (card) =>
+                card.currentRevision.stage2Playable &&
+                card.currentRevision.name.toLowerCase().includes(q),
+            )
           .map((card) => {
             const facts = customFactsByRevisionId.get(
               card.currentRevision.revisionId,

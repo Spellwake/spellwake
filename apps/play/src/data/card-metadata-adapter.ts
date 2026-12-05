@@ -168,7 +168,7 @@ export function parseCardCharacteristics(
 export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
   const chars = parseCardCharacteristics(meta);
   const faceUrl =
-    meta.imageUrl ?? scryfallImage(meta.externalPrintingRef, "normal") ?? "";
+    scryfallImage(meta.externalPrintingRef, "normal") ?? meta.imageUrl ?? "";
   const artUrl =
     scryfallImage(meta.externalPrintingRef, "art_crop") ??
     toArtCropUrl(faceUrl) ??

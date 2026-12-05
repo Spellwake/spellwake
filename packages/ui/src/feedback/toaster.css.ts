@@ -6,6 +6,8 @@ import { controlTokens as t } from "../controls.css";
  * Market & obsidian glass aesthetic.
  */
 export const topLayerHost = style({
+  color: "#f6f2e8",
+  colorScheme: "dark",
   position: "fixed",
   inset: 0,
   width: "100%",
@@ -103,21 +105,23 @@ export const closeButton = style({
   },
 });
 
-globalStyle(`[data-sonner-toast] [data-close-button]`, {
+globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button]`, {
   position: "static",
   transform: "none",
   border: "none",
   background: "transparent",
-  color: "#cfc9bc",
+  color: "#d4cec2",
 });
-globalStyle(`[data-sonner-toast] [data-close-button]:hover`, {
+globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button]:hover`, {
   border: "none",
   background: "rgba(255, 255, 255, 0.1)",
   color: "#f6f2e8",
 });
-globalStyle(`[data-sonner-toast] [data-close-button] svg`, {
+globalStyle(`${topLayerHost} [data-sonner-toast] [data-close-button] svg`, {
   color: "currentColor",
   stroke: "currentColor",
+  width: "14px",
+  height: "14px",
 });
 
 globalStyle(`[data-sonner-toast] [data-icon]`, {

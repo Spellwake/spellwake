@@ -1,0 +1,293 @@
+import { useEffect, useState } from "react";
+import { atomWithStorage } from "jotai/utils";
+import type {
+  CustomCardFrameAccent,
+  CustomCardLayout,
+  CustomCardRarity,
+} from "@spellwake/application-contracts";
+import {
+  renderCardFrameToPngBytes,
+  type CardFaceFrameInput,
+} from "@spellwake/ui";
+import type { StudioDraftFace } from "../../custom-cards/studio-draft";
+
+export type BuiltinSetIconId =
+  | "crown"
+  | "flame"
+  | "compass"
+  | "sparkles"
+  | "shield"
+  | "swords"
+  | "gem"
+  | "moon"
+  | "sun"
+  | "star";
+
+export const BUILTIN_SET_ICONS: readonly {
+  id: BuiltinSetIconId;
+  label: string;
+  svgPath: string;
+}[] = [
+  {
+    id: "crown",
+    label: "Crown",
+    svgPath: "M3 18h18l-2-11-4.5 4.5L12 5l-2.5 6.5L5 7l-2 11z",
+  },
+  {
+    id: "flame",
+    label: "Flame",
+    svgPath:
+      "M12 2c2.5 3.2 5 6.1 5 10a5 5 0 1 1-10 0c0-2.4 1.2-4.6 2.6-6.2.1 1.6 1 2.7 2.1 3.1C11 6.7 11.4 4.3 12 2z",
+  },
+  {
+    id: "compass",
+    label: "Compass",
+    svgPath: "M12 2l2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8L12 2z",
+  },
+  {
+    id: "sparkles",
+    label: "Spark",
+    svgPath:
+      "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zm6.5 11.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z",
+  },
+  {
+    id: "shield",
+    label: "Shield",
+    svgPath: "M12 2l8 3.5V11c0 5.1-3.4 9.5-8 11-4.6-1.5-8-5.9-8-11V5.5L12 2z",
+  },
+  {
+    id: "swords",
+    label: "Blades",
+    svgPath:
+      "M19.5 4.5L15 5l-7.5 7.5-2-2L4 12l2.5 2.5L4 17l3 3 2.5-2.5L12 20l1.5-1.5-2-2L19 9l.5-4.5z",
+  },
+  {
+    id: "gem",
+    label: "Gem",
+    svgPath: "M6 3h12l4 6-10 12L2 9l4-6z",
+  },
+  {
+    id: "moon",
+    label: "Moon",
+    svgPath: "M15.5 3.5a8.5 8.5 0 1 0 5 15.2A7 7 0 0 1 15.5 3.5z",
+  },
+  {
+    id: "sun",
+    label: "Sun",
+    svgPath:
+      "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1m0-14.2L17 7M7 17l-2.1 2.1",
+  },
+  {
+    id: "star",
+    label: "Star",
+    svgPath:
+      "M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3l-5.9 3.2 1.2-6.5-4.8-4.6 6.6-.9L12 2.5z",
+  },
+];
+
+export const CUSTOM_FOIL_FINISHES = [
+  { value: "Nonfoil", label: "Nonfoil" },
+  { value: "Traditional Foil", label: "Traditional Foil" },
+  { value: "Etched Foil", label: "Etched Foil" },
+  { value: "Surge Foil", label: "Surge Foil" },
+  { value: "Galaxy Foil", label: "Galaxy Foil" },
+  { value: "Textured Foil", label: "Textured Foil" },
+  { value: "Halo Foil", label: "Halo Foil" },
+  { value: "Gilded Foil", label: "Gilded Foil" },
+  { value: "Confetti Foil", label: "Confetti Foil" },
+  { value: "Raised Foil", label: "Raised Foil" },
+  { value: "Fractured Foil", label: "Fractured Foil" },
+  { value: "Double Rainbow Foil", label: "Double Rainbow Foil" },
+  { value: "Oil Slick Raised Foil", label: "Oil Slick Raised Foil" },
+] as const;
+
+export interface CustomSet {
+  id: string;
+  name: string;
+  code: string;
+  iconKind: "builtin" | "upload";
+  builtinIconId: BuiltinSetIconId;
+  uploadedIconDataUrl: string | null;
+}
+
+export interface CustomCardPrinting {
+  id: string;
+  label: string;
+  setId: string | null;
+  collectorNumber: string;
+  finish: string;
+  frameAccent: CustomCardFrameAccent;
+  flavorTexts: [string, string];
+  artist: string;
+  artDataUrls: [string | null, string | null];
+}
+
+export function customSetIconDataUrl(set: CustomSet): string {
+  if (set.iconKind === "upload" && set.uploadedIconDataUrl) {
+    return set.uploadedIconDataUrl;
+  }
+  const icon =
+    BUILTIN_SET_ICONS.find((entry) => entry.id === set.builtinIconId) ??
+    BUILTIN_SET_ICONS[0]!;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#e8dcc4"><path d="${icon.svgPath}"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export function createDefaultPrinting(
+  overrides: Partial<CustomCardPrinting> = {},
+): CustomCardPrinting {
+  return {
+    id: overrides.id ?? crypto.randomUUID(),
+    label: overrides.label ?? "Original",
+    setId: overrides.setId ?? null,
+    collectorNumber: overrides.collectorNumber ?? "001",
+    finish: overrides.finish ?? "Nonfoil",
+    frameAccent: overrides.frameAccent ?? "auto",
+    flavorTexts: overrides.flavorTexts ?? ["", ""],
+    artist: overrides.artist ?? "",
+    artDataUrls: overrides.artDataUrls ?? [null, null],
+  };
+}
+
+export const customSetsAtom = atomWithStorage<CustomSet[]>(
+  "spellwake:custom-card-sets:v1",
+  [],
+);
+
+export const customCardPrintingsAtom = atomWithStorage<
+  Record<string, CustomCardPrinting[]>
+>("spellwake:custom-card-printings:v1", {});
+
+const previewUrlCache = new Map<string, string>();
+
+export function buildCustomCardFrameInput(params: {
+  layout: CustomCardLayout;
+  rarity: CustomCardRarity;
+  faces: readonly StudioDraftFace[];
+  faceIndex: 0 | 1;
+  printing?: CustomCardPrinting | null;
+  setCode?: string | null;
+}): CardFaceFrameInput {
+  const primary = params.faces[params.faceIndex] ?? params.faces[0]!;
+  const secondary =
+    params.faces.length > 1
+      ? (params.faces[params.faceIndex === 0 ? 1 : 0] ?? null)
+      : null;
+  const printing = params.printing;
+  const artUrl =
+    printing?.artDataUrls[params.faceIndex] ?? primary.artUrl ?? null;
+  const flavorText =
+    (printing?.flavorTexts[params.faceIndex] || primary.flavorText) || null;
+  const artist = printing?.artist || primary.artist || null;
+  const collectorParts = [
+    params.setCode ? params.setCode.toUpperCase() : null,
+    printing?.collectorNumber ? `#${printing.collectorNumber}` : null,
+  ].filter(Boolean);
+
+  return {
+    kind: "card_face",
+    layout: params.layout,
+    rarity: params.rarity,
+    frameAccent: printing?.frameAccent ?? primary.frameAccent,
+    faceIndex: params.faceIndex,
+    collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,
+    face: {
+      name: primary.name || "Untitled Card",
+      manaCost: primary.manaCost,
+      typeLine: primary.typeLine || "Card",
+      oracleText: primary.oracleText,
+      flavorText,
+      power: primary.power,
+      toughness: primary.toughness,
+      loyalty: primary.loyalty,
+      defense: primary.defense,
+      colorIndicator: primary.colorIndicator,
+      artist,
+      artUrl,
+      cropX: primary.cropX,
+      cropY: primary.cropY,
+      zoom: primary.zoom,
+    },
+    ...(secondary
+      ? {
+          secondaryFace: {
+            name: secondary.name || "Back Face",
+            manaCost: secondary.manaCost,
+            typeLine: secondary.typeLine || "Card",
+            oracleText: secondary.oracleText,
+            flavorText: secondary.flavorText || null,
+            power: secondary.power,
+            toughness: secondary.toughness,
+            loyalty: secondary.loyalty,
+            defense: secondary.defense,
+            colorIndicator: secondary.colorIndicator,
+            artist: secondary.artist || null,
+            artUrl:
+              printing?.artDataUrls[params.faceIndex === 0 ? 1 : 0] ??
+              secondary.artUrl ??
+              null,
+            cropX: secondary.cropX,
+            cropY: secondary.cropY,
+            zoom: secondary.zoom,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Renders a `CardFaceFrameInput` into a cached object URL PNG so custom cards
+ * display inside the exact same 3D interactive `CardPreviewStage` + WebGL foil
+ * shader pipeline as official MTG cards.
+ */
+export function useCustomCardPreviewUrl(
+  input: CardFaceFrameInput | null,
+  debounceMs = 120,
+): string | null {
+  const key = input ? JSON.stringify(input) : null;
+  const [url, setUrl] = useState<string | null>(() =>
+    key ? (previewUrlCache.get(key) ?? null) : null,
+  );
+
+  useEffect(() => {
+    if (!input || !key) {
+      setUrl(null);
+      return;
+    }
+    const cached = previewUrlCache.get(key);
+    if (cached) {
+      setUrl(cached);
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void renderCardFrameToPngBytes(input, { width: 520 })
+        .then((bytes) => {
+          if (!alive) return;
+          const copy = new Uint8Array(bytes.byteLength);
+          copy.set(bytes);
+          const blob = new Blob([copy.buffer], { type: "image/png" });
+          const nextUrl = URL.createObjectURL(blob);
+          previewUrlCache.set(key, nextUrl);
+          if (previewUrlCache.size > 160) {
+            const firstKey = previewUrlCache.keys().next().value;
+            if (firstKey) {
+              const old = previewUrlCache.get(firstKey);
+              if (old) URL.revokeObjectURL(old);
+              previewUrlCache.delete(firstKey);
+            }
+          }
+          setUrl(nextUrl);
+        })
+        .catch(() => {
+          /* keep previous rendered frame on transient canvas error */
+        });
+    }, debounceMs);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [key, input, debounceMs]);
+
+  return url;
+}

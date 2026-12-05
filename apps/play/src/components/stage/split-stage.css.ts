@@ -1,6 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { shellTokens } from "../shell/shell.css";
+import { stageEmpty } from "../stage-empty.css";
 
 const compact = ':root[data-shell="compact"] &';
 const phone = ':root[data-device="phone"] &';
@@ -14,6 +15,10 @@ const ivoryInk = "#111113";
 const ivoryEdge = "rgba(239, 233, 216, 0.72)";
 const eyebrowInk = "#9a958a";
 const danger = "#e98a7a";
+
+/** Canonical tapered hairline cuts re-exported from @spellwake/ui/tokens. */
+export const HAIRLINE_CUT_X = dividerTokens.cutX;
+export const HAIRLINE_CUT_Y = dividerTokens.cutY;
 
 /**
  * Canonical Frosted Glass Split-Stage page frame shared across Collection
@@ -53,6 +58,13 @@ export const splitGridSolo = style({
   gridTemplateColumns: "minmax(0, 1fr)",
   gap: "24px",
   alignItems: "stretch",
+});
+/** Cancel `page`'s flex gap so empty states align at the exact same height as ObjectShelfLayout (Decks / Cubes). */
+globalStyle(`${splitGridSolo} > ${stageEmpty}`, {
+  marginTop: "-20px",
+});
+globalStyle(`:root[data-device="phone"] ${splitGridSolo} > ${stageEmpty}`, {
+  marginTop: "-14px",
 });
 
 export const scroll = style({
