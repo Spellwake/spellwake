@@ -166,7 +166,7 @@ function CustomGalleryTile({
       }),
     [card, faces, printing, setCode],
   );
-  const previewUrl = useCustomCardPreviewUrl(frameInput, 60);
+  const previewUrl = useCustomCardPreviewUrl(frameInput, 0);
 
   return (
     <li>

@@ -909,7 +909,7 @@ export function ListingsPage({
               role="region"
               aria-label="Marketplace listings"
             >
-              {shown.map((listing) => {
+              {shown.map((listing, index) => {
                 const isSelected = !isCompact && listing.id === selected?.id;
                 const name = listingName(listing.item);
                 const unitPrice = listingUnitPrice(listing);
@@ -931,7 +931,11 @@ export function ListingsPage({
                     >
                       <span className={s.productArtBox}>
                         <span className={s.productArtInner}>
-                          <ListingArt item={listing.item} hideFinishTag />
+                          <ListingArt
+                            item={listing.item}
+                            hideFinishTag
+                            eager={index < 12}
+                          />
                         </span>
                       </span>
 

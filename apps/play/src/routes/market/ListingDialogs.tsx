@@ -69,9 +69,11 @@ function inferBoosterProductLine(productName: string): SealedProductLine {
 function PackListingArt({
   item,
   interactiveFoil,
+  eager = false,
 }: {
   item: Extract<ListingItem, { kind: "pack" }>;
   interactiveFoil: boolean;
+  eager?: boolean;
 }): ReactElement {
   const productLine = inferBoosterProductLine(item.product);
   if (interactiveFoil) {
@@ -98,6 +100,7 @@ function PackListingArt({
       productLine={productLine}
       modelKind="booster_pack"
       artUrl={item.keyArtUrl ?? null}
+      eager={eager}
     />
   );
 }
@@ -107,10 +110,12 @@ export function ListingArt({
   item,
   interactiveFoil = false,
   hideFinishTag = false,
+  eager = false,
 }: {
   item: ListingItem;
   interactiveFoil?: boolean;
   hideFinishTag?: boolean;
+  eager?: boolean;
 }): ReactElement {
   return item.kind === "card" ? (
     <CardFace
@@ -120,9 +125,10 @@ export function ListingArt({
       promoTypes={item.promoTypes ?? null}
       interactiveFoil={interactiveFoil}
       hideFinishTag={hideFinishTag}
+      loading={eager ? "eager" : "lazy"}
     />
   ) : (
-    <PackListingArt item={item} interactiveFoil={interactiveFoil} />
+    <PackListingArt item={item} interactiveFoil={interactiveFoil} eager={eager} />
   );
 }
 

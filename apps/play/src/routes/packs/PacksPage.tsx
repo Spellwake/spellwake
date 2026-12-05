@@ -17,6 +17,7 @@ import {
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   BrowseTile,
@@ -44,7 +45,6 @@ import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
 
 const ALL_SETS = "All sets";
-const LOADING_TILES = 4;
 const GAP_COPY = {
   "signed-out": { title: "Sign in to see your packs" },
   unregistered: { title: "Finish creating your account" },
@@ -292,21 +292,9 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         }
       >
         {source.status === "loading" ? (
-          <div
-            className={stageStyles.scroll}
-            role="status"
-            aria-label="Loading packs"
-          >
-            <ul className={stageStyles.grid} aria-hidden="true">
-              {Array.from({ length: LOADING_TILES }, (_, index) => (
-                <li key={index} className={s.tile}>
-                  <span className={s.wrapperSlot}>
-                    <span className={s.blank} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <StageEmpty>
+            <EmblemLoader label="Loading packs" />
+          </StageEmpty>
         ) : visible.length > 0 ? (
           <div
             ref={scrollRef}
@@ -316,7 +304,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             tabIndex={-1}
           >
             <ul className={stageStyles.grid}>
-              {visible.map((pack) => {
+              {visible.map((pack, index) => {
                 const isSelected = selected?.id === pack.id;
                 return (
                   <li key={pack.id} className={s.tile}>
@@ -353,6 +341,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                           productLine="play_booster"
                           modelKind="booster_pack"
                           artUrl={pack.keyArtUrl ?? null}
+                          eager={index < 12}
                         />
                       }
                     >

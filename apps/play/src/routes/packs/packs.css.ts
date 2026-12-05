@@ -604,7 +604,7 @@ export const spinner = style({
 
 export const cards = style({
   display: "grid",
-  gridTemplateColumns: "repeat(7, minmax(0, 184px))",
+  gridTemplateColumns: "repeat(5, minmax(0, 184px))",
   justifyContent: "center",
   gap: "22px 16px",
   width: "100%",
@@ -618,7 +618,7 @@ export const cards = style({
       gap: "14px 10px",
       marginTop: "28px",
     },
-    [phoneLandscape]: { gridTemplateColumns: "repeat(7, minmax(0, 1fr))" },
+    [phoneLandscape]: { gridTemplateColumns: "repeat(5, minmax(0, 1fr))" },
   },
   "@media": {
     "(max-aspect-ratio: 1/1)": {

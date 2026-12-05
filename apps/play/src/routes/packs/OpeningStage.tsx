@@ -6,7 +6,7 @@ import {
 } from "@spellwake/booster-pack";
 import { motionLanguage as m } from "../../lib/motion";
 import { packPrint } from "./pack-palette";
-import { useSetSymbol } from "./pack-assets";
+import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 
 /** A viewport rectangle, relative to the stage's canvas. */
@@ -24,6 +24,7 @@ function toCanvas(rect: Rect, canvas: HTMLElement): Rect {
 export function OpeningStage({
   setName,
   setCode,
+  artUrl,
   product,
   cardBackUrl,
   from,
@@ -35,6 +36,7 @@ export function OpeningStage({
 }: {
   setName: string;
   setCode: string | null;
+  artUrl?: string | null;
   product: string;
   cardBackUrl: string;
   /** The wrapper the pack was opened from, in viewport pixels. */
@@ -54,14 +56,16 @@ export function OpeningStage({
   const latest = useRef({ onLanded, onUnavailable, slots });
   latest.current = { onLanded, onUnavailable, slots };
 
-  // One stage per opening: the props it starts from are read once, after
-  // the set's symbol is known, so the wrapper is printed only once.
+  // One stage per opening: wait briefly for set symbol + showcase art so the
+  // 3D foil wrapper prints with full-bleed Scryfall key artwork.
   const symbol = useSetSymbol(setCode, setName);
+  const showcase = useSetShowcaseArt(setCode, !artUrl);
+  const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const start = useRef({ setName, setCode, product, from, cardBackUrl });
   useEffect(() => {
     const element = host.current;
     const area = areaRef.current;
-    if (!element || !symbol.isSettled) return;
+    if (!element || !symbol.isSettled || (!artUrl && !showcase.isSettled)) return;
     const controller = new AbortController();
     const {
       setName: name,
@@ -83,7 +87,7 @@ export function OpeningStage({
       );
     };
     mountPackStage(element, {
-      print: packPrint(name, title, symbol.url, code),
+      print: packPrint(name, title, symbol.url, resolvedArtUrl, code),
       curves: {
         arrive: m.ease.arrive,
         depart: m.ease.depart,
@@ -124,7 +128,7 @@ export function OpeningStage({
       stage.current = null;
       finishRef.current = null;
     };
-  }, [areaRef, finishRef, symbol.isSettled, symbol.url]);
+  }, [areaRef, finishRef, symbol.isSettled, symbol.url, artUrl, showcase.isSettled, resolvedArtUrl]);
 
   // Deal once both the stage and the slots exist, whichever comes last.
   useEffect(() => {

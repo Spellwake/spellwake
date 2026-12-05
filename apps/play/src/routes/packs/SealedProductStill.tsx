@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   defaultFinishForProductLine,
@@ -82,6 +88,7 @@ export function SealedProductStill({
   artUrl,
   packCount,
   soldOut = false,
+  eager = false,
   className,
 }: {
   setCode: string;
@@ -92,10 +99,12 @@ export function SealedProductStill({
   artUrl?: string | null;
   packCount?: number | null;
   soldOut?: boolean;
+  /** Skip IntersectionObserver delay for above-the-fold tiles so cached stills paint on frame 1. */
+  eager?: boolean;
   className?: string;
 }): ReactElement {
   const hostRef = useRef<HTMLSpanElement>(null);
-  const [inView, setInView] = useState(false);
+  const [inView, setInView] = useState(eager);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -159,7 +168,7 @@ export function SealedProductStill({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bitmap = still.data ?? null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !bitmap) return;

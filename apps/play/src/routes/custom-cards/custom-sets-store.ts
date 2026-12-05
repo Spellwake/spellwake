@@ -6,12 +6,13 @@ import type {
   CustomCardRarity,
 } from "@spellwake/application-contracts";
 import {
-  renderCardFrameToPngBytes,
+  renderCardFrameToPreviewBlob,
   type CardFaceFrameInput,
   type CardFrameBorder,
   type CardFrameStyle,
 } from "@spellwake/ui";
 import type { StudioDraftFace, VaultCard } from "../../custom-cards/studio-draft";
+import { normalizeTypeLine } from "../../custom-cards/type-line";
 
 export type BuiltinSetIconId =
   | "crown"
@@ -286,7 +287,7 @@ export function formatCustomCardDiagnostic(diag: {
       .replace(/^Could not parse clause\s*\(([^)]+)\):\s*/i, "")
       .trim();
     return {
-      summary: "Couldn't understand this rules line — try standard Magic phrasing.",
+      summary: "Couldn't understand this rules line. Try standardize phrasing.",
       clause: clause ?? (cleaned || null),
     };
   }
@@ -456,9 +457,12 @@ export function useResolvedCustomCardFaces(
   faces: readonly StudioDraftFace[],
   apiOrigin: string,
   bearer: string | null,
+  enabled = true,
 ): readonly StudioDraftFace[] {
-  const frontRev = faces[0]?.artUrl ? null : (faces[0]?.copyFromRevisionId ?? null);
-  const backRev = faces[1]?.artUrl ? null : (faces[1]?.copyFromRevisionId ?? null);
+  const frontRev =
+    enabled && !faces[0]?.artUrl ? (faces[0]?.copyFromRevisionId ?? null) : null;
+  const backRev =
+    enabled && !faces[1]?.artUrl ? (faces[1]?.copyFromRevisionId ?? null) : null;
   const frontPath = frontRev
     ? `/v1/custom-cards/revisions/${encodeURIComponent(frontRev)}/art/0`
     : null;
@@ -540,7 +544,7 @@ export function buildCustomCardFrameInput(params: {
     face: {
       name: primary.name || "Untitled Card",
       manaCost: primary.manaCost,
-      typeLine: primary.typeLine || "Card",
+      typeLine: normalizeTypeLine(primary.typeLine) || "Card",
       oracleText: primary.oracleText,
       flavorText,
       power: primary.power,
@@ -559,7 +563,7 @@ export function buildCustomCardFrameInput(params: {
           secondaryFace: {
             name: secondary.name || "Back Face",
             manaCost: secondary.manaCost,
-            typeLine: secondary.typeLine || "Card",
+            typeLine: normalizeTypeLine(secondary.typeLine) || "Card",
             oracleText: secondary.oracleText,
             flavorText: secondary.flavorText || null,
             power: secondary.power,
@@ -589,11 +593,11 @@ export function buildCustomCardFrameInput(params: {
 export function useCustomCardPreviewUrl(
   input: CardFaceFrameInput | null,
   debounceMs = 120,
+  width = 560,
 ): string | null {
-  const key = input ? JSON.stringify(input) : null;
-  const [url, setUrl] = useState<string | null>(() =>
-    key ? (previewUrlCache.get(key) ?? null) : null,
-  );
+  const key = input ? `${width}:${JSON.stringify(input)}` : null;
+  const cachedNow = key ? (previewUrlCache.get(key) ?? null) : null;
+  const [url, setUrl] = useState<string | null>(cachedNow);
 
   useEffect(() => {
     if (!input || !key) {
@@ -606,16 +610,13 @@ export function useCustomCardPreviewUrl(
       return;
     }
     let alive = true;
-    const timer = window.setTimeout(() => {
-      void renderCardFrameToPngBytes(input, { width: 745 })
-        .then((bytes) => {
+    const render = () => {
+      void renderCardFrameToPreviewBlob(input, { width })
+        .then((blob) => {
           if (!alive) return;
-          const copy = new Uint8Array(bytes.byteLength);
-          copy.set(bytes);
-          const blob = new Blob([copy.buffer], { type: "image/png" });
           const nextUrl = URL.createObjectURL(blob);
           previewUrlCache.set(key, nextUrl);
-          if (previewUrlCache.size > 160) {
+          if (previewUrlCache.size > 240) {
             const firstKey = previewUrlCache.keys().next().value;
             if (firstKey) {
               const old = previewUrlCache.get(firstKey);
@@ -628,12 +629,19 @@ export function useCustomCardPreviewUrl(
         .catch(() => {
           /* keep previous rendered frame on transient canvas error */
         });
-    }, debounceMs);
+    };
+    if (debounceMs <= 0) {
+      render();
+      return () => {
+        alive = false;
+      };
+    }
+    const timer = window.setTimeout(render, debounceMs);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [key, input, debounceMs]);
+  }, [key, input, debounceMs, width]);
 
-  return url;
+  return cachedNow ?? url;
 }

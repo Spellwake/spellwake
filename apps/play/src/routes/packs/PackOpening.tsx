@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -72,7 +73,10 @@ export function PackOpening({
   const cardBack = useCardBackUrl();
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [isRevealingAll, setIsRevealingAll] = useState(false);
-  const cards = opening.cards;
+  const cards = useMemo(
+    () => (opening.cards ? [...opening.cards].reverse() : null),
+    [opening.cards],
+  );
   const isResolved = opening.stage === "opened";
   const isAllRevealed =
     !!cards && cards.every((card) => revealed.has(card.key));
@@ -205,9 +209,14 @@ export function PackOpening({
             <div className={s.packArea} ref={packArea} />
           )}
           {opening.stage !== "opened" || !cards ? (
-            <div className={staged ? s.statusStaged : s.status} role="status">
-              {!staged && <span className={s.spinner} aria-hidden="true" />}
-              {STATUS[opening.stage === "opened" ? "loading" : opening.stage]}
+            <div
+              className={staged ? s.statusStaged : s.status}
+              role="status"
+              aria-label={
+                STATUS[opening.stage === "opened" ? "loading" : opening.stage]
+              }
+            >
+              <span className={s.spinner} aria-hidden="true" />
               {(opening.stage === "unconfirmed" ||
                 opening.stage === "checking") && (
                 <ActionButton
