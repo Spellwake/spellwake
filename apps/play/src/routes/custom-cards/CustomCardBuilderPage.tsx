@@ -1462,7 +1462,6 @@ export function CustomCardBuilderPage({
                     type="button"
                     className={s.iconChoice}
                     data-selected={selected}
-                    title={icon.label}
                     aria-label={icon.label}
                     onClick={() => {
                       setNewSetIconKind("builtin");
@@ -1530,7 +1529,6 @@ export function CustomCardBuilderPage({
                       key={r.key}
                       className={s.rarityPreviewChip}
                       style={{ background: r.bg }}
-                      title={r.key}
                     >
                       {newSetIconKind === "upload" && newSetUploadedIcon ? (
                         <span
