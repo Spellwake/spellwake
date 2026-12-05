@@ -1816,11 +1816,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                             {entry.name}
                                           </span>
                                         )}
-                                        {copiesOf(entry) > 1n && (
-                                          <span className={s.stackQtyPill}>
-                                            ×{entry.quantity}
-                                          </span>
-                                        )}
                                         {!isRole(entry.section) && (
                                           <span className={s.stackQuickControls}>
                                             <button

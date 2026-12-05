@@ -734,26 +734,6 @@ export const stackCardFallback = style({
   color: "#f4eee2",
   pointerEvents: "none",
 });
-export const stackQtyPill = style({
-  position: "absolute",
-  top: "7px",
-  left: "7px",
-  zIndex: 2,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "24px",
-  height: "22px",
-  padding: "0 6px",
-  borderRadius: "6px",
-  background: "rgba(11, 14, 21, 0.88)",
-  border: "1px solid rgba(242, 222, 176, 0.45)",
-  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.65)",
-  color: "#fff3d2",
-  font: `700 12.5px/1 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-  pointerEvents: "none",
-});
 export const stackQuickControls = style({
   position: "absolute",
   top: "6px",

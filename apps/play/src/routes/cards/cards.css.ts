@@ -501,22 +501,6 @@ export const foilCanvas = style({
   height: "100%",
 });
 
-export const foilTag = style({
-  position: "absolute",
-  top: "8px",
-  left: "8px",
-  zIndex: 2,
-  padding: "2px 8px 3px",
-  borderRadius: "999px",
-  border: "1px solid rgba(242, 222, 176, 0.45)",
-  background: "rgba(9, 13, 20, 0.78)",
-  backdropFilter: "blur(6px)",
-  color: "#f2e7d0",
-  font: `600 11px/1.2 ${shellTokens.sans}`,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  pointerEvents: "none",
-});
 export const serialBadge = style({
   position: "absolute",
   bottom: "10px",

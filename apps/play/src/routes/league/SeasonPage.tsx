@@ -278,21 +278,6 @@ function FormatCard({
       }}
     >
       <span className={s.formatCardStage} data-tier={tone}>
-        <span className={s.stageOverlayRow}>
-          <span className={s.stageBadgeGroup}>
-            {isPeakFormat && (
-              <span className={s.formatBadge} data-tone="peak">
-                Peak
-              </span>
-            )}
-          </span>
-          {unplayed ? (
-            <span className={s.formatBadge}>Unranked</span>
-          ) : (
-            <span className={s.ratingBadge}>{ratingText(row.rating)}</span>
-          )}
-        </span>
-
         <span className={s.formatSealWrap}>
           <Portrait
             portrait={portrait}

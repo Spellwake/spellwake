@@ -234,25 +234,6 @@ export const formatSealWrap = style({
   filter: "drop-shadow(0 16px 26px rgba(0, 0, 0, 0.55))",
 });
 
-export const stageOverlayRow = style({
-  position: "absolute",
-  top: "10px",
-  left: "10px",
-  right: "10px",
-  zIndex: 2,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  pointerEvents: "none",
-});
-
-export const stageBadgeGroup = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-});
-
 export const ratingBadge = style({
   display: "inline-flex",
   alignItems: "center",

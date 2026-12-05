@@ -9,7 +9,6 @@ import {
 import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
 import {
-  FOIL_FINISH_SPECS,
   parseCardTreatment,
   type CardBorderColor,
   type NeonInkColor,
@@ -42,7 +41,6 @@ export function CardFace({
   borderColor,
   squareCorners = false,
   interactiveFoil = false,
-  hideFinishTag = false,
   reportStatus = false,
   onStateChange,
   loading = "lazy",
@@ -179,15 +177,6 @@ export function CardFace({
           </Suspense>
         </>
       )}
-      {source &&
-        isFoil &&
-        state === "loaded" &&
-        !wantsInteractiveStage &&
-        !hideFinishTag && (
-          <span className={s.foilTag} aria-hidden="true">
-            {FOIL_FINISH_SPECS[foilId].shortLabel}
-          </span>
-        )}
       {source &&
         resolvedSerial &&
         state === "loaded" &&

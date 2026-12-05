@@ -1172,11 +1172,6 @@ function ReadyCubeBuilder({
                                   </span>
                                 )}
                               </button>
-                              {entry.quantity > 1 && (
-                                <span className={s.stackQtyPill}>
-                                  ×{entry.quantity}
-                                </span>
-                              )}
                             </div>
                           );
                         })}
