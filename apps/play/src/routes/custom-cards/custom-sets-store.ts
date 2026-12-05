@@ -12,7 +12,6 @@ import {
   type CardFrameStyle,
 } from "@spellwake/ui";
 import type { StudioDraftFace, VaultCard } from "../../custom-cards/studio-draft";
-import { useAuthenticatedCustomArt } from "../../data/custom-art-cache";
 
 export type BuiltinSetIconId =
   | "crown"
@@ -188,6 +187,93 @@ export const customCardPrintingsAtom = atomWithStorage<
 >("spellwake:custom-card-printings:v1", {});
 
 const previewUrlCache = new Map<string, string>();
+const artDataUrlCache = new Map<string, string>();
+const artDataUrlInflight = new Map<string, Promise<string | null>>();
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read artwork blob"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function fetchCustomArtDataUrl(
+  apiOrigin: string,
+  artPath: string,
+  bearer: string | null,
+): Promise<string | null> {
+  if (!artPath || !bearer) return Promise.resolve(null);
+  if (artPath.startsWith("data:")) return Promise.resolve(artPath);
+  const key = `${apiOrigin}${artPath}`;
+  const cached = artDataUrlCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const pending = artDataUrlInflight.get(key);
+  if (pending) return pending;
+
+  const task = fetch(key, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${bearer}` },
+  })
+    .then(async (resp) => {
+      if (!resp.ok) return null;
+      const blob = await resp.blob();
+      const dataUrl = await blobToDataUrl(blob);
+      artDataUrlCache.set(key, dataUrl);
+      if (artDataUrlCache.size > 96) {
+        const oldest = artDataUrlCache.keys().next().value;
+        if (oldest) artDataUrlCache.delete(oldest);
+      }
+      return dataUrl;
+    })
+    .catch(() => null)
+    .finally(() => {
+      artDataUrlInflight.delete(key);
+    });
+
+  artDataUrlInflight.set(key, task);
+  return task;
+}
+
+function useCustomArtDataUrl(
+  apiOrigin: string,
+  artPath: string | null | undefined,
+  bearer: string | null,
+): string | null {
+  const key = artPath ? `${apiOrigin}${artPath}` : null;
+  const [url, setUrl] = useState<string | null>(() => {
+    if (!artPath) return null;
+    if (artPath.startsWith("data:")) return artPath;
+    return key ? (artDataUrlCache.get(key) ?? null) : null;
+  });
+
+  useEffect(() => {
+    if (!artPath) {
+      setUrl(null);
+      return;
+    }
+    if (artPath.startsWith("data:")) {
+      setUrl(artPath);
+      return;
+    }
+    const cached = key ? artDataUrlCache.get(key) : undefined;
+    if (cached) {
+      setUrl(cached);
+      return;
+    }
+    if (!bearer) return;
+    let alive = true;
+    void fetchCustomArtDataUrl(apiOrigin, artPath, bearer).then((resolved) => {
+      if (alive && resolved) setUrl(resolved);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [apiOrigin, artPath, bearer, key]);
+
+  return url;
+}
 
 /** Returns the authenticated API path for a saved custom card revision's face art, if present. */
 export function customCardArtPath(
@@ -202,7 +288,7 @@ export function customCardArtPath(
 }
 
 /**
- * Resolves authenticated server-stored face artwork (`blob:` URLs via `custom-art-cache`)
+ * Resolves authenticated server-stored face artwork as immutable `data:` URLs
  * for any face that has saved revision artwork (`copyFromRevisionId`) without a local data URL.
  */
 export function useResolvedCustomCardFaces(
@@ -219,8 +305,8 @@ export function useResolvedCustomCardFaces(
     ? `/v1/custom-cards/revisions/${encodeURIComponent(backRev)}/art/1`
     : null;
 
-  const frontArtUrl = useAuthenticatedCustomArt(apiOrigin, frontPath, bearer);
-  const backArtUrl = useAuthenticatedCustomArt(apiOrigin, backPath, bearer);
+  const frontArtUrl = useCustomArtDataUrl(apiOrigin, frontPath, bearer);
+  const backArtUrl = useCustomArtDataUrl(apiOrigin, backPath, bearer);
 
   return useMemo(() => {
     const f0 = faces[0];

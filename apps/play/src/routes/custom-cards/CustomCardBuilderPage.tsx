@@ -354,10 +354,13 @@ export function CustomCardBuilderPage({
     source.apiOrigin,
     source.bearer,
   );
+  const rawPrintingArt = activePrinting.artDataUrls[faceIndex] ?? null;
+  const safePrintingArt =
+    rawPrintingArt && !rawPrintingArt.startsWith("blob:")
+      ? rawPrintingArt
+      : null;
   const resolvedArtUrl =
-    activePrinting.artDataUrls[faceIndex] ??
-    resolvedFaces[faceIndex]?.artUrl ??
-    null;
+    safePrintingArt ?? resolvedFaces[faceIndex]?.artUrl ?? null;
 
   const frameInput = useMemo(
     () =>
