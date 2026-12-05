@@ -86,14 +86,19 @@ export function CardFace({
   // (foil finishes AND nonfoil cardstock/holo-stamp).
   const wantsInteractiveStage = interactiveFoil;
 
+  const prevUrlRef = useRef<string | null>(url);
   useEffect(() => {
     if (retryTimerRef.current !== null) {
       window.clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
-    setAttempt(0);
-    setState(url ? "loading" : "none");
-    setStageReady(false);
+    const urlChanged = prevUrlRef.current !== url;
+    prevUrlRef.current = url;
+    if (urlChanged) {
+      setAttempt(0);
+      setState(url ? "loading" : "none");
+      setStageReady(false);
+    }
     return () => {
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);

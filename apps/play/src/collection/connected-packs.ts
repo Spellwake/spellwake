@@ -420,7 +420,20 @@ export function useConnectedPacks(): PacksSource {
       : null;
 
   if (gap) return { status: gap };
-  if (inventory.isPending) return { status: "loading" };
+  const hasPackItems = inventory.pages.some((items) =>
+    items.some((item) => item.asset.kind === "pack"),
+  );
+  const productsLoading =
+    products.isPending ||
+    (products.hasNextPage && !products.isFetchNextPageError);
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  if (
+    inventory.isPending ||
+    (hasPackItems && (productsLoading || setsLoading))
+  ) {
+    return { status: "loading" };
+  }
   const isUnread = inventory.isExhausted && inventory.pages.length === 0;
   return {
     status: "ready",

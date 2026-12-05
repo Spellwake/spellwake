@@ -571,12 +571,23 @@ export function useConnectedListings(): ListingsSource {
   };
 
   if (gap) return { status: gap };
-  if (
+  const publicLoading =
     publicRead.isPending ||
+    (publicRead.hasNextPage && !publicRead.isFetchNextPageError);
+  const ownLoading =
     ownRead.isPending ||
-    labels.isPending ||
+    (ownRead.hasNextPage && !ownRead.isFetchNextPageError);
+  const productsLoading =
     products.isPending ||
-    sets.isPending
+    (products.hasNextPage && !products.isFetchNextPageError);
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  if (
+    publicLoading ||
+    ownLoading ||
+    labels.isPending ||
+    productsLoading ||
+    setsLoading
   ) {
     return { status: "loading" };
   }

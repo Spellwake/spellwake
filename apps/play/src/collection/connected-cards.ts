@@ -333,7 +333,7 @@ export function useConnectedCards(): CardsSource {
   }, [cards]);
 
   if (gap) return { status: gap };
-  if (inventory.isPending || (cards.length === 0 && labelsPending))
+  if (inventory.isPending || inventory.isAppending || labelsPending)
     return { status: "loading" };
   const isUnread = inventory.isExhausted && inventory.pages.length === 0;
   return {

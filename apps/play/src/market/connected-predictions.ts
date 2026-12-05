@@ -809,7 +809,7 @@ export function useConnectedPredictions(): PredictionsSource {
   );
 
   if (gap) return { status: gap };
-  if (markets.isPending) return { status: "loading" };
+  if (markets.isPending || labels.isPending) return { status: "loading" };
   const exploreFailed = markets.isError && !markets.data;
   const anyFailed =
     markets.isError || positions.isError || details.isError || labels.isError;

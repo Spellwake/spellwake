@@ -699,6 +699,7 @@ export function PredictionsPage({
                             finish={prediction.card.finish}
                             promoTypes={prediction.card.promoTypes}
                             hideFinishTag
+                            loading={index < 12 ? "eager" : "lazy"}
                           />
                         </span>
                       </span>

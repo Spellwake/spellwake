@@ -603,28 +603,36 @@ export const spinner = style({
 });
 
 export const cards = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(5, minmax(0, 184px))",
+  display: "flex",
+  flexWrap: "wrap",
   justifyContent: "center",
   gap: "22px 16px",
   width: "100%",
-  margin: "56px 0 0",
+  maxWidth: "calc(5 * 184px + 4 * 16px)",
+  margin: "56px auto 0",
   padding: 0,
   listStyle: "none",
   perspective: "1400px",
   selectors: {
     [phone]: {
-      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+      maxWidth: "100%",
       gap: "14px 10px",
-      marginTop: "28px",
+      margin: "28px auto 0",
     },
-    [phoneLandscape]: { gridTemplateColumns: "repeat(5, minmax(0, 1fr))" },
+    [phoneLandscape]: { maxWidth: "100%" },
   },
+});
+globalStyle(`${cards} > li`, {
+  flex: "0 0 min(184px, calc((100% - 64px) / 5))",
+  minWidth: 0,
   "@media": {
     "(max-aspect-ratio: 1/1)": {
-      gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+      flex: "0 0 calc((100% - 48px) / 4)",
     },
   },
+});
+globalStyle(`:root[data-device="phone"] ${cards} > li`, {
+  flex: "0 0 calc((100% - 20px) / 3)",
 });
 /** Laid out but unseen while the 3D cards are dealt onto it. */
 export const cardsDealing = style([cards, { opacity: 0 }]);

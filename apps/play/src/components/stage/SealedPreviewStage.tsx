@@ -40,9 +40,11 @@ export function SealedPreviewStage({
   framed = true,
 }: SealedPreviewStageProps): ReactElement {
   const symbol = useSetSymbol(setCode, setName);
-  const showcase = useSetShowcaseArt(setCode, true);
+  const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
+  const showcase = useSetShowcaseArt(setCode, needsShowcase);
+  const isReady = symbol.isSettled && (!needsShowcase || showcase.isSettled);
 
-  const model = (
+  const model = isReady ? (
     <SealedProduct3D
       kind={modelKind}
       skin={buildSealedProductSkin({
@@ -59,6 +61,8 @@ export function SealedPreviewStage({
       size={size}
       interactive={interactive}
     />
+  ) : (
+    <div style={{ width: size, height: size }} aria-hidden="true" />
   );
 
   if (!framed) return model;

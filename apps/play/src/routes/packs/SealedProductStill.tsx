@@ -123,7 +123,8 @@ export function SealedProductStill({
   }, [inView]);
 
   const symbol = useSetSymbol(setCode, setName);
-  const showcase = useSetShowcaseArt(setCode, inView);
+  const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
+  const showcase = useSetShowcaseArt(setCode, inView && needsShowcase);
   const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const still = useQuery({
     queryKey: [
@@ -141,7 +142,8 @@ export function SealedProductStill({
       packCount ?? null,
       STILL_SIZE,
     ],
-    enabled: inView && symbol.isSettled && showcase.isSettled,
+    enabled:
+      inView && symbol.isSettled && (!needsShowcase || showcase.isSettled),
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,

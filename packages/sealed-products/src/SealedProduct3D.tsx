@@ -118,7 +118,21 @@ export function SealedProduct3D({
     });
     model.setOpenProgress(openProgressRef.current);
     modelRef.current = model;
-    scene.add(model.group);
+    const pivot = new THREE.Group();
+    pivot.add(model.group);
+    scene.add(pivot);
+
+    const recenterModel = () => {
+      model.group.position.set(0, 0, 0);
+      model.group.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model.group);
+      if (!box.isEmpty()) {
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        model.group.position.set(-center.x, -center.y, -center.z);
+      }
+    };
+    recenterModel();
 
     let targetRotX = 0.08;
     let targetRotY = -0.32;
@@ -127,7 +141,7 @@ export function SealedProduct3D({
 
     const renderStatic = () => {
       if (disposed) return;
-      model.group.rotation.set(0.08, -0.32, 0);
+      pivot.rotation.set(0.08, -0.32, 0);
       renderer.render(scene, camera);
     };
     renderOnceRef.current = prefersReduced ? renderStatic : null;
@@ -161,20 +175,28 @@ export function SealedProduct3D({
       }
       const elapsedSec = (nowMs - startMs) * 0.001;
       const idleYaw = Math.sin(elapsedSec * 0.7) * 0.12;
-      model.group.rotation.x += (targetRotX - model.group.rotation.x) * 0.1;
-      model.group.rotation.y += (targetRotY + idleYaw - model.group.rotation.y) * 0.1;
+      pivot.rotation.x += (targetRotX - pivot.rotation.x) * 0.1;
+      pivot.rotation.y += (targetRotY + idleYaw - pivot.rotation.y) * 0.1;
       renderer.render(scene, camera);
       rafId = requestAnimationFrame(renderFrame);
     };
 
-    if (prefersReduced) {
-      renderStatic();
-      void model.ready.then(() => {
-        if (!disposed) renderStatic();
-      });
-    } else {
-      rafId = requestAnimationFrame(renderFrame);
-    }
+    renderer.domElement.style.opacity = "0";
+    renderer.domElement.style.transition = prefersReduced
+      ? "none"
+      : "opacity 160ms ease";
+
+    void model.ready.then(() => {
+      if (disposed) return;
+      recenterModel();
+      if (prefersReduced) {
+        renderStatic();
+      } else {
+        renderer.render(scene, camera);
+        rafId = requestAnimationFrame(renderFrame);
+      }
+      renderer.domElement.style.opacity = "1";
+    });
 
     return () => {
       disposed = true;
@@ -185,7 +207,7 @@ export function SealedProduct3D({
         container.removeEventListener("pointermove", onPointerMove);
         container.removeEventListener("pointerleave", onPointerLeave);
       }
-      scene.remove(model.group);
+      scene.remove(pivot);
       model.dispose();
       environment?.dispose();
       renderer.dispose();
@@ -228,7 +250,15 @@ export function SealedProduct3D({
       role="img"
       aria-label={`${title} (${kind.replace(/_/g, " ")})`}
       className={className}
-      style={{ width: size, height: size, display: "inline-block" }}
+      style={{
+        width: size,
+        height: size,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        marginInline: "auto",
+        flexShrink: 0,
+      }}
     />
   );
 }

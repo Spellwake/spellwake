@@ -140,10 +140,12 @@ function SoldOutSetStage({
 function Tile({
   tile,
   selected,
+  eager = false,
   onSelect,
 }: {
   tile: SupplyTile;
   selected: boolean;
+  eager?: boolean;
   onSelect: () => void;
 }): ReactElement {
   const availability = tileAvailability(tile);
@@ -202,6 +204,7 @@ function Tile({
             modelKind={tile.physicalModelKind ?? "booster_pack"}
             artUrl={tile.keyArtUrl ?? null}
             soldOut={isSoldOut}
+            eager={eager}
           />
         </span>
         <span className={s.copy}>
@@ -736,10 +739,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                 className={s.gallery}
                 aria-label="Supply products"
               >
-                {pagedShown.map((tile) => (
+                {pagedShown.map((tile, index) => (
                   <Tile
                     key={tile.id}
                     tile={tile}
+                    eager={index < 12}
                     selected={
                       !isCompact &&
                       tile.kind === "product" &&
@@ -772,7 +776,9 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" ||
                 ready?.isUnread ? null : ready && ready.tiles.length === 0 ? (
-                <EmptyState title="No products available" />
+                <EmptyState
+                  title="No products available"
+                />
               ) : (
                 <EmptyState
                   title="No matching products"

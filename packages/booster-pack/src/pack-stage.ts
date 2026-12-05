@@ -793,7 +793,7 @@ export async function mountPackStage(
     card.shadow.position.set(
       card.mesh.position.x,
       card.mesh.position.y - k12 * e - lift * 0.18,
-      -0.004,
+      -0.18,
     );
     card.shadow.scale.set(
       card.mesh.scale.x * CARD.width * (1 + 112 / 160),

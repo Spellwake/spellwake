@@ -29,6 +29,7 @@ export function CardPreviewStage({
   rotation = 0,
   flipped = false,
   size = "default",
+  interactiveFoil = true,
   onStateChange,
 }: {
   url: string | null;
@@ -46,6 +47,8 @@ export function CardPreviewStage({
   /** Toggle to trigger a 3D Y-axis card flip animation (front <-> back face). */
   flipped?: boolean;
   size?: CardPreviewSize;
+  /** Set false while an overlay flight animation is in progress to avoid WebGL setup stalls. */
+  interactiveFoil?: boolean;
   onStateChange?: (state: ArtState) => void;
 }): ReactElement {
   const [displayedUrl, setDisplayedUrl] = useState(url);
@@ -149,7 +152,7 @@ export function CardPreviewStage({
           serialNumber={serialNumber}
           borderColor={borderColor}
           squareCorners={squareCorners}
-          interactiveFoil
+          interactiveFoil={interactiveFoil}
           hideFinishTag={hideFinishTag}
           reportStatus={reportStatus}
           loading="eager"

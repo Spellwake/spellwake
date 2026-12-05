@@ -394,6 +394,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                         serialNumber={shown.serialNumber}
                         borderColor={shown.borderColor}
                         squareCorners={shown.squareCorners}
+                        loading={index < 12 ? "eager" : "lazy"}
                       />
                       <span className={s.count} aria-hidden="true">
                         ×{card.copies}

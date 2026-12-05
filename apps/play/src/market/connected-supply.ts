@@ -619,7 +619,12 @@ export function useConnectedSupply(): SupplySource {
   }, [ballotQuery]);
 
   if (gap) return { status: gap };
-  if (sets.isPending || supplyShop.isPending || products.isPending) {
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  const productsLoading =
+    products.isPending ||
+    (products.hasNextPage && !products.isFetchNextPageError);
+  if (setsLoading || supplyShop.isPending || productsLoading) {
     return { status: "loading" };
   }
   const readFailed =
