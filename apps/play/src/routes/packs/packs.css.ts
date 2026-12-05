@@ -695,3 +695,17 @@ export const srOnly = style({
   clip: "rect(0 0 0 0)",
   whiteSpace: "nowrap",
 });
+export const openAnotherBtn = style({});
+export const openAnotherArrow = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  lineHeight: 0,
+  flexShrink: 0,
+  transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    [`${openAnotherBtn}:hover:not(:disabled) &`]: {
+      transform: "translateX(3px)",
+    },
+  },
+});
