@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { ArrowLeft } from "@spellwake/ui/icons";
-import { LoadingShape, LoadingState } from "@spellwake/ui";
+import { EmptyState, LoadingShape, LoadingState } from "@spellwake/ui";
 import type { PurchaseHistory } from "../../account/account-sources";
 import { purchaseDate } from "../../account/purchase-rows";
 import type { useNotice } from "./operation";
@@ -64,10 +64,10 @@ export function PurchasesPane({
                 </div>
               </LoadingState>
             ) : (
-              <div className={s.emptyBox}>
-                <p className={s.emptySub}>
-                  {purchases.state === "ready" ? "No purchases yet" : ""}
-                </p>
+              <div className={s.ledgerEmptyBox}>
+                {purchases.state === "ready" && (
+                  <EmptyState title="No purchases yet" />
+                )}
               </div>
             )}
           </div>
@@ -79,30 +79,28 @@ export function PurchasesPane({
             aria-label="Purchase history"
             tabIndex={0}
           >
-            <table className={s.table} role="table">
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th scope="col" role="columnheader">
-                    Item
-                  </th>
-                  <th scope="col" role="columnheader">
-                    Date
-                  </th>
-                  <th scope="col" role="columnheader">
-                    Amount
-                  </th>
-                  <th scope="col" role="columnheader">
-                    Status
-                  </th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
+            <div className={s.ledgerTable} role="table" aria-label="Purchase history">
+              <div className={s.ledgerHeader} role="rowgroup">
+                <div className={s.ledgerRow} role="row">
+                  <span role="columnheader">Item</span>
+                  <span role="columnheader">Date</span>
+                  <span role="columnheader">Amount</span>
+                  <span role="columnheader">Status</span>
+                </div>
+              </div>
+              <div className={s.ledgerBody} role="rowgroup">
                 {purchases.rows.map((row) => (
-                  <tr role="row" key={row.id}>
-                    <td role="cell">{row.item}</td>
-                    <td role="cell">{purchaseDate(row.date)}</td>
-                    <td role="cell">{row.amount}</td>
-                    <td role="cell">
+                  <div className={s.ledgerRow} role="row" key={row.id}>
+                    <span className={s.ledgerItem} role="cell">
+                      {row.item}
+                    </span>
+                    <span className={s.ledgerDate} role="cell">
+                      {purchaseDate(row.date)}
+                    </span>
+                    <span className={s.ledgerAmount} role="cell">
+                      {row.amount}
+                    </span>
+                    <span className={s.ledgerStatusCell} role="cell">
                       <span
                         className={
                           row.status === "Paid"
@@ -112,11 +110,11 @@ export function PurchasesPane({
                       >
                         {row.status}
                       </span>
-                    </td>
-                  </tr>
+                    </span>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </div>
             <div ref={sentinel} className={s.ledgerMore} />
           </div>
         )}

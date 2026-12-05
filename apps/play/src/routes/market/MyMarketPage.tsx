@@ -1,28 +1,93 @@
 import { useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Plus } from "@spellwake/ui/icons";
-import { CoinAmount, EmptyState, FeedbackMessages } from "@spellwake/ui";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
+  CoinAmount,
+  ConfirmationDialog,
+  EmptyState,
+  FeedbackMessages,
+  SelectMenu,
+} from "@spellwake/ui";
+import {
+  displayListingName,
   listingName,
+  type BuyOrder,
   type Listing,
   type ListingsSource,
 } from "../../market/listing-sources";
 import {
+  betStatus,
+  phaseOf,
   questionOf,
+  type OpenPredictionOrder,
   type PredictionsSource,
 } from "../../market/prediction-sources";
+import { useScryfallSets } from "../../data/scryfall-sets";
 import { SetBadge } from "../../components/SetBadge";
-import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
-import { CreateListingDialog } from "./CreateListingDialog";
-import { CancelDialog, COIN, ListingArt } from "./ListingDialogs";
-import * as s from "./market.css";
+import {
+  CancelDialog,
+  COIN,
+  formatDisplayTreatment,
+  ListingArt,
+} from "./ListingDialogs";
+import * as m from "./market.css";
+import * as s from "./my-market.css";
 
-const isSpecialFinish = (finish: string): boolean =>
-  finish.trim().length > 0 && finish.toLowerCase() !== "nonfoil";
+type TabId = "listings" | "orders" | "predictions";
+type ListingStatus = "active" | "completed" | "cancelled";
+type OrderStatus = "open" | "filled" | "cancelled";
+type PredictionStatus = "open" | "resolved";
+
+const LISTING_STATUS_OPTIONS: readonly {
+  value: ListingStatus;
+  label: string;
+}[] = [
+  { value: "active", label: "Active" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const ORDER_STATUS_OPTIONS: readonly { value: OrderStatus; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "filled", label: "Filled" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const PREDICTION_STATUS_OPTIONS: readonly {
+  value: PredictionStatus;
+  label: string;
+}[] = [
+  { value: "open", label: "Open" },
+  { value: "resolved", label: "Resolved" },
+];
+
+const LISTING_EMPTY_TITLES: Record<ListingStatus, string> = {
+  active: "No active listings",
+  completed: "No completed listings",
+  cancelled: "No cancelled listings",
+};
+
+const ORDER_EMPTY_TITLES: Record<OrderStatus, string> = {
+  open: "No open buy orders",
+  filled: "No filled buy orders",
+  cancelled: "No cancelled buy orders",
+};
+
+const PREDICTION_EMPTY_TITLES: Record<PredictionStatus, string> = {
+  open: "No open predictions",
+  resolved: "No resolved predictions",
+};
+
+const TAB_INDICATOR_SPRING = {
+  type: "spring" as const,
+  stiffness: 460,
+  damping: 36,
+};
 
 /**
- * Dedicated "My activity" hub pinned to the bottom of the Market side rail:
- * overview strip plus your active listings, open buy orders, and predictions.
+ * Standings-style full-height frosted-glass table for your market positions:
+ * Listings, Buy orders (with per-order escrowed coins), and Predictions,
+ * paired with a per-tab status filter on the right side of the header.
  */
 export function MyMarketPage({
   listingsSource,
@@ -32,78 +97,108 @@ export function MyMarketPage({
   predictionsSource: PredictionsSource;
 }): ReactElement {
   const ready = listingsSource.status === "ready" ? listingsSource : null;
-  const [cancelling, setCancelling] = useState<Listing | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
-  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const [activeTab, setActiveTab] = useState<TabId>("listings");
+  const [listingStatus, setListingStatus] = useState<ListingStatus>("active");
+  const [orderStatus, setOrderStatus] = useState<OrderStatus>("open");
+  const [predictionStatus, setPredictionStatus] =
+    useState<PredictionStatus>("open");
+  const [cancellingListing, setCancellingListing] = useState<Listing | null>(
+    null,
+  );
+  const [cancellingOrder, setCancellingOrder] = useState<BuyOrder | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [cancellingPredictionOrder, setCancellingPredictionOrder] =
+    useState<OpenPredictionOrder | null>(null);
+  const [busyPredictionOrderId, setBusyPredictionOrderId] = useState<
+    string | null
+  >(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const createBtn = useRef<HTMLButtonElement>(null);
-  const orderBtn = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+
+  const scryfallSets = useScryfallSets();
+  const setNameByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of scryfallSets) {
+      map.set(entry.code.toLowerCase(), entry.name);
+    }
+    return map;
+  }, [scryfallSets]);
+  const setNameOf = (code: string | null | undefined): string | null =>
+    code ? (setNameByCode.get(code.toLowerCase()) ?? null) : null;
 
   const myListings = useMemo(
     () => (ready?.listings ?? []).filter((entry) => entry.isMine),
+    [ready],
+  );
+  const myListingHistory = useMemo(
+    () => ready?.myListingHistory ?? [],
     [ready],
   );
   const myOrders = useMemo(
     () => (ready?.buyOrders ?? []).filter((entry) => entry.isMine),
     [ready],
   );
+  const myBuyOrderHistory = useMemo(
+    () => ready?.myBuyOrderHistory ?? [],
+    [ready],
+  );
   const myPredictions = useMemo(() => {
     if (predictionsSource.status !== "ready") return [];
     return predictionsSource.mine.bets.items;
   }, [predictionsSource]);
+  const openPredictionOrders = useMemo(() => {
+    if (predictionsSource.status !== "ready") return [];
+    return predictionsSource.openOrders ?? [];
+  }, [predictionsSource]);
 
-  const escrowedTotal = useMemo(
-    () => myOrders.reduce((sum, order) => sum + order.totalCoins, 0),
-    [myOrders],
+  const shownListings = useMemo(() => {
+    if (listingStatus === "completed") {
+      return myListingHistory.filter((entry) => entry.state === "sold");
+    }
+    if (listingStatus === "cancelled") {
+      return myListingHistory.filter((entry) => entry.state === "canceled");
+    }
+    return myListings;
+  }, [myListings, myListingHistory, listingStatus]);
+
+  const shownOrders = useMemo(() => {
+    if (orderStatus === "filled") {
+      return myBuyOrderHistory.filter((entry) => entry.state === "filled");
+    }
+    if (orderStatus === "cancelled") {
+      return myBuyOrderHistory.filter((entry) => entry.state === "cancelled");
+    }
+    return myOrders;
+  }, [myOrders, myBuyOrderHistory, orderStatus]);
+
+  const shownPredictions = useMemo(() => {
+    if (predictionStatus === "open") {
+      return myPredictions.filter((p) => phaseOf(p) !== "resolved");
+    }
+    if (predictionStatus === "resolved") {
+      return myPredictions.filter((p) => phaseOf(p) === "resolved");
+    }
+    return myPredictions;
+  }, [myPredictions, predictionStatus]);
+  const shownOpenPredictionOrders = useMemo(
+    () => (predictionStatus === "open" ? openPredictionOrders : []),
+    [openPredictionOrders, predictionStatus],
   );
 
-  const buyOrderTargets = useMemo<readonly BuyOrderTarget[]>(() => {
-    if (!ready) return [];
-    const byId = new Map<string, BuyOrderTarget>();
-    for (const listing of ready.listings) {
-      if (!listing.assetId) continue;
-      const unit =
-        listing.total !== null && listing.quantity > 0
-          ? Math.max(1, Math.round(listing.total / listing.quantity))
-          : null;
-      const existing = byId.get(listing.assetId);
-      if (
-        !existing ||
-        (unit !== null &&
-          (existing.referenceUnitPrice === null ||
-            unit < existing.referenceUnitPrice))
-      ) {
-        byId.set(listing.assetId, {
-          assetId: listing.assetId,
-          item: listing.item,
-          referenceUnitPrice: unit,
-        });
-      }
-    }
-    for (const asset of ready.assets ?? []) {
-      if (!byId.has(asset.id)) {
-        byId.set(asset.id, {
-          assetId: asset.id,
-          item: asset.item,
-          referenceUnitPrice: null,
-        });
-      }
-    }
-    for (const pack of ready.catalogPacks ?? []) {
-      if (!byId.has(pack.assetId)) {
-        byId.set(pack.assetId, {
-          assetId: pack.assetId,
-          item: pack.item,
-          referenceUnitPrice: null,
-        });
-      }
-    }
-    return [...byId.values()].sort((a, b) =>
-      listingName(a.item).localeCompare(listingName(b.item)),
-    );
-  }, [ready]);
+  const openPredictionCount =
+    myPredictions.filter((p) => phaseOf(p) !== "resolved").length +
+    openPredictionOrders.length;
+
+  const tabs: readonly { id: TabId; label: string; count: number }[] = [
+    { id: "listings", label: "Listings", count: myListings.length },
+    { id: "orders", label: "Buy orders", count: myOrders.length },
+    {
+      id: "predictions",
+      label: "Predictions",
+      count: openPredictionCount,
+    },
+  ];
 
   const messages = [
     ...(notice
@@ -118,317 +213,633 @@ export function MyMarketPage({
       : []),
   ];
 
+  const handleConfirmCancelOrder = async () => {
+    if (!cancellingOrder || !ready?.cancelBuyOrder) return;
+    const target = cancellingOrder;
+    setBusyOrderId(target.id);
+    try {
+      const res = await ready.cancelBuyOrder(target.id);
+      if (res.ok) {
+        setCancellingOrder(null);
+        setNotice("Buy order cancelled and refunded.");
+      }
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleConfirmCancelPredictionOrder = async () => {
+    if (
+      !cancellingPredictionOrder ||
+      predictionsSource.status !== "ready" ||
+      !predictionsSource.cancelOrder
+    ) {
+      return;
+    }
+    const target = cancellingPredictionOrder;
+    setBusyPredictionOrderId(target.id);
+    try {
+      const res = await predictionsSource.cancelOrder(target.id);
+      if (res.ok) {
+        setCancellingPredictionOrder(null);
+        setNotice("Prediction order cancelled and refunded.");
+      }
+    } finally {
+      setBusyPredictionOrderId(null);
+    }
+  };
+
   return (
-    <section className={s.ledgerPage} aria-label="My listings">
-      <div className={s.myMarketHeader}>
-        <div className={s.myMarketTitleGroup}>
-          <h1 className={s.myMarketTitle}>My listings</h1>
-          <p className={s.myMarketSummary}>
-            Manage your active market listings, open buy orders, and predictions
-          </p>
-        </div>
+    <section className={s.page} aria-label="My activity">
+      <div className={s.boardCard} role="table" aria-label="My activity">
+        <header className={s.boardHeader}>
+          <div className={s.tabList} role="tablist" aria-label="Position type">
+            {tabs.map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  className={s.tabButton}
+                  aria-selected={isSelected}
+                  onClick={() => setActiveTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  <span className={s.tabCount}>{tab.count}</span>
+                  {isSelected && (
+                    <motion.span
+                      layoutId="my-listings-tab-indicator"
+                      className={s.tabIndicator}
+                      transition={
+                        reducedMotion ? { duration: 0 } : TAB_INDICATOR_SPRING
+                      }
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className={s.toolbarActions}>
-          <button
-            ref={createBtn}
-            type="button"
-            className={s.primaryPill}
-            disabled={!ready?.canTrade}
-            onClick={() => setIsCreating(true)}
+          <div className={s.headerFilter}>
+            {activeTab === "listings" && (
+              <SelectMenu
+                label="Listing status"
+                size="compact"
+                value={listingStatus}
+                options={LISTING_STATUS_OPTIONS}
+                onValueChange={(value) =>
+                  setListingStatus(value as ListingStatus)
+                }
+              />
+            )}
+            {activeTab === "orders" && (
+              <SelectMenu
+                label="Buy order status"
+                size="compact"
+                value={orderStatus}
+                options={ORDER_STATUS_OPTIONS}
+                onValueChange={(value) => setOrderStatus(value as OrderStatus)}
+              />
+            )}
+            {activeTab === "predictions" && (
+              <SelectMenu
+                label="Prediction status"
+                size="compact"
+                value={predictionStatus}
+                options={PREDICTION_STATUS_OPTIONS}
+                onValueChange={(value) =>
+                  setPredictionStatus(value as PredictionStatus)
+                }
+              />
+            )}
+          </div>
+        </header>
+
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            className={s.tabPanel}
+            initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+            transition={{ duration: reducedMotion ? 0 : 0.14, ease: "easeOut" }}
           >
-            <Plus className={s.chevronIcon} aria-hidden="true" />
-            New listing
-          </button>
-        </div>
-      </div>
-
-      <div className={s.activityScroll}>
-        <div className={s.activityStats} aria-label="Activity summary">
-          <div className={s.activityStatCard}>
-            <span className={s.activityStatLabel}>Active listings</span>
-            <span className={s.activityStatValue}>{myListings.length}</span>
-          </div>
-          <div className={s.activityStatCard}>
-            <span className={s.activityStatLabel}>Open buy orders</span>
-            <span className={s.activityStatValue}>{myOrders.length}</span>
-          </div>
-          <div className={s.activityStatCard}>
-            <span className={s.activityStatLabel}>Escrowed</span>
-            <span className={s.activityStatValue}>
-              {escrowedTotal.toLocaleString("en-US")}
-              <img className={s.inlineCoinBtn} src={COIN} alt="" />
-            </span>
-          </div>
-          <div className={s.activityStatCard}>
-            <span className={s.activityStatLabel}>Predictions</span>
-            <span className={s.activityStatValue}>{myPredictions.length}</span>
-          </div>
-        </div>
-
-        <div className={s.myMarketGrid}>
-          <section className={s.myMarketPanel} aria-label="Active listings">
-            <header className={s.myMarketPanelHead}>
-              <h2 className={s.myMarketPanelTitle}>Active listings</h2>
-              <span className={s.capsuleCount}>{myListings.length}</span>
-            </header>
-
-            {myListings.length > 0 ? (
-              <div className={s.myMarketList}>
-                {myListings.map((listing) => {
-                  const isFoil =
-                    listing.item.kind === "card" &&
-                    isSpecialFinish(listing.item.finish);
-                  const unitPrice =
-                    listing.total !== null &&
-                    listing.quantity > 1 &&
-                    listing.total % listing.quantity === 0
-                      ? listing.total / listing.quantity
-                      : null;
-                  return (
-                    <div key={listing.id} className={s.myMarketRow}>
-                      <div className={s.myMarketThumb}>
-                        <ListingArt item={listing.item} hideFinishTag />
-                      </div>
-                      <div className={s.myMarketRowBody}>
-                        <div className={s.myMarketRowTitleLine}>
-                          <span className={s.myMarketRowName}>
-                            {listingName(listing.item)}
-                          </span>
-                          {isFoil && listing.item.kind === "card" && (
-                            <span className={s.foilPill}>
-                              {listing.item.finish}
-                            </span>
-                          )}
-                        </div>
-                        <span className={s.myMarketRowMeta}>
-                          <SetBadge
-                            setCode={listing.item.setCode}
-                            setName={listing.item.setName}
-                            size="sm"
-                          />
-                          {listing.item.kind === "card"
-                            ? ` · ${listing.quantity} ${listing.quantity === 1 ? "copy" : "copies"}`
-                            : ` · ${listing.quantity} ${listing.quantity === 1 ? "pack" : "packs"}`}
-                        </span>
-                      </div>
-                      <div className={s.myMarketRowEnd}>
-                        <span className={s.myMarketRowPrice}>
-                          <CoinAmount
-                            amount={unitPrice ?? listing.total}
-                            iconSrc={COIN}
-                            unit={unitPrice !== null ? "/ ea" : undefined}
-                          />
-                        </span>
-                        <button
-                          type="button"
-                          className={s.dangerPillSmall}
-                          onClick={(event) => {
-                            returnFocus.current = event.currentTarget;
-                            setCancelling(listing);
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className={s.myMarketEmpty}>
-                <EmptyState title="No active listings." />
-              </div>
-            )}
-          </section>
-
-          <section className={s.myMarketPanel} aria-label="Open buy orders">
-            <header className={s.myMarketPanelHead}>
-              <h2 className={s.myMarketPanelTitle}>Open buy orders</h2>
-              <span className={s.capsuleCount}>{myOrders.length}</span>
-            </header>
-
-            {myOrders.length > 0 ? (
-              <div className={s.myMarketList}>
-                {myOrders.map((order) => {
-                  const isFoil =
-                    order.item.kind === "card" &&
-                    isSpecialFinish(order.item.finish);
-                  return (
-                    <div key={order.id} className={s.myMarketRow}>
-                      <div className={s.myMarketThumb}>
-                        <ListingArt item={order.item} hideFinishTag />
-                      </div>
-                      <div className={s.myMarketRowBody}>
-                        <div className={s.myMarketRowTitleLine}>
-                          <span className={s.myMarketRowName}>
-                            {listingName(order.item)}
-                          </span>
-                          {isFoil && order.item.kind === "card" && (
-                            <span className={s.foilPill}>
-                              {order.item.finish}
-                            </span>
-                          )}
-                        </div>
-                        <span className={s.myMarketRowMeta}>
-                          <SetBadge
-                            setCode={order.item.setCode}
-                            setName={order.item.setName}
-                            size="sm"
-                          />
-                          {` · Wants ${order.quantity} · ${order.totalCoins.toLocaleString("en-US")} escrowed`}
-                        </span>
-                      </div>
-                      <div className={s.myMarketRowEnd}>
-                        <span className={s.myMarketRowPrice}>
-                          <CoinAmount
-                            amount={order.unitPriceCoins}
-                            iconSrc={COIN}
-                            unit="/ ea"
-                          />
-                        </span>
-                        <button
-                          type="button"
-                          className={s.dangerPillSmall}
-                          disabled={
-                            busyOrderId === order.id || !ready?.cancelBuyOrder
-                          }
-                          onClick={async () => {
-                            if (!ready?.cancelBuyOrder) return;
-                            setBusyOrderId(order.id);
-                            try {
-                              const res = await ready.cancelBuyOrder(order.id);
-                              if (res.ok) {
-                                setNotice(
-                                  `Buy order cancelled (${order.totalCoins.toLocaleString("en-US")} coins refunded).`,
-                                );
-                              }
-                            } finally {
-                              setBusyOrderId(null);
-                            }
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className={s.myMarketEmpty}>
-                <EmptyState title="No open buy orders." />
-              </div>
-            )}
-          </section>
-        </div>
-
-        <section className={s.myMarketPanel} aria-label="Your predictions">
-          <header className={s.myMarketPanelHead}>
-            <h2 className={s.myMarketPanelTitle}>Your predictions</h2>
-            <span className={s.capsuleCount}>{myPredictions.length}</span>
-            <Link to="/market/predictions" className={s.myMarketLink}>
-              Open Predictions
-              <ArrowUpRight className={s.chevronIcon} aria-hidden="true" />
-            </Link>
-          </header>
-          {myPredictions.length > 0 ? (
-            <div className={s.myMarketList}>
-              {myPredictions.slice(0, 6).map((prediction) => (
-                <div key={prediction.id} className={s.myMarketRowPlain}>
-                  <div className={s.myMarketRowBody}>
-                    <span className={s.myMarketRowName}>
-                      {questionOf(prediction)}
-                    </span>
-                    <span className={s.myMarketRowMeta}>
-                      {prediction.card.name}
-                      {prediction.mine.kind === "bet"
-                        ? ` · ${prediction.mine.side === "yes" ? "Yes" : "No"}`
-                        : ""}
-                    </span>
-                  </div>
-                  <div className={s.myMarketRowEnd}>
-                    <Link
-                      to="/market/predictions"
-                      className={s.secondaryPillSmall}
-                    >
-                      View
-                    </Link>
-                  </div>
+            {activeTab === "listings" && (
+              <>
+                <div className={s.tableHeadSell} role="row">
+                  <span role="columnheader">Item</span>
+                  <span role="columnheader" className={s.numCol}>
+                    Qty
+                  </span>
+                  <span role="columnheader" className={s.numCol}>
+                    Price
+                  </span>
+                  <span
+                    role="columnheader"
+                    className={`${s.numCol} ${s.hideCompact}`}
+                  >
+                    Total
+                  </span>
+                  <span role="columnheader" aria-label="Action" />
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className={s.myMarketEmpty}>
-              <EmptyState title="No active predictions." />
-            </div>
-          )}
-        </section>
+
+                <div className={s.tableBody}>
+                  {shownListings.length > 0 ? (
+                    <div role="rowgroup">
+                      {shownListings.map((listing) => {
+                        const treatment =
+                          listing.item.kind === "card"
+                            ? formatDisplayTreatment(listing.item.finish)
+                            : null;
+                        const unitPrice =
+                          listing.total !== null &&
+                          listing.quantity > 0 &&
+                          listing.total % listing.quantity === 0
+                            ? listing.total / listing.quantity
+                            : null;
+                        const isHistorical = listingStatus !== "active";
+                        return (
+                          <div
+                            key={listing.id}
+                            className={s.rowSell}
+                            role="row"
+                          >
+                            <div className={s.itemCell} role="cell">
+                              <div className={s.thumb}>
+                                <ListingArt item={listing.item} hideFinishTag />
+                              </div>
+                              <div className={s.itemMeta}>
+                                <div className={s.itemTitleRow}>
+                                  <span className={s.itemName}>
+                                    {displayListingName(listing.item)}
+                                  </span>
+                                </div>
+                                <span className={s.itemSub}>
+                                  <SetBadge
+                                    setCode={listing.item.setCode}
+                                    setName={listing.item.setName}
+                                    variant="full"
+                                    size="sm"
+                                  />
+                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                </span>
+                              </div>
+                            </div>
+                            <span className={s.numCol} role="cell">
+                              {listing.quantity.toLocaleString("en-US")}
+                            </span>
+                            <span className={s.coinCol} role="cell">
+                              <CoinAmount
+                                amount={unitPrice ?? listing.total}
+                                iconSrc={COIN}
+                              />
+                            </span>
+                            <span
+                              className={`${s.coinCol} ${s.hideCompact}`}
+                              role="cell"
+                            >
+                              <CoinAmount
+                                amount={listing.total}
+                                iconSrc={COIN}
+                              />
+                            </span>
+                            <div className={s.actionCol} role="cell">
+                              {isHistorical ? (
+                                <span
+                                  className={
+                                    listing.state === "sold"
+                                      ? s.statusWon
+                                      : s.statusMuted
+                                  }
+                                >
+                                  {listing.state === "sold"
+                                    ? "Sold"
+                                    : "Cancelled"}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={m.dangerPillSmall}
+                                  onClick={(event) => {
+                                    returnFocus.current = event.currentTarget;
+                                    setCancellingListing(listing);
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={s.quietState}>
+                      <EmptyState title={LISTING_EMPTY_TITLES[listingStatus]} />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {activeTab === "orders" && (
+              <>
+                <div className={s.tableHeadBuy} role="row">
+                  <span role="columnheader">Item</span>
+                  <span role="columnheader" className={s.numCol}>
+                    Ask
+                  </span>
+                  <span role="columnheader" className={s.numCol}>
+                    Bid / ea
+                  </span>
+                  <span
+                    role="columnheader"
+                    className={`${s.numCol} ${s.hideCompact}`}
+                  >
+                    Escrowed
+                  </span>
+                  <span role="columnheader" aria-label="Action" />
+                </div>
+
+                <div className={s.tableBody}>
+                  {shownOrders.length > 0 ? (
+                    <div role="rowgroup">
+                      {shownOrders.map((order) => {
+                        const treatment =
+                          order.item.kind === "card"
+                            ? formatDisplayTreatment(order.item.finish)
+                            : null;
+                        const isHistorical = orderStatus !== "open";
+                        return (
+                          <div key={order.id} className={s.rowBuy} role="row">
+                            <div className={s.itemCell} role="cell">
+                              <div className={s.thumb}>
+                                <ListingArt item={order.item} hideFinishTag />
+                              </div>
+                              <div className={s.itemMeta}>
+                                <div className={s.itemTitleRow}>
+                                  <span className={s.itemName}>
+                                    {displayListingName(order.item)}
+                                  </span>
+                                </div>
+                                <span className={s.itemSub}>
+                                  <SetBadge
+                                    setCode={order.item.setCode}
+                                    setName={order.item.setName}
+                                    variant="full"
+                                    size="sm"
+                                  />
+                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                </span>
+                              </div>
+                            </div>
+                            <span className={s.numCol} role="cell">
+                              {order.quantity.toLocaleString("en-US")}
+                            </span>
+                            <span className={s.coinCol} role="cell">
+                              <CoinAmount
+                                amount={order.unitPriceCoins}
+                                iconSrc={COIN}
+                              />
+                            </span>
+                            <span
+                              className={`${s.coinCol} ${s.hideCompact}`}
+                              role="cell"
+                            >
+                              <CoinAmount
+                                amount={order.totalCoins}
+                                iconSrc={COIN}
+                              />
+                            </span>
+                            <div className={s.actionCol} role="cell">
+                              {isHistorical ? (
+                                <span
+                                  className={
+                                    order.state === "filled"
+                                      ? s.statusWon
+                                      : s.statusMuted
+                                  }
+                                >
+                                  {order.state === "filled"
+                                    ? "Filled"
+                                    : "Cancelled"}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={m.dangerPillSmall}
+                                  disabled={
+                                    busyOrderId === order.id ||
+                                    !ready?.cancelBuyOrder
+                                  }
+                                  onClick={(event) => {
+                                    returnFocus.current = event.currentTarget;
+                                    setCancellingOrder(order);
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={s.quietState}>
+                      <EmptyState title={ORDER_EMPTY_TITLES[orderStatus]} />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {activeTab === "predictions" && (
+              <>
+                <div className={s.tableHeadPred} role="row">
+                  <span role="columnheader">Market</span>
+                  <span role="columnheader">Side</span>
+                  <span role="columnheader" className={s.numCol}>
+                    Staked
+                  </span>
+                  <span role="columnheader" aria-label="Action" />
+                </div>
+
+                <div className={s.tableBody}>
+                  {shownPredictions.length > 0 ||
+                  shownOpenPredictionOrders.length > 0 ? (
+                    <div role="rowgroup">
+                      {shownPredictions.map((prediction) => {
+                        const treatment = formatDisplayTreatment(
+                          prediction.card.finish,
+                        );
+                        const status =
+                          prediction.mine.kind === "bet"
+                            ? betStatus(prediction, prediction.mine)
+                            : null;
+                        const resolvedOutcomeClass =
+                          status === "Won"
+                            ? s.statusWon
+                            : status === "Lost"
+                              ? s.statusLost
+                              : s.statusMuted;
+                        return (
+                          <div
+                            key={prediction.id}
+                            className={s.rowPred}
+                            role="row"
+                          >
+                            <div className={s.itemCell} role="cell">
+                              <div className={s.thumb}>
+                                {prediction.card.faceUrl && (
+                                  <img
+                                    src={prediction.card.faceUrl}
+                                    alt={prediction.card.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                  />
+                                )}
+                              </div>
+                              <div className={s.itemMeta}>
+                                <div className={s.itemTitleRow}>
+                                  <span className={s.itemName}>
+                                    {questionOf(prediction)}
+                                  </span>
+                                </div>
+                                <span className={s.itemSub}>
+                                  <SetBadge
+                                    setCode={prediction.card.setCode}
+                                    setName={
+                                      prediction.card.setName ??
+                                      setNameOf(prediction.card.setCode)
+                                    }
+                                    variant="full"
+                                    size="sm"
+                                  />
+                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                  {status === "Awaiting result" && (
+                                    <span>· Awaiting result</span>
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+                            <span className={s.sideCol} role="cell">
+                              {prediction.mine.kind === "bet"
+                                ? prediction.mine.side === "yes"
+                                  ? "Yes"
+                                  : "No"
+                                : "—"}
+                            </span>
+                            <span className={s.coinCol} role="cell">
+                              {prediction.mine.kind === "bet" ? (
+                                <CoinAmount
+                                  amount={prediction.mine.cost}
+                                  iconSrc={COIN}
+                                />
+                              ) : (
+                                "—"
+                              )}
+                            </span>
+                            <div className={s.actionCol} role="cell">
+                              {predictionStatus === "resolved" && status ? (
+                                <span className={resolvedOutcomeClass}>
+                                  {status}
+                                </span>
+                              ) : (
+                                <Link
+                                  to="/market/predictions"
+                                  className={m.secondaryPillSmall}
+                                >
+                                  View
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {shownOpenPredictionOrders.map((order) => {
+                        const treatment = formatDisplayTreatment(
+                          order.prediction.card.finish,
+                        );
+                        return (
+                          <div
+                            key={order.id}
+                            className={s.rowPred}
+                            role="row"
+                          >
+                            <div className={s.itemCell} role="cell">
+                              <div className={s.thumb}>
+                                {order.prediction.card.faceUrl && (
+                                  <img
+                                    src={order.prediction.card.faceUrl}
+                                    alt={order.prediction.card.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                  />
+                                )}
+                              </div>
+                              <div className={s.itemMeta}>
+                                <div className={s.itemTitleRow}>
+                                  <span className={s.itemName}>
+                                    {questionOf(order.prediction)}
+                                  </span>
+                                </div>
+                                <span className={s.itemSub}>
+                                  <SetBadge
+                                    setCode={order.prediction.card.setCode}
+                                    setName={
+                                      order.prediction.card.setName ??
+                                      setNameOf(order.prediction.card.setCode)
+                                    }
+                                    variant="full"
+                                    size="sm"
+                                  />
+                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                  <span>· Open order</span>
+                                </span>
+                              </div>
+                            </div>
+                            <span className={s.sideCol} role="cell">
+                              {order.side === "yes" ? "Yes" : "No"}
+                            </span>
+                            <span className={s.coinCol} role="cell">
+                              <CoinAmount
+                                amount={order.reservedCoins}
+                                iconSrc={COIN}
+                              />
+                            </span>
+                            <div className={s.actionCol} role="cell">
+                              {predictionsSource.status === "ready" &&
+                              predictionsSource.cancelOrder ? (
+                                <button
+                                  type="button"
+                                  className={m.dangerPillSmall}
+                                  disabled={busyPredictionOrderId === order.id}
+                                  onClick={(event) => {
+                                    returnFocus.current = event.currentTarget;
+                                    setCancellingPredictionOrder(order);
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              ) : (
+                                <Link
+                                  to="/market/predictions"
+                                  className={m.secondaryPillSmall}
+                                >
+                                  View
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className={s.quietState}>
+                      <EmptyState
+                        title={PREDICTION_EMPTY_TITLES[predictionStatus]}
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {ready && (
         <>
           <CancelDialog
-            open={cancelling !== null || ready.operation?.kind === "cancel"}
-            listing={cancelling}
+            open={
+              cancellingListing !== null || ready.operation?.kind === "cancel"
+            }
+            listing={cancellingListing}
             operation={ready.operation}
             onCancelListing={() => {
               const target =
                 ready.operation?.kind === "cancel"
                   ? ready.operation.listing
-                  : cancelling;
+                  : cancellingListing;
               if (target) ready.cancel(target.id);
             }}
             onCheck={ready.checkStatus}
             onClose={() => {
               if (ready.operation?.kind === "cancel") ready.dismissOperation();
-              setCancelling(null);
+              setCancellingListing(null);
             }}
             returnFocusRef={returnFocus}
           />
-          <CreateListingDialog
-            open={isCreating || ready.operation?.kind === "create"}
-            assets={ready.assets}
-            buyTargets={buyOrderTargets}
-            balance={ready.balance}
-            operation={ready.operation}
-            canTrade={ready.canTrade}
-            onCreate={ready.create}
-            {...(ready.placeBuyOrder
+          <ConfirmationDialog
+            open={cancellingOrder !== null}
+            title="Cancel buy order"
+            {...(cancellingOrder
               ? {
-                  onPlaceBuyOrder: async (input) => {
-                    const res = await ready.placeBuyOrder!(input);
-                    if (res.ok) {
-                      setNotice(
-                        `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins).`,
-                      );
-                    }
-                    return res;
-                  },
+                  description: (
+                    <>
+                      Cancel your buy order for{" "}
+                      {listingName(cancellingOrder.item)} and refund{" "}
+                      <span className={s.inlineCoin}>
+                        <CoinAmount
+                          amount={cancellingOrder.totalCoins}
+                          iconSrc={COIN}
+                        />
+                      </span>
+                      ?
+                    </>
+                  ),
                 }
               : {})}
-            onCheck={ready.checkStatus}
-            onDismissRejection={ready.dismissOperation}
-            onClose={() => setIsCreating(false)}
-            returnFocusRef={createBtn}
+            cancelLabel="Keep order"
+            confirmLabel="Cancel buy order"
+            tone="danger"
+            pending={
+              cancellingOrder !== null && busyOrderId === cancellingOrder.id
+            }
+            onCancel={() => {
+              if (!busyOrderId) setCancellingOrder(null);
+            }}
+            onConfirm={() => void handleConfirmCancelOrder()}
+            returnFocusRef={returnFocus}
           />
-          {ready.placeBuyOrder && (
-            <BuyOrderDialog
-              open={isPlacingOrder}
-              targets={buyOrderTargets}
-              balance={ready.balance}
-              onPlace={async (input) => {
-                const res = await ready.placeBuyOrder!(input);
-                if (res.ok) {
-                  setNotice(
-                    `Buy order placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins escrowed).`,
-                  );
+          <ConfirmationDialog
+            open={cancellingPredictionOrder !== null}
+            title="Cancel prediction order"
+            {...(cancellingPredictionOrder
+              ? {
+                  description: (
+                    <>
+                      Cancel your{" "}
+                      {cancellingPredictionOrder.side === "yes" ? "Yes" : "No"}{" "}
+                      order on {cancellingPredictionOrder.prediction.card.name}{" "}
+                      and refund{" "}
+                      <span className={s.inlineCoin}>
+                        <CoinAmount
+                          amount={cancellingPredictionOrder.reservedCoins}
+                          iconSrc={COIN}
+                        />
+                      </span>
+                      ?
+                    </>
+                  ),
                 }
-                return res;
-              }}
-              onClose={() => setIsPlacingOrder(false)}
-              returnFocusRef={orderBtn}
-            />
-          )}
+              : {})}
+            cancelLabel="Keep order"
+            confirmLabel="Cancel order"
+            tone="danger"
+            pending={
+              cancellingPredictionOrder !== null &&
+              busyPredictionOrderId === cancellingPredictionOrder.id
+            }
+            onCancel={() => {
+              if (!busyPredictionOrderId) setCancellingPredictionOrder(null);
+            }}
+            onConfirm={() => void handleConfirmCancelPredictionOrder()}
+            returnFocusRef={returnFocus}
+          />
         </>
       )}
 

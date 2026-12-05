@@ -1159,7 +1159,9 @@ export function compileMtgjsonSetToSealedProducts(
       title: sealed.name,
     });
     const basePriceCoins = coinsFromMsrpUsdCents(msrpUsdCents);
-    const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount);
+    const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount, {
+      title: sealed.name,
+    });
 
     results.push({
       skuKey,
@@ -1237,7 +1239,9 @@ export function compileMtgjsonSetListToIndex(
         title: sp.name,
       });
       const basePriceCoins = coinsFromMsrpUsdCents(msrpUsdCents);
-      const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount);
+      const packEquivalentUnits = defaultPackEquivalentUnits(productLine, packCount, {
+        title: sp.name,
+      });
       const isContainer =
         productLine === "booster_box" ||
         productLine === "sealed_case" ||

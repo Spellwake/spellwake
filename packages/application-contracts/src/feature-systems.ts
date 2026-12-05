@@ -195,6 +195,11 @@ export type MarketFillAck = z.infer<typeof marketFillAckSchema>;
 
 export const marketBuyOrderAckSchema = z.strictObject({
   resourceId: identifierSchema,
+  orderId: identifierSchema.nullable().optional(),
+  filledQuantity: amountSchema.optional(),
+  remainingOrderQuantity: amountSchema.optional(),
+  spentCoins: amountSchema.optional(),
+  feeCoins: amountSchema.optional(),
 });
 export type MarketBuyOrderAck = z.infer<typeof marketBuyOrderAckSchema>;
 

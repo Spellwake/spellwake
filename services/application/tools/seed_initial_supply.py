@@ -248,36 +248,38 @@ def classify_mtgjson_product(
         is_container = True
         product_line = "booster_box"
         model_kind = "booster_box"
+        # 10% bulk discount vs. buying constituent packs individually.
         if sub == "collector" or "collector" in name_l:
             pack_count = 12
             pack_equiv = 60
-            msrp_cents = 30000
+            msrp_cents = 27000  # 12 * $25 * 0.90 -> 54,000 coins
         elif is_masters:
             pack_count = 24
             pack_equiv = 24
-            msrp_cents = 24000
+            msrp_cents = 21600  # 24 * $10 * 0.90 -> 43,200 coins
         elif released_at and released_at >= PLAY_BOOSTER_CUTOFF:
             pack_count = 30
             pack_equiv = 30
-            msrp_cents = int(round(15000 * pack_mult))
+            msrp_cents = int(round(15000 * pack_mult * 0.90))  # 27,000 coins standard
         else:
             pack_count = 36
             pack_equiv = 36
-            msrp_cents = int(round(18000 * pack_mult))
+            msrp_cents = int(round(18000 * pack_mult * 0.90))  # 32,400 coins standard
     elif cat == "bundle" or "bundle" in name_l or "fat pack" in name_l:
         is_container = True
+        # 5% bulk discount vs. buying constituent packs individually (40 set/foil basic lands are a bonus).
         if "gift" in name_l or sub == "gift_bundle":
             product_line = "gift_bundle"
             model_kind = "collector_vault_box"
             pack_count = 10
             pack_equiv = 14
-            msrp_cents = 7500
+            msrp_cents = int(round((4500 * pack_mult + 2500) * 0.95))  # 13,300 coins standard
         else:
             product_line = "bundle"
             model_kind = "bundle_box"
             pack_count = 9
             pack_equiv = 9
-            msrp_cents = 5000
+            msrp_cents = int(round(4500 * pack_mult * 0.95))  # 8,550 coins standard
     elif cat == "limited_aid_tool" or sub == "prerelease" or "prerelease" in name_l:
         is_container = True
         product_line = "prerelease_pack"

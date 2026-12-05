@@ -14,16 +14,17 @@ import {
   CoinAmount,
   Dialog,
   EmptyState,
-  FeedbackMessages,
   QuantityStepper,
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
+import { useScryfallSets } from "../../data/scryfall-sets";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
@@ -44,7 +45,7 @@ import {
   type Side,
   type SideQuote,
 } from "../../market/prediction-sources";
-import { COIN } from "./ListingDialogs";
+import { COIN, formatDisplayTreatment } from "./ListingDialogs";
 import { CreatePredictionDialog } from "./CreatePredictionDialog";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -198,6 +199,14 @@ function PredictionInspector({
 
   const question = questionOf(prediction);
 
+  const scryfallSets = useScryfallSets();
+  const setNameOf = (code: string | null | undefined): string | null => {
+    if (!code) return null;
+    const lower = code.toLowerCase();
+    return scryfallSets.find((entry) => entry.code.toLowerCase() === lower)?.name ?? null;
+  };
+  const treatment = formatDisplayTreatment(prediction.card.finish);
+
   return (
     <div className={m.inspectorBody}>
       <div className={m.inspectorArtStage}>
@@ -214,8 +223,15 @@ function PredictionInspector({
 
       <div className={m.inspectorHeader}>
         <p className={m.inspectorEyebrow}>
-          <SetBadge setCode={prediction.card.setCode} variant="full" size="sm" />
-          {prediction.card.finish && <span>{` · ${prediction.card.finish}`}</span>}
+          <SetBadge
+            setCode={prediction.card.setCode}
+            setName={prediction.card.setName ?? setNameOf(prediction.card.setCode)}
+            variant="full"
+            size="sm"
+          />
+          {treatment && (
+            <span style={{ whiteSpace: "nowrap" }}>{` · ${treatment}`}</span>
+          )}
         </p>
         <h2 className={`${m.inspectorTitle} ${s.inspectorQuestionTitle}`}>
           {question}
@@ -250,8 +266,11 @@ function PredictionInspector({
                   disabled={source.betPending}
                   onClick={() => setSelectedSide("yes")}
                 >
-                  <span>{`Yes · ${yesCost.toLocaleString()}`}</span>
-                  <img className={m.inlineCoin} src={COIN} alt="" />
+                  <span>Yes ·</span>
+                  <span className={s.sideCost}>
+                    <span>{yesCost.toLocaleString()}</span>
+                    <img className={m.inlineCoin} src={COIN} alt="" />
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -261,8 +280,11 @@ function PredictionInspector({
                   disabled={source.betPending}
                   onClick={() => setSelectedSide("no")}
                 >
-                  <span>{`No · ${noCost.toLocaleString()}`}</span>
-                  <img className={m.inlineCoin} src={COIN} alt="" />
+                  <span>No ·</span>
+                  <span className={s.sideCost}>
+                    <span>{noCost.toLocaleString()}</span>
+                    <img className={m.inlineCoin} src={COIN} alt="" />
+                  </span>
                 </button>
               </div>
 
@@ -409,6 +431,16 @@ export function PredictionsPage({
   const [params, setParams] = useQueryStates(queryParsers);
   const [isCreating, setIsCreating] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
+  const scryfallSets = useScryfallSets();
+  const setNameByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of scryfallSets) {
+      map.set(entry.code.toLowerCase(), entry.name);
+    }
+    return map;
+  }, [scryfallSets]);
+  const setNameOf = (code: string | null | undefined): string | null =>
+    code ? (setNameByCode.get(code.toLowerCase()) ?? null) : null;
   const createButton = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isCompact = useShellLayout() === "compact";
@@ -516,6 +548,7 @@ export function PredictionsPage({
           : []),
       ]
     : [];
+  useToastFeedback(messages);
 
   const isLoading =
     source.status === "loading" ||
@@ -674,11 +707,15 @@ export function PredictionsPage({
                         <span className={s.splitTilePrinting}>
                           <SetBadge
                             setCode={prediction.card.setCode}
+                            setName={
+                              prediction.card.setName ??
+                              setNameOf(prediction.card.setCode)
+                            }
                             variant="full"
                             size="sm"
                           />
-                          {prediction.card.finish && (
-                            <span>{` · ${prediction.card.finish}`}</span>
+                          {formatDisplayTreatment(prediction.card.finish) && (
+                            <span>{` · ${formatDisplayTreatment(prediction.card.finish)}`}</span>
                           )}
                         </span>
                         <span className={s.splitTileQuestion}>
@@ -860,12 +897,6 @@ export function PredictionsPage({
           }}
         />
       )}
-
-      <FeedbackMessages
-        label="Prediction messages"
-        presentation="toast"
-        items={messages}
-      />
     </section>
   );
 }

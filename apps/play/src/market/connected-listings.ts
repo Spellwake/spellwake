@@ -12,6 +12,7 @@ import type { EconomyJournal } from "../data/economy-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
 import { useAllSets } from "./connected-supply";
 import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import { CONSTRUCTED_FORMAT_NAMES } from "../data/formats";
 import { RARITIES, type Rarity } from "../collection/card-sources";
 import { usePageLabels } from "../collection/connected-cards";
 import {
@@ -157,10 +158,21 @@ export function useConnectedListings(): ListingsSource {
     return [...byId.values()];
   }, [publicRead.data, ownRead.data]);
 
+  const ownHistoryRecords = useMemo(() => {
+    const byId = new Map<string, (typeof records)[number]>();
+    for (const page of ownRead.data?.pages ?? [])
+      for (const item of page.items)
+        if (item.isOwnListing && (item.state === "sold" || item.state === "canceled"))
+          byId.set(item.id, item);
+    return [...byId.values()];
+  }, [ownRead.data]);
+
   // Names for every card printing listed, bid on, or owned, read a hundred at a time.
   const printingPages = useMemo(() => {
     const ids = new Set<string>();
     for (const record of records)
+      if (record.asset.kind === "card") ids.add(record.asset.printingId);
+    for (const record of ownHistoryRecords)
       if (record.asset.kind === "card") ids.add(record.asset.printingId);
     for (const order of buyOrdersRead.data ?? [])
       if (order.asset.kind === "card") ids.add(order.asset.printingId);
@@ -172,16 +184,19 @@ export function useConnectedListings(): ListingsSource {
     for (let at = 0; at < all.length; at += 100)
       pages.push(all.slice(at, at + 100));
     return pages;
-  }, [records, buyOrdersRead.data, inventory.pages]);
+  }, [records, ownHistoryRecords, buyOrdersRead.data, inventory.pages]);
   const labels = usePageLabels(printingPages);
   const named = useMemo(() => {
-    const cards = new Map<string, string>();
+    const cards = new Map<
+      string,
+      NonNullable<(typeof labels.pages)[number]>["cards"][number]
+    >();
     const printings = new Map<
       string,
       NonNullable<(typeof labels.pages)[number]>["printings"][number]
     >();
     for (const page of labels.pages) {
-      for (const card of page?.cards ?? []) cards.set(card.id, card.name);
+      for (const card of page?.cards ?? []) cards.set(card.id, card);
       for (const printing of page?.printings ?? [])
         printings.set(printing.id, printing);
     }
@@ -243,10 +258,10 @@ export function useConnectedListings(): ListingsSource {
         };
       }
       const printing = named.printings.get(asset.printingId);
-      const name = printing
+      const cardMeta = printing
         ? named.cards.get(printing.definitionId)
         : undefined;
-      if (!printing || !name) return null;
+      if (!printing || !cardMeta) return null;
       const isRawNonfoil =
         printing.finish.trim().toLowerCase() === "nonfoil" ||
         printing.finish.trim().toLowerCase() === "non-foil";
@@ -257,7 +272,7 @@ export function useConnectedListings(): ListingsSource {
       return {
         kind: "card",
         cardId: printing.definitionId,
-        name,
+        name: cardMeta.name,
         setCode: printing.set.code?.toUpperCase() ?? null,
         setName: printing.set.name,
         number: printing.collectorNumber,
@@ -271,12 +286,12 @@ export function useConnectedListings(): ListingsSource {
         rarity: rarityOf(printing.rarity),
         faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
         artUrl: scryfallImage(printing.externalPrintingRef, "art_crop"),
-        type: null,
+        type: cardMeta.typeLine ?? null,
         rules: null,
-        manaValue: null,
-        colors: null,
-        identity: null,
-        legality: null,
+        manaValue: cardMeta.manaValue ?? null,
+        colors: cardMeta.colors ?? null,
+        identity: cardMeta.colorIdentity ?? null,
+        legality: cardMeta.legalities ?? null,
       };
     },
     [named, packNames, setLookup],
@@ -308,14 +323,43 @@ export function useConnectedListings(): ListingsSource {
             },
             isMine: record.isOwnListing,
             listedAt: null,
+            state: "listed",
           },
         ];
       }),
     [records, itemOf, accountId],
   );
+  const myListingHistory = useMemo<readonly Listing[]>(
+    () =>
+      ownHistoryRecords.flatMap((record): Listing[] => {
+        const item = itemOf(record.asset);
+        const quantity = exact(record.quantity);
+        if (!item || quantity === null || quantity < 1) return [];
+        return [
+          {
+            id: record.id,
+            assetId: record.assetId,
+            revision: record.revision,
+            item,
+            quantity,
+            total: exact(record.totalPrice),
+            totalText: record.totalPrice,
+            seller: {
+              id: record.seller?.id ?? accountId ?? "self",
+              name: "You",
+            },
+            isMine: true,
+            listedAt: null,
+            state: record.state === "sold" ? "sold" : "canceled",
+          },
+        ];
+      }),
+    [ownHistoryRecords, itemOf, accountId],
+  );
   const buyOrders = useMemo<readonly BuyOrder[]>(
     () =>
       (buyOrdersRead.data ?? []).flatMap((order): BuyOrder[] => {
+        if (order.state !== "open") return [];
         const item = itemOf(order.asset);
         const remaining = exact(order.remainingQuantity);
         const unitPrice = exact(order.unitPriceCoins);
@@ -335,6 +379,41 @@ export function useConnectedListings(): ListingsSource {
             totalCoins: remaining * unitPrice,
             isMine: order.isMine,
             createdAt: Number.isFinite(parsedCreated) ? parsedCreated : null,
+            state: "open",
+          },
+        ];
+      }),
+    [buyOrdersRead.data, itemOf],
+  );
+  const myBuyOrderHistory = useMemo<readonly BuyOrder[]>(
+    () =>
+      (buyOrdersRead.data ?? []).flatMap((order): BuyOrder[] => {
+        if (
+          !order.isMine ||
+          (order.state !== "filled" && order.state !== "cancelled")
+        ) {
+          return [];
+        }
+        const item = itemOf(order.asset);
+        const qty = exact(order.quantity);
+        const unitPrice = exact(order.unitPriceCoins);
+        if (!item || qty === null || qty < 1 || unitPrice === null) {
+          return [];
+        }
+        const parsedCreated = order.createdAt
+          ? Date.parse(order.createdAt)
+          : Number.NaN;
+        return [
+          {
+            id: order.id,
+            assetId: order.assetId,
+            item,
+            quantity: qty,
+            unitPriceCoins: unitPrice,
+            totalCoins: qty * unitPrice,
+            isMine: true,
+            createdAt: Number.isFinite(parsedCreated) ? parsedCreated : null,
+            state: order.state,
           },
         ];
       }),
@@ -492,7 +571,15 @@ export function useConnectedListings(): ListingsSource {
   };
 
   if (gap) return { status: gap };
-  if (publicRead.isPending && ownRead.isPending) return { status: "loading" };
+  if (
+    publicRead.isPending ||
+    ownRead.isPending ||
+    labels.isPending ||
+    products.isPending ||
+    sets.isPending
+  ) {
+    return { status: "loading" };
+  }
   const readFailed =
     (publicRead.isError && !publicRead.data) ||
     (ownRead.isError && !ownRead.data);
@@ -502,7 +589,7 @@ export function useConnectedListings(): ListingsSource {
     status: "ready",
     listings,
     facets: {
-      formats: null,
+      formats: [...CONSTRUCTED_FORMAT_NAMES],
       color: false,
       type: false,
       rarity: true,
@@ -524,6 +611,8 @@ export function useConnectedListings(): ListingsSource {
     assets,
     catalogPacks,
     buyOrders,
+    myListingHistory,
+    myBuyOrderHistory,
     canTrade: session?.state === "active",
     placeBuyOrder: async ({ assetId, quantity, unitPriceCoins }) => {
       if (!session || !services) {

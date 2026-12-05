@@ -28,11 +28,11 @@ import {
 import {
   ActionButton,
   Dialog,
-  FeedbackMessages,
   LoadingShape,
   LoadingState,
   SplitStageBackdrop,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type {
   AccountSettingsSource,
   BadgeChoice,
@@ -441,21 +441,6 @@ function OverviewPane({
             />
           </button>
 
-          {onSignOut && (
-            <button
-              type="button"
-              className={s.interactiveRow}
-              onClick={onSignOut}
-            >
-              <span className={s.rowLeft}>
-                <span className={s.rowIcon} aria-hidden="true">
-                  <LogOut size={20} strokeWidth={1.7} />
-                </span>
-                <span className={s.rowTitle}>Sign out</span>
-              </span>
-            </button>
-          )}
-
           <button
             type="button"
             className={`${s.interactiveRow} ${s.dangerRow}`}
@@ -479,6 +464,21 @@ function OverviewPane({
               className={s.chevronIcon}
             />
           </button>
+
+          {onSignOut && (
+            <button
+              type="button"
+              className={s.interactiveRow}
+              onClick={onSignOut}
+            >
+              <span className={s.rowLeft}>
+                <span className={s.rowIcon} aria-hidden="true">
+                  <LogOut size={20} strokeWidth={1.7} />
+                </span>
+                <span className={s.rowTitle}>Sign out</span>
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </>
@@ -508,6 +508,7 @@ export function AccountSettingsDialog({
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
   const notice = useNotice();
+  useToastFeedback(notice.items);
   const badgeCommand = useCommand();
   const [isArtworkOpen, setIsArtworkOpen] = useState(false);
   const [previewPortrait, setPreviewPortrait] = useState<PortraitData | null>(
@@ -766,14 +767,6 @@ export function AccountSettingsDialog({
         <section className={s.rightPane} aria-label="Account settings">
           <div key={`${activeView}:${source.status}`} className={s.paneMotion}>
             {rightContent}
-          </div>
-
-          <div className={s.notice}>
-            <FeedbackMessages
-              label="Account settings messages"
-              presentation="toast"
-              items={notice.items}
-            />
           </div>
         </section>
       </div>

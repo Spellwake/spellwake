@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import {
-  Dialog,
+  ConfirmationDialog,
   QuantityStepper,
   SplitStageBackdrop,
   SplitStageDialog,
@@ -17,6 +17,7 @@ import {
 } from "@spellwake/ui";
 import { SealedPreviewStage } from "../../components/stage";
 import {
+  displayListingName,
   listingName,
   marketplaceFeeCoins,
   type BuyOrder,
@@ -32,12 +33,23 @@ import { useSetShowcaseArt } from "../packs/pack-assets";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import * as s from "./market.css";
 
-export const COIN = `${import.meta.env.BASE_URL}coin.svg`;
+import { COIN_ICON_SRC } from "../../lib/coin-asset";
 
-export const isSpecialFinish = (finish: string): boolean => {
-  const lower = finish.trim().toLowerCase();
-  return lower.length > 0 && !lower.includes("nonfoil") && !lower.includes("non-foil");
+export const COIN = COIN_ICON_SRC;
+
+export const formatDisplayTreatment = (finish: string): string | null => {
+  const parts = finish
+    .split("·")
+    .map((part) => part.trim())
+    .filter((part) => {
+      const lower = part.toLowerCase();
+      return lower.length > 0 && lower !== "nonfoil" && lower !== "non-foil";
+    });
+  return parts.length > 0 ? parts.join(" · ") : null;
 };
+
+export const isSpecialFinish = (finish: string): boolean =>
+  formatDisplayTreatment(finish) !== null;
 
 export const formatQuantity = (kind: "card" | "pack", qty: number): string =>
   kind === "pack"
@@ -133,7 +145,6 @@ export function SplitShowcase({
   caption?: string;
 }): ReactElement {
   const artRef = useRef<HTMLDivElement>(null);
-  const special = item !== null && item.kind === "card" && isSpecialFinish(item.finish);
   const backdropUrl = showcaseBackdropUrl(item);
 
   const handlePackMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -160,11 +171,6 @@ export function SplitShowcase({
     >
       <SplitStageBackdrop artUrl={backdropUrl} />
       <span className={s.splitShowcaseGlow} aria-hidden="true" />
-      {special && item.kind === "card" && (
-        <span className={`${s.foilPill} ${s.splitShowcaseFoil}`}>
-          {item.finish}
-        </span>
-      )}
       <div className={s.splitShowcaseArt} ref={artRef}>
         {item ? <ListingArt item={item} interactiveFoil hideFinishTag /> : null}
       </div>
@@ -185,7 +191,7 @@ export function summaryItem(item: ListingItem, quantity: number): SummaryItem {
         ...base,
         kind: "card",
         setCode: item.setCode ?? item.setName,
-        finish: isSpecialFinish(item.finish) ? item.finish : "",
+        finish: formatDisplayTreatment(item.finish) ?? "",
       }
     : { ...base, kind: "pack" };
 }
@@ -197,7 +203,8 @@ function ModalItemPreview({
   item: ListingItem;
   meta: ReactNode;
 }): ReactElement {
-  const special = item.kind === "card" && isSpecialFinish(item.finish);
+  const treatment =
+    item.kind === "card" ? formatDisplayTreatment(item.finish) : null;
   return (
     <div className={s.modalItem}>
       <div className={s.modalThumb} aria-hidden="true">
@@ -205,12 +212,12 @@ function ModalItemPreview({
       </div>
       <div className={s.modalItemBody}>
         <div className={s.modalItemTitleRow}>
-          <h3 className={s.modalItemName}>{listingName(item)}</h3>
-          {special && item.kind === "card" && (
-            <span className={s.foilPill}>{item.finish}</span>
-          )}
+          <h3 className={s.modalItemName}>{displayListingName(item)}</h3>
         </div>
-        <p className={s.modalItemMeta}>{meta}</p>
+        <p className={s.modalItemMeta}>
+          {meta}
+          {treatment ? ` · ${treatment}` : null}
+        </p>
       </div>
     </div>
   );
@@ -282,8 +289,10 @@ export function SellToBuyOrderDialog({
   const gross = activeQty * shown.unitPriceCoins;
   const fee = marketplaceFeeCoins(activeQty, gross);
   const netPayout = gross - fee;
-  const special =
-    shown.item.kind === "card" && isSpecialFinish(shown.item.finish);
+  const treatment =
+    shown.item.kind === "card"
+      ? formatDisplayTreatment(shown.item.finish)
+      : null;
   const backdropUrl =
     shown.item.kind === "card"
       ? (toArtCropUrl(shown.item.faceUrl) ?? shown.item.faceUrl ?? null)
@@ -296,6 +305,7 @@ export function SellToBuyOrderDialog({
         variant="full"
         size="sm"
       />
+      {treatment && <span>{` · ${treatment}`}</span>}
       <span>{` · ${shown.quantity} requested`}</span>
     </>
   );
@@ -321,11 +331,6 @@ export function SellToBuyOrderDialog({
       busy={pending}
       returnFocusRef={returnFocusRef}
       backdropArtUrl={backdropUrl}
-      showcaseBadge={
-        special && shown.item.kind === "card" ? (
-          <span className={s.foilPill}>{shown.item.finish}</span>
-        ) : undefined
-      }
       showcase={
         <div className={s.splitShowcaseArt}>
           <ListingArt item={shown.item} interactiveFoil hideFinishTag />
@@ -336,7 +341,7 @@ export function SellToBuyOrderDialog({
       }}
     >
       <div className={s.splitHeader}>
-        <h3 className={s.splitTitle}>{listingName(shown.item)}</h3>
+        <h3 className={s.splitTitle}>{displayListingName(shown.item)}</h3>
         <p className={s.splitSubtitle}>{meta}</p>
       </div>
 
@@ -389,14 +394,6 @@ export function SellToBuyOrderDialog({
           {`Sell ${activeQty} for ${netPayout.toLocaleString("en-US")}`}
           <img className={s.inlineCoinBtn} src={COIN} alt="" />
         </button>
-        <button
-          type="button"
-          className={s.splitCancelLink}
-          disabled={pending}
-          onClick={onClose}
-        >
-          Cancel
-        </button>
       </div>
     </SplitStageDialog>
   );
@@ -443,43 +440,25 @@ export function CancelDialog({
   );
 
   return (
-    <Dialog
+    <ConfirmationDialog
       open={open}
       title="Cancel listing"
-      size="standard"
-      busy={isPending || isUnconfirmed}
+      wide
+      tone={isUnconfirmed ? "gold" : "danger"}
+      pending={isPending}
+      locked={isUnconfirmed}
+      confirmDisabled={!isUnconfirmed && stage?.kind === "rejected"}
+      cancelLabel="Keep listing"
+      confirmLabel={isUnconfirmed ? "Check status" : "Cancel listing"}
       returnFocusRef={returnFocusRef}
-      onClose={() => {
-        if (!isPending && !isUnconfirmed) onClose();
-      }}
-      actions={
-        <div className={s.modalActions}>
-          {!isUnconfirmed && (
-            <button
-              type="button"
-              className={s.modalBtnSecondary}
-              disabled={isPending}
-              onClick={onClose}
-            >
-              Keep listing
-            </button>
-          )}
-          <button
-            type="button"
-            className={isUnconfirmed ? s.modalBtnPrimary : s.modalBtnDanger}
-            disabled={isPending || (!isUnconfirmed && stage?.kind === "rejected")}
-            onClick={isUnconfirmed ? onCheck : onCancelListing}
-          >
-            {isUnconfirmed ? "Check status" : "Cancel listing"}
-          </button>
-        </div>
-      }
+      onCancel={onClose}
+      onConfirm={isUnconfirmed ? onCheck : onCancelListing}
     >
       <div className={s.modalBody}>
         <ModalItemPreview item={shown.item} meta={meta} />
         <p className={s.modalHint}>
           Your items will return to your collection and the listing will be
-          removed from the market.
+          removed.
         </p>
         <StageLine
           operation={operation?.kind === "cancel" ? operation : null}
@@ -487,6 +466,6 @@ export function CancelDialog({
           blocked={null}
         />
       </div>
-    </Dialog>
+    </ConfirmationDialog>
   );
 }

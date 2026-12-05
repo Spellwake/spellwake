@@ -10,22 +10,27 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAtom } from "jotai";
 import {
+  Copy,
   ImagePlus,
+  LoaderCircle,
+  MoreVertical,
   Pencil,
+  PenNib,
   Plus,
   RefreshCw,
-  Sparkles,
   Trash2,
   Upload,
 } from "@spellwake/ui/icons";
 import {
   ActionButton,
   ActionMenu,
+  ConfirmationDialog,
   Dialog,
   SelectMenu,
   SplitStageBackdrop,
   TextField,
-  manaSymbolDataUrl,
+  Tooltip,
+  renderCardFrameToPngBytes,
   toast,
   type CardFrameBorder,
   type CardFrameStyle,
@@ -36,20 +41,29 @@ import {
   CUSTOM_CARD_RARITIES,
   TWO_FACE_CUSTOM_CARD_LAYOUTS,
   type CustomCardCompileResult,
+  type CustomCardFileV1,
   type CustomCardFrameAccent,
   type CustomCardLayout,
   type CustomCardRarity,
 } from "@spellwake/application-contracts";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
+import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { embedMetadataInPng } from "../../custom-cards/codec";
 import {
   createEmptyDraftFace,
   type StudioDraftFace,
   type VaultCard,
 } from "../../custom-cards/studio-draft";
+import { normalizeTypeLine } from "../../custom-cards/type-line";
 import * as builderCss from "../builder/builder.css";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { CustomCardArtworkModal } from "./CustomCardArtworkModal";
+import {
+  CardRichTextEditor,
+  ManaCostEditor,
+  stripCardRichMarkup,
+} from "./CardRichTextEditor";
 import type { ImportedStudioCardPayload } from "./ImportCardModal";
 import {
   BUILTIN_SET_ICONS,
@@ -75,19 +89,6 @@ import {
   type CustomCardsStudioSource,
 } from "./custom-cards-types";
 import * as s from "./custom-cards.css";
-
-const QUICK_SYMBOLS: readonly { token: string; label: string }[] = [
-  { token: "{W}", label: "White {W}" },
-  { token: "{U}", label: "Blue {U}" },
-  { token: "{B}", label: "Black {B}" },
-  { token: "{R}", label: "Red {R}" },
-  { token: "{G}", label: "Green {G}" },
-  { token: "{C}", label: "Colorless {C}" },
-  { token: "{X}", label: "Variable {X}" },
-  { token: "{T}", label: "Tap {T}" },
-  { token: "{Q}", label: "Untap {Q}" },
-  { token: "{E}", label: "Energy {E}" },
-];
 
 const LAYOUT_LABELS: Record<CustomCardLayout, string> = {
   normal: "Normal",
@@ -237,9 +238,8 @@ export function CustomCardBuilderPage({
   }, [existingCard, printingsMap]);
   const [isSaving, setIsSaving] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
-  const [standardizedOracleTexts, setStandardizedOracleTexts] = useState<
-    string[] | null
-  >(null);
+  const [showCompileSpinner, setShowCompileSpinner] = useState(false);
+  const [isStandardizing, setIsStandardizing] = useState(false);
   const [compileReport, setCompileReport] =
     useState<CustomCardCompileResult | null>(null);
   const [artworkModalState, setArtworkModalState] = useState<{
@@ -258,6 +258,7 @@ export function CustomCardBuilderPage({
     initialZoom: 1,
   });
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   // Custom Set create/edit modal state
   const [newSetOpen, setNewSetOpen] = useState(false);
@@ -273,7 +274,6 @@ export function CustomCardBuilderPage({
     null,
   );
 
-  const rulesTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastFocusedFieldRef = useRef<"mana" | "rules">("rules");
   const artUploadInputRef = useRef<HTMLInputElement | null>(null);
   const setIconInputRef = useRef<HTMLInputElement | null>(null);
@@ -332,8 +332,8 @@ export function CustomCardBuilderPage({
       faces: faces.map((f) => ({
         name: f.name || "Untitled Card",
         manaCost: f.manaCost,
-        typeLine: f.typeLine || "Card",
-        oracleText: f.oracleText,
+        typeLine: normalizeTypeLine(f.typeLine) || "Card",
+        oracleText: stripCardRichMarkup(f.oracleText),
         power: f.power,
         toughness: f.toughness,
         loyalty: f.loyalty,
@@ -376,6 +376,21 @@ export function CustomCardBuilderPage({
     };
   }, [compileKey, source]);
 
+  // Only show the header compile spinner on initial load or if a compile takes >400ms,
+  // so fast keystroke compiles never flash or flicker the UI.
+  useEffect(() => {
+    if (!isCompiling) {
+      setShowCompileSpinner(false);
+      return;
+    }
+    if (compileReport === null) {
+      setShowCompileSpinner(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowCompileSpinner(true), 400);
+    return () => window.clearTimeout(timer);
+  }, [isCompiling, compileReport]);
+
   const resolvedFaces = useResolvedCustomCardFaces(
     faces,
     source.apiOrigin,
@@ -404,76 +419,50 @@ export function CustomCardBuilderPage({
   );
   const previewUrl = useCustomCardPreviewUrl(frameInput, 90);
 
-  const insertSymbol = (symbol: string) => {
-    if (lastFocusedFieldRef.current === "mana") {
-      const current = activeFace.manaCost ?? "";
-      updateFace({ manaCost: `${current}${symbol}` });
-      return;
-    }
-    const el = rulesTextareaRef.current;
-    const current = activeFace.oracleText;
-    if (el && typeof el.selectionStart === "number") {
-      const start = el.selectionStart;
-      const end = el.selectionEnd ?? start;
-      const next = `${current.slice(0, start)}${symbol}${current.slice(end)}`;
-      updateFace({ oracleText: next });
-      window.requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(start + symbol.length, start + symbol.length);
-      });
-    } else {
-      updateFace({ oracleText: `${current}${symbol}` });
-    }
-  };
+  const hasRulesText = faces.some((f) => f.oracleText.trim().length > 0);
 
-  useEffect(() => {
-    const hasOracleText = faces.some((f) => f.oracleText.trim().length > 0);
-    if (!hasOracleText) {
-      setStandardizedOracleTexts(null);
-      return;
+  const handleStandardize = async () => {
+    if (isStandardizing || !hasRulesText) return;
+    setIsStandardizing(true);
+    try {
+      const res = await source.standardize(compileInput);
+      if (!res.ok) {
+        toast.error(res.message);
+        return;
+      }
+      const { data } = res;
+      if (data.status === "failed") {
+        toast.error(
+          data.failureReason ??
+            "Could not standardize phrasing into a playable card.",
+        );
+        return;
+      }
+      if (!data.changed) {
+        if (data.compileReport) {
+          setCompileReport(data.compileReport);
+        }
+        toast.info("Rules phrasing is already standardized.");
+        return;
+      }
+      if (data.compileReport) {
+        setCompileReport(data.compileReport);
+      }
+      setFaces((prev) =>
+        prev.map((face, idx) => {
+          const updated = data.faces[idx];
+          if (!updated) return face;
+          return {
+            ...face,
+            oracleText: updated.oracleText,
+          };
+        }),
+      );
+      setIsDirty(true);
+      toast.success("Standardized rules phrasing.");
+    } finally {
+      setIsStandardizing(false);
     }
-    let alive = true;
-    const timer = window.setTimeout(() => {
-      const payload = JSON.parse(compileKey) as {
-        faces: Parameters<typeof source.standardize>[0];
-      };
-      void source
-        .standardize(payload.faces)
-        .then((res) => {
-          if (!alive) return;
-          if (!res || !res.changed) {
-            setStandardizedOracleTexts(null);
-            return;
-          }
-          const nextTexts = res.faces.map(
-            (f, idx) => f.oracleText ?? payload.faces[idx]?.oracleText ?? "",
-          );
-          const differs = nextTexts.some(
-            (txt, idx) => txt !== (payload.faces[idx]?.oracleText ?? ""),
-          );
-          setStandardizedOracleTexts(differs ? nextTexts : null);
-        })
-        .catch(() => {
-          if (alive) setStandardizedOracleTexts(null);
-        });
-    }, 450);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [compileKey, source, faces]);
-
-  const handleStandardize = () => {
-    if (!standardizedOracleTexts) return;
-    setFaces((prev) =>
-      prev.map((face, idx) => ({
-        ...face,
-        oracleText: standardizedOracleTexts[idx] ?? face.oracleText,
-      })),
-    );
-    setStandardizedOracleTexts(null);
-    setIsDirty(true);
-    toast.success("Standardized rules phrasing.");
   };
 
   const openCreateSetModal = () => {
@@ -604,7 +593,7 @@ export function CustomCardBuilderPage({
       faces: faces.map((f) => ({
         name: f.name.trim() || "Untitled Card",
         manaCost: f.manaCost,
-        typeLine: f.typeLine.trim() || "Card",
+        typeLine: normalizeTypeLine(f.typeLine) || "Card",
         oracleText: f.oracleText,
         power: f.power,
         toughness: f.toughness,
@@ -695,14 +684,203 @@ export function CustomCardBuilderPage({
     return res.revisionId;
   };
 
+  const buildCardFile = (): CustomCardFileV1 => {
+    const primaryPrinting = printings[0] ?? activePrinting;
+    return {
+      schema: "spellwake-custom-card-v1",
+      layout,
+      rarity,
+      collectorNote: activeSet
+        ? `${activeSet.code.toUpperCase()} #${primaryPrinting.collectorNumber}`
+        : null,
+      faces: faces.map((f, idx) => ({
+        name: f.name.trim() || "Untitled Card",
+        manaCost: f.manaCost,
+        typeLine: normalizeTypeLine(f.typeLine) || "Card",
+        oracleText: f.oracleText,
+        power: f.power,
+        toughness: f.toughness,
+        loyalty: f.loyalty,
+        defense: f.defense,
+        colorIndicator: f.colorIndicator,
+        flavorText:
+          (primaryPrinting.flavorTexts[idx] || f.flavorText || "").trim() ||
+          null,
+        frameAccent: idx === 0 ? primaryPrinting.frameAccent : f.frameAccent,
+        art: null,
+      })),
+    };
+  };
+
+  const handleDuplicate = async () => {
+    const primaryPrinting = printings[0] ?? activePrinting;
+    const artItems: Array<{
+      faceIndex: number;
+      mimeType: "image/webp" | "image/png";
+      artBase64: string;
+      artist: string | null;
+      cropX: number;
+      cropY: number;
+      zoom: number;
+    }> = [];
+    for (let idx = 0; idx < faces.length; idx++) {
+      const f = faces[idx]!;
+      const artist = (primaryPrinting.artist || f.artist).trim() || null;
+      if (f.artBase64 && f.artMimeType) {
+        artItems.push({
+          faceIndex: idx,
+          mimeType: f.artMimeType,
+          artBase64: f.artBase64,
+          artist,
+          cropX: f.cropX,
+          cropY: f.cropY,
+          zoom: f.zoom,
+        });
+        continue;
+      }
+      if (!f.copyFromRevisionId || !source.bearer) continue;
+      const artPath = `/v1/custom-cards/revisions/${encodeURIComponent(f.copyFromRevisionId)}/art/${idx}`;
+      try {
+        const resp = await fetch(`${source.apiOrigin}${artPath}`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${source.bearer}` },
+        });
+        if (!resp.ok) continue;
+        const blob = await resp.blob();
+        const mimeType: "image/webp" | "image/png" =
+          blob.type === "image/png" ? "image/png" : "image/webp";
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read art bytes"));
+          reader.readAsDataURL(blob);
+        });
+        const comma = dataUrl.indexOf(",");
+        const artBase64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+        if (artBase64) {
+          artItems.push({
+            faceIndex: idx,
+            mimeType,
+            artBase64,
+            artist,
+            cropX: f.cropX,
+            cropY: f.cropY,
+            zoom: f.zoom,
+          });
+        }
+      } catch {
+        // Skip unreadable face art rather than blocking card duplication.
+      }
+    }
+
+    const baseName = faces[0]?.name.trim() || "Untitled Card";
+    const res = await source.saveCard({
+      cardId: null,
+      expectedRevisionId: null,
+      layout,
+      rarity,
+      faces: faces.map((f, idx) => ({
+        name:
+          idx === 0
+            ? `${baseName} (Copy)`.slice(0, 120)
+            : f.name.trim() || "Back Face",
+        manaCost: f.manaCost,
+        typeLine: normalizeTypeLine(f.typeLine) || "Card",
+        oracleText: f.oracleText,
+        power: f.power,
+        toughness: f.toughness,
+        loyalty: f.loyalty,
+        defense: f.defense,
+        colorIndicator: f.colorIndicator,
+      })),
+      visualFrameAccents: faces.map((f, idx) =>
+        idx === 0 ? primaryPrinting.frameAccent : f.frameAccent,
+      ),
+      flavorTexts: faces.map(
+        (f, idx) =>
+          (primaryPrinting.flavorTexts[idx] || f.flavorText || "").trim() ||
+          null,
+      ),
+      collectorNote: activeSet
+        ? `${activeSet.code.toUpperCase()} #${primaryPrinting.collectorNumber}`
+        : null,
+      art: artItems,
+    });
+    if (!res.ok) {
+      toast.error(res.message);
+      return;
+    }
+    const sanitizedPrintings = printings.map((p) => ({
+      ...p,
+      artDataUrls: [
+        p.artDataUrls[0] && !p.artDataUrls[0].startsWith("blob:")
+          ? p.artDataUrls[0]
+          : null,
+        p.artDataUrls[1] && !p.artDataUrls[1].startsWith("blob:")
+          ? p.artDataUrls[1]
+          : null,
+      ] as [string | null, string | null],
+    }));
+    setPrintingsMap((prev) => ({
+      ...prev,
+      [res.cardId]: sanitizedPrintings,
+    }));
+    setIsDirty(false);
+    toast.success("Card duplicated.");
+    void navigate(`/open-play/custom-cards/${res.cardId}`);
+  };
+
+  const handleExport = async () => {
+    const slug = (faces[0]?.name.trim() || "custom-card")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-");
+    try {
+      const pngBytes = await renderCardFrameToPngBytes(frameInput, {
+        width: 745,
+      });
+      const embedded = embedMetadataInPng(pngBytes, buildCardFile());
+      const copy = new Uint8Array(embedded.byteLength);
+      copy.set(embedded);
+      const blob = new Blob([copy.buffer], { type: "image/png" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${slug}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Card exported.");
+    } catch {
+      toast.error("Could not export card.");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!cardId) return;
+    const result = await source.deleteCard(cardId);
+    setDeleteConfirmOpen(false);
+    if (!result) {
+      toast.error("Could not delete card.");
+      return;
+    }
+    setPrintingsMap((prev) => {
+      const next = { ...prev };
+      delete next[cardId];
+      return next;
+    });
+    setIsDirty(false);
+    toast.success(result === "deleted" ? "Card deleted." : "Card archived.");
+    void navigate("/open-play/custom-cards", { replace: true });
+  };
+
   const leave = () => {
     if (isDirty) setLeaveConfirmOpen(true);
     else void navigate("/open-play/custom-cards");
   };
 
+  const hasCompileReport = compileReport !== null;
   const playable = compileReport?.stage2Playable ?? false;
   const diagnostics = compileReport?.diagnostics ?? [];
-  const engineState = isCompiling
+  const engineState = showCompileSpinner
     ? "compiling"
     : playable
       ? "playable"
@@ -726,18 +904,64 @@ export function CustomCardBuilderPage({
           setIsDirty(true);
         }}
       >
-        <span
-          className={s.headerPlayabilityBadge}
-          data-state={engineState}
-          role="status"
-          aria-live="polite"
-        >
-          {isCompiling
-            ? "Checking…"
+        {(() => {
+          const statusLabel = playable ? "Playable" : "Unplayable";
+          const diagnosticSummary =
+            !showCompileSpinner && hasCompileReport && !playable && diagnostics[0]
+              ? formatCustomCardDiagnostic(diagnostics[0]).summary
+              : null;
+          const tooltipText = showCompileSpinner
+            ? null
             : playable
-              ? "Playable"
-              : "Not playable"}
-        </span>
+              ? "Able to be parsed and compiled by the rules engine."
+              : diagnosticSummary
+                ? `Rules engine failed to parse and compile the card. ${diagnosticSummary}`
+                : "Rules engine failed to parse and compile the card.";
+          const content = (
+            <>
+              <span
+                aria-hidden={showCompileSpinner || undefined}
+                className={
+                  showCompileSpinner
+                    ? s.headerPlayabilityContentHidden
+                    : s.headerPlayabilityContent
+                }
+              >
+                <span className={s.headerPlayabilityDot} aria-hidden="true" />
+                <span>{statusLabel}</span>
+              </span>
+              {showCompileSpinner && (
+                <span
+                  className={s.headerPlayabilityCenterLoader}
+                  aria-hidden="true"
+                >
+                  <LoaderCircle className={s.headerPlayabilitySpinner} />
+                </span>
+              )}
+            </>
+          );
+          return tooltipText ? (
+            <Tooltip
+              text={tooltipText}
+              placement="bottom"
+              className={s.headerPlayabilityBadge}
+              data-state={engineState}
+              aria-label={statusLabel}
+            >
+              {content}
+            </Tooltip>
+          ) : (
+            <span
+              className={s.headerPlayabilityBadge}
+              data-state={engineState}
+              role="status"
+              aria-live="polite"
+              aria-label="Checking playability"
+            >
+              {content}
+            </span>
+          );
+        })()}
         <ActionButton
           treatment="compact-form"
           emphasis="primary"
@@ -748,6 +972,34 @@ export function CustomCardBuilderPage({
         >
           Save
         </ActionButton>
+        <ActionMenu
+          label="Card actions"
+          commands={[
+            { id: "duplicate", label: "Duplicate", leading: <Copy /> },
+            { id: "export", label: "Export", leading: <Upload /> },
+            {
+              id: "delete",
+              label: "Delete",
+              leading: <Trash2 />,
+              danger: true,
+              disabled: !cardId,
+              dividerBefore: true,
+            },
+          ]}
+          onCommand={(id) => {
+            if (id === "duplicate") void handleDuplicate();
+            else if (id === "export") void handleExport();
+            else if (id === "delete") setDeleteConfirmOpen(true);
+          }}
+          trigger={
+            <ActionButton
+              treatment="compact-form"
+              className={builderCss.iconOnly}
+              aria-label="More card actions"
+              icon={<MoreVertical />}
+            />
+          }
+        />
       </TaskHeader>
 
       <div className={builderCss.workbench}>
@@ -776,44 +1028,65 @@ export function CustomCardBuilderPage({
                     Flip card
                   </ActionButton>
                 )}
-                <div style={{ width: "100%", maxWidth: "286px" }}>
+                <div className={s.printingPickerWrap}>
                   <SelectMenu
                     label="Printing"
                     size="compact"
                     value={activePrinting.id}
-                    options={[
-                      ...printings.map((p) => {
+                    options={(() => {
+                      const baseLabels = printings.map((p) => {
                         const pSet =
                           customSets.find((entry) => entry.id === p.setId) ??
                           null;
-                        const setPart = pSet ? pSet.name : p.label || "Original";
-                        const finishPart =
-                          p.finish !== "Nonfoil" ? p.finish : "Nonfoil";
-                        return {
-                          value: p.id,
-                          label: `${setPart} · ${finishPart}`,
-                          ...(pSet
-                            ? {
-                                leading: (
-                                  <img
-                                    src={customSetIconDataUrl(pSet)}
-                                    alt=""
-                                    width={16}
-                                    height={16}
-                                    style={{ objectFit: "contain" }}
-                                  />
-                                ),
-                              }
-                            : {}),
-                        };
-                      }),
-                      {
-                        value: ADD_PRINTING_VALUE,
-                        label: "Add new printing",
-                        leading: <Plus size={14} />,
-                        dividerBefore: true,
-                      },
-                    ]}
+                        const setPart =
+                          pSet?.name?.trim() ||
+                          pSet?.code.toUpperCase() ||
+                          p.label ||
+                          "Custom Set";
+                        const finishPart = visibleFinishLabel(p.finish);
+                        return finishPart
+                          ? `${setPart} · ${finishPart}`
+                          : setPart;
+                      });
+                      const counts = new Map<string, number>();
+                      for (const lbl of baseLabels) {
+                        counts.set(lbl, (counts.get(lbl) ?? 0) + 1);
+                      }
+                      return [
+                        ...printings.map((p, idx) => {
+                          const pSet =
+                            customSets.find((entry) => entry.id === p.setId) ??
+                            null;
+                          const base = baseLabels[idx] ?? "Custom Set";
+                          const numPart = p.collectorNumber?.trim() || null;
+                          const label =
+                            (counts.get(base) ?? 0) > 1 && numPart
+                              ? `${base} · #${numPart}`
+                              : base;
+                          return {
+                            value: p.id,
+                            label,
+                            ...(pSet
+                              ? {
+                                  leading: (
+                                    <img
+                                      src={customSetIconDataUrl(pSet)}
+                                      alt=""
+                                      className={s.printingSetIcon}
+                                    />
+                                  ),
+                                }
+                              : {}),
+                          };
+                        }),
+                        {
+                          value: ADD_PRINTING_VALUE,
+                          label: "Add new printing",
+                          leading: <Plus size={14} />,
+                          dividerBefore: true,
+                        },
+                      ];
+                    })()}
                     onValueChange={(id) => {
                       if (id === ADD_PRINTING_VALUE) {
                         handleAddPrinting();
@@ -871,17 +1144,15 @@ export function CustomCardBuilderPage({
                       <label className={s.fieldLabel} htmlFor="cc-mana">
                         Mana cost
                       </label>
-                      <TextField
+                      <ManaCostEditor
                         id="cc-mana"
-                        label="Mana cost"
-                        hideLabel
-                        treatment="compact-form"
+                        ariaLabel="Mana cost"
                         placeholder="{2}{W}{U}"
                         value={activeFace.manaCost ?? ""}
                         onFocus={() => {
                           lastFocusedFieldRef.current = "mana";
                         }}
-                        onValueChange={(val) =>
+                        onChange={(val) =>
                           updateFace({ manaCost: val || null })
                         }
                       />
@@ -916,6 +1187,14 @@ export function CustomCardBuilderPage({
                         placeholder="Creature — Drake"
                         value={activeFace.typeLine}
                         onValueChange={(typeLine) => updateFace({ typeLine })}
+                        onBlur={() => {
+                          const normalized = normalizeTypeLine(
+                            activeFace.typeLine,
+                          );
+                          if (normalized && normalized !== activeFace.typeLine) {
+                            updateFace({ typeLine: normalized });
+                          }
+                        }}
                       />
                     </div>
                     <div className={s.fieldGroup}>
@@ -940,25 +1219,32 @@ export function CustomCardBuilderPage({
                       {isCreature && (
                         <div className={s.fieldGroup}>
                           <span className={s.fieldLabel}>Power / Toughness</span>
-                          <div className={s.ptRow}>
-                            <TextField
-                              label="Power"
-                              hideLabel
-                              treatment="compact-form"
-                              placeholder="Power"
+                          <div className={s.ptRow} role="group" aria-label="Power and toughness">
+                            <input
+                              type="text"
+                              className={s.ptInput}
+                              aria-label="Power"
+                              placeholder="2"
+                              maxLength={6}
                               value={activeFace.power ?? ""}
-                              onValueChange={(val) =>
-                                updateFace({ power: val || null })
+                              onChange={(event) =>
+                                updateFace({ power: event.currentTarget.value || null })
                               }
                             />
-                            <TextField
-                              label="Toughness"
-                              hideLabel
-                              treatment="compact-form"
-                              placeholder="Toughness"
+                            <span className={s.ptSlash} aria-hidden="true">
+                              /
+                            </span>
+                            <input
+                              type="text"
+                              className={s.ptInput}
+                              aria-label="Toughness"
+                              placeholder="2"
+                              maxLength={6}
                               value={activeFace.toughness ?? ""}
-                              onValueChange={(val) =>
-                                updateFace({ toughness: val || null })
+                              onChange={(event) =>
+                                updateFace({
+                                  toughness: event.currentTarget.value || null,
+                                })
                               }
                             />
                           </div>
@@ -988,92 +1274,95 @@ export function CustomCardBuilderPage({
                   <div className={s.formSectionDivider} />
 
                   <div className={s.fieldGroup}>
-                    <div className={s.fieldLabelRow}>
-                      <label className={s.fieldLabel} htmlFor="cc-rules">
-                        Rules text
-                      </label>
-                      <div className={s.quietInlineRow}>
-                        <ActionMenu
-                          label="Insert symbol"
-                          className={s.symbolMenu}
-                          commands={QUICK_SYMBOLS.map(({ token, label }) => {
-                            const iconSrc = manaSymbolDataUrl(token.slice(1, -1));
-                            return {
-                              id: token,
-                              label,
-                              ...(iconSrc
-                                ? {
-                                    leading: (
-                                      <img
-                                        src={iconSrc}
-                                        alt=""
-                                        width={16}
-                                        height={16}
-                                        style={{ display: "block" }}
-                                      />
-                                    ),
-                                  }
-                                : {}),
-                            };
-                          })}
-                          onCommand={(token) => insertSymbol(token)}
-                          trigger={
-                            <ActionButton
-                              treatment="compact-form"
-                              icon={<Plus />}
-                            >
-                              Insert symbol
-                            </ActionButton>
-                          }
-                        />
-                        {standardizedOracleTexts && (
-                          <ActionButton
-                            treatment="compact-form"
-                            icon={<Sparkles />}
-                            onClick={handleStandardize}
-                          >
-                            Standardize phrasing
-                          </ActionButton>
-                        )}
-                      </div>
-                    </div>
-                    <textarea
-                      ref={rulesTextareaRef}
+                    <label className={s.fieldLabel} htmlFor="cc-rules">
+                      Rules text
+                    </label>
+                    <CardRichTextEditor
                       id="cc-rules"
-                      className={s.rulesTextarea}
-                      placeholder="Flying, vigilance&#10;When this creature enters, draw a card."
+                      ariaLabel="Rules text"
+                      placeholder="Flying, vigilance"
                       value={activeFace.oracleText}
+                      toolbarRightExtra={
+                        isStandardizing ||
+                        (hasCompileReport &&
+                          !playable &&
+                          diagnostics.length > 0 &&
+                          hasRulesText) ? (
+                          <button
+                            type="button"
+                            className={s.richSymbolTrigger}
+                            title="Standardize rules phrasing"
+                            disabled={isStandardizing}
+                            onClick={() => void handleStandardize()}
+                          >
+                            {isStandardizing ? (
+                              <LoaderCircle
+                                className={s.headerPlayabilitySpinner}
+                                style={{ width: "11px", height: "11px" }}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <PenNib
+                                style={{ width: "10px", height: "10px" }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>Standardize</span>
+                          </button>
+                        ) : undefined
+                      }
                       onFocus={() => {
                         lastFocusedFieldRef.current = "rules";
                       }}
-                      onChange={(e) =>
-                        updateFace({ oracleText: e.target.value })
-                      }
+                      onChange={(oracleText) => updateFace({ oracleText })}
                     />
-                    {!isCompiling && !playable && diagnostics.length > 0 && (
+                    {hasCompileReport && !playable && diagnostics.length > 0 && (
                       <div
-                        className={s.diagnosticsList}
+                        className={s.diagnosticsSection}
                         role="alert"
                         aria-label="Card rules issues"
                       >
-                        {diagnostics.map((d, idx) => {
-                          const formatted = formatCustomCardDiagnostic(d);
-                          return (
-                            <div
-                              key={`${d.code}-${idx}`}
-                              className={s.diagnosticItem}
-                            >
-                              <p className={s.diagnosticSummary}>
-                                {formatted.summary}
-                              </p>
-                              {formatted.clause && (
-                                <p className={s.diagnosticClause}>
-                                  “{formatted.clause}”
-                                </p>
-                              )}
-                            </div>
-                          );
-                        })}
+                        <div className={s.sectionHeader}>
+                          <span
+                            className={s.sectionCutLead}
+                            aria-hidden="true"
+                          />
+                          <span className={s.diagnosticsCount}>
+                            {diagnostics.length === 1
+                              ? "1 issue"
+                              : `${diagnostics.length} issues`}
+                          </span>
+                          <span
+                            className={s.sectionCutTail}
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <ul className={s.diagnosticsList}>
+                          {diagnostics.map((d, idx) => {
+                            const formatted = formatCustomCardDiagnostic(d);
+                            return (
+                              <li
+                                key={`${d.code}-${idx}`}
+                                className={s.diagnosticItem}
+                              >
+                                <span
+                                  className={s.diagnosticBullet}
+                                  aria-hidden="true"
+                                />
+                                <div className={s.diagnosticBody}>
+                                  <p className={s.diagnosticSummary}>
+                                    {formatted.summary}
+                                  </p>
+                                  {formatted.clause && (
+                                    <p className={s.diagnosticClause}>
+                                      “{formatted.clause}”
+                                    </p>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
                       </div>
                     )}
                   </div>
@@ -1099,7 +1388,11 @@ export function CustomCardBuilderPage({
 
               <div className={s.editorScroll}>
                 <div className={s.formSection}>
-                  <h3 className={s.formSectionTitle}>Release</h3>
+                  <div className={s.sectionHeader}>
+                    <span className={s.sectionCutLead} aria-hidden="true" />
+                    <h3 className={s.formSectionTitle}>Release</h3>
+                    <span className={s.sectionCutTail} aria-hidden="true" />
+                  </div>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Set</span>
@@ -1169,10 +1462,12 @@ export function CustomCardBuilderPage({
                   </div>
                 </div>
 
-                <div className={s.formSectionDivider} />
-
                 <div className={s.formSection}>
-                  <h3 className={s.formSectionTitle}>Frame &amp; Finish</h3>
+                  <div className={s.sectionHeader}>
+                    <span className={s.sectionCutLead} aria-hidden="true" />
+                    <h3 className={s.formSectionTitle}>Frame &amp; Finish</h3>
+                    <span className={s.sectionCutTail} aria-hidden="true" />
+                  </div>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame style</span>
@@ -1246,20 +1541,24 @@ export function CustomCardBuilderPage({
                   </div>
                 </div>
 
-                <div className={s.formSectionDivider} />
-
                 <div className={s.formSection}>
-                  <h3 className={s.formSectionTitle}>Illustration &amp; Flavor</h3>
+                  <div className={s.sectionHeader}>
+                    <span className={s.sectionCutLead} aria-hidden="true" />
+                    <h3 className={s.formSectionTitle}>Illustration &amp; Flavor</h3>
+                    <span className={s.sectionCutTail} aria-hidden="true" />
+                  </div>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Artwork</span>
                       <div className={s.quietInlineRow}>
-                        {resolvedArtUrl && (
+                        {resolvedArtUrl ? (
                           <img
                             src={resolvedArtUrl}
                             alt=""
                             className={s.artThumb}
                           />
+                        ) : (
+                          <span className={s.artThumb} aria-hidden="true" />
                         )}
                         <input
                           ref={artUploadInputRef}
@@ -1312,17 +1611,18 @@ export function CustomCardBuilderPage({
                     <label className={s.fieldLabel} htmlFor="cc-flavor">
                       Flavor text
                     </label>
-                    <textarea
+                    <CardRichTextEditor
                       id="cc-flavor"
-                      className={s.rulesTextarea}
-                      style={{ minHeight: "76px" }}
+                      ariaLabel="Flavor text"
                       placeholder="Optional italic flavor text…"
+                      defaultItalic
+                      compact
                       value={activePrinting.flavorTexts[faceIndex] ?? ""}
-                      onChange={(e) => {
+                      onChange={(nextFlavorText) => {
                         const nextFlavor: [string, string] = [
                           ...activePrinting.flavorTexts,
                         ];
-                        nextFlavor[faceIndex] = e.target.value;
+                        nextFlavor[faceIndex] = nextFlavorText;
                         updateActivePrinting({ flavorTexts: nextFlavor });
                       }}
                     />
@@ -1413,7 +1713,7 @@ export function CustomCardBuilderPage({
               emphasis="primary"
               onClick={handleSaveCustomSet}
             >
-              {editingSetId ? "Save set" : "Create set"}
+              {editingSetId ? "Save" : "Create"}
             </ActionButton>
           </>
         }
@@ -1588,6 +1888,18 @@ export function CustomCardBuilderPage({
           </div>
         </div>
       </Dialog>
+
+      <ConfirmationDialog
+        open={deleteConfirmOpen}
+        appearance="lobby"
+        tone="danger"
+        title="Delete card?"
+        description={`Delete ${faces[0]?.name.trim() || "Untitled Card"}? This cannot be undone.`}
+        cancelLabel="Cancel"
+        confirmLabel="Delete"
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onConfirm={() => void handleDelete()}
+      />
 
       <UnsavedChangesDialog
         open={leaveConfirmOpen}

@@ -315,7 +315,10 @@ pub fn compile_custom_card(
         .iter()
         .map(|f| CatalogFace {
             name: f.name.clone(),
-            type_line: Some(f.type_line.clone()),
+            type_line: Some(sanitize_custom_planeswalker_type_line_for_lowering(
+                &f.type_line,
+                vocabulary,
+            )),
             oracle_text: Some(f.oracle_text.clone()),
             mana_cost: Some(f.mana_cost.clone().unwrap_or_default()),
             power: f.power.clone(),
@@ -422,6 +425,66 @@ pub fn compile_custom_card(
     }
 }
 
+fn split_type_line_separator(type_line: &str) -> (&str, Option<&str>) {
+    // 1. Unicode dashes / minus sign (em-dash, en-dash, figure dash, horizontal bar, minus).
+    if let Some((idx, ch)) = type_line.char_indices().find(|&(_, c)| {
+        matches!(
+            c,
+            '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2015}' | '\u{2212}'
+        )
+    }) {
+        let left = type_line[..idx].trim();
+        let right = type_line[idx + ch.len_utf8()..].trim();
+        return (left, Some(right));
+    }
+
+    // 2. Repeated ASCII hyphens (`--`, `---`).
+    if let Some(idx) = type_line.find("--") {
+        let left = type_line[..idx].trim();
+        let rest = type_line[idx..].trim_start_matches('-').trim();
+        return (left, Some(rest));
+    }
+
+    // 3. Single ASCII hyphen with at least one adjacent whitespace character.
+    for (idx, _) in type_line.match_indices('-') {
+        let before_ws = type_line[..idx]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_whitespace);
+        let after_ws = type_line[idx + 1..]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace);
+        if before_ws || after_ws {
+            return (type_line[..idx].trim(), Some(type_line[idx + 1..].trim()));
+        }
+    }
+
+    // 4. Tight single hyphen immediately after a known card type word (e.g. `Creature-Drake`),
+    // without splitting hyphenated subtypes like `Assembly-Worker`.
+    if let Some(idx) = type_line.find('-') {
+        let before = type_line[..idx].trim();
+        let last_word = before.split_whitespace().next_back().unwrap_or("");
+        if matches!(
+            last_word,
+            "Creature"
+                | "Artifact"
+                | "Enchantment"
+                | "Land"
+                | "Planeswalker"
+                | "Instant"
+                | "Sorcery"
+                | "Battle"
+                | "Kindred"
+                | "Tribal"
+        ) {
+            return (before, Some(type_line[idx + 1..].trim()));
+        }
+    }
+
+    (type_line, None)
+}
+
 fn validate_face_type_line(
     face_index: usize,
     face: &CustomCardFaceRules,
@@ -443,10 +506,7 @@ fn validate_face_type_line(
         return;
     }
 
-    let (left, right_opt) = type_line
-        .split_once('\u{2014}')
-        .or_else(|| type_line.split_once(" - "))
-        .map_or((type_line, None), |(l, r)| (l.trim(), Some(r.trim())));
+    let (left, right_opt) = split_type_line_separator(type_line);
 
     let mut has_creature = false;
     let mut has_artifact = false;
@@ -508,8 +568,9 @@ fn validate_face_type_line(
             let valid_artifact = has_artifact && ArtifactSubtype::from_wire_label(sub).is_some();
             let valid_enchantment = has_enchantment
                 && (sub == "Aura" || EnchantmentSubtype::from_wire_label(sub).is_some());
-            let valid_planeswalker =
-                has_planeswalker && PlaneswalkerSubtype::from_label(sub).is_some();
+            let valid_planeswalker = has_planeswalker
+                && (PlaneswalkerSubtype::from_label(sub).is_some()
+                    || is_valid_custom_planeswalker_subtype(sub));
             let valid_spell =
                 has_instant_or_sorcery && SpellSubtype::from_wire_label(sub).is_some();
             let valid_land = has_land
@@ -555,6 +616,57 @@ fn validate_face_type_line(
                 });
             }
         }
+    }
+}
+
+/// Returns true for a well-formed custom Planeswalker character subtype (e.g. `Mazirek`, `Vader`).
+fn is_valid_custom_planeswalker_subtype(sub: &str) -> bool {
+    let mut chars = sub.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_uppercase()
+        && sub.chars().count() <= 32
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '\'' | '\u{2019}'))
+}
+
+/// Strip custom (non-canonical) Planeswalker subtypes before feeding the synthetic catalog face
+/// into strict Stage 2 lowering so original custom Planeswalkers compile cleanly without
+/// relaxing official card validation.
+fn sanitize_custom_planeswalker_type_line_for_lowering(
+    type_line: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> String {
+    let (left, Some(right)) = split_type_line_separator(type_line) else {
+        return type_line.to_owned();
+    };
+    let left_words: Vec<&str> = left.split_whitespace().collect();
+    if !left_words.contains(&"Planeswalker") {
+        return type_line.to_owned();
+    }
+    let has_creature = left_words.contains(&"Creature")
+        || left_words.contains(&"Kindred")
+        || left_words.contains(&"Tribal");
+    let has_artifact = left_words.contains(&"Artifact");
+    let has_enchantment = left_words.contains(&"Enchantment");
+    let has_land = left_words.contains(&"Land");
+
+    let mut kept = Vec::new();
+    for sub in right.split_whitespace() {
+        let keep = PlaneswalkerSubtype::from_label(sub).is_some()
+            || (has_creature && vocabulary.resolve_label(sub).is_some())
+            || (has_artifact && ArtifactSubtype::from_wire_label(sub).is_some())
+            || (has_enchantment
+                && (sub == "Aura" || EnchantmentSubtype::from_wire_label(sub).is_some()))
+            || (has_land && matches!(sub, "Plains" | "Island" | "Swamp" | "Mountain" | "Forest"));
+        if keep {
+            kept.push(sub);
+        }
+    }
+    if kept.is_empty() {
+        left.trim().to_owned()
+    } else {
+        format!("{} — {}", left.trim(), kept.join(" "))
     }
 }
 
@@ -916,6 +1028,81 @@ mod tests {
                 assert!(compiled.report.stage2_playable);
                 assert_eq!(compiled.report.rules_sha256.len(), 64);
                 assert_eq!(compiled.report.mana_value, 1);
+            })
+            .expect("spawn compiler thread");
+        handle.join().expect("compiler thread succeeded");
+    }
+
+    #[test]
+    fn type_line_separator_accepts_all_dash_variants() {
+        assert_eq!(
+            split_type_line_separator("Creature \u{2014} Human Artificer"),
+            ("Creature", Some("Human Artificer"))
+        );
+        assert_eq!(
+            split_type_line_separator("Creature \u{2013} Human Artificer"),
+            ("Creature", Some("Human Artificer"))
+        );
+        assert_eq!(
+            split_type_line_separator("Creature \u{2212} Human Artificer"),
+            ("Creature", Some("Human Artificer"))
+        );
+        assert_eq!(
+            split_type_line_separator("Creature - Human Artificer"),
+            ("Creature", Some("Human Artificer"))
+        );
+        assert_eq!(
+            split_type_line_separator("Creature -- Human Artificer"),
+            ("Creature", Some("Human Artificer"))
+        );
+        assert_eq!(
+            split_type_line_separator("Creature-Drake"),
+            ("Creature", Some("Drake"))
+        );
+        assert_eq!(
+            split_type_line_separator("Artifact Creature - Assembly-Worker"),
+            ("Artifact Creature", Some("Assembly-Worker"))
+        );
+        assert_eq!(split_type_line_separator("Instant"), ("Instant", None));
+    }
+
+    #[test]
+    fn custom_planeswalker_subtype_compiles_playable() {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let vocab = test_vocab();
+                let input = CustomCardCompileInput {
+                    layout: "planeswalker".to_owned(),
+                    rarity: "mythic".to_owned(),
+                    faces: vec![CustomCardFaceRules {
+                        name: "Mazirek, the Deathrite Shaman".to_owned(),
+                        mana_cost: Some("{2}{B}{G}".to_owned()),
+                        type_line: "Legendary Planeswalker \u{2014} Mazirek".to_owned(),
+                        oracle_text: "+1: Draw a card.\n\u{2212}2: Destroy target creature."
+                            .to_owned(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("4".to_owned()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let compiled = compile_custom_card(&input, &vocab);
+                assert!(
+                    compiled
+                        .report
+                        .diagnostics
+                        .iter()
+                        .all(|d| d.code != "unsupported-subtype"),
+                    "custom planeswalker subtype should not emit unsupported-subtype: {:?}",
+                    compiled.report.diagnostics
+                );
+                assert!(
+                    compiled.report.stage2_playable,
+                    "custom planeswalker should compile playable: {:?}",
+                    compiled.report.diagnostics
+                );
             })
             .expect("spawn compiler thread");
         handle.join().expect("compiler thread succeeded");

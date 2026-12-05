@@ -310,21 +310,42 @@ fn smooth_v2_multiplier_rational(w: u64, r: u64) -> Result<(u128, u128), SealedP
 }
 
 /// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
-/// Smooth V2 Supply Shop pool (`starting_units = W`, `remaining_units = R`).
+/// Smooth V2 Supply Shop pool (`starting_units = W`, `remaining_units = R`), assuming
+/// normal supply (`N = W`, so scarcity multiplier = `1.00x`).
 ///
 /// Sums per-unit ceiling prices (`sum(ceil(unit_base * m_i))`) across all deducted
-/// `quantity * pack_equivalent_units`, matching `policy::PricingWindow::purchase_total`
-/// to the exact coin so multi-pack boxes or prerelease packs never undercut single packs.
+/// `quantity * pack_equivalent_units`, preserving any base bulk discount on `base_price_coins`
+/// while scaling dynamically as the shared pool depletes.
 pub fn quote_sealed_product_coins(
     recipe: &SealedProductRecipe,
     quantity: u32,
     starting_pack_units: u64,
     remaining_pack_units: u64,
 ) -> Result<u64, SealedProductError> {
+    quote_sealed_product_coins_with_scarcity(
+        recipe,
+        quantity,
+        starting_pack_units,
+        remaining_pack_units,
+        starting_pack_units,
+    )
+}
+
+/// Quote the exact coin price of `quantity` sealed product SKUs against the set's shared
+/// Smooth V2 Supply Shop pool with bounded clearance / scarcity scaling
+/// `scarcity(W, N) = max(3/5, N / W)`.
+pub fn quote_sealed_product_coins_with_scarcity(
+    recipe: &SealedProductRecipe,
+    quantity: u32,
+    starting_pack_units: u64,
+    remaining_pack_units: u64,
+    normal_pack_units: u64,
+) -> Result<u64, SealedProductError> {
     if recipe.pack_equivalent_units == 0
         || recipe.base_price_coins == 0
         || quantity == 0
         || starting_pack_units == 0
+        || normal_pack_units == 0
         || remaining_pack_units > starting_pack_units
     {
         return Err(SealedProductError::InvalidUnits);
@@ -342,6 +363,15 @@ pub fn quote_sealed_product_coins(
         });
     }
 
+    // Bounded scarcity / clearance multiplier: max(3/5, N / W)
+    let w128 = u128::from(starting_pack_units);
+    let n128 = u128::from(normal_pack_units);
+    let (scarcity_num, scarcity_den) = if n128.saturating_mul(5) < w128.saturating_mul(3) {
+        (3u128, 5u128)
+    } else {
+        (n128, w128)
+    };
+
     let unit_base_num = u128::from(recipe.base_price_coins);
     let unit_base_den = u128::from(recipe.pack_equivalent_units);
     let mut total_coins: u128 = 0;
@@ -351,9 +381,11 @@ pub fn quote_sealed_product_coins(
         let (m_num, m_den) = smooth_v2_multiplier_rational(starting_pack_units, r)?;
         let step_num = unit_base_num
             .checked_mul(m_num)
+            .and_then(|v| v.checked_mul(scarcity_num))
             .ok_or(SealedProductError::MathOverflow)?;
         let step_den = unit_base_den
             .checked_mul(m_den)
+            .and_then(|v| v.checked_mul(scarcity_den))
             .ok_or(SealedProductError::MathOverflow)?;
         let step_ceil = step_num
             .checked_add(step_den - 1)

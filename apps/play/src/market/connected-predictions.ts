@@ -27,6 +27,7 @@ import {
   utcDay,
   type Completed,
   type MyBet,
+  type OpenPredictionOrder,
   type Prediction,
   type PredictionDraft,
   type PredictionsSource,
@@ -278,6 +279,12 @@ export function useConnectedPredictions(): PredictionsSource {
       services!.api.predictionPositions(bearer, accountId, null, after, signal),
     true,
   );
+  const orders = useAllPages(
+    "orders",
+    (bearer, accountId, after, signal) =>
+      services!.api.predictionOrders(bearer, accountId, null, after, signal),
+    true,
+  );
   const marketList = useMemo(
     () => (markets.data?.pages ?? []).flatMap((page) => page.items),
     [markets.data],
@@ -286,13 +293,26 @@ export function useConnectedPredictions(): PredictionsSource {
     () => (positions.data?.pages ?? []).flatMap((page) => page.items),
     [positions.data],
   );
+  const openOrderList = useMemo(
+    () =>
+      (orders.data?.pages ?? [])
+        .flatMap((page) => page.items)
+        .filter(
+          (order) =>
+            order.state === "open" && BigInt(order.unfilledReservation) > 0n,
+        ),
+    [orders.data],
+  );
   const positionsComplete =
     !!positions.data && !positions.hasNextPage && !positions.isError;
 
-  // Predictions with a position that Explore has not reached yet.
+  // Predictions with a position or open order that Explore has not reached yet.
   const known = new Set(marketList.map((market) => market.id));
   const missing = [
-    ...new Set(positionList.map((position) => position.marketId)),
+    ...new Set([
+      ...positionList.map((position) => position.marketId),
+      ...openOrderList.map((order) => order.marketId),
+    ]),
   ].filter((id) => !known.has(id));
   const details = useQueries({
     queries: missing.map((marketId) => ({
@@ -444,6 +464,7 @@ export function useConnectedPredictions(): PredictionsSource {
           printingId: terms.printingId,
           name,
           setCode: printing.set.code?.toUpperCase() ?? null,
+          setName: printing.set.name,
           collectorNumber: printing.collectorNumber,
           finish: formatPrintingTreatment({
             finish: printing.finish,
@@ -502,6 +523,40 @@ export function useConnectedPredictions(): PredictionsSource {
       }),
     [allTerms, toPrediction],
   );
+  const openOrders = useMemo<OpenPredictionOrder[]>(() => {
+    const byMarket = new Map<string, Prediction>();
+    for (const terms of allTerms) {
+      const prediction = toPrediction(terms);
+      if (prediction) byMarket.set(terms.id, prediction);
+    }
+    const result: OpenPredictionOrder[] = [];
+    for (const order of openOrderList) {
+      const prediction = byMarket.get(order.marketId);
+      if (!prediction) continue;
+      const remaining = BigInt(order.quantity) - BigInt(order.filledQuantity);
+      const reserved = BigInt(order.unfilledReservation);
+      const limitCost = Number(order.limitCost);
+      const remainingQuantity = exact(remaining);
+      const reservedCoins = exact(reserved);
+      if (
+        remainingQuantity === null ||
+        remainingQuantity <= 0 ||
+        reservedCoins === null ||
+        !Number.isSafeInteger(limitCost)
+      ) {
+        continue;
+      }
+      result.push({
+        id: order.id,
+        prediction,
+        side: order.side,
+        limitCost,
+        remainingQuantity,
+        reservedCoins,
+      });
+    }
+    return result;
+  }, [allTerms, toPrediction, openOrderList]);
 
   // Card search and the chosen printing's price source.
   const [cardQuery, setCardQuery] = useState<string | null>(null);
@@ -800,6 +855,34 @@ export function useConnectedPredictions(): PredictionsSource {
               : "loading",
       },
       created: { items: [], state: "unavailable" },
+    },
+    openOrders,
+    cancelOrder: async (orderId) => {
+      if (!owner || !services) {
+        return { ok: false, message: "Sign in to cancel orders." };
+      }
+      try {
+        const res = await services.api.predictionCommand(
+          await ownerBearer(services, owner),
+          {
+            kind: "cancel_order",
+            command: { orderId, requestId: crypto.randomUUID() },
+          },
+        );
+        if (res.status === "success") {
+          await Promise.all([
+            queries.invalidateQueries({
+              queryKey: ["predictions", owner.accountId],
+            }),
+            queries.invalidateQueries({ queryKey: ["account-summary"] }),
+            queries.invalidateQueries({ queryKey: ["inventory"] }),
+          ]);
+          return { ok: true };
+        }
+        return { ok: false, message: "Couldn’t cancel prediction order." };
+      } catch {
+        return { ok: false, message: "Couldn’t cancel prediction order." };
+      }
     },
     failure:
       anyFailed && !isFailureDismissed

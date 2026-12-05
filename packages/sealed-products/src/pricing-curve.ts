@@ -30,17 +30,47 @@ export function coinsFromMsrpUsdCents(msrpUsdCents: number): number {
 }
 
 /**
+ * Bulk discount in basis points (100 bps = 1%) applied to multi-pack sealed containers
+ * relative to buying the constituent packs individually, before Smooth V2 supply scaling.
+ */
+export function bulkDiscountBpsForLine(line: SealedProductLine): number {
+  switch (line) {
+    case "bundle":
+    case "gift_bundle":
+      return 500; // 5% off base pack value (plus 40 bonus set/foil basic lands)
+    case "booster_box":
+      return 1_000; // 10% off base pack value
+    case "sealed_case":
+      return 1_500; // 15% off base pack value (catalog reference; excluded from retail Supply)
+    default:
+      return 0;
+  }
+}
+
+export function applyBulkDiscount(amount: number, line: SealedProductLine): number {
+  const bps = bulkDiscountBpsForLine(line);
+  if (bps <= 0) return amount;
+  return Math.max(1, Math.round((amount * (10_000 - bps)) / 10_000));
+}
+
+/**
  * Default Smooth V2 pack-equivalent budget units for each of the 22 Magic product lines,
  * matching `services/application/src/sealed_products.rs`.
  */
 export function defaultPackEquivalentUnits(
   line: SealedProductLine,
   packCount?: number | null,
+  opts: { isCollector?: boolean; title?: string } = {},
 ): number {
+  const isCollector =
+    opts.isCollector || (opts.title ?? "").toLowerCase().includes("collector");
   if (packCount && Number.isFinite(packCount) && packCount > 0) {
     const clean = Math.trunc(packCount);
-    if (line === "booster_box") return clean;
-    if (line === "sealed_case") return clean <= 12 ? clean * 36 : clean;
+    if (line === "booster_box") return isCollector ? clean * 5 : clean;
+    if (line === "sealed_case") {
+      if (isCollector) return clean <= 12 ? clean * 12 * 5 : clean * 5;
+      return clean <= 12 ? clean * 36 : clean;
+    }
     if (line === "prerelease_pack") return Math.max(6, clean);
     if (line === "bundle") return Math.max(8, clean);
     if (line === "gift_bundle") return Math.max(12, clean + 5);
@@ -76,9 +106,9 @@ export function defaultPackEquivalentUnits(
     case "gift_bundle":
       return 14;
     case "booster_box":
-      return 36;
+      return isCollector ? 60 : 36;
     case "sealed_case":
-      return 216;
+      return isCollector ? 360 : 216;
   }
 }
 
@@ -132,11 +162,14 @@ export function estimateMsrpUsdCents(
     case "duel_deck":
       return 2_000;
     case "prerelease_pack":
-      return (packCount ?? 6) * unitCents + 250; // 6 boosters + date-stamped foil promo + spindown ($32.50 standard)
+      return (packCount ?? 6) * unitCents; // 6 boosters ($30 standard, parity with single packs)
     case "bundle":
-      return (packCount ?? 9) * unitCents; // $45 standard
-    case "gift_bundle":
-      return (packCount ?? 9) * 500 + 2_500; // 9 boosters + 1 collector booster ($70 standard)
+      return applyBulkDiscount((packCount ?? 9) * unitCents, line); // 5% bulk discount ($42.75 -> 8,550 coins + 40 bonus basic lands)
+    case "gift_bundle": {
+      // Total packCount includes 1 Collector Booster + (packCount - 1) regular boosters (default 9 + 1).
+      const regularPacks = packCount && packCount > 1 ? packCount - 1 : 9;
+      return applyBulkDiscount(regularPacks * 500 + 2_500, line); // 5% bulk discount ($66.50 -> 13,300 coins)
+    }
     case "commander_deck":
       return titleLower.includes("collector") ? 15_000 : 4_500;
     case "secret_lair":
@@ -153,12 +186,12 @@ export function estimateMsrpUsdCents(
           : 4_500;
     case "booster_box": {
       const packs = packCount ?? (isCollector ? 12 : isMastersOrHorizons ? 24 : 36);
-      return packs * unitCents;
+      return applyBulkDiscount(packs * unitCents, line); // 10% bulk discount
     }
     case "sealed_case": {
       const boxes = packCount && packCount <= 12 ? packCount : 6;
       const packsPerBox = isCollector ? 12 : isMastersOrHorizons ? 24 : 36;
-      return boxes * packsPerBox * unitCents;
+      return applyBulkDiscount(boxes * packsPerBox * unitCents, line); // 15% bulk discount
     }
   }
 }

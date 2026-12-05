@@ -10,6 +10,7 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
 import { Dialog, EmptyState, QuantityStepper, TextField } from "@spellwake/ui";
 import {
+  displayListingName,
   listingName,
   marketplaceFeeCoins,
   readWhole,
@@ -21,8 +22,8 @@ import { SetBadge } from "../../components/SetBadge";
 import type { BuyOrderTarget } from "./BuyOrderDialog";
 import {
   COIN,
+  formatDisplayTreatment,
   formatQuantity,
-  isSpecialFinish,
   ListingArt,
   SplitShowcase,
 } from "./ListingDialogs";
@@ -481,9 +482,10 @@ export function CreateListingDialog({
                 ) : shownSell.length > 0 ? (
                   shownSell.map((asset) => {
                     const selected = chosenSell?.id === asset.id;
-                    const special =
-                      asset.item.kind === "card" &&
-                      isSpecialFinish(asset.item.finish);
+                    const treatment =
+                      asset.item.kind === "card"
+                        ? formatDisplayTreatment(asset.item.finish)
+                        : null;
                     return (
                       <button
                         key={asset.id}
@@ -500,24 +502,27 @@ export function CreateListingDialog({
                         <span className={s.myMarketRowBody}>
                           <span className={s.myMarketRowTitleLine}>
                             <span className={s.myMarketRowName}>
-                              {listingName(asset.item)}
+                              {displayListingName(asset.item)}
                             </span>
-                            {special && asset.item.kind === "card" && (
-                              <span className={s.foilPill}>
-                                {asset.item.finish}
-                              </span>
-                            )}
                           </span>
                           <span className={s.myMarketRowMeta}>
                             <SetBadge
                               setCode={asset.item.setCode}
                               setName={asset.item.setName}
+                              variant="full"
                               size="sm"
                             />
+                            {treatment && <span>{` · ${treatment}`}</span>}
                           </span>
                         </span>
-                        <span className={s.modalPickerEnd}>
-                          {formatQuantity(asset.item.kind, asset.available)}
+                        <span
+                          className={s.pickerQtyBadge}
+                          aria-label={formatQuantity(
+                            asset.item.kind,
+                            asset.available,
+                          )}
+                        >
+                          ×{asset.available}
                         </span>
                       </button>
                     );
@@ -536,9 +541,10 @@ export function CreateListingDialog({
               ) : visibleBuy.length > 0 ? (
                 visibleBuy.map((target) => {
                   const selected = chosenBuy?.assetId === target.assetId;
-                  const special =
-                    target.item.kind === "card" &&
-                    isSpecialFinish(target.item.finish);
+                  const treatment =
+                    target.item.kind === "card"
+                      ? formatDisplayTreatment(target.item.finish)
+                      : null;
                   const thumbSrc =
                     target.thumbUrl ??
                     (target.item.kind === "card" ? target.item.faceUrl : null);
@@ -568,20 +574,17 @@ export function CreateListingDialog({
                       <span className={s.myMarketRowBody}>
                         <span className={s.myMarketRowTitleLine}>
                           <span className={s.myMarketRowName}>
-                            {listingName(target.item)}
+                            {displayListingName(target.item)}
                           </span>
-                          {special && target.item.kind === "card" && (
-                            <span className={s.foilPill}>
-                              {target.item.finish}
-                            </span>
-                          )}
                         </span>
                         <span className={s.myMarketRowMeta}>
                           <SetBadge
                             setCode={target.item.setCode}
                             setName={target.item.setName}
+                            variant="full"
                             size="sm"
                           />
+                          {treatment && <span>{` · ${treatment}`}</span>}
                         </span>
                       </span>
                       <span className={s.modalPickerEnd}>
@@ -644,7 +647,7 @@ export function CreateListingDialog({
             )}
 
             <div className={s.splitHeader}>
-              <h3 className={s.splitTitle}>{listingName(activeItem)}</h3>
+              <h3 className={s.splitTitle}>{displayListingName(activeItem)}</h3>
               <p className={s.splitSubtitle}>
                 <SetBadge
                   setCode={activeItem.setCode}

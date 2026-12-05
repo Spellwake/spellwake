@@ -16,12 +16,13 @@ import {
   toast,
 } from "@spellwake/ui";
 import {
+  displayListingName,
   listingName,
   readWhole,
   type ListingItem,
 } from "../../market/listing-sources";
 import { SetBadge } from "../../components/SetBadge";
-import { COIN, isSpecialFinish, ListingArt, SplitShowcase } from "./ListingDialogs";
+import { COIN, formatDisplayTreatment, ListingArt, SplitShowcase } from "./ListingDialogs";
 import * as s from "./market.css";
 
 export type BuyOrderTarget = {
@@ -214,9 +215,10 @@ export function BuyOrderDialog({
               {shown.length > 0 ? (
                 shown.map((target) => {
                   const selected = chosen?.assetId === target.assetId;
-                  const special =
-                    target.item.kind === "card" &&
-                    isSpecialFinish(target.item.finish);
+                  const treatment =
+                    target.item.kind === "card"
+                      ? formatDisplayTreatment(target.item.finish)
+                      : null;
                   return (
                     <button
                       key={target.assetId}
@@ -241,20 +243,17 @@ export function BuyOrderDialog({
                       <span className={s.myMarketRowBody}>
                         <span className={s.myMarketRowTitleLine}>
                           <span className={s.myMarketRowName}>
-                            {listingName(target.item)}
+                            {displayListingName(target.item)}
                           </span>
-                          {special && target.item.kind === "card" && (
-                            <span className={s.foilPill}>
-                              {target.item.finish}
-                            </span>
-                          )}
                         </span>
                         <span className={s.myMarketRowMeta}>
                           <SetBadge
                             setCode={target.item.setCode}
                             setName={target.item.setName}
+                            variant="full"
                             size="sm"
                           />
+                          {treatment && <span>{` · ${treatment}`}</span>}
                         </span>
                       </span>
                       <span className={s.modalPickerEnd}>

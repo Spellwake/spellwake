@@ -82,13 +82,6 @@ globalStyle(`${search} input`, {
   boxShadow: "none",
 });
 
-export const filterGroup = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: "8px",
-});
-
 export const capsule = style({
   appearance: "none",
   display: "inline-flex",
@@ -210,49 +203,6 @@ globalStyle(`${sortWrap} [role="option"]`, {
   whiteSpace: "nowrap",
 });
 
-export const secondaryPill = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "8px",
-  minBlockSize: "48px",
-  padding: "0 18px",
-  borderRadius: "999px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  color: "#ece7dc",
-  fontFamily: t.font.face,
-  fontSize: "16px",
-  fontWeight: 500,
-  lineHeight: 1,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  selectors: {
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          borderColor: glassEdgeHover,
-          backgroundColor: "rgba(24, 26, 33, 0.84)",
-        },
-      },
-    },
-    "(prefers-reduced-motion: no-preference)": {
-      transition: "border-color 140ms ease, background-color 140ms ease",
-    },
-    "(pointer: coarse)": { minBlockSize: "44PX" },
-  },
-});
-
 export const primaryPill = style({
   appearance: "none",
   display: "inline-flex",
@@ -328,20 +278,6 @@ globalStyle(`${splitGridSolo} ${stageEmpty}`, {
 });
 globalStyle(`:root[data-device="phone"] ${splitGridSolo} ${stageEmpty}`, {
   marginTop: "-16px",
-});
-
-export const foilPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "3px 9px",
-  borderRadius: "999px",
-  border: "1px solid rgba(215, 183, 124, 0.45)",
-  backgroundColor: "rgba(215, 183, 124, 0.12)",
-  color: "#ebd09c",
-  fontSize: "13px",
-  fontWeight: 600,
-  lineHeight: 1,
-  flexShrink: 0,
 });
 
 export const productScroll = style({
@@ -425,13 +361,12 @@ export const productCard = style({
         '&:hover:not([aria-pressed="true"])': {
           borderColor: glassEdgeHover,
           backgroundColor: "rgba(18, 19, 26, 0.84)",
-          transform: "translateY(-2px)",
         },
       },
     },
     "(prefers-reduced-motion: no-preference)": {
       transition:
-        "border-color 140ms ease, background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease",
+        "border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease",
     },
   },
 });
@@ -486,25 +421,12 @@ globalStyle(`${productArtInner} [data-pack-wrapper]`, {
 export const cardBadgeRow = style({
   position: "absolute",
   zIndex: 3,
-  top: "10px",
+  bottom: "10px",
   left: "10px",
-  right: "10px",
   display: "flex",
   alignItems: "center",
-  justifyContent: "space-between",
   gap: "6px",
   pointerEvents: "none",
-});
-
-export const mineBadge = style({
-  padding: "3px 9px",
-  borderRadius: "999px",
-  border: "1px solid rgba(239, 233, 216, 0.32)",
-  backgroundColor: "rgba(12, 13, 18, 0.86)",
-  color: ivory,
-  fontSize: "12px",
-  fontWeight: 600,
-  lineHeight: 1.1,
 });
 
 export const productBody = style({
@@ -658,13 +580,17 @@ export const inspectorHeader = style({
 
 export const inspectorEyebrow = style({
   margin: 0,
-  display: "inline-flex",
+  display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
-  gap: "6px",
+  columnGap: "6px",
+  rowGap: "4px",
+  minWidth: 0,
   fontFamily: t.font.face,
   fontSize: "12px",
   fontWeight: 600,
-  letterSpacing: "0.12em",
+  lineHeight: 1.35,
+  letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: eyebrowInk,
 });
@@ -676,44 +602,6 @@ export const inspectorTitle = style({
   fontWeight: 500,
   lineHeight: 1.18,
   color: "#f6f2e8",
-});
-
-export const specList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  margin: 0,
-});
-
-export const specRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  minHeight: "46px",
-  padding: "9px 14px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  fontFamily: t.font.face,
-  fontSize: "16px",
-});
-
-export const specLabel = style({
-  color: eyebrowInk,
-  fontWeight: 500,
-  flexShrink: 0,
-});
-
-export const specValue = style({
-  color: "#f2ede2",
-  fontWeight: 500,
-  textAlign: "right",
-  minInlineSize: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  fontVariantNumeric: "tabular-nums",
 });
 
 export const inspectorAction = style({
@@ -783,7 +671,6 @@ globalStyle(`${productArtInner} > ${packArt}`, {
   height: "100%",
 });
 
-export const dialogItem = style({ padding: "8px 0 4px" });
 export const total = style({
   display: "flex",
   justifyContent: "space-between",
@@ -792,11 +679,6 @@ export const total = style({
   padding: "12px 4px",
   borderBlock: `1px solid ${rule}`,
   font: `32px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-export const dialogText = style({
-  margin: "18px 0 0",
-  font: `24px/1.35 ${shellTokens.serif}`,
   color: shellTokens.ink,
 });
 /** Why a held-open command cannot go on, or that its outcome is unknown. */
@@ -811,29 +693,6 @@ export const stageLine = style({
 });
 
 /** Create listing keeps one fixed shell for both stages. */
-export const createDialog = style({
-  // A phone's drawer fits its content instead; a fixed height would hide the terms.
-  selectors: {
-    [`:root:not([data-device="phone"]) &&`]: { height: "min(706px, 100dvh)" },
-  },
-});
-export const pickerBody = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-  minHeight: 0,
-  paddingTop: "16px",
-});
-export const pickerList = style({
-  minHeight: "260px",
-  maxHeight: "430px",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  border: `1px solid ${rule}`,
-  borderRadius: "12px",
-  padding: "6px",
-  selectors: { [phone]: { maxHeight: "none" } },
-});
 export const pickerQuiet = style({
   display: "flex",
   alignItems: "center",
@@ -853,58 +712,18 @@ export const spinner = style({
   "@media": { [standardMotion]: { animation: `${spin} 1s linear infinite` } },
 });
 
+export const buttonSpinner = style({
+  width: "16px",
+  height: "16px",
+  flexShrink: 0,
+  "@media": { [standardMotion]: { animation: `${spin} 0.9s linear infinite` } },
+});
+
 export const terms = style({
   display: "flex",
   flexDirection: "column",
   gap: "16px",
   paddingTop: "6px",
-});
-export const backLink = style({
-  appearance: "none",
-  alignSelf: "flex-start",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  minHeight: "40px",
-  padding: "0 6px 0 0",
-  border: 0,
-  background: "transparent",
-  color: shellTokens.ink,
-  font: `24px/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.5, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-  "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
-});
-globalStyle(`${backLink} svg`, { width: "22px", height: "22px" });
-export const termsItem = style({
-  display: "grid",
-  gridTemplateColumns: "170px minmax(0,1fr)",
-  gap: "28px",
-  alignItems: "start",
-  selectors: {
-    [phone]: { gridTemplateColumns: "110px minmax(0,1fr)", gap: "18px" },
-  },
-});
-export const termsArt = style({ display: "block" });
-export const termsCopy = style({
-  display: "grid",
-  gap: "8px",
-  paddingTop: "10px",
-  font: `25px/1.25 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-globalStyle(`${termsCopy} p`, { margin: 0 });
-export const termsName = style({
-  margin: 0,
-  font: `34px/1.15 ${shellTokens.serif}`,
-  fontWeight: 400,
-  color: shellTokens.ink,
 });
 export const field = style({
   display: "grid",
@@ -920,121 +739,18 @@ export const fieldLabel = style({
   font: `25px/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
 });
-export const fieldControl = style({ display: "grid", gap: "6px", minWidth: 0 });
 /** The stepper keeps its own width rather than stretching across the field. */
-globalStyle(`${fieldControl} > [role="group"]`, {
-  justifySelf: "start",
-  width: "min(100%, 280px)",
-});
 export const fieldError = style({
   margin: 0,
   font: `21px/1.25 ${shellTokens.serif}`,
   color: "#ff9d7a",
 });
-export const priceField = style({
-  position: "relative",
-  display: "block",
-});
-export const priceCoin = style({
-  position: "absolute",
-  zIndex: 1,
-  left: "14px",
-  // Centred on the input row, not on the field with its message below.
-  top: `calc(${t.size.compact} / 2)`,
-  width: "26px",
-  height: "26px",
-  transform: "translateY(-50%)",
-  pointerEvents: "none",
-});
-globalStyle(`${priceField} input`, { paddingLeft: "50px" });
 /** An empty or quiet list keeps its message and action clear of a phone's dock. */
 export const quiet = style({
   // The library's empty state sizes its words from here: a 28px title, as ML-10 shows it.
   fontSize: "12px",
   selectors: { [phone]: { paddingBottom: "130px" } },
 });
-export const feeSummary = style({
-  margin: 0,
-  padding: "10px 14px",
-  borderRadius: "10px",
-  border: `1px solid ${rule}`,
-  background: "rgba(26, 22, 16, 0.72)",
-  font: `14px/1.45 ${t.font.face}`,
-  color: shellTokens.ink,
-});
-export const feeMuted = style({
-  color: "#b9ae99",
-  fontSize: "13px",
-});
-export const secondRowStart = style({
-  display: "flex",
-  alignItems: "center",
-  flexWrap: "wrap",
-  gap: "12px 18px",
-});
-export const orderList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-export const orderRow = style({
-  appearance: "none",
-  display: "grid",
-  gridTemplateColumns: "48px minmax(0,1fr) auto",
-  alignItems: "center",
-  gap: "14px",
-  width: "100%",
-  padding: "10px 14px",
-  borderRadius: "10px",
-  border: `1px solid ${rule}`,
-  background: "rgba(15, 19, 28, 0.72)",
-  color: shellTokens.ink,
-  textAlign: "left",
-  cursor: "pointer",
-  transition: "border-color 140ms ease, background 140ms ease",
-  selectors: {
-    "&:hover": {
-      borderColor: "#d9b878",
-      background: "rgba(32, 28, 19, 0.85)",
-    },
-    '&[aria-selected="true"]': {
-      borderColor: "#e7cf9f",
-      background: "rgba(56, 46, 26, 0.88)",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-export const orderRowArt = style({
-  display: "block",
-  width: "48px",
-});
-export const orderRowCopy = style({
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "2px",
-});
-export const orderRowName = style({
-  font: `20px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-});
-export const orderRowMeta = style({
-  fontSize: "13px",
-  color: "#b9ae99",
-});
-export const orderRowPrice = style({
-  fontSize: "13px",
-  fontWeight: 500,
-  color: "#e7cf9f",
-  whiteSpace: "nowrap",
-});
-
 /** Quiet highest-bid hint on product cards when open buy orders exist. */
 export const productBidHint = style({
   display: "inline-flex",
@@ -1048,19 +764,19 @@ export const productBidHint = style({
 });
 
 export const inlineCoin = style({
-  width: "15px",
-  height: "15px",
+  width: "16px",
+  height: "16px",
   display: "block",
+  objectFit: "contain",
   flexShrink: 0,
-  transform: "translateY(-0.5px)",
 });
 
 export const inlineCoinBtn = style({
   width: "18px",
   height: "18px",
   display: "block",
+  objectFit: "contain",
   flexShrink: 0,
-  transform: "translateY(-1px)",
 });
 
 /** Unified Bid/Ask section cards inside the right-hand Market inspector. */
@@ -1182,60 +898,18 @@ export const inspectorActionSecondary = style({
   },
 });
 
-/** Dedicated "My market" hub styles. */
-export const myMarketHeader = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "flex-end",
-  justifyContent: "space-between",
-  gap: "14px 20px",
-});
-
-export const myMarketTitleGroup = style({
+/** Dedicated "My listings" quiet stacked-section styles. */
+export const myMarketSections = style({
   display: "flex",
   flexDirection: "column",
-  gap: "6px",
-  minWidth: 0,
+  gap: "28px",
+  width: "100%",
+  paddingTop: "4px",
 });
 
-export const myMarketTitle = style({
-  margin: 0,
-  fontFamily: shellTokens.serif,
-  fontSize: "34px",
-  fontWeight: 500,
-  lineHeight: 1.1,
-  color: "#f6f2e8",
-});
-
-export const myMarketSummary = style({
-  margin: 0,
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  color: mutedInk,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const myMarketGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "20px",
-  alignItems: "start",
-  selectors: {
-    [compact]: { gridTemplateColumns: "minmax(0, 1fr)" },
-  },
-});
-
-export const myMarketPanel = style({
+export const myMarketSection = style({
   display: "flex",
   flexDirection: "column",
-  gap: "14px",
-  padding: "20px",
-  borderRadius: "18px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: glassSurface,
-  backdropFilter: "blur(18px) saturate(130%)",
-  WebkitBackdropFilter: "blur(18px) saturate(130%)",
-  boxShadow: "0 18px 46px rgba(0, 0, 0, 0.44)",
   minWidth: 0,
 });
 
@@ -1243,52 +917,45 @@ export const myMarketPanelHead = style({
   display: "flex",
   alignItems: "center",
   gap: "10px",
+  paddingBottom: "10px",
 });
 
 export const myMarketPanelTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "22px",
+  fontSize: "21px",
   fontWeight: 500,
   color: "#f5f1e6",
-});
-
-export const myMarketLink = style({
-  marginLeft: "auto",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  fontFamily: t.font.face,
-  fontSize: "14px",
-  fontWeight: 500,
-  color: "#d7b77c",
-  textDecoration: "none",
-  selectors: {
-    "&:hover": { textDecoration: "underline" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-      borderRadius: "6px",
-    },
-  },
 });
 
 export const myMarketList = style({
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
+  borderRadius: "12px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  backgroundColor: "rgba(12, 15, 22, 0.56)",
+  backdropFilter: "blur(12px)",
+  WebkitBackdropFilter: "blur(12px)",
+  overflow: "hidden",
 });
 
 export const myMarketRow = style({
   display: "grid",
-  gridTemplateColumns: "56px minmax(0, 1fr) auto",
+  gridTemplateColumns: "46px minmax(0, 1fr) auto",
   alignItems: "center",
   gap: "14px",
-  padding: "12px 14px",
-  borderRadius: "12px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  padding: "12px 16px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+  transition: "background-color 140ms ease",
   minWidth: 0,
+  selectors: {
+    "&:last-child": {
+      borderBottom: "none",
+    },
+    "&:hover": {
+      backgroundColor: "rgba(255, 255, 255, 0.03)",
+    },
+  },
 });
 
 export const myMarketRowPlain = style({
@@ -1296,21 +963,36 @@ export const myMarketRowPlain = style({
   gridTemplateColumns: "minmax(0, 1fr) auto",
   alignItems: "center",
   gap: "14px",
-  padding: "12px 14px",
-  borderRadius: "12px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  padding: "12px 16px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+  transition: "background-color 140ms ease",
   minWidth: 0,
+  selectors: {
+    "&:last-child": {
+      borderBottom: "none",
+    },
+    "&:hover": {
+      backgroundColor: "rgba(255, 255, 255, 0.03)",
+    },
+  },
+});
+
+export const myMarketEmptyLine = style({
+  margin: 0,
+  padding: "14px 16px",
+  fontFamily: t.font.face,
+  fontSize: "14px",
+  color: mutedInk,
 });
 
 export const myMarketThumb = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "56px",
-  height: "74px",
-  padding: "4px",
-  borderRadius: "8px",
+  width: "46px",
+  height: "62px",
+  padding: "3px",
+  borderRadius: "7px",
   backgroundColor: "rgba(7, 8, 12, 0.65)",
   border: "1px solid rgba(255, 255, 255, 0.06)",
   overflow: "hidden",
@@ -1551,46 +1233,6 @@ export const modalItemMeta = style({
   fontVariantNumeric: "tabular-nums",
 });
 
-export const modalFieldRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "14px",
-  padding: "12px 14px",
-  borderRadius: "12px",
-  border: "1px solid rgba(255, 255, 255, 0.09)",
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-});
-
-export const modalFieldLabel = style({
-  fontSize: "15px",
-  fontWeight: 500,
-  color: "#ded9cc",
-  flexShrink: 0,
-});
-
-export const modalPriceInputWrap = style({
-  position: "relative",
-  display: "inline-flex",
-  alignItems: "center",
-  width: "160px",
-  height: "40px",
-  borderRadius: "10px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: "rgba(8, 10, 15, 0.72)",
-  paddingInline: "12px",
-  gap: "8px",
-  selectors: {
-    "&:focus-within": {
-      borderColor: ivoryEdge,
-    },
-    '&[data-invalid="true"]': {
-      borderColor: danger,
-      boxShadow: "0 0 0 1px rgba(233, 138, 122, 0.4)",
-    },
-  },
-});
-
 export const modalPickerSearch = style({
   width: "100%",
 });
@@ -1609,18 +1251,6 @@ globalStyle(`${modalPickerSearch} input`, {
   fontFamily: t.font.face,
   fontSize: "15px",
   boxShadow: "none",
-});
-
-export const modalPickerList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  maxHeight: "340px",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  paddingRight: "4px",
-  scrollbarWidth: "thin",
-  scrollbarColor: "#6f695c transparent",
 });
 
 export const modalPickerRow = style({
@@ -1700,6 +1330,25 @@ export const modalPickerEnd = style({
   whiteSpace: "nowrap",
 });
 
+export const pickerQtyBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "34px",
+  height: "26px",
+  padding: "0 8px",
+  borderRadius: "7px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  backgroundColor: "rgba(255, 255, 255, 0.05)",
+  color: "#e8e3d8",
+  fontFamily: t.font.face,
+  fontSize: "13px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  lineHeight: 1,
+  flexShrink: 0,
+});
+
 export const modalPriceInput = style({
   appearance: "none",
   border: 0,
@@ -1712,33 +1361,6 @@ export const modalPriceInput = style({
   width: "100%",
   minWidth: 0,
   outline: "none",
-});
-
-export const modalTotalRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "14px 16px",
-  borderRadius: "12px",
-  border: "1px solid rgba(239, 233, 216, 0.16)",
-  backgroundColor: "rgba(239, 233, 216, 0.05)",
-});
-
-export const modalTotalLabel = style({
-  fontSize: "15px",
-  fontWeight: 500,
-  color: mutedInk,
-});
-
-export const modalTotalValue = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  fontSize: "20px",
-  fontWeight: 600,
-  color: "#f7f3e8",
-  fontVariantNumeric: "tabular-nums",
 });
 
 export const modalHint = style({
@@ -1754,117 +1376,6 @@ export const modalError = style({
   color: danger,
 });
 
-export const modalActions = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  gap: "10px",
-  width: "100%",
-});
-
-export const modalBtnSecondary = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minBlockSize: "42px",
-  padding: "0 18px",
-  borderRadius: "999px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: "rgba(255, 255, 255, 0.05)",
-  color: "#ece7dc",
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  fontWeight: 500,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          borderColor: glassEdgeHover,
-          backgroundColor: "rgba(255, 255, 255, 0.1)",
-        },
-      },
-    },
-  },
-});
-
-export const modalBtnPrimary = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "7px",
-  minBlockSize: "42px",
-  padding: "0 20px",
-  borderRadius: "999px",
-  border: `1px solid ${ivory}`,
-  backgroundColor: ivory,
-  color: ivoryInk,
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  fontWeight: 600,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          backgroundColor: ivoryHover,
-          borderColor: ivoryHover,
-        },
-      },
-    },
-  },
-});
-
-export const modalBtnDanger = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minBlockSize: "42px",
-  padding: "0 20px",
-  borderRadius: "999px",
-  border: "1px solid rgba(233, 138, 122, 0.55)",
-  backgroundColor: "rgba(183, 88, 74, 0.22)",
-  color: danger,
-  fontFamily: t.font.face,
-  fontSize: "15px",
-  fontWeight: 600,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.45, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled)": {
-          backgroundColor: "rgba(183, 88, 74, 0.34)",
-          borderColor: danger,
-        },
-      },
-    },
-  },
-});
-
 /** Redesigned My activity scrollable page and KPI summary strip. */
 export const activityScroll = style({
   flex: 1,
@@ -1878,48 +1389,6 @@ export const activityScroll = style({
   paddingBottom: "24px",
   scrollbarWidth: "thin",
   scrollbarColor: "#6f695c transparent",
-});
-
-export const activityStats = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-  gap: "14px",
-  selectors: {
-    [compact]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
-  },
-});
-
-export const activityStatCard = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  padding: "16px 18px",
-  borderRadius: "14px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: glassSurface,
-  backdropFilter: "blur(16px)",
-  WebkitBackdropFilter: "blur(16px)",
-});
-
-export const activityStatLabel = style({
-  fontFamily: t.font.face,
-  fontSize: "12px",
-  fontWeight: 600,
-  letterSpacing: "0.09em",
-  textTransform: "uppercase",
-  color: eyebrowInk,
-});
-
-export const activityStatValue = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "7px",
-  fontFamily: t.font.face,
-  fontSize: "24px",
-  fontWeight: 600,
-  color: "#f6f2e8",
-  fontVariantNumeric: "tabular-nums",
-  lineHeight: 1.1,
 });
 
 /**
@@ -2388,12 +1857,11 @@ export const intentCard = style({
   userSelect: "none",
   WebkitUserSelect: "none",
   transition:
-    "border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease",
+    "border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease",
   selectors: {
     "&:hover:not(:disabled)": {
       borderColor: ivoryEdge,
       backgroundColor: "#131720",
-      transform: "translateY(-2px)",
       boxShadow: "0 16px 36px rgba(0, 0, 0, 0.48)",
     },
     "&:disabled": { opacity: 0.4, cursor: "default" },

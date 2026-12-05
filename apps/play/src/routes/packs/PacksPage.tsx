@@ -13,10 +13,11 @@ import { Play } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
-  FeedbackMessages,
+  NotificationDot,
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   BrowseTile,
   InspectorStage,
@@ -27,10 +28,13 @@ import {
   PRODUCT_CATEGORIES,
   ProductTypeSelector,
 } from "../../components/ProductTypeSelector";
+import { SetBadge } from "../../components/SetBadge";
+import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import type { ProductCategory } from "../../market/supply-sources";
 import { packsLabel, type PacksSource } from "../../collection/pack-sources";
+import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { PackOpening } from "./PackOpening";
@@ -46,14 +50,23 @@ const GAP_COPY = {
   unregistered: { title: "Finish creating your account" },
 } as const;
 
-const PACK_SORTS = ["name-asc", "name-desc", "owned-desc", "set-asc"] as const;
+const PACK_SORTS = [
+  "name-asc",
+  "name-desc",
+  "set-asc",
+  "set-desc",
+  "owned-desc",
+  "owned-asc",
+] as const;
 type PackSort = (typeof PACK_SORTS)[number];
 
 const PACK_SORT_LABELS: Record<PackSort, string> = {
-  "name-asc": "Name (A–Z)",
-  "name-desc": "Name (Z–A)",
-  "owned-desc": "Most owned",
-  "set-asc": "Set (A–Z)",
+  "name-asc": "Name A–Z",
+  "name-desc": "Name Z–A",
+  "set-asc": "Set A–Z",
+  "set-desc": "Set Z–A",
+  "owned-desc": "Owned most–least",
+  "owned-asc": "Owned least–most",
 };
 
 function classifyOwnedPack(product: string): Exclude<ProductCategory, "all"> {
@@ -145,13 +158,20 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
     );
     return [...filtered].sort((a, b) => {
       if (sort === "name-desc") return b.product.localeCompare(a.product);
-      if (sort === "owned-desc")
-        return b.available - a.available || a.product.localeCompare(b.product);
       if (sort === "set-asc")
         return (
           a.setName.localeCompare(b.setName) ||
           a.product.localeCompare(b.product)
         );
+      if (sort === "set-desc")
+        return (
+          b.setName.localeCompare(a.setName) ||
+          a.product.localeCompare(b.product)
+        );
+      if (sort === "owned-desc")
+        return b.available - a.available || a.product.localeCompare(b.product);
+      if (sort === "owned-asc")
+        return a.available - b.available || a.product.localeCompare(b.product);
       return a.product.localeCompare(b.product);
     });
   }, [packs, chosenSet, category, needle, sort]);
@@ -163,6 +183,12 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   );
   const isFiltered = needle !== "" || chosenSet !== null || category !== "all";
   const opening = ready?.opening ?? null;
+  const packInventoryEntries = useMemo(
+    () => packs.map((pack) => ({ id: pack.id, count: pack.available })),
+    [packs],
+  );
+  const { newIds: newPackIds, dismissItem: dismissNewPack } =
+    useNewCollectionItems("packs", packInventoryEntries, !!ready && !ready.isUnread);
   // Fetch the 3D opening once the library has settled, so Open pack starts at once.
   const reduce = useReducedMotion() ?? false;
   const canOpen = !!ready?.canOpen && packs.some((pack) => pack.available > 0);
@@ -181,6 +207,20 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   }
 
   const showDesktopInspector = !isCompact && Boolean(selected);
+
+  useToastFeedback(
+    ready?.notice
+      ? [
+          {
+            id: "packs-notice",
+            text: ready.notice,
+            onDismiss: ready.dismissNotice,
+          },
+        ]
+      : source.status === "unavailable"
+        ? [{ id: "packs-unavailable", text: "Couldn’t load packs." }]
+        : [],
+  );
 
   return (
     <section className={stageStyles.page} aria-labelledby="packs-heading">
@@ -228,7 +268,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
               disabled={!ready}
             />
           </div>
-          <div className={s.filterSelect}>
+          <div className={cards.sortWrap}>
             <SortSelector
               value={sort}
               options={PACK_SORTS.map((value) => ({
@@ -282,7 +322,9 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                   <li key={pack.id} className={s.tile}>
                     <BrowseTile
                       selected={isSelected}
+                      onPointerEnter={() => dismissNewPack(pack.id)}
                       onClick={(event) => {
+                        dismissNewPack(pack.id);
                         setSelectedId(pack.id);
                         if (
                           isCompact &&
@@ -295,9 +337,13 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                         }
                       }}
                       artOverlay={
-                        <span className={cards.count} aria-hidden="true">
-                          ×{pack.available}
-                        </span>
+                        newPackIds.has(pack.id) ? (
+                          <NotificationDot
+                            placement="corner"
+                            size="lg"
+                            className={s.newPackDot}
+                          />
+                        ) : undefined
                       }
                       art={
                         <SealedProductStill
@@ -310,12 +356,17 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                         />
                       }
                     >
-                      <span className={stageStyles.tileBody}>
-                        <span className={stageStyles.tileTitle}>
-                          {pack.setName}
+                      <span className={s.tileFooterRow}>
+                        <span className={stageStyles.tileBody}>
+                          <span className={stageStyles.tileTitle}>
+                            {pack.setName}
+                          </span>
+                          <span className={stageStyles.tileMeta}>
+                            {stripLeadingSetName(pack.setName, pack.product)}
+                          </span>
                         </span>
-                        <span className={stageStyles.tileMeta}>
-                          {pack.product}
+                        <span className={s.packQtyBadge} aria-hidden="true">
+                          ×{pack.available}
                         </span>
                       </span>
                       <span className={s.srOnly}>
@@ -378,11 +429,24 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
               />
               <header className={stageStyles.inspectorHeader}>
                 <p className={stageStyles.inspectorEyebrow}>
-                  {`${selected.setName} · ${packsLabel(selected.available)}`}
+                  <SetBadge
+                    setCode={selected.setCode}
+                    setName={selected.setName}
+                    variant="full"
+                    size="sm"
+                  />
                 </p>
-                <h2 className={stageStyles.inspectorTitle}>
-                  {selected.product}
-                </h2>
+                <div className={s.inspectorTitleRow}>
+                  <h2 className={stageStyles.inspectorTitle}>
+                    {stripLeadingSetName(selected.setName, selected.product)}
+                  </h2>
+                  <span
+                    className={s.packQtyBadge}
+                    aria-label={packsLabel(selected.available)}
+                  >
+                    ×{selected.available}
+                  </span>
+                </div>
               </header>
               <button
                 type="button"
@@ -396,36 +460,24 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                   ready?.open(selected.id);
                 }}
               >
-                <Play size={16} fill="currentColor" aria-hidden="true" />
-                Open pack
+                <Play
+                  size={15}
+                  fill="currentColor"
+                  aria-hidden="true"
+                  style={{ display: "block", flexShrink: 0, transform: "translateY(-0.5px)" }}
+                />
+                <span>Open pack</span>
               </button>
             </div>
           </InspectorStage>
         )}
       </div>
-
-      <FeedbackMessages
-        label="Packs messages"
-        presentation="toast"
-        items={
-          ready?.notice
-            ? [
-                {
-                  id: "notice",
-                  text: ready.notice,
-                  onDismiss: ready.dismissNotice,
-                },
-              ]
-            : source.status === "unavailable"
-              ? [{ id: "unavailable", text: "Couldn’t load packs." }]
-              : []
-        }
-      />
       {opening && ready && (
         <PackOpening
           opening={opening}
           setName={openingPack?.setName}
           setCode={openingPack?.setCode ?? null}
+          artUrl={openingPack?.keyArtUrl ?? null}
           canOpenAnother={
             !!openingPack && openingPack.available > 0 && ready.canOpen
           }
