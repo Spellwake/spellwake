@@ -78,6 +78,10 @@ export interface CardFaceFrameInput {
   setSymbolPath?: string | null;
   /** Optional uploaded custom set icon data URL rendered on the type bar. */
   setSymbolUrl?: string | null;
+  /** Optional pre-composited raster material texture data URL for the card frame body. */
+  frameTextureUrl?: string | null;
+  /** Optional subtle parchment/linen texture data URL layered onto light rules boxes. */
+  rulesTextureUrl?: string | null;
   /** Optional suffix for unique SVG `<defs>` IDs when multiple cards render in one DOM. */
   idPrefix?: string;
 }
@@ -898,6 +902,8 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   const palette = resolveFramePalette(face, input.frameAccent ?? "auto");
   const prefix = input.idPrefix ?? "swcard";
   const clipId = `${prefix}-art-clip`;
+  const frameClipId = `${prefix}-frame-clip`;
+  const rulesClipId = `${prefix}-rules-clip`;
   const frameGradId = `${prefix}-frame-grad`;
   const pinGradId = `${prefix}-pin-grad`;
   const barGradId = `${prefix}-bar-grad`;
@@ -1050,8 +1056,13 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
         ${renderRulesBoxContent(face, 96, rulesY + 4, 870, retroRulesH - 8, "#181410", "#3d352a")}
       `;
     } else {
+      const rulesTex =
+        !isDarkTextBox && input.rulesTextureUrl
+          ? `<image href="${escapeXml(input.rulesTextureUrl)}" x="84" y="${rulesY}" width="894" height="${rulesH}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${rulesClipId})" opacity="0.24"/>`
+          : "";
       rulesAreaSvg = `
         <rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="${isShowcase ? 10 : 6}" fill="${boxFill}" stroke="url(#${pinGradId})" stroke-width="${isShowcase ? 3.2 : 3.5}"/>
+        ${rulesTex}
         <rect x="87" y="${rulesY + 3}" width="888" height="${rulesH - 6}" rx="${isShowcase ? 8 : 4}" fill="none" stroke="${isDarkTextBox ? palette.accentGlow : "#15120e"}" stroke-opacity="${isDarkTextBox ? "0.24" : "0.18"}" stroke-width="1.5"/>
         ${renderRulesBoxContent(face, 84, rulesY, 894, rulesH, boxInk, flavorInk)}
       `;
@@ -1132,7 +1143,16 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
     ? `CUSTOM · ${rarityInitial} · ${input.collectorNote.trim()}`
     : `CUSTOM · ${rarityInitial} · OPEN PLAY`;
 
-  const clipDefs = isSplit
+  const frameTexLayer = input.frameTextureUrl
+    ? `<image href="${escapeXml(input.frameTextureUrl)}" x="48" y="46" width="966" height="${isRetro ? 1340 : 1320}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${frameClipId})" opacity="${isRetro ? "0.42" : isShowcase ? "0.94" : "0.92"}"/>`
+    : "";
+
+  const extraClips = `
+    <clipPath id="${frameClipId}"><rect x="48" y="46" width="966" height="${isRetro ? 1340 : 1320}" rx="${isRetro ? 14 : isShowcase ? 26 : 28}"/></clipPath>
+    <clipPath id="${rulesClipId}"><rect x="84" y="${rulesY}" width="894" height="${rulesH}" rx="${isShowcase ? 10 : 6}"/></clipPath>
+  `;
+
+  const clipDefs = (isSplit
     ? `<clipPath id="${clipId}-l"><rect x="96" y="266" width="405" height="420"/></clipPath>
        <clipPath id="${clipId}-r"><rect x="561" y="266" width="405" height="420"/></clipPath>`
     : isSaga
@@ -1143,7 +1163,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
           ? `<clipPath id="${clipId}"><rect x="0" y="${artY}" width="${CARD_WIDTH}" height="${artH + 24}"/></clipPath>`
           : isRetro
             ? `<clipPath id="${clipId}"><rect x="96" y="${artY + 6}" width="870" height="${artH - 12}"/></clipPath>`
-            : `<clipPath id="${clipId}"><rect x="84" y="${artY}" width="894" height="${artH}"/></clipPath>`;
+            : `<clipPath id="${clipId}"><rect x="84" y="${artY}" width="894" height="${artH}"/></clipPath>`) + extraClips;
 
   const footerInk = isFullBleed ? "#e5dfd4" : borderSpec.footerInk;
   const footerMuted = isFullBleed ? "#b5aea2" : borderSpec.footerMuted;
@@ -1159,21 +1179,25 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="${borderSpec.fill}"/>
   <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="${borderSpec.edge}" stroke-width="2.5"/>
   <rect x="48" y="46" width="966" height="1340" rx="14" fill="${retro.outer}" stroke="#0b0c0e" stroke-width="3"/>
-  <rect x="60" y="58" width="942" height="1316" rx="8" fill="${retro.inner}" stroke="${retro.bevelLight}" stroke-opacity="0.55" stroke-width="3"/>
+  ${frameTexLayer}
+  <rect x="60" y="58" width="942" height="1316" rx="8" fill="${retro.inner}" fill-opacity="0.52" stroke="${retro.bevelLight}" stroke-opacity="0.55" stroke-width="3"/>
   <rect x="64" y="62" width="934" height="1308" rx="6" fill="none" stroke="${retro.bevelDark}" stroke-width="2.5"/>`
       : isShowcase
-        ? `<!-- Showcase Dark Obsidian + Gold Frame -->
+        ? `<!-- Showcase Dark Obsidian + Nyx + Gold Frame -->
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="${borderSpec.fill}"/>
   <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="${borderSpec.edge}" stroke-width="2.5"/>
   <rect x="48" y="46" width="966" height="1320" rx="26" fill="url(#${frameGradId})" stroke="#0b0c0e" stroke-width="3"/>
+  ${frameTexLayer}
   <rect x="58" y="56" width="946" height="1300" rx="20" fill="none" stroke="url(#${pinGradId})" stroke-width="3"/>
   <rect x="67" y="65" width="928" height="1282" rx="15" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.32" stroke-width="1.5"/>`
         : `<!-- Outer Magic card border -->
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="${borderSpec.fill}"/>
   <rect x="4" y="4" width="${CARD_WIDTH - 8}" height="${CARD_HEIGHT - 8}" rx="46" fill="none" stroke="${borderSpec.edge}" stroke-width="2.5"/>
-  <!-- Main card frame body -->
+  <!-- Main card frame body with physical material texture -->
   <rect x="48" y="46" width="966" height="1320" rx="28" fill="url(#${frameGradId})" stroke="#0b0c0e" stroke-width="3"/>
-  <rect x="58" y="56" width="946" height="1300" rx="22" fill="none" stroke="url(#${pinGradId})" stroke-opacity="0.55" stroke-width="2.5"/>`;
+  ${frameTexLayer}
+  <rect x="48" y="46" width="966" height="1320" rx="28" fill="url(#${frameGradId})" fill-opacity="0.18" stroke="#0b0c0e" stroke-width="3"/>
+  <rect x="58" y="56" width="946" height="1300" rx="22" fill="none" stroke="url(#${pinGradId})" stroke-opacity="0.62" stroke-width="2.5"/>`;
 
   const crownSvg =
     isLegendary && !isRetro && !isSplit ? renderLegendaryCrown(pinGradId) : "";
