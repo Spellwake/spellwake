@@ -1,4 +1,11 @@
-import type { ReactElement, ReactNode, RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Dialog } from "./Dialog";
 import * as s from "./splitStageDialog.css";
 
@@ -28,16 +35,74 @@ export function SplitStageBackdrop({
   artUrl,
 }: SplitStageBackdropProps): ReactElement {
   const resolvedArtUrl = normalizeBackdropArtUrl(artUrl);
+  const [currentUrl, setCurrentUrl] = useState<string | null>(resolvedArtUrl);
+  const [prevUrl, setPrevUrl] = useState<string | null>(null);
+  const [incomingVisible, setIncomingVisible] = useState(true);
+  const currentRef = useRef<string | null>(resolvedArtUrl);
+
+  useEffect(() => {
+    if (resolvedArtUrl === currentRef.current) return;
+    const oldUrl = currentRef.current;
+    currentRef.current = resolvedArtUrl;
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced || !oldUrl) {
+      setPrevUrl(null);
+      setCurrentUrl(resolvedArtUrl);
+      setIncomingVisible(true);
+      return;
+    }
+
+    setPrevUrl(oldUrl);
+    setCurrentUrl(resolvedArtUrl);
+    setIncomingVisible(false);
+
+    let raf2: number | null = null;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setIncomingVisible(true);
+      });
+    });
+    const clearTimer = window.setTimeout(() => {
+      setPrevUrl(null);
+    }, 380);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2 !== null) window.cancelAnimationFrame(raf2);
+      window.clearTimeout(clearTimer);
+    };
+  }, [resolvedArtUrl]);
+
   return (
     <div className={s.backdrop} aria-hidden="true">
-      {resolvedArtUrl && (
+      {prevUrl && (
         <img
-          key={resolvedArtUrl}
+          key={`prev:${prevUrl}`}
           className={s.backdropImage}
-          src={resolvedArtUrl}
+          src={prevUrl}
           crossOrigin="anonymous"
           alt=""
           draggable={false}
+          style={{
+            opacity: incomingVisible && !currentUrl ? 0 : undefined,
+            transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        />
+      )}
+      {currentUrl && (
+        <img
+          key={`curr:${currentUrl}`}
+          className={s.backdropImage}
+          src={currentUrl}
+          crossOrigin="anonymous"
+          alt=""
+          draggable={false}
+          style={{
+            opacity: incomingVisible ? undefined : 0,
+            transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
         />
       )}
       <span className={s.backdropVignette} />
@@ -84,19 +149,14 @@ export function SplitStageDialog({
   children,
   className,
 }: SplitStageDialogProps): ReactElement {
-  const classes = [
-    s.dialog,
-    showCloseButton ? "" : s.noClose,
-    className ?? "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const classes = [s.dialog, className ?? ""].filter(Boolean).join(" ");
 
   return (
     <Dialog
       open={open}
       title={title}
       chrome="bare"
+      showCloseButton={showCloseButton}
       className={classes}
       busy={busy}
       {...(returnFocusRef ? { returnFocusRef } : {})}
