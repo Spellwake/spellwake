@@ -159,6 +159,153 @@ export function customSetIconDataUrl(set: CustomSet): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+/**
+ * Converts an uploaded PNG/WebP/SVG icon into a crisp 96x96 monochrome white-on-transparent
+ * alpha mask so it renders cleanly in menus and tints automatically by card rarity on cards.
+ */
+export async function processCustomSetSymbolImage(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not load set icon image."));
+      el.src = objectUrl;
+    });
+    const size = 96;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable.");
+
+    const pad = 6;
+    const avail = size - pad * 2;
+    const scale = Math.min(avail / Math.max(1, img.naturalWidth), avail / Math.max(1, img.naturalHeight));
+    const drawW = img.naturalWidth * scale;
+    const drawH = img.naturalHeight * scale;
+    ctx.clearRect(0, 0, size, size);
+    ctx.drawImage(img, (size - drawW) / 2, (size - drawH) / 2, drawW, drawH);
+
+    const imageData = ctx.getImageData(0, 0, size, size);
+    const data = imageData.data;
+
+    // Detect whether the uploaded image already has meaningful transparency.
+    let transparentCount = 0;
+    const totalPixels = size * size;
+    for (let i = 3; i < data.length; i += 4) {
+      if ((data[i] ?? 255) < 200) transparentCount += 1;
+    }
+    const hasAlpha = transparentCount > totalPixels * 0.04;
+
+    if (hasAlpha) {
+      // Preserve crisp anti-aliased alpha while normalizing silhouette to pure white.
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3] ?? 0;
+        if (a < 18) {
+          data[i] = 0;
+          data[i + 1] = 0;
+          data[i + 2] = 0;
+          data[i + 3] = 0;
+        } else {
+          data[i] = 255;
+          data[i + 1] = 255;
+          data[i + 2] = 255;
+          data[i + 3] = Math.min(255, Math.round(a * 1.15));
+        }
+      }
+    } else {
+      // Opaque image (e.g. black-on-white or white-on-black): sample corners as background.
+      const corners = [
+        0,
+        (size - 1) * 4,
+        (size - 1) * size * 4,
+        ((size - 1) * size + (size - 1)) * 4,
+      ];
+      let bgLumSum = 0;
+      for (const idx of corners) {
+        const r = data[idx] ?? 255;
+        const g = data[idx + 1] ?? 255;
+        const b = data[idx + 2] ?? 255;
+        bgLumSum += 0.299 * r + 0.587 * g + 0.114 * b;
+      }
+      const bgLum = bgLumSum / corners.length;
+      const lightBg = bgLum >= 128;
+
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i] ?? 0;
+        const g = data[i + 1] ?? 0;
+        const b = data[i + 2] ?? 0;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Soft-threshold around midpoint for crisp anti-aliased monochrome mask.
+        const dist = lightBg ? bgLum - lum : lum - bgLum;
+        const norm = Math.max(0, Math.min(1, (dist - 28) / 96));
+        const alpha = Math.round(norm * 255);
+        data[i] = 255;
+        data[i + 1] = 255;
+        data[i + 2] = 255;
+        data[i + 3] = alpha;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    return canvas.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * Formats compiler/rules diagnostics cleanly for card authors, removing internal
+ * product/engine jargon (never mentioning "Spellwake" or internal lowering terms).
+ */
+export function formatCustomCardDiagnostic(diag: {
+  code: string;
+  message: string;
+  clauseText?: string | null | undefined;
+}): { summary: string; clause: string | null } {
+  const raw = diag.message.trim();
+  const clause = diag.clauseText?.trim() || null;
+
+  if (diag.code === "unsupported-subtype") {
+    const match = /Subtype '([^']+)'/.exec(raw);
+    return {
+      summary: match
+        ? `Unsupported subtype "${match[1]}" for this card type.`
+        : "Unsupported subtype for this card type.",
+      clause: null,
+    };
+  }
+  if (diag.code.startsWith("ast-")) {
+    const cleaned = raw
+      .replace(/^Could not parse clause\s*\(([^)]+)\):\s*/i, "")
+      .trim();
+    return {
+      summary: "Couldn't understand this rules line — try standard Magic phrasing.",
+      clause: clause ?? (cleaned || null),
+    };
+  }
+  if (raw.includes("could not yet be lowered to a playable")) {
+    return {
+      summary: "This effect isn't supported for live play yet.",
+      clause,
+    };
+  }
+  if (raw.startsWith("Engine validation rejected")) {
+    return {
+      summary: "Card stats or rules don't match a valid playable card.",
+      clause,
+    };
+  }
+
+  const sanitized = raw
+    .replace(/\bSpellwake'?s?\s+/gi, "")
+    .replace(/\bSpellwake\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { summary: sanitized || "Card isn't playable yet.", clause };
+}
+
 export const DEFAULT_CUSTOM_SET: CustomSet = {
   id: "default-custom-set",
   name: "Custom Set",

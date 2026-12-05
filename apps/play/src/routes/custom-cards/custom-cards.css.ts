@@ -263,15 +263,14 @@ export const rulesTextarea = style({
 });
 
 export const iconPickerGrid = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "6px",
+  display: "grid",
+  gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+  gap: "8px",
 });
 
 export const iconChoice = style({
   appearance: "none",
-  width: "34px",
-  height: "34px",
+  height: "48px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.edge}`,
   background: "rgba(18, 22, 31, 0.72)",
@@ -279,13 +278,119 @@ export const iconChoice = style({
   alignItems: "center",
   justifyContent: "center",
   cursor: "pointer",
+  transition: "border-color 120ms ease, background 120ms ease",
   selectors: {
-    "&:hover": { borderColor: t.color.gold },
+    "&:hover": {
+      borderColor: t.color.gold,
+      background: "rgba(255, 255, 255, 0.06)",
+    },
     '&[data-selected="true"]': {
       borderColor: t.color.gold,
       background: "rgba(215, 183, 124, 0.16)",
     },
   },
+});
+
+export const customSymbolCard = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  padding: "10px 12px",
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.edge}`,
+  background: "rgba(12, 16, 23, 0.56)",
+});
+
+export const customSymbolPreviewGroup = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  minWidth: 0,
+});
+
+export const customSymbolSwatch = style({
+  width: "40px",
+  height: "40px",
+  borderRadius: "8px",
+  border: `1px solid ${t.color.edge}`,
+  background: "rgba(255, 255, 255, 0.04)",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+});
+
+export const rarityPreviewRow = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+});
+
+export const rarityPreviewChip = style({
+  width: "24px",
+  height: "24px",
+  borderRadius: "6px",
+  background: "rgba(255, 255, 255, 0.05)",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+});
+
+export const formSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+});
+
+export const formSectionDivider = style({
+  height: "1px",
+  background: "rgba(255, 255, 255, 0.07)",
+  marginBlock: "2px",
+});
+
+export const formSectionTitle = style({
+  margin: 0,
+  font: `600 11px/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: t.color.muted,
+  opacity: 0.78,
+});
+
+export const symbolMenu = style({
+  minWidth: "164px !important",
+  width: "178px",
+});
+
+export const diagnosticsList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  marginTop: "6px",
+  padding: "10px 12px",
+  borderRadius: "8px",
+  borderLeft: "2px solid rgba(227, 163, 154, 0.65)",
+  background: "rgba(227, 163, 154, 0.06)",
+});
+
+export const diagnosticItem = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+});
+
+export const diagnosticSummary = style({
+  margin: 0,
+  font: `500 12.5px/1.4 ${t.font.face}`,
+  color: "#f0bab2",
+});
+
+export const diagnosticClause = style({
+  margin: 0,
+  font: `400 12px/1.35 ${t.font.mono}`,
+  color: "rgba(240, 186, 178, 0.76)",
+  overflowWrap: "anywhere",
 });
 
 export const quietInlineRow = style({

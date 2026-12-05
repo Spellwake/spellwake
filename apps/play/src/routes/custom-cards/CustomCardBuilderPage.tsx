@@ -11,6 +11,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAtom } from "jotai";
 import {
   ImagePlus,
+  Pencil,
   Plus,
   RefreshCw,
   Sparkles,
@@ -61,6 +62,8 @@ import {
   customCardPrintingsAtom,
   customSetIconDataUrl,
   customSetsAtom,
+  formatCustomCardDiagnostic,
+  processCustomSetSymbolImage,
   useCustomCardPreviewUrl,
   useResolvedCustomCardFaces,
   type BuiltinSetIconId,
@@ -118,6 +121,7 @@ const ACCENT_LABELS: Record<CustomCardFrameAccent, string> = {
 
 const NO_SET_VALUE = "__none__";
 const CREATE_SET_VALUE = "__create_set__";
+const EDIT_SET_VALUE = "__edit_set__";
 const ADD_PRINTING_VALUE = "__add_printing__";
 
 export function CustomCardBuilderPage({
@@ -255,8 +259,9 @@ export function CustomCardBuilderPage({
   });
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
-  // New Custom Set modal state
+  // Custom Set create/edit modal state
   const [newSetOpen, setNewSetOpen] = useState(false);
+  const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [newSetName, setNewSetName] = useState("");
   const [newSetCode, setNewSetCode] = useState("");
   const [newSetIconKind, setNewSetIconKind] = useState<"builtin" | "upload">(
@@ -471,21 +476,40 @@ export function CustomCardBuilderPage({
     toast.success("Standardized rules phrasing.");
   };
 
-  const handleSetIconUpload = (event: ChangeEvent<HTMLInputElement>) => {
+  const openCreateSetModal = () => {
+    setEditingSetId(null);
+    setNewSetName("");
+    setNewSetCode("");
+    setNewSetIconKind("builtin");
+    setNewSetBuiltinIcon("sparkles");
+    setNewSetUploadedIcon(null);
+    setNewSetOpen(true);
+  };
+
+  const openEditSetModal = (target: CustomSet) => {
+    setEditingSetId(target.id);
+    setNewSetName(target.name);
+    setNewSetCode(target.code);
+    setNewSetIconKind(target.iconKind);
+    setNewSetBuiltinIcon(target.builtinIconId);
+    setNewSetUploadedIcon(target.uploadedIconDataUrl);
+    setNewSetOpen(true);
+  };
+
+  const handleSetIconUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setNewSetUploadedIcon(reader.result);
-        setNewSetIconKind("upload");
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const processedMask = await processCustomSetSymbolImage(file);
+      setNewSetUploadedIcon(processedMask);
+      setNewSetIconKind("upload");
+    } catch {
+      toast.error("Could not process that icon image.");
+    }
   };
 
-  const handleCreateCustomSet = () => {
+  const handleSaveCustomSet = () => {
     const trimmedName = newSetName.trim();
     const trimmedCode = newSetCode
       .trim()
@@ -493,7 +517,25 @@ export function CustomCardBuilderPage({
       .replace(/[^A-Z0-9]/g, "")
       .slice(0, 5);
     if (!trimmedName || !trimmedCode) {
-      toast.error("Enter a set name and 3-letter set code.");
+      toast.error("Enter a set name and set code.");
+      return;
+    }
+    if (editingSetId) {
+      const updated: CustomSet = {
+        id: editingSetId,
+        name: trimmedName,
+        code: trimmedCode,
+        iconKind: newSetIconKind,
+        builtinIconId: newSetBuiltinIcon,
+        uploadedIconDataUrl: newSetUploadedIcon,
+      };
+      setCustomSets((prev) => {
+        const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+        return base.map((entry) => (entry.id === editingSetId ? updated : entry));
+      });
+      setNewSetOpen(false);
+      setEditingSetId(null);
+      toast.success(`Updated set ${updated.name} (${updated.code}).`);
       return;
     }
     const created: CustomSet = {
@@ -943,6 +985,8 @@ export function CustomCardBuilderPage({
                     </div>
                   )}
 
+                  <div className={s.formSectionDivider} />
+
                   <div className={s.fieldGroup}>
                     <div className={s.fieldLabelRow}>
                       <label className={s.fieldLabel} htmlFor="cc-rules">
@@ -951,6 +995,7 @@ export function CustomCardBuilderPage({
                       <div className={s.quietInlineRow}>
                         <ActionMenu
                           label="Insert symbol"
+                          className={s.symbolMenu}
                           commands={QUICK_SYMBOLS.map(({ token, label }) => {
                             const iconSrc = manaSymbolDataUrl(token.slice(1, -1));
                             return {
@@ -973,7 +1018,10 @@ export function CustomCardBuilderPage({
                           })}
                           onCommand={(token) => insertSymbol(token)}
                           trigger={
-                            <ActionButton treatment="compact-form">
+                            <ActionButton
+                              treatment="compact-form"
+                              icon={<Plus />}
+                            >
                               Insert symbol
                             </ActionButton>
                           }
@@ -1002,10 +1050,31 @@ export function CustomCardBuilderPage({
                         updateFace({ oracleText: e.target.value })
                       }
                     />
-                    {!isCompiling && !playable && diagnostics[0] && (
-                      <p className={s.inspectorIssueNote}>
-                        {diagnostics[0].message}
-                      </p>
+                    {!isCompiling && !playable && diagnostics.length > 0 && (
+                      <div
+                        className={s.diagnosticsList}
+                        role="alert"
+                        aria-label="Card rules issues"
+                      >
+                        {diagnostics.map((d, idx) => {
+                          const formatted = formatCustomCardDiagnostic(d);
+                          return (
+                            <div
+                              key={`${d.code}-${idx}`}
+                              className={s.diagnosticItem}
+                            >
+                              <p className={s.diagnosticSummary}>
+                                {formatted.summary}
+                              </p>
+                              {formatted.clause && (
+                                <p className={s.diagnosticClause}>
+                                  “{formatted.clause}”
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1029,21 +1098,56 @@ export function CustomCardBuilderPage({
               </div>
 
               <div className={s.editorScroll}>
+                <div className={s.formSection}>
+                  <h3 className={s.formSectionTitle}>Release</h3>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
-                      <label className={s.fieldLabel} htmlFor="cc-print-label">
-                        Printing label
-                      </label>
-                      <TextField
-                        id="cc-print-label"
-                        label="Printing label"
-                        hideLabel
-                        treatment="compact-form"
-                        placeholder="Borderless Foil"
-                        value={activePrinting.label}
-                        onValueChange={(label) =>
-                          updateActivePrinting({ label })
-                        }
+                      <span className={s.fieldLabel}>Set</span>
+                      <SelectMenu
+                        label="Custom Set"
+                        value={activePrinting.setId ?? activeSet?.id ?? NO_SET_VALUE}
+                        options={[
+                          ...availableSets.map((set) => ({
+                            value: set.id,
+                            label: `${set.name} (${set.code.toUpperCase()})`,
+                            leading: (
+                              <img
+                                src={customSetIconDataUrl(set)}
+                                alt=""
+                                width={16}
+                                height={16}
+                                style={{ objectFit: "contain" }}
+                              />
+                            ),
+                          })),
+                          ...(activeSet
+                            ? [
+                                {
+                                  value: EDIT_SET_VALUE,
+                                  label: `Edit ${activeSet.name}`,
+                                  leading: <Pencil size={14} />,
+                                  dividerBefore: true,
+                                },
+                              ]
+                            : []),
+                          {
+                            value: CREATE_SET_VALUE,
+                            label: "Create new set",
+                            leading: <Plus size={14} />,
+                            dividerBefore: !activeSet,
+                          },
+                        ]}
+                        onValueChange={(val) => {
+                          if (val === CREATE_SET_VALUE) {
+                            openCreateSetModal();
+                          } else if (val === EDIT_SET_VALUE) {
+                            if (activeSet) openEditSetModal(activeSet);
+                          } else {
+                            updateActivePrinting({
+                              setId: val === NO_SET_VALUE ? null : val,
+                            });
+                          }
+                        }}
                       />
                     </div>
                     <div className={s.fieldGroup}>
@@ -1063,62 +1167,12 @@ export function CustomCardBuilderPage({
                       />
                     </div>
                   </div>
+                </div>
 
-                  <div className={s.fieldRow2}>
-                    <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Custom Set</span>
-                      <SelectMenu
-                        label="Custom Set"
-                        value={activePrinting.setId ?? activeSet?.id ?? NO_SET_VALUE}
-                        options={[
-                          ...availableSets.map((set) => ({
-                            value: set.id,
-                            label: `${set.name} (${set.code.toUpperCase()})`,
-                            leading: (
-                              <img
-                                src={customSetIconDataUrl(set)}
-                                alt=""
-                                width={16}
-                                height={16}
-                                style={{ objectFit: "contain" }}
-                              />
-                            ),
-                          })),
-                          {
-                            value: CREATE_SET_VALUE,
-                            label: "Create new set",
-                            leading: <Plus size={14} />,
-                            dividerBefore: true,
-                          },
-                        ]}
-                        onValueChange={(val) => {
-                          if (val === CREATE_SET_VALUE) {
-                            setNewSetOpen(true);
-                          } else {
-                            updateActivePrinting({
-                              setId: val === NO_SET_VALUE ? null : val,
-                            });
-                          }
-                        }}
-                      />
-                    </div>
+                <div className={s.formSectionDivider} />
 
-                    <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Foil &amp; finish</span>
-                      <SelectMenu
-                        label="Foil and finish"
-                        value={activePrinting.finish}
-                        options={CUSTOM_FOIL_FINISHES.map((item) => ({
-                          value: item.value,
-                          label: item.label,
-                        }))}
-                        onValueChange={(finish) =>
-                          updateActivePrinting({ finish })
-                        }
-                      />
-                    </div>
-                  </div>
-
+                <div className={s.formSection}>
+                  <h3 className={s.formSectionTitle}>Frame &amp; Finish</h3>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame style</span>
@@ -1160,9 +1214,9 @@ export function CustomCardBuilderPage({
 
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Frame accent</span>
+                      <span className={s.fieldLabel}>Frame color</span>
                       <SelectMenu
-                        label="Frame accent"
+                        label="Frame color"
                         value={activePrinting.frameAccent}
                         options={CUSTOM_CARD_FRAME_ACCENTS.map((value) => ({
                           value,
@@ -1174,6 +1228,67 @@ export function CustomCardBuilderPage({
                           })
                         }
                       />
+                    </div>
+                    <div className={s.fieldGroup}>
+                      <span className={s.fieldLabel}>Foil &amp; finish</span>
+                      <SelectMenu
+                        label="Foil and finish"
+                        value={activePrinting.finish}
+                        options={CUSTOM_FOIL_FINISHES.map((item) => ({
+                          value: item.value,
+                          label: item.label,
+                        }))}
+                        onValueChange={(finish) =>
+                          updateActivePrinting({ finish })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className={s.formSectionDivider} />
+
+                <div className={s.formSection}>
+                  <h3 className={s.formSectionTitle}>Illustration &amp; Flavor</h3>
+                  <div className={s.fieldRow2}>
+                    <div className={s.fieldGroup}>
+                      <span className={s.fieldLabel}>Artwork</span>
+                      <div className={s.quietInlineRow}>
+                        {resolvedArtUrl && (
+                          <img
+                            src={resolvedArtUrl}
+                            alt=""
+                            className={s.artThumb}
+                          />
+                        )}
+                        <input
+                          ref={artUploadInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          hidden
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            const previewUrl = URL.createObjectURL(file);
+                            setArtworkModalState({
+                              open: true,
+                              previewUrl,
+                              sourceBlob: file,
+                              initialCropX: 0,
+                              initialCropY: 0,
+                              initialZoom: 1,
+                            });
+                          }}
+                        />
+                        <ActionButton
+                          treatment="compact-form"
+                          icon={<ImagePlus />}
+                          onClick={() => artUploadInputRef.current?.click()}
+                        >
+                          Change artwork
+                        </ActionButton>
+                      </div>
                     </div>
                     <div className={s.fieldGroup}>
                       <label className={s.fieldLabel} htmlFor="cc-artist">
@@ -1190,46 +1305,6 @@ export function CustomCardBuilderPage({
                           updateActivePrinting({ artist })
                         }
                       />
-                    </div>
-                  </div>
-
-                  <div className={s.fieldGroup}>
-                    <span className={s.fieldLabel}>Artwork</span>
-                    <div className={s.quietInlineRow}>
-                      {resolvedArtUrl && (
-                        <img
-                          src={resolvedArtUrl}
-                          alt=""
-                          className={s.artThumb}
-                        />
-                      )}
-                      <input
-                        ref={artUploadInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          if (!file) return;
-                          const previewUrl = URL.createObjectURL(file);
-                          setArtworkModalState({
-                            open: true,
-                            previewUrl,
-                            sourceBlob: file,
-                            initialCropX: 0,
-                            initialCropY: 0,
-                            initialZoom: 1,
-                          });
-                        }}
-                      />
-                      <ActionButton
-                        treatment="compact-form"
-                        icon={<ImagePlus />}
-                        onClick={() => artUploadInputRef.current?.click()}
-                      >
-                        Change artwork
-                      </ActionButton>
                     </div>
                   </div>
 
@@ -1253,6 +1328,7 @@ export function CustomCardBuilderPage({
                     />
                   </div>
                 </div>
+              </div>
             </div>
           </section>
         </div>
@@ -1313,30 +1389,36 @@ export function CustomCardBuilderPage({
         }}
       />
 
-      {/* Create Custom Set Dialog (built-in icon picker OR SVG/PNG upload) */}
+      {/* Create / Edit Custom Set Dialog (larger built-in icons OR monochrome-masked upload) */}
       <Dialog
         open={newSetOpen}
-        title="New custom set"
-        onClose={() => setNewSetOpen(false)}
+        title={editingSetId ? "Edit custom set" : "New custom set"}
+        onClose={() => {
+          setNewSetOpen(false);
+          setEditingSetId(null);
+        }}
         actions={
           <>
             <ActionButton
               treatment="compact-form"
-              onClick={() => setNewSetOpen(false)}
+              onClick={() => {
+                setNewSetOpen(false);
+                setEditingSetId(null);
+              }}
             >
               Cancel
             </ActionButton>
             <ActionButton
               treatment="compact-form"
               emphasis="primary"
-              onClick={handleCreateCustomSet}
+              onClick={handleSaveCustomSet}
             >
-              Create set
+              {editingSetId ? "Save set" : "Create set"}
             </ActionButton>
           </>
         }
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div className={s.fieldRow2}>
             <div className={s.fieldGroup}>
               <label className={s.fieldLabel} htmlFor="cs-name">
@@ -1389,8 +1471,8 @@ export function CustomCardBuilderPage({
                   >
                     <svg
                       viewBox="0 0 24 24"
-                      width={18}
-                      height={18}
+                      width={24}
+                      height={24}
                       fill="#e8dcc4"
                       aria-hidden="true"
                     >
@@ -1400,30 +1482,108 @@ export function CustomCardBuilderPage({
                 );
               })}
             </div>
-            <div className={s.quietInlineRow} style={{ marginTop: "6px" }}>
+          </div>
+
+          <div className={s.fieldGroup}>
+            <span className={s.fieldLabel}>Custom icon</span>
+            <div className={s.customSymbolCard}>
+              <div className={s.customSymbolPreviewGroup}>
+                <div className={s.customSymbolSwatch} aria-hidden="true">
+                  {newSetIconKind === "upload" && newSetUploadedIcon ? (
+                    <img
+                      src={newSetUploadedIcon}
+                      alt=""
+                      width={26}
+                      height={26}
+                      style={{ objectFit: "contain", display: "block" }}
+                    />
+                  ) : (
+                    <svg
+                      viewBox="0 0 24 24"
+                      width={24}
+                      height={24}
+                      fill="#e8dcc4"
+                    >
+                      <path
+                        d={
+                          (
+                            BUILTIN_SET_ICONS.find(
+                              (entry) => entry.id === newSetBuiltinIcon,
+                            ) ?? BUILTIN_SET_ICONS[0]!
+                          ).svgPath
+                        }
+                      />
+                    </svg>
+                  )}
+                </div>
+                <div className={s.rarityPreviewRow} aria-label="Rarity preview">
+                  {(
+                    [
+                      { key: "common", fill: "#1b1d22", bg: "rgba(255,255,255,0.72)" },
+                      { key: "uncommon", fill: "#9eb2c7", bg: "rgba(255,255,255,0.06)" },
+                      { key: "rare", fill: "#d4ab48", bg: "rgba(255,255,255,0.06)" },
+                      { key: "mythic", fill: "#dc5e28", bg: "rgba(255,255,255,0.06)" },
+                    ] as const
+                  ).map((r) => (
+                    <span
+                      key={r.key}
+                      className={s.rarityPreviewChip}
+                      style={{ background: r.bg }}
+                      title={r.key}
+                    >
+                      {newSetIconKind === "upload" && newSetUploadedIcon ? (
+                        <span
+                          style={{
+                            width: "16px",
+                            height: "16px",
+                            backgroundColor: r.fill,
+                            WebkitMaskImage: `url("${newSetUploadedIcon}")`,
+                            maskImage: `url("${newSetUploadedIcon}")`,
+                            WebkitMaskRepeat: "no-repeat",
+                            maskRepeat: "no-repeat",
+                            WebkitMaskPosition: "center",
+                            maskPosition: "center",
+                            WebkitMaskSize: "contain",
+                            maskSize: "contain",
+                            display: "block",
+                          }}
+                        />
+                      ) : (
+                        <svg
+                          viewBox="0 0 24 24"
+                          width={16}
+                          height={16}
+                          fill={r.fill}
+                        >
+                          <path
+                            d={
+                              (
+                                BUILTIN_SET_ICONS.find(
+                                  (entry) => entry.id === newSetBuiltinIcon,
+                                ) ?? BUILTIN_SET_ICONS[0]!
+                              ).svgPath
+                            }
+                          />
+                        </svg>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
               <input
                 ref={setIconInputRef}
                 type="file"
                 accept="image/svg+xml,image/png,image/webp"
                 hidden
-                onChange={handleSetIconUpload}
+                onChange={(e) => void handleSetIconUpload(e)}
               />
               <ActionButton
                 treatment="compact-form"
                 icon={<Upload />}
                 onClick={() => setIconInputRef.current?.click()}
               >
-                Upload custom icon
+                Upload
               </ActionButton>
-              {newSetIconKind === "upload" && newSetUploadedIcon && (
-                <img
-                  src={newSetUploadedIcon}
-                  alt="Uploaded set icon"
-                  width={22}
-                  height={22}
-                  style={{ objectFit: "contain" }}
-                />
-              )}
             </div>
           </div>
         </div>

@@ -92,6 +92,7 @@ import {
   customCardPrintingsAtom,
   customSetIconDataUrl,
   customSetsAtom,
+  formatCustomCardDiagnostic,
   useCustomCardPreviewUrl,
   useResolvedCustomCardFaces,
   type CustomCardPrinting,
@@ -316,13 +317,17 @@ function CustomCardInspector({
             </p>
           )}
           {!isCompiling && !playable && diagnostics[0] && (
-            <p className={s.inspectorIssueNote}>{diagnostics[0].message}</p>
+            <p className={s.inspectorIssueNote}>
+              {formatCustomCardDiagnostic(diagnostics[0]).summary}
+            </p>
           )}
         </div>
       )}
 
       {inDialog && !isCompiling && !playable && diagnostics[0] && (
-        <p className={s.inspectorIssueNote}>{diagnostics[0].message}</p>
+        <p className={s.inspectorIssueNote}>
+          {formatCustomCardDiagnostic(diagnostics[0]).summary}
+        </p>
       )}
 
       <h3 className={cardsCss.printingsHeading} id={`custom-printings-${card.id}`}>
