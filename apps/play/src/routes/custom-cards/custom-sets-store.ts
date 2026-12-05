@@ -31,59 +31,64 @@ export const BUILTIN_SET_ICONS: readonly {
   svgPath: string;
 }[] = [
   {
-    id: "crown",
-    label: "Crown",
-    svgPath: "M3 18h18l-2-11-4.5 4.5L12 5l-2.5 6.5L5 7l-2 11z",
-  },
-  {
-    id: "flame",
-    label: "Flame",
-    svgPath:
-      "M12 2c2.5 3.2 5 6.1 5 10a5 5 0 1 1-10 0c0-2.4 1.2-4.6 2.6-6.2.1 1.6 1 2.7 2.1 3.1C11 6.7 11.4 4.3 12 2z",
-  },
-  {
-    id: "compass",
-    label: "Compass",
-    svgPath: "M12 2l2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8L12 2z",
-  },
-  {
     id: "sparkles",
-    label: "Spark",
+    label: "Planeswalker Spark",
     svgPath:
-      "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zm6.5 11.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z",
-  },
-  {
-    id: "shield",
-    label: "Shield",
-    svgPath: "M12 2l8 3.5V11c0 5.1-3.4 9.5-8 11-4.6-1.5-8-5.9-8-11V5.5L12 2z",
-  },
-  {
-    id: "swords",
-    label: "Blades",
-    svgPath:
-      "M19.5 4.5L15 5l-7.5 7.5-2-2L4 12l2.5 2.5L4 17l3 3 2.5-2.5L12 20l1.5-1.5-2-2L19 9l.5-4.5z",
+      "M12 1.5C13.1 6.8 14.5 9.2 18.8 6.2C16.2 10.6 17.2 12.6 22 14.2C16.7 14.6 15.1 16.4 16.2 22C13.2 17.6 10.8 17.6 7.8 22C8.9 16.4 7.3 14.6 2 14.2C6.8 12.6 7.8 10.6 5.2 6.2C9.5 9.2 10.9 6.8 12 1.5ZM12 8.8L10.3 13.4L12 15.6L13.7 13.4L12 8.8Z",
   },
   {
     id: "gem",
-    label: "Gem",
-    svgPath: "M6 3h12l4 6-10 12L2 9l4-6z",
+    label: "Hedron",
+    svgPath:
+      "M12 1.5L20 12L12 22.5L4 12L12 1.5ZM12 5.4L8.2 12L12 18.6L15.8 12L12 5.4ZM12 8.8L13.6 12L12 15.2L10.4 12L12 8.8Z",
   },
   {
     id: "moon",
-    label: "Moon",
-    svgPath: "M15.5 3.5a8.5 8.5 0 1 0 5 15.2A7 7 0 0 1 15.5 3.5z",
+    label: "Eclipse",
+    svgPath:
+      "M14.2 2.2A9.8 9.8 0 1 0 21.8 14.6A7.6 7.6 0 1 1 14.2 2.2ZM16.8 6.2A2.6 2.6 0 1 0 16.8 11.4A2.6 2.6 0 1 0 16.8 6.2Z",
+  },
+  {
+    id: "flame",
+    label: "Dragonfire",
+    svgPath:
+      "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z",
+  },
+  {
+    id: "crown",
+    label: "Sovereign Crown",
+    svgPath:
+      "M2.5 19.5L4.5 7.5L9.2 12L12 4.5L14.8 12L19.5 7.5L21.5 19.5H2.5ZM6.4 16.8H17.6L16.9 13.1L14.2 15.1L12 10.1L9.8 15.1L7.1 13.1L6.4 16.8Z",
+  },
+  {
+    id: "shield",
+    label: "Guild Signet",
+    svgPath:
+      "M12 1.8L20.5 5.2V11.6C20.5 16.8 16.8 20.6 12 22.4C7.2 20.6 3.5 16.8 3.5 11.6V5.2L12 1.8ZM12 6.6L8.2 11.6L12 16.8L15.8 11.6L12 6.6Z",
+  },
+  {
+    id: "swords",
+    label: "Twin Blades",
+    svgPath:
+      "M4 3L9.8 3.6L12 9.4L14.2 3.6L20 3L14.8 12.6L18.2 16L16.4 17.8L14 15.4L12 19.8L10 15.4L7.6 17.8L5.8 16L9.2 12.6L4 3ZM12 12.2L10.6 14.6L12 16.6L13.4 14.6L12 12.2Z",
+  },
+  {
+    id: "compass",
+    label: "Astrolabe",
+    svgPath:
+      "M12 1.2L14.3 7.6L20.8 12L14.3 14.3L12 22.8L9.7 14.3L3.2 12L9.7 7.6L12 1.2ZM12 8.2A3.8 3.8 0 1 0 12 15.8A3.8 3.8 0 1 0 12 8.2Z",
   },
   {
     id: "sun",
-    label: "Sun",
+    label: "Hourglass",
     svgPath:
-      "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1m0-14.2L17 7M7 17l-2.1 2.1",
+      "M5 2.5H19V5.2L14.2 11.8L19 18.8V21.5H5V18.8L9.8 11.8L5 5.2V2.5ZM8.2 5.2L12 10.4L15.8 5.2H8.2ZM12 13.6L8.2 18.8H15.8L12 13.6Z",
   },
   {
     id: "star",
-    label: "Star",
+    label: "Arcane Eye",
     svgPath:
-      "M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3l-5.9 3.2 1.2-6.5-4.8-4.6 6.6-.9L12 2.5z",
+      "M1.5 12C4.2 7.2 7.8 4.8 12 4.8C16.2 4.8 19.8 7.2 22.5 12C19.8 16.8 16.2 19.2 12 19.2C7.8 19.2 4.2 16.8 1.5 12ZM12 7.6A4.4 4.4 0 1 0 12 16.4A4.4 4.4 0 1 0 12 7.6ZM12 9.2L13.4 12L12 14.8L10.6 12L12 9.2Z",
   },
 ];
 
@@ -155,7 +160,7 @@ export function customSetIconDataUrl(set: CustomSet): string {
   const icon =
     BUILTIN_SET_ICONS.find((entry) => entry.id === set.builtinIconId) ??
     BUILTIN_SET_ICONS[0]!;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#e8dcc4"><path d="${icon.svgPath}"/></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#e8dcc4"><path d="${icon.svgPath}" fill-rule="evenodd"/></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 

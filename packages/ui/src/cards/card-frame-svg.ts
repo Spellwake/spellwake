@@ -570,22 +570,32 @@ function renderRarityEmblem(
   idPrefix = "swcard",
 ): string {
   const st = RARITY_STYLES[rarity];
+  const gradId = `${idPrefix}-rarity-grad`;
+  const rarityGrad = `<linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="${st.glint}"/>
+    <stop offset="52%" stop-color="${st.fill}"/>
+    <stop offset="100%" stop-color="${rarity === "common" ? "#0e1014" : st.fill}"/>
+  </linearGradient>`;
   if (setSymbolUrl) {
     const maskId = `${idPrefix}-set-mask`;
     const x = cx - 22;
     const y = cy - 22;
     return `<g>
       <defs>
+        ${rarityGrad}
         <mask id="${maskId}" maskUnits="userSpaceOnUse" x="${x}" y="${y}" width="44" height="44">
           <image href="${escapeXml(setSymbolUrl)}" x="${x}" y="${y}" width="44" height="44" preserveAspectRatio="xMidYMid meet"/>
         </mask>
       </defs>
-      <rect x="${x}" y="${y}" width="44" height="44" fill="${st.fill}" mask="url(#${maskId})"/>
+      <rect x="${x}" y="${y}" width="44" height="44" fill="url(#${gradId})" mask="url(#${maskId})"/>
     </g>`;
   }
   if (setSymbolPath) {
-    return `<g transform="translate(${cx - 22},${cy - 22}) scale(1.8333)">
-      <path d="${setSymbolPath}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="1.6" stroke-linejoin="round"/>
+    return `<g>
+      <defs>${rarityGrad}</defs>
+      <g transform="translate(${cx - 22},${cy - 22}) scale(1.8333)">
+        <path d="${setSymbolPath}" fill="url(#${gradId})" fill-rule="evenodd" stroke="${st.stroke}" stroke-width="1.35" stroke-linejoin="round"/>
+      </g>
     </g>`;
   }
   return `<g transform="translate(${cx},${cy})">

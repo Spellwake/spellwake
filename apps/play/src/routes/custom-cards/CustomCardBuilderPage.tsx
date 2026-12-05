@@ -1476,7 +1476,7 @@ export function CustomCardBuilderPage({
                       fill="#e8dcc4"
                       aria-hidden="true"
                     >
-                      <path d={icon.svgPath} />
+                      <path d={icon.svgPath} fillRule="evenodd" />
                     </svg>
                   </button>
                 );
@@ -1505,6 +1505,7 @@ export function CustomCardBuilderPage({
                       fill="#e8dcc4"
                     >
                       <path
+                        fillRule="evenodd"
                         d={
                           (
                             BUILTIN_SET_ICONS.find(
@@ -1556,6 +1557,7 @@ export function CustomCardBuilderPage({
                           fill={r.fill}
                         >
                           <path
+                            fillRule="evenodd"
                             d={
                               (
                                 BUILTIN_SET_ICONS.find(
