@@ -72,21 +72,12 @@ export const engineTitle = style({
 export const engineStatus = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
   font: `600 12px/1.2 ${t.font.face}`,
   selectors: {
     '&[data-state="playable"]': { color: "#8ad7a4" },
     '&[data-state="blocked"]': { color: "#e3a39a" },
     '&[data-state="compiling"]': { color: t.color.muted },
   },
-});
-
-export const engineDot = style({
-  width: "7px",
-  height: "7px",
-  borderRadius: "999px",
-  background: "currentColor",
-  flexShrink: 0,
 });
 
 export const engineIssues = style({
@@ -147,52 +138,34 @@ export const tilePlayabilityTag = style({
   },
 });
 
-export const inspectorPlayabilityBadge = style({
+export const inspectorWrap = style({
+  position: "relative",
+});
+
+export const inspectorCornerBadge = style({
+  position: "absolute",
+  top: "14px",
+  right: "16px",
+  zIndex: 4,
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
-  flexShrink: 0,
   padding: "4px 10px",
   borderRadius: "999px",
-  background: "rgba(255, 255, 255, 0.04)",
+  background: "rgba(9, 13, 20, 0.82)",
+  backdropFilter: "blur(6px)",
+  WebkitBackdropFilter: "blur(6px)",
+  border: "1px solid rgba(227, 163, 154, 0.42)",
+  color: "#ebb0a7",
   font: `600 11px/1.2 ${t.font.face}`,
   letterSpacing: "0.04em",
   whiteSpace: "nowrap",
-  selectors: {
-    '&[data-state="playable"]': {
-      border: "1px solid rgba(138, 215, 164, 0.34)",
-      color: "#9ce0b2",
-    },
-    '&[data-state="blocked"]': {
-      border: "1px solid rgba(227, 163, 154, 0.38)",
-      color: "#ebb0a7",
-    },
-    '&[data-state="compiling"]': {
-      border: "1px solid rgba(255, 255, 255, 0.12)",
-      color: t.color.muted,
-    },
-  },
+  pointerEvents: "none",
 });
 
 export const inspectorIssueNote = style({
   margin: "6px 0 0",
   font: `400 ${t.font.hint}/1.4 ${t.font.face}`,
   color: "#e3a39a",
-});
-
-export const customFilterGroup = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  marginBottom: "18px",
-});
-
-export const customFilterHeading = style({
-  margin: 0,
-  font: `600 11px/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.color.muted,
 });
 
 export const artFramingGrid = style({

@@ -1009,7 +1009,6 @@ export function CustomCardBuilderPage({
                     <div className={s.engineCardHead}>
                       <span className={s.engineTitle}>Rules engine</span>
                       <span className={s.engineStatus} data-state={engineState}>
-                        <span className={s.engineDot} aria-hidden="true" />
                         {isCompiling
                           ? "Checking…"
                           : playable

@@ -189,14 +189,15 @@ function CustomGalleryTile({
             name={card.currentRevision.name}
             finish={printing.finish}
           />
-          <span
-            className={s.tilePlayabilityTag}
-            data-state={card.currentRevision.stage2Playable ? "playable" : "blocked"}
-            aria-hidden="true"
-          >
-            <span className={s.engineDot} />
-            {card.currentRevision.stage2Playable ? "Playable" : "Not playable"}
-          </span>
+          {!card.currentRevision.stage2Playable && (
+            <span
+              className={s.tilePlayabilityTag}
+              data-state="blocked"
+              aria-hidden="true"
+            >
+              Not playable
+            </span>
+          )}
         </span>
         <span className={cardsCss.caption} aria-hidden="true">
           <span className={cardsCss.name}>{card.currentRevision.name}</span>
@@ -272,17 +273,15 @@ function CustomCardInspector({
     ? compileReport.stage2Playable
     : card.currentRevision.stage2Playable;
   const diagnostics = compileReport?.diagnostics ?? [];
-  const engineState = isCompiling
-    ? "compiling"
-    : playable
-      ? "playable"
-      : "blocked";
 
   return (
     <div
-      className={stageStyles.inspectorBody}
+      className={`${stageStyles.inspectorBody} ${s.inspectorWrap}`}
       data-in-dialog={inDialog || undefined}
     >
+      {!isCompiling && !playable && (
+        <span className={s.inspectorCornerBadge}>Not playable</span>
+      )}
       <InspectorArtStage>
         <CardPreviewStage
           url={previewUrl}
@@ -310,17 +309,6 @@ function CustomCardInspector({
             <h2 className={stageStyles.inspectorTitle}>
               {card.currentRevision.name}
             </h2>
-            <span
-              className={s.inspectorPlayabilityBadge}
-              data-state={engineState}
-            >
-              <span className={s.engineDot} aria-hidden="true" />
-              {isCompiling
-                ? "Checking…"
-                : playable
-                  ? "Playable"
-                  : "Not playable"}
-            </span>
           </div>
           {activeSet && (
             <p className={s.setSubtitle}>
@@ -340,23 +328,8 @@ function CustomCardInspector({
         </div>
       )}
 
-      {inDialog && (
-        <div>
-          <span
-            className={s.inspectorPlayabilityBadge}
-            data-state={engineState}
-          >
-            <span className={s.engineDot} aria-hidden="true" />
-            {isCompiling
-              ? "Checking…"
-              : playable
-                ? "Playable"
-                : "Not playable"}
-          </span>
-          {!isCompiling && !playable && diagnostics[0] && (
-            <p className={s.inspectorIssueNote}>{diagnostics[0].message}</p>
-          )}
-        </div>
+      {inDialog && !isCompiling && !playable && diagnostics[0] && (
+        <p className={s.inspectorIssueNote}>{diagnostics[0].message}</p>
       )}
 
       <h3 className={cardsCss.printingsHeading} id={`custom-printings-${card.id}`}>
@@ -1185,8 +1158,24 @@ export function CustomCardsGalleryPage({
           onReset={reset}
         >
           <>
-            <div className={s.customFilterGroup}>
-              <h3 className={s.customFilterHeading}>Playability</h3>
+            <CardFilters
+              query={query}
+              facets={{
+                formats: null,
+                color: true,
+                type: true,
+                rarity: true,
+                manaValue: true,
+              }}
+              sets={customSetOptions}
+              customSetsOnly
+              setsHeading="Custom Set"
+              onChange={update}
+            />
+            <section className={cardsCss.facet} aria-labelledby="cc-playability-filter">
+              <h3 className={cardsCss.facetLabel} id="cc-playability-filter">
+                Playability
+              </h3>
               <SelectMenu
                 label="Playability"
                 value={params.playability}
@@ -1204,21 +1193,7 @@ export function CustomCardsGalleryPage({
                   })
                 }
               />
-            </div>
-            <CardFilters
-              query={query}
-              facets={{
-                formats: null,
-                color: true,
-                type: true,
-                rarity: true,
-                manaValue: true,
-              }}
-              sets={customSetOptions}
-              customSetsOnly
-              setsHeading="Custom Set"
-              onChange={update}
-            />
+            </section>
           </>
         </FilterPanel>
       )}
@@ -1257,23 +1232,6 @@ export function CustomCardsGalleryPage({
           title="Filters"
           onClose={() => setIsFilterOpen(false)}
         >
-          <div className={s.customFilterGroup}>
-            <h3 className={s.customFilterHeading}>Playability</h3>
-            <SelectMenu
-              label="Playability"
-              value={params.playability}
-              options={[
-                { value: "all", label: "All cards" },
-                { value: "playable", label: "Playable" },
-                { value: "unplayable", label: "Not playable" },
-              ]}
-              onValueChange={(val) =>
-                void setParams({
-                  playability: val === "all" ? null : (val as "playable" | "unplayable"),
-                })
-              }
-            />
-          </div>
           <CardFilters
             query={query}
             facets={{
@@ -1288,6 +1246,25 @@ export function CustomCardsGalleryPage({
             setsHeading="Custom Set"
             onChange={update}
           />
+          <section className={cardsCss.facet} aria-labelledby="cc-playability-filter-compact">
+            <h3 className={cardsCss.facetLabel} id="cc-playability-filter-compact">
+              Playability
+            </h3>
+            <SelectMenu
+              label="Playability"
+              value={params.playability}
+              options={[
+                { value: "all", label: "All cards" },
+                { value: "playable", label: "Playable" },
+                { value: "unplayable", label: "Not playable" },
+              ]}
+              onValueChange={(val) =>
+                void setParams({
+                  playability: val === "all" ? null : (val as "playable" | "unplayable"),
+                })
+              }
+            />
+          </section>
         </Dialog>
       )}
 
