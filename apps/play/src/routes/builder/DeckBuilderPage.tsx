@@ -1096,16 +1096,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                             : null) ??
                           selectedCard.faceUrl;
                         return (
-                          <div style={{ width: "100%", marginTop: "-14px" }}>
-                            <CardPreviewStage
-                              url={cardUrl}
-                              name={selectedCard.name}
-                              finish={matchedPrinting?.finish ?? "Nonfoil"}
-                              promoTypes={matchedPrinting?.promoTypes ?? null}
-                              hideFinishTag={!matchedPrinting}
-                              size="builder"
-                            />
-                          </div>
+                          <CardPreviewStage
+                            url={cardUrl}
+                            name={selectedCard.name}
+                            finish={matchedPrinting?.finish ?? "Nonfoil"}
+                            promoTypes={matchedPrinting?.promoTypes ?? null}
+                            hideFinishTag={!matchedPrinting}
+                            size="builder"
+                          />
                         );
                       })()
                     ) : (

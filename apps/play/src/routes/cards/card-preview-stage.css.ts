@@ -26,7 +26,8 @@ export const stageCompact = style({
 });
 
 export const stageBuilder = style({
-  padding: "8px 10px",
+  padding: "8px 10px 26px",
+  marginTop: "-14px",
 });
 
 export const frame = style({
