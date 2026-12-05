@@ -443,7 +443,10 @@ export function CreatePredictionDialog({
                 </div>
               ) : (
                 <div className={m.myMarketEmpty}>
-                  <EmptyState title="Search for a card printing." />
+                  <EmptyState
+                    illustration="search"
+                    title="Search for a card printing."
+                  />
                 </div>
               )}
             </div>

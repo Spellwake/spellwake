@@ -1,10 +1,18 @@
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
+import { Tag, Trophy } from "../icons";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./feedback.css";
 
-export type EmptyStateIllustration = "loupe" | "search";
+export type EmptyStateIllustration =
+  | "loupe"
+  | "search"
+  | "conversation"
+  | "ranked"
+  | "updates"
+  | "market"
+  | "predictions";
 
 export type EmptyStateProps =
   | {
@@ -122,6 +130,75 @@ function usePointerFollow(
   return { ref, onPointerMove, onPointerLeave };
 }
 
+const POINTER_CONFIGS: Record<
+  EmptyStateIllustration,
+  {
+    restX: number;
+    restY: number;
+    maxX: number;
+    maxY: number;
+    maxRot: number;
+    varPrefix: string;
+  }
+> = {
+  loupe: {
+    restX: REST_X,
+    restY: REST_Y,
+    maxX: MAX_X,
+    maxY: MAX_Y,
+    maxRot: 8,
+    varPrefix: "loupe",
+  },
+  search: {
+    restX: SEARCH_REST_X,
+    restY: SEARCH_REST_Y,
+    maxX: SEARCH_MAX_X,
+    maxY: SEARCH_MAX_Y,
+    maxRot: 3.5,
+    varPrefix: "search",
+  },
+  conversation: {
+    restX: 18,
+    restY: 16,
+    maxX: 14,
+    maxY: 10,
+    maxRot: 5,
+    varPrefix: "conv",
+  },
+  ranked: {
+    restX: 20,
+    restY: 12,
+    maxX: 18,
+    maxY: 14,
+    maxRot: 7,
+    varPrefix: "ranked",
+  },
+  updates: {
+    restX: 34,
+    restY: -10,
+    maxX: 14,
+    maxY: 12,
+    maxRot: 9,
+    varPrefix: "updates",
+  },
+  market: {
+    restX: 26,
+    restY: 14,
+    maxX: 16,
+    maxY: 12,
+    maxRot: 7,
+    varPrefix: "market",
+  },
+  predictions: {
+    restX: 16,
+    restY: 24,
+    maxX: 14,
+    maxY: 10,
+    maxRot: 4.5,
+    varPrefix: "pred",
+  },
+};
+
 /** Successful empty list or group. The owner supplies the scoped message and optional action. */
 export function EmptyState({
   title,
@@ -132,23 +209,10 @@ export function EmptyState({
 }: EmptyStateProps) {
   const animate = useAllowsControlMotion();
   const showVisual = treatment === "plain" || treatment === "panel";
-  const isSearch = illustration === "search";
-  const loupe = usePointerFollow(animate && showVisual && !isSearch, {
-    restX: REST_X,
-    restY: REST_Y,
-    maxX: MAX_X,
-    maxY: MAX_Y,
-    maxRot: 8,
-    varPrefix: "loupe",
-  });
-  const search = usePointerFollow(animate && showVisual && isSearch, {
-    restX: SEARCH_REST_X,
-    restY: SEARCH_REST_Y,
-    maxX: SEARCH_MAX_X,
-    maxY: SEARCH_MAX_Y,
-    maxRot: 3.5,
-    varPrefix: "search",
-  });
+  const pointer = usePointerFollow(
+    animate && showVisual,
+    POINTER_CONFIGS[illustration],
+  );
 
   return (
     <motion.div
@@ -163,12 +227,12 @@ export function EmptyState({
       }}
     >
       {showVisual &&
-        (isSearch ? (
+        (illustration === "search" ? (
           <div
             className={s.searchStage}
             aria-hidden="true"
-            onPointerMove={search.onPointerMove}
-            onPointerLeave={search.onPointerLeave}
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
           >
             <span className={s.searchCardLeft} />
             <span className={s.searchCardRight} />
@@ -177,7 +241,7 @@ export function EmptyState({
               <span className={s.searchCardLine} />
               <span className={s.searchCardLineShort} />
             </span>
-            <div ref={search.ref} className={s.searchPill}>
+            <div ref={pointer.ref} className={s.searchPill}>
               <span className={s.searchPillIcon} />
               <span className={s.searchPillBars}>
                 <span className={s.searchPillBar} />
@@ -185,12 +249,110 @@ export function EmptyState({
               </span>
             </div>
           </div>
+        ) : illustration === "conversation" ? (
+          <div
+            className={s.convStage}
+            aria-hidden="true"
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
+          >
+            <span className={s.convBubbleBack}>
+              <span className={s.loupeCardLine} />
+              <span className={s.loupeCardLineShort} />
+            </span>
+            <div ref={pointer.ref} className={s.convBubbleFront}>
+              <span className={s.convDot} />
+              <span className={s.convDotMuted} />
+              <span className={s.convDot} />
+            </div>
+          </div>
+        ) : illustration === "ranked" ? (
+          <div
+            className={s.rankedStage}
+            aria-hidden="true"
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
+          >
+            <span className={s.rankedCardBack} />
+            <span className={s.rankedCardFront}>
+              <span className={s.loupeCardArt} />
+              <span className={s.loupeCardLine} />
+              <span className={s.loupeCardLineShort} />
+            </span>
+            <div ref={pointer.ref} className={s.rankedMedallion}>
+              <Trophy
+                size={21}
+                className={s.rankedTrophyIcon}
+                aria-hidden="true"
+              />
+            </div>
+          </div>
+        ) : illustration === "updates" ? (
+          <div
+            className={s.updatesStage}
+            aria-hidden="true"
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
+          >
+            <span className={s.updatesCardBack}>
+              <span className={s.updatesAvatarDot} />
+              <span className={s.updatesLines}>
+                <span className={s.loupeCardLine} />
+                <span className={s.loupeCardLineShort} />
+              </span>
+            </span>
+            <span className={s.updatesCardFront}>
+              <span className={s.updatesAvatarDot} />
+              <span className={s.updatesLines}>
+                <span className={s.loupeCardLine} />
+                <span className={s.loupeCardLineShort} />
+              </span>
+            </span>
+            <div ref={pointer.ref} className={s.updatesBell}>
+              <span className={s.updatesBellDome} />
+            </div>
+          </div>
+        ) : illustration === "market" ? (
+          <div
+            className={s.marketStage}
+            aria-hidden="true"
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
+          >
+            <span className={s.marketSlipBack} />
+            <span className={s.marketSlipFront}>
+              <span className={s.loupeCardLine} />
+              <span className={s.loupeCardLineShort} />
+            </span>
+            <div ref={pointer.ref} className={s.marketCoin}>
+              <Tag size={18} className={s.marketTagIcon} aria-hidden="true" />
+            </div>
+          </div>
+        ) : illustration === "predictions" ? (
+          <div
+            className={s.predStage}
+            aria-hidden="true"
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
+          >
+            <span className={s.predCard}>
+              <span className={s.predBar} style={{ height: "28%" }} />
+              <span className={s.predBar} style={{ height: "48%" }} />
+              <span className={s.predBar} style={{ height: "40%" }} />
+              <span className={s.predBarAccent} style={{ height: "78%" }} />
+            </span>
+            <div ref={pointer.ref} className={s.predPill}>
+              <span className={s.predDotYes} />
+              <span className={s.predPillDivider} />
+              <span className={s.predDotNo} />
+            </div>
+          </div>
         ) : (
           <div
             className={s.loupeStage}
             aria-hidden="true"
-            onPointerMove={loupe.onPointerMove}
-            onPointerLeave={loupe.onPointerLeave}
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
           >
             <span className={s.loupeCardBack} />
             <span className={s.loupeCardFront}>
@@ -198,7 +360,7 @@ export function EmptyState({
               <span className={s.loupeCardLine} />
               <span className={s.loupeCardLineShort} />
             </span>
-            <div ref={loupe.ref} className={s.loupeGlass}>
+            <div ref={pointer.ref} className={s.loupeGlass}>
               <div className={s.loupeLens} />
               <span className={s.loupeHandle} />
             </div>

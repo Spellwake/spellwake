@@ -1,3 +1,4 @@
+// TODO(legacy-ui): Legacy UI — rework onto SplitStageDialog / shared obsidian-glass modal primitives and Sonner toast (remove raw HTML <table> and FeedbackMessages).
 import {
   useEffect,
   useMemo,
@@ -7,12 +8,12 @@ import {
   type RefObject,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, Search, X } from "@spellwake/ui/icons";
+import { Check, CheckToSlot, Search, X } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
+  EmptyState,
   FeedbackMessages,
-  SupplyIcon,
 } from "@spellwake/ui";
 import {
   BALLOT_BUCKET_META,
@@ -346,12 +347,12 @@ export function VoteDialog({
           </div>
         ) : ballot.status === "unavailable" ? (
           <div className={v.quietState}>
-            <SupplyIcon className={s.voteQuietIcon} aria-hidden="true" />
+            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
             <p className={v.quietTitle}>Couldn't load the ballot.</p>
           </div>
         ) : ballot.status === "none" ? (
           <div className={v.quietState}>
-            <SupplyIcon className={s.voteQuietIcon} aria-hidden="true" />
+            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
             <p className={v.quietTitle}>No supply vote is open.</p>
           </div>
         ) : ready && isResults ? (
@@ -381,12 +382,8 @@ export function VoteDialog({
           </div>
         ) : ready && !ready.qualifies && ready.isOpen ? (
           <div className={v.quietState}>
-            <SupplyIcon className={s.voteQuietIcon} aria-hidden="true" />
-            <p className={v.quietTitle}>Play a real match to unlock voting.</p>
-            <p className={v.quietBody}>
-              Complete one qualifying match to cast your quarterly supply
-              ballot.
-            </p>
+            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
+            <p className={v.quietTitle}>Play a match to unlock voting.</p>
             <ActionButton
               treatment="compact-form"
               onClick={() => {
@@ -463,7 +460,9 @@ export function VoteDialog({
                   })}
                 </ul>
               ) : (
-                <p className={v.emptyText}>No matching sets.</p>
+                <div className={v.emptyText}>
+                  <EmptyState title="No matching sets" illustration="loupe" />
+                </div>
               )}
             </div>
 

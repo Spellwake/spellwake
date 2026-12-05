@@ -815,6 +815,7 @@ export function PredictionsPage({
                 />
               ) : scope === "bets" ? (
                 <EmptyState
+                  illustration="predictions"
                   title="No bets yet"
                   action={
                     <ActionButton
@@ -827,6 +828,7 @@ export function PredictionsPage({
                 />
               ) : scope === "resolved" ? (
                 <EmptyState
+                  illustration="predictions"
                   title="No resolved predictions yet"
                   action={
                     <ActionButton
@@ -839,6 +841,7 @@ export function PredictionsPage({
                 />
               ) : (
                 <EmptyState
+                  illustration="predictions"
                   title={
                     scope === "created"
                       ? "No predictions created"

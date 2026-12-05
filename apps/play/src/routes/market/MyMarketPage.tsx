@@ -437,7 +437,10 @@ export function MyMarketPage({
                     </div>
                   ) : (
                     <div className={s.quietState}>
-                      <EmptyState title={LISTING_EMPTY_TITLES[listingStatus]} />
+                      <EmptyState
+                        illustration="market"
+                        title={LISTING_EMPTY_TITLES[listingStatus]}
+                      />
                     </div>
                   )}
                 </div>
@@ -549,7 +552,10 @@ export function MyMarketPage({
                     </div>
                   ) : (
                     <div className={s.quietState}>
-                      <EmptyState title={ORDER_EMPTY_TITLES[orderStatus]} />
+                      <EmptyState
+                        illustration="market"
+                        title={ORDER_EMPTY_TITLES[orderStatus]}
+                      />
                     </div>
                   )}
                 </div>
@@ -740,6 +746,7 @@ export function MyMarketPage({
                   ) : (
                     <div className={s.quietState}>
                       <EmptyState
+                        illustration="predictions"
                         title={PREDICTION_EMPTY_TITLES[predictionStatus]}
                       />
                     </div>

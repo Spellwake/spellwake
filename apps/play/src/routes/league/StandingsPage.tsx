@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { parseAsString, useQueryState } from "nuqs";
-import { RankIdentity } from "@spellwake/ui";
+import { EmptyState, RankIdentity } from "@spellwake/ui";
 import {
   emblemUrl,
   ratingText,
@@ -201,7 +201,7 @@ export function StandingsPage({
   )
     content = <div className={s.neutral} />;
   else if (standings.rows.length === 0)
-    content = <p className={s.quiet}>No ranked matches yet</p>;
+    content = <EmptyState title="No ranked matches" illustration="ranked" />;
   else
     content = (
       <div role="rowgroup" {...arrival.group}>

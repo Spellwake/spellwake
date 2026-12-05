@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   type ReactElement,
   type RefObject,
@@ -8,6 +9,10 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import { Dialog } from "@spellwake/ui";
+import {
+  preloadImageUrl,
+  usePrefetchPublicPlayerIdentities,
+} from "../account/player-portrait";
 import { useAccount } from "../auth/AccountProvider";
 import { useSocialPeople, useSocialStatus } from "../data/social";
 import { useDeviceClass } from "../lib/display-scale";
@@ -164,15 +169,35 @@ export function useMessagingUnreadCount(updates: UpdatesSource): number {
   const updatesUnread = updates.status === "ready" ? updates.unread : 0;
   const unreadDms = Number(status.data?.unreadMessages ?? 0);
   const seenPeople = new Set<string>();
+  const prefetchIds: string[] = [];
   let incomingRequests = 0;
   for (const page of threads.data?.pages ?? []) {
     for (const person of page.items) {
       if (seenPeople.has(person.id)) continue;
       seenPeople.add(person.id);
+      prefetchIds.push(person.id);
       if (person.relationship === "incoming_request") {
         incomingRequests += 1;
       }
     }
   }
+  const updateActorIds = useMemo(() => {
+    if (updates.status !== "ready") return [];
+    const ids: string[] = [];
+    for (const item of updates.items) {
+      if (item.actor?.id) ids.push(item.actor.id);
+    }
+    return ids;
+  }, [updates]);
+  const allPrefetchIds = useMemo(
+    () => [...prefetchIds, ...updateActorIds],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefetchIds.join(","), updateActorIds],
+  );
+  usePrefetchPublicPlayerIdentities(allPrefetchIds, isConnectedReady);
+  useEffect(() => {
+    if (!isConnectedReady) return;
+    preloadImageUrl(`${import.meta.env.BASE_URL}coin.svg`);
+  }, [isConnectedReady]);
   return updatesUnread + unreadDms + incomingRequests;
 }

@@ -1,5 +1,6 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass stage primitives and Sonner toast (remove TitleTrail, FeedbackMessages, and league.css).
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
-import { FeedbackMessages } from "@spellwake/ui";
+import { EmptyState, FeedbackMessages } from "@spellwake/ui";
 import {
   formatMatchHistoryCsv,
   formatMatchHistoryJson,
@@ -186,7 +187,9 @@ export function HistoryPage({
     content = notice ? (
       <div className={s.neutral} />
     ) : (
-      <p className={s.quiet}>No matches yet</p>
+      <div className={s.quiet}>
+        <EmptyState title="No matches yet" illustration="ranked" />
+      </div>
     );
   else
     content = (

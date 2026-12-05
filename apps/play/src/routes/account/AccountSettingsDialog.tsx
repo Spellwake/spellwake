@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CreditCard,
   LogOut,
+  Patreon,
   ReceiptText,
   ShieldAlert,
 } from "@spellwake/ui/icons";
@@ -63,25 +64,11 @@ type FrameOption = {
   readonly sealId: PortraitSealId;
 };
 
-/** The approved Patreon mark supplied by the asset package, tinted in the page's warm ink. */
+/** Official Font Awesome 7.3.1 Brands Patreon mark, matching the solid icon family. */
 function PatreonMark(): ReactElement {
-  const url = `url("${import.meta.env.BASE_URL}account/patreon.svg")`;
   return (
     <span className={s.rowIcon} aria-hidden="true">
-      <span
-        className={s.patreonMark}
-        style={{
-          background: "currentColor",
-          maskImage: url,
-          WebkitMaskImage: url,
-          maskSize: "contain",
-          WebkitMaskSize: "contain",
-          maskRepeat: "no-repeat",
-          WebkitMaskRepeat: "no-repeat",
-          maskPosition: "center",
-          WebkitMaskPosition: "center",
-        }}
-      />
+      <Patreon size={17} />
     </span>
   );
 }

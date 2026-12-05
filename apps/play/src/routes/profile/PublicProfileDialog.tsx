@@ -3,6 +3,7 @@ import { MessageSquare } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
+  EmptyState,
   LoadingShape,
   LoadingState,
   RankIdentity,
@@ -81,7 +82,9 @@ function Ranks({
         <p className={s.note}>Ranks unavailable</p>
       ) : (
         ranks !== "blank" &&
-        ranks.length === 0 && <p className={s.note}>No ranked matches yet</p>
+        ranks.length === 0 && (
+          <EmptyState title="No ranked matches" illustration="ranked" />
+        )
       )}
     </div>
   );

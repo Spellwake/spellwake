@@ -66,7 +66,7 @@ export function PurchasesPane({
             ) : (
               <div className={s.ledgerEmptyBox}>
                 {purchases.state === "ready" && (
-                  <EmptyState title="No purchases yet" />
+                  <EmptyState title="No purchases yet" illustration="market" />
                 )}
               </div>
             )}

@@ -295,12 +295,25 @@ export const cardOutcome = style({
 });
 export const requestCard = style([card, { marginLeft: 0 }]);
 export const empty = style({
-  display: "grid",
-  placeItems: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  flex: "1 1 auto",
+  minHeight: "220px",
   height: "100%",
-  font: `italic 24px/1.3 ${shellTokens.serif}`,
-  color: shellTokens.ink,
+  padding: "20px",
+  boxSizing: "border-box",
   textAlign: "center",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 export const status = style({
   display: "flex",

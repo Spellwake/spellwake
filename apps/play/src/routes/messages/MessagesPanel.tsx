@@ -19,6 +19,7 @@ import {
   ActionButton,
   ActionMenu,
   Dialog,
+  EmptyState,
   FeedbackMessages,
   TextField,
 } from "@spellwake/ui";
@@ -329,7 +330,9 @@ function UpdatesList({
           )}
         </p>
       ) : ready.items.length === 0 ? (
-        <p className={s.quiet}>No updates</p>
+        <div className={s.empty}>
+          <EmptyState title="No updates" illustration="updates" />
+        </div>
       ) : (
         <ul className={s.list}>
           {ready.items.map((update) => (
@@ -595,9 +598,14 @@ function Thread({
           </p>
         ) : thread.events.length === 0 ? (
           person.relationship !== "incoming" && (
-            <p className={s.empty}>
-              {person.canContact ? "Start a conversation." : "No messages yet."}
-            </p>
+            <div className={s.empty}>
+              <EmptyState
+                illustration="conversation"
+                title={
+                  person.canContact ? "Start a conversation" : "No messages yet"
+                }
+              />
+            </div>
           )
         ) : (
           <>

@@ -59,7 +59,7 @@ export function ConfirmationActions({
 export interface ConfirmationDialogProps extends ConfirmationActionsProps {
   open: boolean;
   title: string;
-  description?: string;
+  description?: ReactNode;
   children?: ReactNode;
   appearance: "social" | "lobby" | "trade" | "match" | "market";
   compact?: boolean;

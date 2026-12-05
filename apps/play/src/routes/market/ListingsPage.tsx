@@ -295,18 +295,28 @@ export function ListingsPage({
     handled.current = completed;
     if (completed.kind === "bought") {
       setBuyQty(1);
+      const isPartial =
+        completed.quantity !== undefined &&
+        completed.quantity < completed.listing.quantity;
+      if (isPartial) return;
+      const boughtAssetKey = listingAssetKey(completed.listing);
+      const nextSameAsset = marketListings.find(
+        (listing) =>
+          listing.id !== completed.listing.id &&
+          listingAssetKey(listing) === boughtAssetKey,
+      );
+      if (nextSameAsset) {
+        select(nextSameAsset.id);
+        return;
+      }
       if (isCompact) setIsInspecting(false);
       const next = nextSelection(lastShown.current, completed.listing.id);
       select(next);
       if (!next) returnTarget.current = listHeading.current;
-    } else if (completed.kind === "cancelled") {
-      const next = nextSelection(lastShown.current, completed.listingId);
-      select(next);
-      if (!next) returnTarget.current = listHeading.current;
-    } else {
+    } else if (completed.kind === "created") {
       setIsCreating(false);
     }
-  }, [completed]);
+  }, [completed, isCompact, listingAssetKey, marketListings]);
 
   const selectedId = selected?.id ?? null;
   useEffect(() => {
@@ -452,7 +462,7 @@ export function ListingsPage({
   const buyOrderTargets = useMemo<readonly BuyOrderTarget[]>(() => {
     if (!ready) return [];
     const byId = new Map<string, BuyOrderTarget>();
-    for (const listing of ready.listings) {
+    for (const listing of otherSellerListings) {
       if (!listing.assetId) continue;
       const unit =
         listing.total !== null && listing.quantity > 0
@@ -493,7 +503,7 @@ export function ListingsPage({
     return [...byId.values()].sort((a, b) =>
       listingName(a.item).localeCompare(listingName(b.item)),
     );
-  }, [ready]);
+  }, [ready, otherSellerListings]);
 
   const filters =
     ready && facets ? (
@@ -613,6 +623,7 @@ export function ListingsPage({
               url={selected.item.faceUrl}
               name={selected.item.name}
               finish={selected.item.finish}
+              promoTypes={selected.item.promoTypes ?? null}
               hideFinishTag
             />
           ) : (
@@ -981,6 +992,7 @@ export function ListingsPage({
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" || ready?.isUnread ? null : isEmptyMarket ? (
                 <EmptyState
+                  illustration="market"
                   title="No listings yet"
                   {...(ready?.canTrade
                     ? {

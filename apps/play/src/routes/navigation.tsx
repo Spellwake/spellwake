@@ -85,7 +85,7 @@ export const destinations: readonly Destination[] = [
       { path: "/market/supply", label: "Supply", icon: <SupplyIcon /> },
       {
         path: "/market/my-market",
-        label: "My listings",
+        label: "My activity",
         icon: <List />,
         placement: "bottom",
       },

@@ -128,6 +128,7 @@ export function CardFace({
           style={stageReady && wantsInteractiveStage ? { opacity: 0 } : undefined}
           src={source}
           alt={name}
+          crossOrigin={isLocalBlobOrData ? undefined : "anonymous"}
           loading={loading}
           decoding="async"
           draggable={false}

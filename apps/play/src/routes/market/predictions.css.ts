@@ -466,12 +466,11 @@ export const splitTile = style({
   cursor: "pointer",
   fontFamily: t.font.face,
   transition:
-    "border-color 140ms ease, background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease",
+    "border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease",
   selectors: {
     "&:hover:not([aria-pressed='true'])": {
       borderColor: "rgba(255, 255, 255, 0.22)",
       backgroundColor: "rgba(18, 19, 26, 0.84)",
-      transform: "translateY(-2px)",
     },
     "&:focus-visible": focus,
     '&[aria-pressed="true"]': {
@@ -703,6 +702,15 @@ export const sideSegment = style({
   },
 });
 
+export const sideCost = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  lineHeight: 1,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  color: t.color.gold,
+});
+
 export const payoutReceipt = style({
   position: "relative",
   display: "flex",
@@ -740,12 +748,12 @@ export const payoutLabel = style({
 export const payoutTotal = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.3em",
-  fontSize: "20px",
+  gap: "0.32em",
+  fontSize: "19px",
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "lining-nums tabular-nums",
-  color: "#fbf7ed",
+  color: t.color.gold,
 });
 
 export const payoutProfitVal = style({
@@ -771,7 +779,6 @@ export const payoutCoin = style({
   display: "block",
   objectFit: "contain",
   flexShrink: 0,
-  transform: "translateY(-0.04em)",
 });
 
 export const inspectorHint = style({
