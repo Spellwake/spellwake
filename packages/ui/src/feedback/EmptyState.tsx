@@ -31,8 +31,8 @@ export type EmptyStateProps =
       illustration?: EmptyStateIllustration;
     };
 
-const REST_X = 22;
-const REST_Y = 13;
+const REST_X = 20;
+const REST_Y = 12;
 const MAX_X = 32;
 const MAX_Y = 24;
 const LERP = 0.09;

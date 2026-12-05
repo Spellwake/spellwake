@@ -61,6 +61,12 @@ export const loupeCardBack = style({
     "linear-gradient(160deg, rgba(30, 36, 48, 0.72) 0%, rgba(14, 18, 26, 0.86) 100%)",
   transform: "translate(10px, 3px) rotate(7deg)",
   boxShadow: "0 10px 26px rgba(0, 0, 0, 0.42)",
+  transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    [`${loupeStage}:hover &`]: {
+      transform: "translate(16px, 2px) rotate(11deg)",
+    },
+  },
 });
 
 export const loupeCardFront = style({
@@ -79,6 +85,12 @@ export const loupeCardFront = style({
   boxShadow:
     "inset 0 1px 0 rgba(255, 248, 232, 0.18), 0 14px 32px rgba(0, 0, 0, 0.52)",
   transform: "translate(-7px, -2px) rotate(-5deg)",
+  transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    [`${loupeStage}:hover &`]: {
+      transform: "translate(-11px, -5px) rotate(-8deg)",
+    },
+  },
 });
 
 export const loupeCardArt = style({
@@ -106,28 +118,28 @@ export const loupeCardLineShort = style({
 export const loupeGlass = style({
   position: "absolute",
   zIndex: 2,
-  width: "54px",
-  height: "54px",
+  width: "50px",
+  height: "50px",
   transform:
-    "translate3d(var(--loupe-x, 22px), var(--loupe-y, 13px), 0) rotate(var(--loupe-rot, 0deg))",
+    "translate3d(var(--loupe-x, 20px), var(--loupe-y, 12px), 0) rotate(var(--loupe-rot, 0deg))",
   willChange: "transform",
 });
 
 export const loupeLens = style({
   position: "relative",
   zIndex: 2,
-  width: "54px",
-  height: "54px",
+  width: "50px",
+  height: "50px",
   borderRadius: "50%",
   boxSizing: "border-box",
-  border: "2.25px solid rgba(246, 233, 211, 0.58)",
+  border: "2px solid rgba(232, 196, 122, 0.72)",
   background:
-    "radial-gradient(circle at 30% 28%, rgba(255, 250, 238, 0.24) 0%, rgba(255, 255, 255, 0.05) 42%, rgba(12, 16, 24, 0.16) 100%)",
-  backdropFilter: "blur(4px) brightness(1.26) contrast(1.08) saturate(1.2)",
+    "radial-gradient(circle at 30% 26%, rgba(255, 248, 228, 0.26) 0%, rgba(186, 224, 255, 0.06) 44%, rgba(12, 16, 24, 0.30) 100%)",
+  backdropFilter: "blur(4px) brightness(1.24) contrast(1.06) saturate(1.2)",
   WebkitBackdropFilter:
-    "blur(4px) brightness(1.26) contrast(1.08) saturate(1.2)",
+    "blur(4px) brightness(1.24) contrast(1.06) saturate(1.2)",
   boxShadow:
-    "inset 0 1.5px 2.5px rgba(255, 252, 242, 0.38), inset 0 -2px 6px rgba(0, 0, 0, 0.28), 0 10px 24px rgba(0, 0, 0, 0.54)",
+    "inset 0 1.5px 2px rgba(255, 250, 236, 0.44), inset 0 -2px 6px rgba(0, 0, 0, 0.32), 0 10px 24px rgba(0, 0, 0, 0.56)",
 });
 
 export const loupeHandle = style({
@@ -135,16 +147,16 @@ export const loupeHandle = style({
   zIndex: 1,
   left: "50%",
   top: "50%",
-  width: "7px",
-  height: "22px",
-  marginLeft: "-3.5px",
+  width: "6.5px",
+  height: "21px",
+  marginLeft: "-3.25px",
   borderRadius: "0 0 999px 999px",
-  transformOrigin: "3.5px 0px",
-  transform: "rotate(-45deg) translateY(25px)",
+  transformOrigin: "3.25px 0px",
+  transform: "rotate(-45deg) translateY(23px)",
   background:
-    "linear-gradient(180deg, rgba(246, 233, 211, 0.68) 0%, rgba(168, 156, 134, 0.46) 100%)",
+    "linear-gradient(180deg, rgba(236, 206, 142, 0.88) 0%, rgba(164, 130, 72, 0.72) 100%)",
   boxShadow:
-    "inset 0 1px 0 rgba(255, 252, 242, 0.45), 0 5px 12px rgba(0, 0, 0, 0.48)",
+    "inset 0 1px 0 rgba(255, 250, 234, 0.5), 0 5px 12px rgba(0, 0, 0, 0.52)",
 });
 
 /* Search-prompt illustration: fanned 3-card catalogue + frosted search bar */
