@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { Rect } from "@spellwake/booster-pack";
 import { motion, useReducedMotion } from "motion/react";
-import { X } from "@spellwake/ui/icons";
+import { ChevronRight, X } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import type { Opening } from "../../collection/pack-sources";
 import { SPELLWAKE_CARD_BACK_URL } from "../../cosmetics/card-backs";
@@ -353,6 +353,7 @@ export function PackOpening({
                         onClick={onOpenAnother}
                       >
                         Open another
+                        <ChevronRight size={14} aria-hidden="true" />
                       </ActionButton>
                     )}
                   </>
