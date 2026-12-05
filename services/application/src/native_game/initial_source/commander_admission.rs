@@ -170,7 +170,13 @@ impl CommanderRelease {
             .is_ok();
         }
         let mut seen_names = std::collections::BTreeSet::<String>::new();
-        let mut commander_ci = std::collections::BTreeSet::<String>::new();
+        let mut commander_ci = BTreeSet::<spellwake_engine::characteristics::Color>::new();
+        let parse_ci = |codes: &[String]| -> BTreeSet<spellwake_engine::characteristics::Color> {
+            codes
+                .iter()
+                .filter_map(|c| spellwake_card_programs::commander::parse_color_code(c.as_str()))
+                .collect()
+        };
         for cmd in &commanders {
             let Some(card) = source.source_card(cmd) else {
                 return false;
@@ -181,9 +187,9 @@ impl CommanderRelease {
             let Some(ci) = inventory.source_color_identity(cmd.as_str()) else {
                 return false;
             };
-            commander_ci.extend(ci.iter().cloned());
+            commander_ci.extend(parse_ci(ci));
         }
-        let mut official_main_ci = Vec::new();
+        let mut official_main = Vec::new();
         for oracle in &main {
             let Some(card) = source.source_card(oracle) else {
                 return false;
@@ -200,11 +206,11 @@ impl CommanderRelease {
             let Some(ci) = inventory.source_color_identity(oracle.as_str()) else {
                 return false;
             };
-            official_main_ci.push(ci);
+            official_main.push((card, parse_ci(ci)));
         }
 
         let mut custom_commanders = 0usize;
-        let mut custom_main_ci = Vec::new();
+        let mut custom_main = Vec::new();
         for ce in custom_entries {
             if ce.compiler_revision
                 != spellwake_card_programs::catalog_support::SUPPORT_COMPILER_REVISION
@@ -233,7 +239,9 @@ impl CommanderRelease {
                 return false;
             }
             match ce.section.as_str() {
-                "main" => custom_main_ci.push(compiled.report.color_identity),
+                "main" => {
+                    custom_main.push((&ce.faces_rules, parse_ci(&compiled.report.color_identity)))
+                }
                 "commander" => {
                     let front = ce.faces_rules.first();
                     let eligible = front.is_some_and(|face| {
@@ -249,7 +257,7 @@ impl CommanderRelease {
                     if !eligible {
                         return false;
                     }
-                    commander_ci.extend(compiled.report.color_identity);
+                    commander_ci.extend(parse_ci(&compiled.report.color_identity));
                     custom_commanders += 1;
                 }
                 _ => return false,
@@ -259,13 +267,35 @@ impl CommanderRelease {
         if count != 100 || !(1..=2).contains(&total_commanders) {
             return false;
         }
-        if official_main_ci
-            .iter()
-            .any(|ci| ci.iter().any(|c| !commander_ci.contains(c)))
-            || custom_main_ci
-                .iter()
-                .any(|ci| ci.iter().any(|c| !commander_ci.contains(c)))
-        {
+        if official_main.iter().any(|(card, flat_ci)| {
+            let faces =
+                card.faces
+                    .iter()
+                    .map(|f| spellwake_card_programs::commander::ColorIdentityFace {
+                        mana_cost: f.mana_cost.as_deref(),
+                        oracle_text: f.oracle_text.as_deref(),
+                        type_line: f.type_line.as_deref(),
+                    });
+            !spellwake_card_programs::commander::card_fits_commander_identity(
+                faces,
+                flat_ci,
+                &commander_ci,
+            )
+        }) || custom_main.iter().any(|(faces_rules, flat_ci)| {
+            let faces =
+                faces_rules
+                    .iter()
+                    .map(|f| spellwake_card_programs::commander::ColorIdentityFace {
+                        mana_cost: f.mana_cost.as_deref(),
+                        oracle_text: Some(f.oracle_text.as_str()),
+                        type_line: Some(f.type_line.as_str()),
+                    });
+            !spellwake_card_programs::commander::card_fits_commander_identity(
+                faces,
+                flat_ci,
+                &commander_ci,
+            )
+        }) {
             return false;
         }
         true

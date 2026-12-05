@@ -280,14 +280,16 @@ impl Root {
                 let mut commanders = Vec::new();
                 let mut library = Vec::new();
                 let mut custom_commander_ci = BTreeSet::new();
-                let mut custom_library_ci = Vec::new();
+                let mut custom_library = Vec::new();
                 for card in &participant.cards {
                     if let Some(ci) = overlay.and_then(|ov| ov.color_identity(&card.oracle_id)) {
                         match card.zone {
                             NativeInitialZone::Command => {
                                 custom_commander_ci.extend(ci.iter().copied())
                             }
-                            NativeInitialZone::Library => custom_library_ci.push(ci),
+                            NativeInitialZone::Library => {
+                                custom_library.push((&card.oracle_id, ci))
+                            }
                         }
                         continue;
                     }
@@ -296,7 +298,7 @@ impl Root {
                         NativeInitialZone::Command => commanders.push(card.oracle_id.clone()),
                     }
                 }
-                if custom_commander_ci.is_empty() && custom_library_ci.is_empty() {
+                if custom_commander_ci.is_empty() && custom_library.is_empty() {
                     let deck = prepare_deck(
                         inventory,
                         &source.names,
@@ -311,23 +313,10 @@ impl Root {
                     for cmd in &commanders {
                         if let Some(ci) = inventory.source_color_identity(cmd.as_str()) {
                             for s in ci {
-                                match s.as_str() {
-                                    "W" => {
-                                        identity.insert(Color::White);
-                                    }
-                                    "U" => {
-                                        identity.insert(Color::Blue);
-                                    }
-                                    "B" => {
-                                        identity.insert(Color::Black);
-                                    }
-                                    "R" => {
-                                        identity.insert(Color::Red);
-                                    }
-                                    "G" => {
-                                        identity.insert(Color::Green);
-                                    }
-                                    _ => {}
+                                if let Some(c) =
+                                    spellwake_card_programs::commander::parse_color_code(s.as_str())
+                                {
+                                    identity.insert(c);
                                 }
                             }
                         }
@@ -336,22 +325,47 @@ impl Root {
                         let Some(ci) = inventory.source_color_identity(lib_card.as_str()) else {
                             return Err(NativeInitialError::ForeignSource);
                         };
-                        for s in ci {
-                            let color = match s.as_str() {
-                                "W" => Some(Color::White),
-                                "U" => Some(Color::Blue),
-                                "B" => Some(Color::Black),
-                                "R" => Some(Color::Red),
-                                "G" => Some(Color::Green),
-                                _ => None,
-                            };
-                            if color.is_some_and(|c| !identity.contains(&c)) {
-                                return Err(NativeInitialError::ForeignSource);
-                            }
+                        let flat_ci: BTreeSet<Color> = ci
+                            .iter()
+                            .filter_map(|s| {
+                                spellwake_card_programs::commander::parse_color_code(s.as_str())
+                            })
+                            .collect();
+                        let fits = if let Some(card) = source.source_card(lib_card) {
+                            let faces = card.faces.iter().map(|f| {
+                                spellwake_card_programs::commander::ColorIdentityFace {
+                                    mana_cost: f.mana_cost.as_deref(),
+                                    oracle_text: f.oracle_text.as_deref(),
+                                    type_line: f.type_line.as_deref(),
+                                }
+                            });
+                            spellwake_card_programs::commander::card_fits_commander_identity(
+                                faces, &flat_ci, &identity,
+                            )
+                        } else {
+                            flat_ci.is_subset(&identity)
+                        };
+                        if !fits {
+                            return Err(NativeInitialError::ForeignSource);
                         }
                     }
-                    for ci in custom_library_ci {
-                        if !ci.is_subset(&identity) {
+                    for (oracle_id, ci) in custom_library {
+                        let fits =
+                            if let Some(card) = overlay.and_then(|ov| ov.source_card(oracle_id)) {
+                                let faces = card.faces.iter().map(|f| {
+                                    spellwake_card_programs::commander::ColorIdentityFace {
+                                        mana_cost: f.mana_cost.as_deref(),
+                                        oracle_text: f.oracle_text.as_deref(),
+                                        type_line: f.type_line.as_deref(),
+                                    }
+                                });
+                                spellwake_card_programs::commander::card_fits_commander_identity(
+                                    faces, ci, &identity,
+                                )
+                            } else {
+                                ci.is_subset(&identity)
+                            };
+                        if !fits {
                             return Err(NativeInitialError::ForeignSource);
                         }
                     }

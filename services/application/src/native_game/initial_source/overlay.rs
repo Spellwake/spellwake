@@ -181,6 +181,15 @@ impl NativeProgramOverlay {
         self.color_identities.get(oracle)
     }
 
+    /// Look up the catalog face metadata of a custom card by its synthetic `OracleId`.
+    #[must_use]
+    pub fn source_card(&self, oracle: &OracleId) -> Option<&InventoryCard> {
+        self.cards
+            .values()
+            .find(|(id, _, _)| id == oracle)
+            .map(|(_, _, inv)| inv)
+    }
+
     /// Resolve printed characteristics for a specific physical custom card revision,
     /// disambiguating functional reprints with identical compiled `Program`s.
     ///
