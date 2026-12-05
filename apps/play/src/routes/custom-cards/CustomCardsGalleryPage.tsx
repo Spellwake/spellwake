@@ -375,15 +375,20 @@ function CustomCardInspector({
               ) : (
                 <span />
               )}
-              {pSet ? (
-                <img
-                  src={customSetIconDataUrl(pSet)}
-                  alt=""
-                  className={s.setIcon}
-                />
-              ) : (
-                <span className={cardsCss.thumbBlank} />
-              )}
+              {(() => {
+                const thumbUrl =
+                  p.artDataUrls[0] ?? faces[0]?.artUrl ?? previewUrl;
+                return thumbUrl ? (
+                  <img
+                    src={thumbUrl}
+                    alt=""
+                    className={cardsCss.thumb}
+                    decoding="async"
+                  />
+                ) : (
+                  <span className={cardsCss.thumbBlank} />
+                );
+              })()}
               <span className={cardsCss.rowText}>
                 <span>{label}</span>
               </span>
@@ -781,6 +786,50 @@ export function CustomCardsGalleryPage({
 
   const handleDuplicate = async (card: VaultCard) => {
     const rev = card.currentRevision;
+    const artItems: Array<{
+      faceIndex: number;
+      mimeType: "image/webp" | "image/png";
+      artBase64: string;
+      artist: string | null;
+      cropX: number;
+      cropY: number;
+      zoom: number;
+    }> = [];
+    for (const a of rev.art) {
+      if (!a.hasArt || !source.bearer) continue;
+      const artPath = `/v1/custom-cards/revisions/${encodeURIComponent(rev.revisionId)}/art/${a.faceIndex}`;
+      try {
+        const resp = await fetch(`${source.apiOrigin}${artPath}`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${source.bearer}` },
+        });
+        if (!resp.ok) continue;
+        const blob = await resp.blob();
+        const mimeType: "image/webp" | "image/png" =
+          blob.type === "image/png" ? "image/png" : "image/webp";
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read art bytes"));
+          reader.readAsDataURL(blob);
+        });
+        const comma = dataUrl.indexOf(",");
+        const artBase64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+        if (artBase64) {
+          artItems.push({
+            faceIndex: a.faceIndex,
+            mimeType,
+            artBase64,
+            artist: a.artist,
+            cropX: a.cropX,
+            cropY: a.cropY,
+            zoom: a.zoom,
+          });
+        }
+      } catch {
+        // Skip unreadable face art rather than blocking card duplication.
+      }
+    }
     const res = await source.saveCard({
       cardId: null,
       expectedRevisionId: null,
@@ -792,16 +841,7 @@ export function CustomCardsGalleryPage({
       visualFrameAccents: rev.visualFrameAccents,
       flavorTexts: rev.flavorTexts,
       collectorNote: rev.collectorNote,
-      art: rev.art
-        .filter((a) => a.hasArt)
-        .map((a) => ({
-          faceIndex: a.faceIndex,
-          copyFromRevisionId: rev.revisionId,
-          artist: a.artist,
-          cropX: a.cropX,
-          cropY: a.cropY,
-          zoom: a.zoom,
-        })),
+      art: artItems,
     });
     if (res.ok) {
       toast.success("Card duplicated.");

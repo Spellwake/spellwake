@@ -61,8 +61,16 @@ export async function renderCardFrameToCanvas(
   input: CardFrameRenderInput,
   options: CardCanvasRenderOptions = {},
 ): Promise<HTMLCanvasElement> {
-  const width = options.width ?? CARD_WIDTH;
-  const height = options.height ?? CARD_HEIGHT;
+  const width =
+    options.width ??
+    (options.height
+      ? Math.round(options.height * (CARD_WIDTH / CARD_HEIGHT))
+      : CARD_WIDTH);
+  const height =
+    options.height ??
+    (options.width
+      ? Math.round(options.width * (CARD_HEIGHT / CARD_WIDTH))
+      : CARD_HEIGHT);
   // Browsers block external <image href="blob:..."> fetches inside SVG-in-<img>; inline data: URIs first.
   const resolvedInput = await resolveInlineArtInput(input);
   const svgMarkup = renderCardFrameSvg(resolvedInput);
