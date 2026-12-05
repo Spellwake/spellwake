@@ -698,7 +698,7 @@ export const srOnly = style({
 export const openAnotherBtn = style({});
 export const openAnotherArrow = style({
   position: "relative",
-  top: "1px",
+  top: "-0.5px",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
