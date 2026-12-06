@@ -32,11 +32,18 @@ export const modalShell = style({
     '&&:not([data-presentation="drawer"])': {
       width: "min(1060px, 92vw)",
       minWidth: "min(760px, 92vw)",
+      height: "min(700px, calc(100dvh - 36PX))",
+    },
+    '&&[data-presentation="drawer"]': {
+      width: "100%",
+      height: "min(92dvh, 760PX)",
     },
   },
 });
-globalStyle(`${modalShell} [data-dialog-body]`, {
+globalStyle(`${modalShell} > [data-dialog-body]`, {
   padding: 0,
+  display: "flex",
+  flexDirection: "column",
   overflow: "hidden",
   "@media": {
     "(max-width: 820px)": {
@@ -44,12 +51,24 @@ globalStyle(`${modalShell} [data-dialog-body]`, {
     },
   },
 });
+globalStyle(`${modalShell}[data-chrome="bare"] > header`, {
+  insetBlockStart: "22px",
+  insetInlineEnd: "24px",
+  zIndex: 4,
+});
+globalStyle(
+  `${modalShell}[data-presentation="drawer"][data-chrome="bare"] > header`,
+  {
+    insetBlockStart: "14px",
+    insetInlineEnd: "16px",
+  },
+);
 export const modalBody = style({
   position: "relative",
+  flex: 1,
+  minHeight: 0,
   display: "grid",
   gridTemplateColumns: "minmax(0, 41%) minmax(0, 59%)",
-  height: "min(600px, calc(100dvh - 140px))",
-  minHeight: "520px",
   "@media": {
     "(max-width: 820px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
@@ -109,13 +128,32 @@ export const catalogPane = style({
   display: "flex",
   flexDirection: "column",
   gap: "14px",
-  padding: "20px 24px 18px",
+  padding: "24px 28px 18px",
   boxSizing: "border-box",
   backgroundColor: "#191d27",
   "@media": {
     "(max-width: 820px)": {
       height: "auto",
-      padding: "16px 18px 20px",
+      padding: "18px 18px 20px",
+    },
+  },
+});
+export const catalogHeader = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+  minHeight: "42px",
+  paddingInlineEnd: "44px",
+  flexShrink: 0,
+});
+export const catalogTitle = style({
+  margin: 0,
+  font: `500 34px/1.12 ${shellTokens.serif}`,
+  letterSpacing: "-0.015em",
+  color: shellTokens.ink,
+  "@media": {
+    "(max-width: 820px)": {
+      fontSize: "28px",
     },
   },
 });
@@ -1026,12 +1064,4 @@ export const browseAllArrow = style({
 });
 globalStyle(`${browseAllButton}:hover ${browseAllArrow}`, {
   transform: "translate3d(3px, 0, 0)",
-});
-
-export const notice = style({
-  position: "absolute",
-  left: 0,
-  bottom: 0,
-  width: "min(100%, 520px)",
-  pointerEvents: "none",
 });

@@ -29,7 +29,11 @@ import { toArtCropUrl } from "../data/scryfall-images";
 import { isCommanderFormatLabel } from "../data/commander-brackets";
 import { inferDeckFormat, isCardLegalInFormat } from "../data/deck-rules";
 import { useDeckImportCommand } from "../data/deck-import-command";
-import { importEntries } from "../data/deck-import-flow";
+import { useConnectedCards } from "../collection/connected-cards";
+import {
+  importEntries,
+  reconcileCollectionImportEntries,
+} from "../data/deck-import-flow";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
 import {
   useDeckCommand,
@@ -164,6 +168,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   const { formats, gap: formatGap } = useFormats();
   const create = useDeckCommand({ kind: "create" });
   const importCommand = useDeckImportCommand();
+  const collectionCardsForImport = useConnectedCards(mode === "collection");
   const { state, services } = useAccount();
   const [lastFormatId, rememberFormat] = useAtom(accountLastFormatAtoms[mode]);
   const [issuesCache] = useAtom(deckIssuesCacheAtom);
@@ -255,16 +260,57 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
           expected = settled;
         }
         const bearer = await ownerBearer(services, owner);
-        const found = await importEntries(services.api, bearer, text, () =>
-          pause(600),
+        const found = await importEntries(
+          services.api,
+          bearer,
+          text,
+          () => pause(600),
+          { strictPrintingHints: mode === "collection" },
         );
         if (found.status !== "found") return failed(IMPORT_FAILED);
+        let entriesToImport = found.entries;
+        let importedCount = found.importedCount;
+        let totalCount = found.totalCount;
+        let missingCount = found.missingCount;
+        if (
+          mode === "collection" &&
+          collectionCardsForImport.status === "ready"
+        ) {
+          const ownedPrintingsByDef = new Map<
+            string,
+            { printingId: string; available: number }[]
+          >();
+          const unlimitedBasicPrintingByDef = new Map<string, string>();
+          for (const card of collectionCardsForImport.cards) {
+            const ownedList: { printingId: string; available: number }[] = [];
+            for (const p of card.printings) {
+              if (p.isUnlimitedBasic) {
+                unlimitedBasicPrintingByDef.set(card.id, p.id);
+              }
+              if (p.copies > 0) {
+                ownedList.push({ printingId: p.id, available: p.copies });
+              }
+            }
+            if (ownedList.length > 0) {
+              ownedPrintingsByDef.set(card.id, ownedList);
+            }
+          }
+          const reconciled = reconcileCollectionImportEntries(
+            found.entries,
+            { ownedPrintingsByDef, unlimitedBasicPrintingByDef },
+            found.totalCount,
+          );
+          entriesToImport = reconciled.entries;
+          importedCount = reconciled.importedCount;
+          totalCount = reconciled.totalCount;
+          missingCount = reconciled.missingCount;
+        }
         const deckName = name?.trim().slice(0, 120) || "Untitled";
         // Auto-detect the best matching format from the imported cards when possible.
         let resolvedFormatId = formatId;
         try {
           const uniqueDefs = [
-            ...new Set(found.entries.map((entry) => entry.definitionId)),
+            ...new Set(entriesToImport.map((entry) => entry.definitionId)),
           ].slice(0, 100);
           if (uniqueDefs.length > 0) {
             const metaRes = await services.api.cardMetadata(bearer, {
@@ -276,7 +322,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                 byDef.set(meta.definitionId, builderCardFromMetadata(meta));
               }
               const inferred = inferDeckFormat({
-                entries: found.entries,
+                entries: entriesToImport,
                 formats,
                 lookup: (entry) =>
                   entry.definitionId
@@ -298,7 +344,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             name: deckName,
             mode,
             formatId: resolvedFormatId,
-            entries: found.entries,
+            entries: entriesToImport,
           },
         });
         for (
@@ -315,15 +361,9 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         if (journal.state === "accepted")
           return succeeded({
             deckId: journal.ack.resourceId,
-            ...(found.importedCount !== undefined
-              ? { importedCount: found.importedCount }
-              : {}),
-            ...(found.totalCount !== undefined
-              ? { totalCount: found.totalCount }
-              : {}),
-            ...(found.missingCount !== undefined
-              ? { missingCount: found.missingCount }
-              : {}),
+            ...(importedCount !== undefined ? { importedCount } : {}),
+            ...(totalCount !== undefined ? { totalCount } : {}),
+            ...(missingCount !== undefined ? { missingCount } : {}),
           });
         return failed(
           journal.state === "rejected" ? IMPORT_FAILED : IMPORT_UNCONFIRMED,

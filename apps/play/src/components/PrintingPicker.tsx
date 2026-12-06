@@ -81,8 +81,21 @@ export function PrintingPicker({
     queryFn: async ({ signal }) => {
       if (!definitionId || !session || !services) return [];
       const bearer = await ownerBearer(services, session);
-      const res = await services.api.printings(bearer, definitionId, null, signal);
-      return res.status === "success" ? res.data.items : [];
+      const all = [];
+      let after: string | null = null;
+      for (let page = 0; page < 40; page++) {
+        const res = await services.api.printings(
+          bearer,
+          definitionId,
+          after,
+          signal,
+        );
+        if (res.status !== "success") break;
+        all.push(...res.data.items);
+        if (!res.data.nextCursor) break;
+        after = res.data.nextCursor;
+      }
+      return all;
     },
   });
 

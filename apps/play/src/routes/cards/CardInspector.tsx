@@ -23,6 +23,7 @@ export interface CardPrintingRowItem {
   readonly secondaryLabel: string;
   readonly thumbUrl: string | null;
   readonly copies?: number | undefined;
+  readonly isUnlimitedBasic?: boolean | undefined;
 }
 
 /**
@@ -101,7 +102,11 @@ export function CardPrintingsList({
                 <span>{item.primaryLabel}</span>
                 {item.secondaryLabel && <span>{item.secondaryLabel}</span>}
               </span>
-              {item.copies !== undefined ? (
+              {item.isUnlimitedBasic ? (
+                <span className={s.rowCopies} aria-label="Unlimited copies">
+                  ×∞
+                </span>
+              ) : item.copies !== undefined ? (
                 <span
                   className={s.rowCopies}
                   aria-label={copiesLabel(item.copies)}
@@ -198,9 +203,13 @@ export function CardInspector({
           <h2 className={stageStyles.inspectorTitle}>{card.name}</h2>
           <span
             className={s.copiesBadge}
-            aria-label={copiesLabel(card.copies)}
+            aria-label={
+              card.isUnlimitedBasic
+                ? "Unlimited copies"
+                : copiesLabel(card.copies)
+            }
           >
-            ×{card.copies}
+            {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
           </span>
         </div>
       )}
@@ -226,6 +235,7 @@ export function CardInspector({
             ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
             : null,
           copies: owned.copies,
+          ...(owned.isUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
         }))}
         onSelect={(id) => {
           const found = card.printings.find((p) => p.id === id);

@@ -1073,8 +1073,23 @@ export function mountCosmeticSleeve3D(
     options;
 
   let autoRotate = options.autoRotate;
+  let activePreset: Sleeve3DCameraPreset = options.cameraPreset;
+  let userInteracted = false;
   let cameraGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   let disposed = false;
+
+  const resolvePresetPose = (
+    preset: Sleeve3DCameraPreset,
+    aspect: number,
+  ): { pos: THREE.Vector3; target: THREE.Vector3 } => {
+    const pose = cameraPoseForPreset(preset, aspect);
+    if (options.showPedestal === false) {
+      pose.pos.multiplyScalar(1.36);
+      pose.target.y -= 0.28;
+      pose.pos.y -= 0.14;
+    }
+    return pose;
+  };
 
   let curWidth = Math.max(120, container.clientWidth || 320);
   let curHeight = Math.max(120, container.clientHeight || height);
@@ -1115,15 +1130,10 @@ export function mountCosmeticSleeve3D(
   if (sharedEnv) scene.environment = sharedEnv;
   scene.environmentIntensity = 0.95;
 
-  const initialPose = cameraPoseForPreset(
+  const initialPose = resolvePresetPose(
     options.cameraPreset,
     curWidth / curHeight,
   );
-  if (options.showPedestal === false) {
-    initialPose.pos.multiplyScalar(1.36);
-    initialPose.target.y -= 0.28;
-    initialPose.pos.y -= 0.14;
-  }
   const camera = new THREE.PerspectiveCamera(
     34,
     curWidth / curHeight,
@@ -1141,6 +1151,7 @@ export function mountCosmeticSleeve3D(
   controls.update();
 
   const stopTween = (): void => {
+    userInteracted = true;
     cameraGoal = null;
   };
   controls.addEventListener("start", stopTween);
@@ -1797,6 +1808,12 @@ export function mountCosmeticSleeve3D(
     curHeight = Math.max(120, container.clientHeight || height);
     camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
+    if (!userInteracted) {
+      const nextPose = resolvePresetPose(activePreset, camera.aspect);
+      camera.position.copy(nextPose.pos);
+      controls.target.copy(nextPose.target);
+      controls.update();
+    }
     sharedWebGLStudio.wake();
   };
   const ro = new ResizeObserver(onResize);
@@ -1804,7 +1821,9 @@ export function mountCosmeticSleeve3D(
 
   return {
     setCameraPreset(preset: Sleeve3DCameraPreset) {
-      cameraGoal = cameraPoseForPreset(preset, camera.aspect);
+      if (preset === activePreset && !userInteracted) return;
+      activePreset = preset;
+      cameraGoal = resolvePresetPose(preset, camera.aspect);
       sharedWebGLStudio.wake();
     },
     setAutoRotate(enabled: boolean) {

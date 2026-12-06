@@ -231,6 +231,7 @@ export function Model3D({
     };
 
     // 1. For non-continuous tiles, paint a cached still first (0 ongoing GPU cost).
+    const stillAbort = new AbortController();
     if (!isContinuous) {
       const rect = canvas.getBoundingClientRect();
       const visible =
@@ -245,6 +246,7 @@ export function Model3D({
         ...(exposure !== undefined ? { exposure } : {}),
         ...(cameraSpec !== undefined ? { camera: cameraSpec } : {}),
         prioritize: visible,
+        signal: stillAbort.signal,
       }).then((url) => {
         if (cancelled) return;
         if (url) {
@@ -426,6 +428,7 @@ export function Model3D({
 
     return () => {
       cancelled = true;
+      stillAbort.abort();
       unregister();
       ro?.disconnect();
       canvas.removeEventListener("pointerenter", onPointerEnter);

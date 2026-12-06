@@ -12,7 +12,6 @@ import {
   ActionButton,
   ActionMenu,
   Dialog,
-  FeedbackMessages,
   SplitStageBackdrop,
   TextField,
   type MenuCommand,
@@ -22,6 +21,7 @@ import { resolveDice3DSpec } from "@spellwake/game-scene";
 import { resolvePlaymat } from "spellwake-renderer-benchmark/playmats";
 import { tiltHoverHandlers } from "../../components/stage";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import {
   KIND_LABEL,
@@ -32,7 +32,10 @@ import {
   type CosmeticItem,
   type CosmeticKind,
   type CosmeticsSource,
+  type DefaultSelection,
 } from "../../cosmetics/cosmetic-sources";
+import { useConnectedCosmetics } from "../../cosmetics/connected-cosmetics";
+import type { Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import {
   COSMETIC_KIND_ICON,
@@ -86,7 +89,7 @@ function cosmeticCategoryRank(item: CosmeticItem): number {
   return 99;
 }
 
-function compareCosmetics(a: CosmeticItem, b: CosmeticItem): number {
+export function compareCosmetics(a: CosmeticItem, b: CosmeticItem): number {
   const rankDiff = cosmeticCategoryRank(a) - cosmeticCategoryRank(b);
   if (rankDiff !== 0) return rankDiff;
   return displayCosmeticName(a.name, a.kind).localeCompare(
@@ -153,29 +156,53 @@ function useShownNotice(notice: CheckoutNotice | null): CheckoutNotice | null {
   return notice && notice !== hidden ? notice : null;
 }
 
+export type CosmeticsDialogMode = "cosmetics" | "appearance";
+
+export type AppearanceSelectionOverride = {
+  /** Categories that may be left at None. Defaults to the source's optional categories. */
+  optional?: readonly CosmeticKind[];
+  /** Currently locked-in selection for this deck or cube. */
+  saved: DefaultSelection;
+  /** Locks in an updated selection for this deck or cube. */
+  save: (selection: DefaultSelection) => Promise<Outcome>;
+};
+
 /**
- * Unified Cosmetics modal: browse owned cosmetics, set account-wide deck
- * defaults explicitly per item, or toggle to All to preview and buy store
- * items in place.
+ * Unified Cosmetics & Appearance modal:
+ * - `mode="cosmetics"`: browse owned + marketplace items, randomize wear/playmat
+ *   seeds, and set account-wide defaults ("Set as default" / "Default").
+ * - `mode="appearance"`: browse owned + marketplace items (including buying on
+ *   the fly) and select per-deck or per-cube appearance ("Select" / "Selected"),
+ *   without the account-level Randomize control.
  */
 export function CosmeticsDialog({
+  mode = "cosmetics",
   source,
   view,
   onViewChange,
+  selection,
   onClose,
   returnFocusRef,
 }: {
+  mode?: CosmeticsDialogMode;
   source: CosmeticsSource;
-  view: CosmeticView;
-  onViewChange: (view: CosmeticView) => void;
+  view?: CosmeticView;
+  onViewChange?: (view: CosmeticView) => void;
+  /** Per-deck or per-cube selection override used when `mode="appearance"`. */
+  selection?: AppearanceSelectionOverride | null;
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
+  const isAppearance = mode === "appearance";
+  const dialogTitle = isAppearance ? "Appearance" : "Cosmetics";
   const panelId = useId();
   const catPlateId = useId();
   const filterPlateId = useId();
+  const [localView, setLocalView] = useState<CosmeticView>("owned");
+  const resolvedView = view ?? localView;
+  const handleViewChange = onViewChange ?? setLocalView;
   const ready = source.status === "ready" ? source : null;
-  const filter: FilterMode = view === "owned" ? "owned" : "all";
+  const filter: FilterMode = resolvedView === "owned" ? "owned" : "all";
   const [kind, setKind] = useState<CosmeticKind>(
     ready?.categories[0] ?? "sleeve",
   );
@@ -200,17 +227,21 @@ export function CosmeticsDialog({
   );
   const isEffectKind = effectCategories.includes(kind);
 
-  const defaults = ready?.defaults ?? null;
+  const activeSelection = isAppearance
+    ? (selection ?? null)
+    : (ready?.defaults ?? null);
   const [optimisticDefaults, setOptimisticDefaults] = useState<
     Partial<Record<CosmeticKind, string | null>>
   >({});
   const savedDefaultId =
     kind in optimisticDefaults
       ? (optimisticDefaults[kind] ?? null)
-      : defaults
-        ? defaults.saved[kind]
+      : activeSelection
+        ? activeSelection.saved[kind]
         : null;
-  const isOptionalKind = defaults?.optional.includes(kind) ?? false;
+  const optionalKinds =
+    activeSelection?.optional ?? ready?.defaults?.optional ?? ["sleeve", "playmat"];
+  const isOptionalKind = optionalKinds.includes(kind);
 
   // `undefined` follows the category's saved default (or first tile).
   // `null` explicitly selects the None tile on optional categories.
@@ -250,14 +281,14 @@ export function CosmeticsDialog({
       const match = tiles.find((t) => (t.item?.id ?? null) === inspectedId);
       if (match) return match;
     }
-    if (defaults) {
+    if (activeSelection) {
       const savedMatch = tiles.find(
         (t) => (t.item?.id ?? null) === savedDefaultId,
       );
       if (savedMatch) return savedMatch;
     }
     return tiles[0] ?? null;
-  }, [inspectedId, tiles, defaults, savedDefaultId]);
+  }, [inspectedId, tiles, activeSelection, savedDefaultId]);
 
   const selectedTileId = activeTile ? (activeTile.item?.id ?? null) : null;
   const selected =
@@ -289,21 +320,26 @@ export function CosmeticsDialog({
     ],
     [saveNotice.items, shownNotice],
   );
+  useToastFeedback(feedbackItems);
 
   const isOwnedOrNone = selected === null ? showNoneTile : selected.isOwned;
   const isCurrentDefault =
-    defaults !== null &&
+    activeSelection !== null &&
     isOwnedOrNone &&
     selectedTileId === savedDefaultId &&
     activeTile !== null;
 
   const handleSetDefault = (): void => {
-    if (!defaults || !isOwnedOrNone || isCurrentDefault) return;
+    if (!activeSelection || !isOwnedOrNone || isCurrentDefault) return;
     const targetKind = kind;
-    const nextSelection = { ...defaults.saved, ...optimisticDefaults, [targetKind]: selectedTileId };
+    const nextSelection = {
+      ...activeSelection.saved,
+      ...optimisticDefaults,
+      [targetKind]: selectedTileId,
+    };
     setOptimisticDefaults((prev) => ({ ...prev, [targetKind]: selectedTileId }));
     void saveCommand
-      .run(() => defaults.save(nextSelection))
+      .run(() => activeSelection.save(nextSelection))
       .then((outcome) => {
         if (outcome && outcome.status !== "success") {
           setOptimisticDefaults((prev) => {
@@ -354,12 +390,12 @@ export function CosmeticsDialog({
   const stageAction = (() => {
     if (!activeTile) return null;
     if (isOwnedOrNone) {
-      if (!defaults) return null;
+      if (!activeSelection) return null;
       if (isCurrentDefault) {
         return (
           <div className={s.defaultStatus} aria-live="polite">
             <Check aria-hidden="true" />
-            <span>Deck default</span>
+            <span>{isAppearance ? "Selected" : "Default"}</span>
           </div>
         );
       }
@@ -369,7 +405,7 @@ export function CosmeticsDialog({
           className={s.stageActionButton}
           onClick={handleSetDefault}
         >
-          <span>Set as default</span>
+          <span>{isAppearance ? "Select" : "Set as default"}</span>
         </button>
       );
     }
@@ -394,8 +430,8 @@ export function CosmeticsDialog({
   return (
     <Dialog
       open
-      title="Cosmetics"
-      chrome="titled"
+      title={dialogTitle}
+      chrome="bare"
       className={s.modalShell}
       busy={saveCommand.isBusy || (checkout?.isBusy ?? false)}
       onClose={onClose}
@@ -403,13 +439,16 @@ export function CosmeticsDialog({
     >
       <div
         className={s.modalBody}
-        data-cosmetic-picker={filter}
+        data-cosmetic-picker={isAppearance ? "appearance" : filter}
       >
-        <aside className={s.showcaseChamber} aria-label="Cosmetic preview">
+        <aside
+          className={s.showcaseChamber}
+          aria-label={isAppearance ? "Appearance preview" : "Cosmetic preview"}
+        >
           <SplitStageBackdrop artUrl={backdropArtUrl} />
           <span className={s.showcaseGlow} aria-hidden="true" />
           <div className={s.splitShowcase}>
-            <WearSeedControls item={selected} />
+            {!isAppearance && <WearSeedControls item={selected} />}
             <div
               className={s.splitPreviewFrame}
               {...(stageTiltHandlers ?? {})}
@@ -436,6 +475,9 @@ export function CosmeticsDialog({
         </aside>
 
         <div className={s.catalogPane}>
+          <header className={s.catalogHeader}>
+            <h2 className={s.catalogTitle}>{dialogTitle}</h2>
+          </header>
           <div className={s.categoryRow}>
             <div
               role="tablist"
@@ -515,7 +557,7 @@ export function CosmeticsDialog({
                     aria-selected={isActive}
                     tabIndex={isActive ? 0 : -1}
                     data-view={mode}
-                    onClick={() => onViewChange(mode)}
+                    onClick={() => handleViewChange(mode)}
                   >
                     {isActive && (
                       <motion.span
@@ -555,7 +597,7 @@ export function CosmeticsDialog({
               kind={kind}
               tiles={tiles}
               selectedId={selectedTileId}
-              showTick={defaults !== null}
+              showTick={activeSelection !== null}
               checkedId={savedDefaultId}
               state={ready?.state ?? "loading"}
               emptyText="No cosmetics found."
@@ -578,7 +620,7 @@ export function CosmeticsDialog({
                           `${event.clientY - rect.top}px`,
                         );
                       }}
-                      onClick={() => onViewChange("all")}
+                      onClick={() => handleViewChange("all")}
                     >
                       <span>Open marketplace</span>
                       <ArrowRight
@@ -593,15 +635,45 @@ export function CosmeticsDialog({
           </div>
         </div>
       </div>
-      {feedbackItems.length > 0 && (
-        <div className={s.notice}>
-          <FeedbackMessages
-            label="Cosmetics updates"
-            presentation="toast"
-            items={feedbackItems}
-          />
-        </div>
-      )}
     </Dialog>
+  );
+}
+
+/**
+ * Connected Appearance modal for Deck Builder and Cube Builder: uses the exact
+ * same unified `CosmeticsDialog` in `"appearance"` mode so players can browse
+ * owned items, open the marketplace to buy on the fly, and immediately select
+ * them for the current deck or cube.
+ */
+export function AppearanceDialog({
+  initial,
+  optional,
+  onConfirm,
+  onClose,
+  returnFocusRef,
+}: {
+  initial: DefaultSelection;
+  optional?: readonly CosmeticKind[];
+  onConfirm: (selection: DefaultSelection) => Promise<Outcome>;
+  onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}): ReactElement {
+  const source = useConnectedCosmetics();
+  const selection = useMemo<AppearanceSelectionOverride>(
+    () => ({
+      saved: initial,
+      save: onConfirm,
+      ...(optional ? { optional } : {}),
+    }),
+    [initial, onConfirm, optional],
+  );
+  return (
+    <CosmeticsDialog
+      mode="appearance"
+      source={source}
+      selection={selection}
+      onClose={onClose}
+      {...(returnFocusRef ? { returnFocusRef } : {})}
+    />
   );
 }

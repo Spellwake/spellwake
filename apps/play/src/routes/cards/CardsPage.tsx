@@ -397,7 +397,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                         loading={index < 12 ? "eager" : "lazy"}
                       />
                       <span className={s.count} aria-hidden="true">
-                        ×{card.copies}
+                        {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
                       </span>
                     </span>
                     <span className={s.caption} aria-hidden="true">

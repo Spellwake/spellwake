@@ -64,4 +64,5 @@ export type RenderModel3DStillOptions = {
   readonly exposure?: number;
   readonly camera?: Stage3DCameraSpec;
   readonly prioritize?: boolean;
+  readonly signal?: AbortSignal;
 };

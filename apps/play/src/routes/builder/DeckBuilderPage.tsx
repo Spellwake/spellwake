@@ -46,7 +46,7 @@ import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import type { DefaultSelection } from "../../cosmetics/cosmetic-sources";
-import { AppearanceDialog } from "../cosmetics/DefaultSettingsDialog";
+import { AppearanceDialog } from "../cosmetics/CosmeticsDialog";
 import { saveTextFile, textFileName } from "../../lib/save-text-file";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
@@ -301,24 +301,34 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     Record<string, readonly PrintingChoice[]>
   >({});
   const collectionInventory = useWholeInventory(deck.mode !== "open");
-  const ownedByPrinting = useMemo(() => {
-    const map = new Map<string, number>();
-    if (deck.mode === "open") return map;
+  const { ownedByPrinting, heldByPrinting } = useMemo(() => {
+    const owned = new Map<string, number>();
+    const held = new Map<string, number>();
+    if (deck.mode === "open") return { ownedByPrinting: owned, heldByPrinting: held };
     for (const page of collectionInventory.pages) {
       for (const item of page) {
         if (item.asset.kind !== "card") continue;
         const avail = Number(item.available);
-        if (!Number.isSafeInteger(avail) || avail <= 0) continue;
-        map.set(
-          item.asset.printingId,
-          (map.get(item.asset.printingId) ?? 0) + avail,
-        );
+        if (Number.isSafeInteger(avail) && avail > 0) {
+          owned.set(
+            item.asset.printingId,
+            (owned.get(item.asset.printingId) ?? 0) + avail,
+          );
+        }
+        const heldCount = Number(item.held);
+        if (Number.isSafeInteger(heldCount) && heldCount > 0) {
+          held.set(
+            item.asset.printingId,
+            (held.get(item.asset.printingId) ?? 0) + heldCount,
+          );
+        }
       }
     }
-    return map;
+    return { ownedByPrinting: owned, heldByPrinting: held };
   }, [deck.mode, collectionInventory.pages]);
 
-  // Automatically remove or trim cards the player no longer owns in Collection Play.
+  // Automatically remove or trim cards the player no longer owns (or has listed
+  // on the marketplace) in Collection Play.
   useEffect(() => {
     if (
       deck.mode !== "collection" ||
@@ -328,7 +338,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     ) {
       return;
     }
-    const { lines: nextLines, removedCopies } = reconcileCollectionDeckLines(
+    const {
+      lines: nextLines,
+      removedCopies,
+      removedHeldCopies,
+      removedUnownedCopies,
+    } = reconcileCollectionDeckLines(
       draft.lines,
       ownedByPrinting,
       (line) => {
@@ -341,12 +356,24 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           finish: "nonfoil",
         });
       },
+      heldByPrinting,
     );
     if (removedCopies > 0) {
       setDraft((current) => ({ ...current, lines: nextLines }));
-      toast(
-        `Removed ${removedCopies} unowned ${removedCopies === 1 ? "card" : "cards"} from this deck.`,
-      );
+      const noun = (n: number) => (n === 1 ? "card" : "cards");
+      if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
+        toast(
+          `Removed ${removedHeldCopies} marketplace listing ${noun(removedHeldCopies)} from this deck.`,
+        );
+      } else if (removedHeldCopies > 0 && removedUnownedCopies > 0) {
+        toast(
+          `Removed ${removedCopies} ${noun(removedCopies)} from this deck (${removedHeldCopies} listed on the marketplace, ${removedUnownedCopies} unowned).`,
+        );
+      } else {
+        toast(
+          `Removed ${removedUnownedCopies} unowned ${noun(removedUnownedCopies)} from this deck.`,
+        );
+      }
     }
   }, [
     deck.mode,
@@ -354,6 +381,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     collectionInventory.isAppending,
     collectionInventory.isExhausted,
     ownedByPrinting,
+    heldByPrinting,
     draft.lines,
     source,
   ]);
@@ -2479,18 +2507,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       </Dialog>
       {dialog === "appearance" && source.appearanceOptions && (
         <AppearanceDialog
-          title="Deck appearance"
-          subtitle={draft.name}
-          confirmLabel="Apply"
-          working={null}
-          options={source.appearanceOptions}
           initial={draft.appearance ?? EMPTY_APPEARANCE}
-          failure={
-            source.appearanceOptions.items.state === "failed"
-              ? "Couldn’t load your cosmetics."
-              : null
-          }
-          // Apply changes the deck being edited. Save writes it with everything else.
+          optional={source.appearanceOptions.optional}
+          // Select updates the deck being edited. Save writes it with everything else.
           onConfirm={(appearance) => {
             setDraft((current) => ({ ...current, appearance }));
             return Promise.resolve(succeeded(undefined));
