@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, type InputHTMLAttributes } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from "react";
 import { Search, X } from "../icons";
 import * as s from "../controls.css";
 import { designPixels } from "../design-pixels";
@@ -13,6 +19,7 @@ export interface TextFieldProps extends Omit<
   type?: "text" | "search" | "url" | "email" | "password" | "number";
   hideLabel?: boolean;
   treatment?: "default" | "header" | "compact-form";
+  trailing?: ReactNode;
   hint?: string;
   error?: string;
 }
@@ -25,6 +32,7 @@ export function TextField({
   type = "text",
   hideLabel = false,
   treatment = "default",
+  trailing,
   hint,
   error,
   readOnly,
@@ -99,6 +107,7 @@ export function TextField({
             <X size={designPixels(25)} aria-hidden="true" />
           </button>
         )}
+        {trailing}
       </div>
       {description && (
         <span

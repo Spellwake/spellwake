@@ -1,5 +1,6 @@
 import type { DeckBracketBadge } from "@spellwake/application-contracts";
 import type { BoxAppearance } from "@spellwake/deck-box";
+import type { MtgColorFilterValue } from "../components/ColorSelector";
 import type {
   AppearanceOptions,
   DefaultSelection,
@@ -92,6 +93,8 @@ export type DeckDraft = {
   lines: DeckLine[];
   /** The card shown on the deck box, by name. Null for plain leather. */
   faceCard: string | null;
+  /** Specific printing of `faceCard` shown on the deck box, when pinned. */
+  facePrintingId?: string | null;
   /** The deck's sleeves, card back, dice, playmat and pet. Null where the source keeps none. */
   appearance: DefaultSelection | null;
 };
@@ -111,8 +114,8 @@ export type CardSearch = {
   setFormat?: (formatName: string) => void;
   /** Colour and type filters, or null where the source cannot filter by them. */
   filters: {
-    color: string;
-    setColor: (color: string) => void;
+    color: MtgColorFilterValue;
+    setColor: (color: MtgColorFilterValue) => void;
     type: string;
     setType: (type: string) => void;
   } | null;
@@ -134,6 +137,7 @@ export type DeckBuilderSource =
         lines: readonly DeckLine[];
         appearance: DefaultSelection | null;
         faceCard: string | null;
+        facePrintingId?: string | null;
       };
       /** Whether a face card can be chosen and kept. False where the source has nowhere to keep one. */
       canChooseFaceCard: boolean;

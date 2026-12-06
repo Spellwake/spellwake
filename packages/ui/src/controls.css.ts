@@ -470,8 +470,10 @@ export const popup = style({
   transformOrigin: "var(--radix-select-content-transform-origin)",
   zIndex: 1100,
   boxSizing: "border-box",
+  display: "flex",
+  flexDirection: "column",
   width: "var(--radix-select-trigger-width)",
-  maxHeight: "var(--radix-select-content-available-height)",
+  maxHeight: "min(320px, var(--radix-select-content-available-height, 320px))",
   overflow: "hidden",
   padding: "6px",
   borderRadius: "12px",
@@ -486,7 +488,12 @@ export const popup = style({
   boxShadow: `${topBevel}, 0 24px 60px rgba(0, 0, 0, 0.66)`,
 });
 
-export const viewport = style({ paddingBlock: "2px" });
+export const viewport = style({
+  paddingBlock: "2px",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+});
 
 export const option = style({
   display: "flex",

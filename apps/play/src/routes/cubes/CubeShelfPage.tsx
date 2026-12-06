@@ -10,6 +10,7 @@ import {
   shelfStyles,
 } from "../../components/stage";
 import { StageEmpty } from "../../components/StageEmpty";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ImportCubeDialog } from "./ImportCubeDialog";
 
@@ -48,6 +49,37 @@ export type CubeShelfSource =
         text: string;
       }) => Promise<{ ok: true; cubeId: string } | { ok: false; message: string }>;
     };
+
+function cubeShelfIssues(cube: CubeSummary): string[] | null {
+  const items: string[] = [];
+  if (cube.cardCount < 180) {
+    items.push(`Cubes need at least 180 cards (${cube.cardCount}/180).`);
+  }
+  const poolPerPlayer = cube.defaultPackCount * cube.defaultPackSize;
+  if (
+    poolPerPlayer > 0 &&
+    cube.cardCount >= 180 &&
+    cube.cardCount < poolPerPlayer * 2
+  ) {
+    items.push(
+      `Draft rules need at least ${poolPerPlayer * 2} cards for 2 seats (${cube.defaultPackCount} × ${cube.defaultPackSize} per player).`,
+    );
+  }
+  if (cube.collationMode === "tagged_slots") {
+    const slots = cube.collationSlots ?? [];
+    const slotSum = slots.reduce((acc, slot) => acc + slot.count, 0);
+    if (slotSum > cube.defaultPackSize) {
+      items.push(
+        `Pack slots total ${slotSum} cards, which is ${slotSum - cube.defaultPackSize} over pack size (${cube.defaultPackSize}).`,
+      );
+    } else if (slotSum < cube.defaultPackSize) {
+      items.push(
+        `Pack slots total ${slotSum} cards, leaving ${cube.defaultPackSize - slotSum} unassigned in a ${cube.defaultPackSize}-card pack.`,
+      );
+    }
+  }
+  return items.length > 0 ? items : null;
+}
 
 function cubeSubtitle(cube: CubeSummary): string {
   const kind = cube.isCommanderCube ? "Commander Cube" : "Cube";
@@ -168,11 +200,7 @@ export function CubeShelfPage({
           index={index}
           title={cube.name}
           subtitle={cubeSubtitle(cube)}
-          issues={
-            cube.cardCount < 180
-              ? [`Cubes need at least 180 cards (${cube.cardCount}/180).`]
-              : null
-          }
+          issues={cubeShelfIssues(cube)}
           onOpenIssues={() => void navigate(`/cubes/${cube.id}`)}
           actionLabel="Host"
           actionAriaLabel={`Host ${cube.name}`}
@@ -185,11 +213,15 @@ export function CubeShelfPage({
             <CubeBox
               name={cube.name}
               faceArt={
-                cube.faceDefinitionId
-                  ? (ready?.faceArtByDefinitionId?.get(
-                      cube.faceDefinitionId,
-                    ) ?? null)
-                  : null
+                cube.faceArtUrl
+                  ? (toArtCropUrl(cube.faceArtUrl) ?? cube.faceArtUrl)
+                  : (cube.facePrintingId
+                      ? ready?.faceArtByDefinitionId?.get(cube.facePrintingId)
+                      : undefined) ??
+                    (cube.faceDefinitionId
+                      ? ready?.faceArtByDefinitionId?.get(cube.faceDefinitionId)
+                      : undefined) ??
+                    null
               }
               modelUrl={CUBE_MODEL_URL}
               className={shelfStyles.open}

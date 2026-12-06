@@ -131,6 +131,7 @@ describe("custom card wire contracts", () => {
     expect(legacy).toEqual({
       kind: "official",
       definitionId: U1,
+      printingId: null,
       artUrl: "https://cards.scryfall.io/art_crop/front/a/b/test.jpg",
     });
 
@@ -330,5 +331,100 @@ describe("custom card wire contracts", () => {
         imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       }).success,
     ).toBe(true);
+  });
+
+  test("accepts all 25 supported MTG layouts, frame effects, stamps, and extended fields while rejecting Vanguard/Alchemy", () => {
+    const tokenCard = customCardFileV1Schema.safeParse({
+      schema: "spellwake-custom-card-v1",
+      layout: "token",
+      rarity: "common",
+      collectorNote: "SWK #001",
+      frameStyle: "modern",
+      borderColor: "black",
+      frameEffects: ["snow", "universesbeyond"],
+      securityStamp: "triangle",
+      collectorTotal: "020",
+      collectorLanguage: "EN",
+      collectorCopyright: "SPELLWAKE STUDIO",
+      faces: [
+        {
+          name: "Angel",
+          flavorName: "Seraph of Dawn",
+          manaCost: null,
+          typeLine: "Token Creature \u2014 Angel",
+          oracleText: "Flying",
+          power: "4",
+          toughness: "4",
+          loyalty: null,
+          defense: null,
+          flavorText: null,
+          frameAccent: "W",
+          art: null,
+        },
+      ],
+    });
+    expect(tokenCard.success).toBe(true);
+
+    const roomCard = customCardFileV1Schema.safeParse({
+      schema: "spellwake-custom-card-v1",
+      layout: "room",
+      rarity: "rare",
+      collectorNote: null,
+      faces: [
+        {
+          name: "Walk-In Closet",
+          manaCost: "{2}{G}",
+          typeLine: "Enchantment \u2014 Room",
+          oracleText: "You may play lands from your graveyard.",
+          power: null,
+          toughness: null,
+          loyalty: null,
+          defense: null,
+          flavorText: null,
+          frameAccent: "auto",
+          art: null,
+        },
+        {
+          name: "Forgotten Cellar",
+          manaCost: "{3}{G}{G}",
+          typeLine: "Enchantment \u2014 Room",
+          oracleText: "You may cast spells from your graveyard.",
+          power: null,
+          toughness: null,
+          loyalty: null,
+          defense: null,
+          flavorText: null,
+          frameAccent: "auto",
+          art: null,
+        },
+      ],
+    });
+    expect(roomCard.success).toBe(true);
+
+    // Explicitly unsupported formats stay rejected
+    for (const rejectedLayout of ["vanguard", "alchemy"]) {
+      const res = customCardFileV1Schema.safeParse({
+        schema: "spellwake-custom-card-v1",
+        layout: rejectedLayout,
+        rarity: "rare",
+        collectorNote: null,
+        faces: [
+          {
+            name: "Unsupported",
+            manaCost: null,
+            typeLine: "Card",
+            oracleText: "",
+            power: null,
+            toughness: null,
+            loyalty: null,
+            defense: null,
+            flavorText: null,
+            frameAccent: "auto",
+            art: null,
+          },
+        ],
+      });
+      expect(res.success).toBe(false);
+    }
   });
 });

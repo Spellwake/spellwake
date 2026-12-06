@@ -6,60 +6,54 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { useBlocker, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "motion/react";
-import {
-  ArrowUpDown,
-  Check,
-  ChevronDown,
-  Copy,
-  ImageJelly,
-  LayerGroup,
-  LayoutList,
-  Minus,
-  MoreVertical,
-  Plus,
-  RectangleVertical,
-  SlidersHorizontal,
-  Tag,
-  Trash2,
-  Upload,
-  X,
-} from "@spellwake/ui/icons";
+import { useNavigate } from "react-router-dom";
+import { Plus, SlidersHorizontal, Tag, X } from "@spellwake/ui/icons";
 import {
   ActionButton,
-  ActionMenu,
-  ConfirmationDialog,
-  Dialog,
   EmptyState,
   QuantityControl,
   SelectMenu,
-  SplitStageBackdrop,
   TextField,
   Tooltip,
   toast,
 } from "@spellwake/ui";
 import {
+  isUnlimitedBasicLandPrinting,
   unlimitedBasicLandForName,
   type CubeMode,
   type CubeRules,
 } from "@spellwake/application-contracts";
+import type {
+  AppearanceOptions,
+  DefaultSelection,
+} from "../../cosmetics/cosmetic-sources";
 import { useWholeInventory } from "../../collection/connected-inventory";
-import { CardCostPips, CardSearchPane } from "../../components/CardSearchPane";
-import { WorkbenchEmptyCard } from "../../components/stage";
+import { CardSearchPane } from "../../components/CardSearchPane";
+import type { MtgColorFilterValue } from "../../components/ColorSelector";
+import {
+  BuilderInspectorPane,
+  BuilderListPane,
+  BuilderShell,
+  findNextVisualSelection,
+  focusBuilderEntry,
+  useBuilderArrowNavigation,
+  useBuilderSlashShortcut,
+  type BuilderListGroup,
+  type BuilderListItem,
+  type BuilderPane,
+} from "../../components/builder";
 import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
 import {
   PrintingPicker,
   type PrintingChoice,
 } from "../../components/PrintingPicker";
-import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
-import { saveTextFile, textFileName } from "../../lib/save-text-file";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { formatCubeExportText } from "../../data/spellwake-list-format";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { CubeDraftRulesDialog } from "./CubeDraftRulesDialog";
 import * as s from "../builder/builder.css";
 
 const MIN_PLAYABLE_CARDS = 180;
@@ -72,7 +66,6 @@ type CubeSection = "main" | "considering";
 type GroupBy = "type" | "name" | "color" | "mana" | "tag";
 type SortBy = "name" | "mana";
 type ViewMode = "list" | "cards";
-type BuilderPane = "deck" | "search" | "inspector";
 
 const GROUP_OPTIONS: readonly { value: GroupBy; label: string }[] = [
   { value: "type", label: "Type" },
@@ -87,6 +80,27 @@ const SORT_OPTIONS: readonly { value: SortBy; label: string }[] = [
   { value: "mana", label: "Mana value" },
 ];
 
+const TYPE_GROUP_ORDER = [
+  "Creatures",
+  "Planeswalkers",
+  "Instants",
+  "Sorceries",
+  "Artifacts",
+  "Enchantments",
+  "Lands",
+  "Other",
+] as const;
+
+const COLOR_GROUP_ORDER = [
+  "White",
+  "Blue",
+  "Black",
+  "Red",
+  "Green",
+  "Multicolor",
+  "Colorless",
+] as const;
+
 export type CubeCard = {
   definitionId: string;
   printingId: string | null;
@@ -98,6 +112,8 @@ export type CubeCard = {
   faceUrl: string | null;
   finish?: string | null;
   promoTypes?: readonly string[] | null;
+  setCode?: string | null;
+  collectorNumber?: string | null;
 };
 
 export type CubeEntry = {
@@ -113,8 +129,8 @@ export type CubeEntry = {
 export type CubeSearchSource = {
   query: string;
   setQuery: (value: string) => void;
-  color: string;
-  setColor: (value: string) => void;
+  color: MtgColorFilterValue;
+  setColor: (value: MtgColorFilterValue) => void;
   type: string;
   setType: (value: string) => void;
   state: "idle" | "loading" | "ready" | "failed";
@@ -127,6 +143,8 @@ export type CubeBuilderData = {
   name: string;
   description: string | null;
   faceDefinitionId: string | null;
+  facePrintingId: string | null;
+  appearance: DefaultSelection | null;
   rules: CubeRules;
   entries: readonly CubeEntry[];
 };
@@ -137,22 +155,37 @@ export type CubeBuilderSource =
   | {
       status: "ready";
       cube: CubeBuilderData;
+      appearanceOptions: AppearanceOptions | null;
       search: CubeSearchSource;
       save: (draft: {
         name: string;
         description: string | null;
         faceDefinitionId: string | null;
+        facePrintingId: string | null;
+        appearance: DefaultSelection | null;
         rules: CubeRules;
         entries: readonly CubeEntry[];
       }) => Promise<{ ok: true } | { ok: false; message: string }>;
-      archive: () => Promise<{ ok: true } | { ok: false; message: string }>;
-      importText: (
-        text: string,
-      ) => Promise<
-        | { ok: true; entries: CubeEntry[] }
-        | { ok: false; message: string }
-      >;
+      duplicate:
+        | ((
+            name: string,
+          ) => Promise<
+            { ok: true; cubeId: string } | { ok: false; message: string }
+          >)
+        | null;
+      archive:
+        | (() => Promise<{ ok: true } | { ok: false; message: string }>)
+        | null;
     };
+
+type CubeDraftSnapshot = {
+  name: string;
+  faceDefinitionId: string | null;
+  facePrintingId: string | null;
+  appearance: DefaultSelection | null;
+  rules: CubeRules;
+  entries: CubeEntry[];
+};
 
 function primaryTypeOf(typeLine: string): string {
   const lower = typeLine.toLowerCase();
@@ -183,6 +216,28 @@ function colorBucketOf(colors: readonly string[]): string {
     default:
       return "Colorless";
   }
+}
+
+function compareGroupLabels(a: string, b: string, groupBy: GroupBy): number {
+  if (groupBy === "type") {
+    const ia = TYPE_GROUP_ORDER.indexOf(
+      a as (typeof TYPE_GROUP_ORDER)[number],
+    );
+    const ib = TYPE_GROUP_ORDER.indexOf(
+      b as (typeof TYPE_GROUP_ORDER)[number],
+    );
+    if (ia >= 0 && ib >= 0) return ia - ib;
+  }
+  if (groupBy === "color") {
+    const ia = COLOR_GROUP_ORDER.indexOf(
+      a as (typeof COLOR_GROUP_ORDER)[number],
+    );
+    const ib = COLOR_GROUP_ORDER.indexOf(
+      b as (typeof COLOR_GROUP_ORDER)[number],
+    );
+    if (ia >= 0 && ib >= 0) return ia - ib;
+  }
+  return a.localeCompare(b);
 }
 
 function groupEntries(
@@ -222,70 +277,38 @@ function groupEntries(
           : a.name.localeCompare(b.name),
       ),
     }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => compareGroupLabels(a.label, b.label, groupBy));
 }
 
-function NumericRuleField({
-  label,
-  value,
-  min,
-  max,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  onCommit: (next: number) => void;
-}): ReactElement {
-  const [draft, setDraft] = useState(String(value));
-  const focusedRef = useRef(false);
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(String(value));
-  }, [value]);
-
-  const commit = (raw: string): void => {
-    const parsed = Number.parseInt(raw.trim(), 10);
-    if (Number.isNaN(parsed)) {
-      setDraft(String(value));
-      return;
-    }
-    const clamped = Math.max(min, Math.min(max, parsed));
-    setDraft(String(clamped));
-    if (clamped !== value) onCommit(clamped);
-  };
-
-  return (
-    <div
-      onFocus={() => {
-        focusedRef.current = true;
-      }}
-      onBlur={() => {
-        focusedRef.current = false;
-        commit(draft);
-      }}
-    >
-      <TextField
-        label={label}
-        type="number"
-        treatment="compact-form"
-        value={draft}
-        onValueChange={(next) => {
-          setDraft(next);
-          const parsed = Number.parseInt(next.trim(), 10);
-          if (!Number.isNaN(parsed) && parsed >= min && parsed <= max) {
-            if (parsed !== value) onCommit(parsed);
-          }
-        }}
-      />
-    </div>
+function serializeCubeEntries(entries: readonly CubeEntry[]): string {
+  return JSON.stringify(
+    entries.map((e) => ({
+      definitionId: e.definitionId,
+      printingId: e.printingId,
+      quantity: e.quantity,
+      tags: e.tags,
+    })),
   );
 }
 
+function isUnlimitedBasicEntry(entry: {
+  name: string;
+  card?: CubeCard | undefined;
+}): boolean {
+  if (unlimitedBasicLandForName(entry.name) === null) return false;
+  if (!entry.card?.setCode || !entry.card?.collectorNumber) return true;
+  return isUnlimitedBasicLandPrinting({
+    setCode: entry.card.setCode,
+    collectorNumber: entry.card.collectorNumber,
+    finish: "nonfoil",
+  });
+}
+
+
 /**
- * Cube builder sharing the exact 3-pane visual grammar, TaskHeader,
- * CardPreviewStage, real catalogue search, and window-level keyboard controls
- * of DeckBuilderPage, with Draft Rules in a modal and per-card tags.
+ * Cube builder built on the shared BuilderShell, BuilderInspectorPane,
+ * BuilderListPane, and CardSearchPane used by DeckBuilderPage, adding
+ * Cube-specific Draft Rules, 180-card playability check, and per-card tags.
  */
 export function CubeBuilderPage({
   source,
@@ -342,39 +365,78 @@ function ReadyCubeBuilder({
 }: {
   source: Extract<CubeBuilderSource, { status: "ready" }>;
 }): ReactElement {
-  const navigate = useNavigate();
   const { cube, search } = source;
   const shelfPath =
     cube.mode === "open" ? "/open-play/cubes" : "/collection/cubes";
 
-  const [name, setName] = useState(cube.name);
-  const [faceDefinitionId, setFaceDefinitionId] = useState<string | null>(
-    cube.faceDefinitionId,
-  );
-  const [rules, setRules] = useState<CubeRules>(cube.rules);
-  const [entries, setEntries] = useState<CubeEntry[]>([...cube.entries]);
-  const [isDirty, setIsDirty] = useState(false);
+  const [saved, setSaved] = useState<CubeDraftSnapshot>(() => ({
+    name: cube.name,
+    faceDefinitionId: cube.faceDefinitionId,
+    facePrintingId: cube.facePrintingId,
+    appearance: cube.appearance,
+    rules: cube.rules,
+    entries: [...cube.entries],
+  }));
+  const [draft, setDraft] = useState<CubeDraftSnapshot>(saved);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Sync newly hydrated entry metadata without marking the cube dirty.
+  useEffect(() => {
+    const byDef = new Map<string, CubeCard>();
+    for (const e of cube.entries) {
+      if (e.card) byDef.set(e.definitionId, e.card);
+    }
+    if (byDef.size === 0) return;
+    setDraft((prev) => ({
+      ...prev,
+      entries: prev.entries.map((entry) => {
+        const card = entry.card ?? byDef.get(entry.definitionId);
+        if (!card) return entry;
+        return entry.card && entry.name === card.name
+          ? entry
+          : { ...entry, name: card.name, card };
+      }),
+    }));
+  }, [cube.entries]);
+
+  const isDirty =
+    draft.name !== saved.name ||
+    draft.faceDefinitionId !== saved.faceDefinitionId ||
+    draft.facePrintingId !== saved.facePrintingId ||
+    JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
+    JSON.stringify(draft.rules) !== JSON.stringify(saved.rules) ||
+    serializeCubeEntries(draft.entries) !== serializeCubeEntries(saved.entries);
+
   const collectionInventory = useWholeInventory(cube.mode === "collection");
-  const ownedByPrinting = useMemo(() => {
-    const map = new Map<string, number>();
-    if (cube.mode !== "collection") return map;
+  const { ownedByPrinting, heldByPrinting } = useMemo(() => {
+    const owned = new Map<string, number>();
+    const held = new Map<string, number>();
+    if (cube.mode !== "collection") {
+      return { ownedByPrinting: owned, heldByPrinting: held };
+    }
     for (const page of collectionInventory.pages) {
       for (const item of page) {
         if (item.asset.kind !== "card") continue;
         const avail = Number(item.available);
-        if (!Number.isSafeInteger(avail) || avail <= 0) continue;
-        map.set(
-          item.asset.printingId,
-          (map.get(item.asset.printingId) ?? 0) + avail,
-        );
+        if (Number.isSafeInteger(avail) && avail > 0) {
+          owned.set(
+            item.asset.printingId,
+            (owned.get(item.asset.printingId) ?? 0) + avail,
+          );
+        }
+        const heldCount = Number(item.held);
+        if (Number.isSafeInteger(heldCount) && heldCount > 0) {
+          held.set(
+            item.asset.printingId,
+            (held.get(item.asset.printingId) ?? 0) + heldCount,
+          );
+        }
       }
     }
-    return map;
+    return { ownedByPrinting: owned, heldByPrinting: held };
   }, [cube.mode, collectionInventory.pages]);
 
-  // Automatically remove or trim cards the player no longer owns in Collection Cubes.
+  // Automatically trim cards no longer owned (or listed on the marketplace) in Collection Cubes.
   useEffect(() => {
     if (
       cube.mode !== "collection" ||
@@ -386,22 +448,30 @@ function ReadyCubeBuilder({
     }
     const remaining = new Map(ownedByPrinting);
     let removedCopies = 0;
+    let removedHeldCopies = 0;
+    let removedUnownedCopies = 0;
     const nextEntries: CubeEntry[] = [];
-    for (const entry of entries) {
-      if (unlimitedBasicLandForName(entry.name) !== null) {
+    for (const entry of draft.entries) {
+      if (isConsideringEntry(entry) || isUnlimitedBasicEntry(entry)) {
         nextEntries.push(entry);
         continue;
       }
       const printingId = entry.printingId ?? null;
       if (!printingId) {
         removedCopies += entry.quantity;
+        removedUnownedCopies += entry.quantity;
         continue;
       }
       const avail = remaining.get(printingId) ?? 0;
       const keep = Math.min(entry.quantity, avail);
       remaining.set(printingId, avail - keep);
-      if (keep < entry.quantity) {
-        removedCopies += entry.quantity - keep;
+      const removed = entry.quantity - keep;
+      if (removed > 0) {
+        removedCopies += removed;
+        const heldHere = heldByPrinting.get(printingId) ?? 0;
+        const heldAttr = Math.min(removed, heldHere);
+        removedHeldCopies += heldAttr;
+        removedUnownedCopies += removed - heldAttr;
       }
       if (keep > 0) {
         nextEntries.push(
@@ -410,11 +480,21 @@ function ReadyCubeBuilder({
       }
     }
     if (removedCopies > 0) {
-      setEntries(nextEntries);
-      setIsDirty(true);
-      toast(
-        `Removed ${removedCopies} unowned ${removedCopies === 1 ? "card" : "cards"} from this cube.`,
-      );
+      setDraft((prev) => ({ ...prev, entries: nextEntries }));
+      const noun = (n: number) => (n === 1 ? "card" : "cards");
+      if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
+        toast(
+          `Removed ${removedHeldCopies} marketplace listing ${noun(removedHeldCopies)} from this cube.`,
+        );
+      } else if (removedHeldCopies > 0 && removedUnownedCopies > 0) {
+        toast(
+          `Removed ${removedCopies} ${noun(removedCopies)} from this cube (${removedHeldCopies} listed on the marketplace, ${removedUnownedCopies} unowned).`,
+        );
+      } else {
+        toast(
+          `Removed ${removedUnownedCopies} unowned ${noun(removedUnownedCopies)} from this cube.`,
+        );
+      }
     }
   }, [
     cube.mode,
@@ -422,7 +502,8 @@ function ReadyCubeBuilder({
     collectionInventory.isAppending,
     collectionInventory.isExhausted,
     ownedByPrinting,
-    entries,
+    heldByPrinting,
+    draft.entries,
   ]);
 
   const [view, setView] = useState<ViewMode>("list");
@@ -440,17 +521,47 @@ function ReadyCubeBuilder({
     null,
   );
   const [tagInput, setTagInput] = useState("");
-  const [copiedExport, setCopiedExport] = useState(false);
+  const [tagPopoverOpen, setTagPopoverOpen] = useState(false);
+  const tagDockRef = useRef<HTMLDivElement | null>(null);
+  const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
+  const [quantityError, setQuantityError] = useState<string | null>(null);
 
-  const [dialog, setDialog] = useState<
-    null | "rules" | "export" | "leave" | "archive"
-  >(null);
-  const [isArchiving, setIsArchiving] = useState(false);
+  useEffect(() => {
+    if (!tagPopoverOpen) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      if (
+        tagDockRef.current &&
+        event.target instanceof Node &&
+        !tagDockRef.current.contains(event.target)
+      ) {
+        setTagPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setTagPopoverOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tagPopoverOpen]);
+  const [isRulesOpen, setIsRulesOpen] = useState(false);
+  const [isShellModalOpen, setIsShellModalOpen] = useState(false);
 
-  const blocker = useBlocker(isDirty);
+  const [activePrinting, setActivePrinting] = useState<{
+    key: string;
+    choice: PrintingChoice;
+    choices: readonly PrintingChoice[];
+  } | null>(null);
+  const [choicesByDefId, setChoicesByDefId] = useState<
+    Record<string, readonly PrintingChoice[]>
+  >({});
 
   const deckScrollRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isCompact) return;
@@ -458,51 +569,24 @@ function ReadyCubeBuilder({
       ?.querySelector<HTMLInputElement>("input")
       ?.focus({ preventScroll: true });
   }, [isCompact]);
-  const searchListRef = useRef<HTMLDivElement>(null);
 
-  useScrollTopOnChange(deckScrollRef, `${section}|${groupBy}|${sortBy}|${tagFilter}`);
+  useScrollTopOnChange(
+    deckScrollRef,
+    `${section}|${groupBy}|${sortBy}|${tagFilter}`,
+  );
 
-  useEffect(() => {
-    if (!isDirty) return;
-    const warn = (event: BeforeUnloadEvent): void => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [isDirty]);
-
-  // Global "/" shortcut focuses the card search input.
-  useEffect(() => {
-    const onSlash = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      setPane("search");
-      const input =
-        searchWrapRef.current?.querySelector<HTMLInputElement>("input");
-      input?.focus();
-      input?.select();
-    };
-    window.addEventListener("keydown", onSlash);
-    return () => window.removeEventListener("keydown", onSlash);
-  }, []);
+  useBuilderSlashShortcut({
+    searchWrapRef,
+    onFocusSearch: () => setPane("search"),
+  });
 
   const mainEntries = useMemo(
-    () => entries.filter((entry) => !isConsideringEntry(entry)),
-    [entries],
+    () => draft.entries.filter((entry) => !isConsideringEntry(entry)),
+    [draft.entries],
   );
   const consideringEntries = useMemo(
-    () => entries.filter((entry) => isConsideringEntry(entry)),
-    [entries],
+    () => draft.entries.filter((entry) => isConsideringEntry(entry)),
+    [draft.entries],
   );
   const mainCards = useMemo(
     () => mainEntries.reduce((sum, entry) => sum + entry.quantity, 0),
@@ -516,13 +600,13 @@ function ReadyCubeBuilder({
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
-    for (const entry of entries) {
+    for (const entry of draft.entries) {
       for (const tag of entry.tags) {
         if (tag !== CONSIDERING_TAG) set.add(tag);
       }
     }
     return [...set].sort((a, b) => a.localeCompare(b));
-  }, [entries]);
+  }, [draft.entries]);
 
   const deferredTagFilter = useDeferredValue(tagFilter);
   const sectionEntries = section === "main" ? mainEntries : consideringEntries;
@@ -539,13 +623,9 @@ function ReadyCubeBuilder({
   );
 
   const selectedEntry = useMemo(
-    () => entries.find((entry) => entry.id === selectedId) ?? null,
-    [entries, selectedId],
+    () => draft.entries.find((entry) => entry.id === selectedId) ?? null,
+    [draft.entries, selectedId],
   );
-  const [activePrinting, setActivePrinting] = useState<{
-    key: string;
-    choice: PrintingChoice;
-  } | null>(null);
   const activeSelectionKey = previewSearchCard
     ? `search:${previewSearchCard.definitionId}`
     : selectedEntry
@@ -559,7 +639,92 @@ function ReadyCubeBuilder({
   const inspectedCard: CubeCard | null =
     previewSearchCard ?? selectedEntry?.card ?? null;
 
-  const markDirty = (): void => setIsDirty(true);
+  const selectEntry = (entryId: string | null): void => {
+    setPreviewSearchCard(null);
+    setSelectedId(entryId);
+    setQuantityDraft(null);
+    setQuantityError(null);
+    if (entryId) setPane("inspector");
+  };
+
+  const selectAfterRemoving = (removedId: string, focusRow = false): void => {
+    const nextTarget = findNextVisualSelection(groups, removedId);
+    if (!nextTarget) {
+      setSelectedId(null);
+      return;
+    }
+    setCollapsed((current) =>
+      current.includes(nextTarget.groupLabel)
+        ? current.filter((l) => l !== nextTarget.groupLabel)
+        : current,
+    );
+    setSelectedId(nextTarget.entryId);
+    if (focusRow) {
+      focusBuilderEntry(deckScrollRef, nextTarget.entryId);
+    }
+  };
+
+  const usedCopiesOfPrinting = (
+    entries: readonly CubeEntry[],
+    printingId: string,
+  ): number =>
+    entries
+      .filter((e) => !isConsideringEntry(e) && e.printingId === printingId)
+      .reduce((sum, e) => sum + e.quantity, 0);
+
+  const pickAvailablePrinting = (
+    entries: readonly CubeEntry[],
+    definitionId: string,
+    preferredPrintingId: string | null,
+    fallbackCard: CubeCard,
+  ): { printingId: string | null; card: CubeCard } | null => {
+    if (cube.mode !== "collection" || isUnlimitedBasicEntry({ name: fallbackCard.name, card: fallbackCard })) {
+      return { printingId: preferredPrintingId, card: fallbackCard };
+    }
+    const candidates: readonly PrintingChoice[] =
+      choicesByDefId[definitionId] ?? [];
+    const ordered: {
+      printingId: string;
+      owned: number;
+      choice?: PrintingChoice;
+    }[] = [];
+    if (preferredPrintingId) {
+      const choice = candidates.find((c) => c.printingId === preferredPrintingId);
+      ordered.push({
+        printingId: preferredPrintingId,
+        owned: choice?.ownedCopies ?? ownedByPrinting.get(preferredPrintingId) ?? 0,
+        ...(choice ? { choice } : {}),
+      });
+    }
+    for (const c of candidates) {
+      if (c.printingId === preferredPrintingId) continue;
+      ordered.push({
+        printingId: c.printingId,
+        owned: c.ownedCopies ?? ownedByPrinting.get(c.printingId) ?? 0,
+        choice: c,
+      });
+    }
+    for (const candidate of ordered) {
+      if (usedCopiesOfPrinting(entries, candidate.printingId) < candidate.owned) {
+        return {
+          printingId: candidate.printingId,
+          card: candidate.choice
+            ? {
+                ...fallbackCard,
+                printingId: candidate.choice.printingId,
+                faceUrl: candidate.choice.faceUrl ?? fallbackCard.faceUrl,
+                finish: candidate.choice.finish ?? fallbackCard.finish ?? null,
+                promoTypes:
+                  candidate.choice.promoTypes ??
+                  fallbackCard.promoTypes ??
+                  null,
+              }
+            : { ...fallbackCard, printingId: candidate.printingId },
+        };
+      }
+    }
+    return null;
+  };
 
   const addCardToCube = (
     card: CubeCard,
@@ -569,7 +734,7 @@ function ReadyCubeBuilder({
       activePrinting?.key === `search:${card.definitionId}`
         ? activePrinting.choice
         : null;
-    const effectiveCard: CubeCard = chosenPrinting
+    const baseCard: CubeCard = chosenPrinting
       ? {
           ...card,
           printingId: chosenPrinting.printingId,
@@ -578,551 +743,553 @@ function ReadyCubeBuilder({
           promoTypes: chosenPrinting.promoTypes ?? card.promoTypes ?? null,
         }
       : card;
-    const definitionId = effectiveCard.definitionId;
+
+    const picked =
+      targetSection === "considering"
+        ? { printingId: baseCard.printingId, card: baseCard }
+        : pickAvailablePrinting(
+            draft.entries,
+            baseCard.definitionId,
+            baseCard.printingId,
+            baseCard,
+          );
+    if (!picked) {
+      toast("All owned copies of this card are already in this cube.");
+      return;
+    }
+
+    const wantConsidering = targetSection === "considering";
     setPreviewSearchCard(null);
-    setEntries((current) => {
-      const existing = current.find(
-        (entry) => entry.definitionId === definitionId,
+    setDraft((prev) => {
+      const existing = prev.entries.find(
+        (entry) =>
+          entry.definitionId === picked.card.definitionId &&
+          entry.printingId === picked.printingId &&
+          isConsideringEntry(entry) === wantConsidering,
       );
       if (existing) {
         setSelectedId(existing.id);
-        return current.map((entry) =>
-          entry.id === existing.id
-            ? {
-                ...entry,
-                quantity: Math.min(99, entry.quantity + 1),
-                printingId: effectiveCard.printingId ?? entry.printingId,
-                card: effectiveCard,
-              }
-            : entry,
-        );
+        return {
+          ...prev,
+          entries: prev.entries.map((entry) =>
+            entry.id === existing.id
+              ? { ...entry, quantity: Math.min(99, entry.quantity + 1) }
+              : entry,
+          ),
+        };
       }
       const created: CubeEntry = {
-        id: definitionId,
-        definitionId,
-        printingId: effectiveCard.printingId,
-        name: effectiveCard.name,
+        id: crypto.randomUUID(),
+        definitionId: picked.card.definitionId,
+        printingId: picked.printingId,
+        name: picked.card.name,
         quantity: 1,
-        tags: targetSection === "considering" ? [CONSIDERING_TAG] : [],
-        card: effectiveCard,
+        tags: wantConsidering ? [CONSIDERING_TAG] : [],
+        card: picked.card,
       };
       setSelectedId(created.id);
-      return [...current, created];
+      return { ...prev, entries: [...prev.entries, created] };
     });
-    markDirty();
   };
 
-  const setQuantity = (entryId: string, nextQty: number): void => {
-    setEntries((current) => {
-      const idx = current.findIndex((e) => e.id === entryId);
-      if (idx < 0) return current;
-      if (nextQty <= 0) {
-        const nextList = current.filter((e) => e.id !== entryId);
-        if (selectedId === entryId) {
-          const fallback = nextList[idx] ?? nextList[idx - 1] ?? null;
-          setSelectedId(fallback?.id ?? null);
-        }
-        return nextList;
-      }
-      return current.map((e) =>
-        e.id === entryId ? { ...e, quantity: Math.min(99, nextQty) } : e,
-      );
-    });
-    markDirty();
-  };
-
-  const adjustQuantity = (entryId: string, delta: number): void => {
-    const target = entries.find((e) => e.id === entryId);
+  const setQuantity = (
+    entryId: string,
+    nextQty: number,
+    focusOnRemove = false,
+  ): void => {
+    const target = draft.entries.find((e) => e.id === entryId);
     if (!target) return;
-    setQuantity(entryId, target.quantity + delta);
+    setQuantityDraft(null);
+    setQuantityError(null);
+
+    if (nextQty <= 0) {
+      const wasSelected = selectedId === entryId;
+      setDraft((prev) => ({
+        ...prev,
+        entries: prev.entries.filter((e) => e.id !== entryId),
+      }));
+      if (wasSelected) {
+        selectAfterRemoving(entryId, focusOnRemove);
+      }
+      return;
+    }
+
+    const clamped = Math.min(99, nextQty);
+    if (
+      clamped > target.quantity &&
+      cube.mode === "collection" &&
+      !isConsideringEntry(target) &&
+      !isUnlimitedBasicEntry(target) &&
+      target.printingId
+    ) {
+      const owned = ownedByPrinting.get(target.printingId) ?? 0;
+      const usedElsewhere =
+        usedCopiesOfPrinting(draft.entries, target.printingId) -
+        target.quantity;
+      const maxForThisPrinting = Math.max(0, owned - usedElsewhere);
+      if (clamped > maxForThisPrinting) {
+        // Attempt spillover to another owned printing of the same card.
+        if (target.card) {
+          const spillover = pickAvailablePrinting(
+            draft.entries,
+            target.definitionId,
+            null,
+            target.card,
+          );
+          if (spillover && spillover.printingId !== target.printingId) {
+            addCardToCube(spillover.card, "main");
+            return;
+          }
+        }
+        toast("All owned copies of this card are already in this cube.");
+        return;
+      }
+    }
+
+    setDraft((prev) => ({
+      ...prev,
+      entries: prev.entries.map((e) =>
+        e.id === entryId ? { ...e, quantity: clamped } : e,
+      ),
+    }));
+  };
+
+  const adjustQuantity = (
+    entryId: string,
+    delta: number,
+    focusOnRemove = false,
+  ): void => {
+    const target = draft.entries.find((e) => e.id === entryId);
+    if (!target) return;
+    setQuantity(entryId, target.quantity + delta, focusOnRemove);
+  };
+
+  const commitQuantity = (entry: CubeEntry): void => {
+    if (quantityDraft === null) return;
+    const text = quantityDraft.trim();
+    if (!/^[0-9]{1,2}$/.test(text)) {
+      setQuantityError("Enter a whole number (0–99).");
+      return;
+    }
+    const next = Number.parseInt(text, 10);
+    setQuantity(entry.id, next);
+  };
+
+  const moveOneCopySection = (
+    entry: CubeEntry,
+    targetConsidering: boolean,
+    focusOnRemove = false,
+  ): void => {
+    const removingLast = entry.quantity === 1;
+    setDraft((prev) => {
+      const decreased = prev.entries
+        .map((e) =>
+          e.id === entry.id ? { ...e, quantity: e.quantity - 1 } : e,
+        )
+        .filter((e) => e.quantity > 0);
+      const existingTarget = decreased.find(
+        (e) =>
+          e.definitionId === entry.definitionId &&
+          e.printingId === entry.printingId &&
+          isConsideringEntry(e) === targetConsidering,
+      );
+      if (existingTarget) {
+        return {
+          ...prev,
+          entries: decreased.map((e) =>
+            e.id === existingTarget.id
+              ? { ...e, quantity: Math.min(99, e.quantity + 1) }
+              : e,
+          ),
+        };
+      }
+      const nextTags = targetConsidering
+        ? [...entry.tags.filter((t) => t !== CONSIDERING_TAG), CONSIDERING_TAG]
+        : entry.tags.filter((t) => t !== CONSIDERING_TAG);
+      return {
+        ...prev,
+        entries: [
+          ...decreased,
+          { ...entry, id: crypto.randomUUID(), quantity: 1, tags: nextTags },
+        ],
+      };
+    });
+    if (removingLast && selectedId === entry.id) {
+      selectAfterRemoving(entry.id, focusOnRemove);
+    }
   };
 
   const addTagToSelected = (rawTag: string): void => {
     const cleaned = rawTag.trim().toLowerCase().slice(0, 32);
-    if (!cleaned || !selectedEntry) return;
+    if (!cleaned || cleaned === CONSIDERING_TAG || !selectedEntry) return;
     if (selectedEntry.tags.includes(cleaned)) {
       setTagInput("");
       return;
     }
-    setEntries((current) =>
-      current.map((e) =>
+    setDraft((prev) => ({
+      ...prev,
+      entries: prev.entries.map((e) =>
         e.id === selectedEntry.id ? { ...e, tags: [...e.tags, cleaned] } : e,
       ),
-    );
+    }));
     setTagInput("");
-    markDirty();
   };
 
   const removeTagFromSelected = (tag: string): void => {
     if (!selectedEntry) return;
-    setEntries((current) =>
-      current.map((e) =>
+    setDraft((prev) => ({
+      ...prev,
+      entries: prev.entries.map((e) =>
         e.id === selectedEntry.id
           ? { ...e, tags: e.tags.filter((t) => t !== tag) }
           : e,
       ),
-    );
-    markDirty();
+    }));
   };
 
-  // Window-level arrow-key controls matching DeckBuilderPage.
-  const handleDeckKeyDown = (event: globalThis.KeyboardEvent): void => {
-    if (event.defaultPrevented || dialog !== null) return;
-    if (
-      event.key !== "ArrowDown" &&
-      event.key !== "ArrowUp" &&
-      event.key !== "ArrowLeft" &&
-      event.key !== "ArrowRight"
-    ) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT" ||
-        target.isContentEditable ||
-        target.closest(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tablist"], [role="radiogroup"]',
-        ) ||
-        searchWrapRef.current?.contains(target) ||
-        searchListRef.current?.contains(target))
-    ) {
-      return;
-    }
-    if (
-      document.querySelector(
-        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-      )
-    ) {
-      return;
-    }
-    if (groups.length === 0) return;
-
-    const flat = groups.flatMap((g) => g.entries);
-    const focusEntry = (entryId: string) => {
+  useBuilderArrowNavigation({
+    disabled: isRulesOpen || isShellModalOpen,
+    view,
+    groups,
+    selectedEntryId: previewSearchCard ? null : selectedId,
+    deckScrollRef,
+    searchWrapRef,
+    searchListRef,
+    onExpandGroup: (label) =>
+      setCollapsed((current) =>
+        current.includes(label) ? current.filter((l) => l !== label) : current,
+      ),
+    onSelectEntry: (entryId) => {
       setPreviewSearchCard(null);
       setSelectedId(entryId);
-      window.requestAnimationFrame(() => {
-        const el = deckScrollRef.current?.querySelector<HTMLElement>(
-          `[data-entry-id="${CSS.escape(entryId)}"]`,
-        );
-        el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-        const btn = el?.querySelector<HTMLButtonElement>("button[aria-pressed]");
-        btn?.focus({ preventScroll: true });
-      });
-    };
-
-    if (view === "list") {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        const curIdx = flat.findIndex((e) => e.id === selectedId);
-        const delta = event.key === "ArrowDown" ? 1 : -1;
-        const nextIdx =
-          curIdx < 0
-            ? event.key === "ArrowDown"
-              ? 0
-              : flat.length - 1
-            : (curIdx + delta + flat.length) % flat.length;
-        const next = flat[nextIdx];
-        if (next) focusEntry(next.id);
+      setQuantityDraft(null);
+      setQuantityError(null);
+    },
+    onHorizontalAction: (entry, direction, modifiers) => {
+      if (modifiers.shift || modifiers.ctrlOrMeta) {
+        const currentlyConsidering = isConsideringEntry(entry);
+        if (direction === "left") {
+          moveOneCopySection(entry, !currentlyConsidering, true);
+        } else {
+          // Pull 1 copy from the opposite section if present.
+          const donor = draft.entries.find(
+            (e) =>
+              e.definitionId === entry.definitionId &&
+              e.printingId === entry.printingId &&
+              isConsideringEntry(e) === !currentlyConsidering,
+          );
+          if (donor) {
+            moveOneCopySection(donor, currentlyConsidering, false);
+          }
+        }
         return;
       }
-      if (selectedId && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-        event.preventDefault();
-        adjustQuantity(selectedId, event.key === "ArrowRight" ? 1 : -1);
-      }
-      return;
-    }
-
-    // Cards view: Up/Down cycles within group stack, Left/Right jumps between groups.
-    event.preventDefault();
-    const gIdx = groups.findIndex((g) =>
-      g.entries.some((e) => e.id === selectedId),
-    );
-    const cIdx =
-      gIdx >= 0
-        ? (groups[gIdx]?.entries.findIndex((e) => e.id === selectedId) ?? 0)
-        : -1;
-    if (gIdx < 0) {
-      const first = groups[0]?.entries[0];
-      if (first) focusEntry(first.id);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const group = groups[gIdx]!;
-      const delta = event.key === "ArrowDown" ? 1 : -1;
-      const next =
-        group.entries[(cIdx + delta + group.entries.length) % group.entries.length];
-      if (next) focusEntry(next.id);
-    } else {
-      const delta = event.key === "ArrowRight" ? 1 : -1;
-      const nextGroup = groups[(gIdx + delta + groups.length) % groups.length]!;
-      const next =
-        nextGroup.entries[Math.min(Math.max(cIdx, 0), nextGroup.entries.length - 1)];
-      if (next) focusEntry(next.id);
-    }
-  };
-  const keyHandlerRef = useRef(handleDeckKeyDown);
-  keyHandlerRef.current = handleDeckKeyDown;
-  useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent) =>
-      keyHandlerRef.current(event);
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+      adjustQuantity(entry.id, direction === "right" ? 1 : -1, true);
+    },
+  });
 
   async function handleSave(): Promise<boolean> {
     if (isSaving) return false;
     setIsSaving(true);
     try {
+      const attempt = draft;
       const res = await source.save({
-        name: name.trim() || "Untitled Cube",
+        name: attempt.name.trim() || "Untitled Cube",
         description: cube.description,
-        faceDefinitionId,
-        rules,
-        entries,
+        faceDefinitionId:
+          attempt.faceDefinitionId ?? effectiveFaceEntry?.definitionId ?? null,
+        facePrintingId: attempt.faceDefinitionId
+          ? attempt.facePrintingId
+          : (effectiveFaceEntry?.printingId ?? null),
+        appearance: attempt.appearance,
+        rules: attempt.rules,
+        entries: attempt.entries,
       });
       if (res.ok) {
-        setIsDirty(false);
-        toast.success("Cube saved.");
+        setSaved(attempt);
         return true;
-      } else {
-        toast.error(res.message);
-        return false;
       }
+      toast.error(res.message);
+      return false;
     } finally {
       setIsSaving(false);
     }
   }
 
-  async function handleArchive(): Promise<void> {
-    if (isArchiving) return;
-    setIsArchiving(true);
-    try {
-      const res = await source.archive();
-      if (res.ok) {
-        toast.success("Cube deleted.");
-        void navigate(shelfPath, { replace: true });
-      } else {
-        toast.error(res.message);
-      }
-    } finally {
-      setIsArchiving(false);
-    }
-  }
+  const effectiveFaceEntry =
+    (draft.faceDefinitionId
+      ? (draft.entries.find(
+          (e) =>
+            e.definitionId === draft.faceDefinitionId &&
+            (draft.facePrintingId === null ||
+              e.printingId === draft.facePrintingId),
+        ) ??
+        draft.entries.find((e) => e.definitionId === draft.faceDefinitionId))
+      : undefined) ??
+    draft.entries[0] ??
+    null;
 
-  const exportText = useMemo(() => {
-    const formatEntry = (entry: CubeEntry): string => {
-      const prefix = entry.quantity > 1 ? `${entry.quantity} ` : "";
-      const visibleTags = entry.tags.filter((t) => t !== CONSIDERING_TAG);
-      const suffix =
-        visibleTags.length > 0 ? ` [${visibleTags.join(", ")}]` : "";
-      return `${prefix}${entry.name}${suffix}`;
-    };
-    const mainLines = mainEntries.map(formatEntry);
-    const consideringLines = consideringEntries.map(formatEntry);
-    if (consideringLines.length === 0) return mainLines.join("\n");
-    if (mainLines.length === 0) {
-      return ["Considering", ...consideringLines].join("\n");
-    }
-    return [
-      "Main",
-      ...mainLines,
-      "",
-      "Considering",
-      ...consideringLines,
-    ].join("\n");
-  }, [mainEntries, consideringEntries]);
-
-  const leave = (): void => {
-    // Never keep an empty cube around when navigating back to the shelf (mirrors DeckBuilderPage).
-    if (entries.length === 0) {
-      void source.archive().finally(() => {
-        void navigate(shelfPath, { replace: true });
-      });
-      return;
-    }
-    if (isDirty) setDialog("leave");
-    else void navigate(shelfPath);
+  const getExportText = (): string => {
+    return formatCubeExportText({
+      name: draft.name,
+      ...(cube.description ? { description: cube.description } : {}),
+      faceCard: effectiveFaceEntry
+        ? {
+            name: effectiveFaceEntry.name,
+            ...(effectiveFaceEntry.card?.setCode &&
+            effectiveFaceEntry.card?.collectorNumber
+              ? {
+                  setCode: effectiveFaceEntry.card.setCode,
+                  collectorNumber: effectiveFaceEntry.card.collectorNumber,
+                }
+              : {}),
+          }
+        : null,
+      rules: draft.rules,
+      appearance: draft.appearance,
+      entries: draft.entries.map((entry) => ({
+        name: entry.name,
+        quantity: entry.quantity,
+        tags: entry.tags,
+        setCode: entry.card?.setCode ?? null,
+        collectorNumber: entry.card?.collectorNumber ?? null,
+      })),
+    });
   };
 
+  const listGroups: BuilderListGroup<BuilderListItem & { raw: CubeEntry }>[] =
+    useMemo(
+      () =>
+        groups.map((group) => ({
+          label: group.label,
+          count: group.entries.reduce((n, e) => n + e.quantity, 0),
+          entries: group.entries.map((entry) => {
+            const visibleTags = entry.tags.filter((t) => t !== CONSIDERING_TAG);
+            const tagBadge =
+              visibleTags.length > 0 ? (
+                <Tooltip
+                  className={s.rowTagBadge}
+                  text={visibleTags.map((t) => `#${t}`).join(", ")}
+                  aria-label={`${entry.name} tags: ${visibleTags.join(", ")}`}
+                >
+                  {visibleTags.length === 1
+                    ? `#${visibleTags[0]}`
+                    : `#${visibleTags[0]} +${visibleTags.length - 1}`}
+                </Tooltip>
+              ) : null;
+            const artUrl = entry.card?.faceUrl
+              ? (toArtCropUrl(entry.card.faceUrl) ?? entry.card.faceUrl)
+              : null;
+            return {
+              id: entry.id,
+              name: entry.name,
+              quantity: String(entry.quantity),
+              removeOnDecrease: entry.quantity === 1,
+              canIncrease: entry.quantity < 99,
+              artUrl,
+              faceUrl: entry.card?.faceUrl ?? null,
+              subLabel: entry.card?.type ?? "",
+              ...(entry.card?.cost ? { cost: entry.card.cost } : {}),
+              invalidMark: tagBadge,
+              ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${section === "main" ? "Main" : "Considering"}`,
+              raw: entry,
+            };
+          }),
+        })),
+      [groups, section],
+    );
+
+  const showcaseCardFaceUrl = effectiveFaceEntry?.card?.faceUrl ?? null;
+
+  const cubeIssues = useMemo(() => {
+    const items: string[] = [];
+    if (!isPlayable) {
+      items.push(
+        `Cubes need at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards}/${MIN_PLAYABLE_CARDS}).`,
+      );
+    }
+    const poolPerPlayer = draft.rules.packCount * draft.rules.packSize;
+    if (poolPerPlayer > 0 && mainCards >= MIN_PLAYABLE_CARDS && mainCards < poolPerPlayer * 2) {
+      items.push(
+        `Draft rules need at least ${poolPerPlayer * 2} cards in Main for 2 seats (${draft.rules.packCount} × ${draft.rules.packSize} per player).`,
+      );
+    }
+    if (draft.rules.collationMode === "tagged_slots") {
+      const slots =
+        draft.rules.collationSlots && draft.rules.collationSlots.length > 0
+          ? draft.rules.collationSlots
+          : [{ tag: null, count: draft.rules.packSize }];
+      const slotSum = slots.reduce((acc, slot) => acc + slot.count, 0);
+      if (slotSum > draft.rules.packSize) {
+        items.push(
+          `Pack slots total ${slotSum} cards, which is ${slotSum - draft.rules.packSize} over pack size (${draft.rules.packSize}).`,
+        );
+      } else if (slotSum < draft.rules.packSize) {
+        items.push(
+          `Pack slots total ${slotSum} cards, leaving ${draft.rules.packSize - slotSum} unassigned in a ${draft.rules.packSize}-card pack.`,
+        );
+      }
+      const mainEntries = draft.entries.filter((e) => !isConsideringEntry(e));
+      const checkedTags = new Set<string>();
+      for (const slot of slots) {
+        if (!slot.tag || checkedTags.has(slot.tag)) continue;
+        checkedTags.add(slot.tag);
+        const matchingCount = mainEntries
+          .filter((e) => e.tags.includes(slot.tag!))
+          .reduce((acc, e) => acc + e.quantity, 0);
+        if (matchingCount === 0) {
+          items.push(
+            `Pack slot #${slot.tag} has no matching cards in Main.`,
+          );
+        }
+      }
+    }
+    return items;
+  }, [isPlayable, mainCards, draft.rules, draft.entries]);
+
   return (
-    <section className={s.page} aria-label="Cube builder">
-      <TaskHeader
-        back={{ label: "Cubes", onActivate: leave }}
-        title={name}
-        onRename={(next) => {
-          setName(next);
-          markDirty();
-        }}
-      >
-        {!isPlayable && (
-          <Tooltip
-            text={`• Cubes need at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards}/${MIN_PLAYABLE_CARDS}).`}
-            body={
-              <IssueTooltipList
-                items={[
-                  `Cubes need at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards}/${MIN_PLAYABLE_CARDS}).`,
-                ]}
-              />
+    <BuilderShell
+      kind="cube"
+      isNew={cube.id === "new"}
+      backLabel="Cubes"
+      shelfPath={shelfPath}
+      name={draft.name}
+      onRename={(next) => setDraft((prev) => ({ ...prev, name: next }))}
+      isDirty={isDirty}
+      isEmpty={draft.entries.length === 0}
+      isSaving={isSaving}
+      onSave={handleSave}
+      onRemove={source.archive}
+      onDuplicate={
+        source.duplicate
+          ? async () => {
+              const res = await source.duplicate!(
+                `${draft.name} (copy)`.slice(0, 128),
+              );
+              if (res.ok) toast.success("Cube duplicated.");
+              else toast.error(res.message);
             }
+          : null
+      }
+      headerPills={
+        cubeIssues.length > 0 ? (
+          <Tooltip
+            text={cubeIssues.map((item) => `• ${item}`).join("\n")}
+            body={<IssueTooltipList items={cubeIssues} />}
             placement="bottom"
-            aria-label={`1 cube issue: needs at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards} of ${MIN_PLAYABLE_CARDS})`}
+            aria-label={`${cubeIssues.length} cube ${cubeIssues.length === 1 ? "issue" : "issues"}: ${cubeIssues.join(" ")}`}
             className={s.pointsPill}
             data-over="true"
           >
             <span>Issues</span>
-            <span className={s.issueCount}>1</span>
+            <span className={s.issueCount}>{cubeIssues.length}</span>
           </Tooltip>
-        )}
-
-        <span className={s.wideOnly}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<SlidersHorizontal />}
-            onClick={() => setDialog("rules")}
-          >
-            Draft rules
-          </ActionButton>
-        </span>
-
+        ) : null
+      }
+      wideHeaderControls={
         <ActionButton
           treatment="compact-form"
-          emphasis="primary"
-          pending={isSaving}
-          pendingPlacement="center"
-          disabled={!isDirty || isSaving}
-          onClick={() => void handleSave()}
+          icon={<SlidersHorizontal />}
+          onClick={() => setIsRulesOpen(true)}
         >
-          Save
+          Draft rules
         </ActionButton>
-
-        <ActionMenu
-          label="Cube actions"
-          commands={[
-            ...(isCompact
-              ? [
-                  {
-                    id: "rules",
-                    label: "Draft rules",
-                    leading: <SlidersHorizontal />,
-                  },
-                ]
-              : []),
-            {
-              id: "export",
-              label: "Export",
-              leading: <Upload />,
-              disabled: entries.length === 0,
-            },
-            {
-              id: "archive",
-              label: "Delete",
-              leading: <Trash2 />,
-              danger: true,
-              disabled: cube.id === "new",
-              dividerBefore: true,
-            },
-          ]}
-          onCommand={(id) => {
-            if (id === "rules") setDialog("rules");
-            else if (id === "export") {
-              setCopiedExport(false);
-              setDialog("export");
-            } else if (id === "archive") setDialog("archive");
-          }}
-          trigger={
-            <ActionButton
-              treatment="compact-form"
-              className={s.iconOnly}
-              aria-label="Cube actions"
-              icon={<MoreVertical />}
-            />
-          }
+      }
+      compactMenuCommands={[
+        {
+          id: "rules",
+          label: "Draft rules",
+          leading: <SlidersHorizontal />,
+        },
+      ]}
+      onCompactMenuCommand={(id) => {
+        if (id === "rules") setIsRulesOpen(true);
+      }}
+      appearance={draft.appearance}
+      appearanceOptions={source.appearanceOptions}
+      onAppearanceChange={(appearance) =>
+        setDraft((prev) => ({ ...prev, appearance }))
+      }
+      showcaseCardFaceUrl={showcaseCardFaceUrl}
+      getExportText={getExportText}
+      pane={pane}
+      onPaneChange={setPane}
+      onModalOpenChange={setIsShellModalOpen}
+      extraDialogs={
+        <CubeDraftRulesDialog
+          open={isRulesOpen}
+          cubeName={draft.name}
+          faceArtUrl={showcaseCardFaceUrl}
+          mainCardCount={mainCards}
+          availableTags={allTags}
+          rules={draft.rules}
+          onChange={(rules) => setDraft((prev) => ({ ...prev, rules }))}
+          onClose={() => setIsRulesOpen(false)}
         />
-      </TaskHeader>
-
-      <div className={s.workbench}>
-        <div className={s.panes} data-pane={pane}>
-          {/* Left pane: Card Inspector + Tags */}
-          <section
-            className={`${s.pane} ${s.inspectorPane}`}
-            aria-label="Card details"
-          >
-            <SplitStageBackdrop
-              artUrl={toArtCropUrl(
-                resolvedPrinting?.faceUrl || inspectedCard?.faceUrl || null,
-              )}
-            />
-            {selectedEntry && !previewSearchCard && (
-              <Tooltip
-                text={
-                  faceDefinitionId === selectedEntry.definitionId
-                    ? "Cube showcase card"
-                    : "Set as cube showcase card"
-                }
-                placement="right"
-                className={s.faceBadge}
-                data-active={
-                  faceDefinitionId === selectedEntry.definitionId
-                    ? "true"
-                    : undefined
-                }
-                aria-label={
-                  faceDefinitionId === selectedEntry.definitionId
-                    ? `${selectedEntry.name} is the cube showcase card`
-                    : `Set ${selectedEntry.name} as cube showcase card`
-                }
-                aria-pressed={faceDefinitionId === selectedEntry.definitionId}
-                onClick={() => {
-                  if (faceDefinitionId === selectedEntry.definitionId) return;
-                  setFaceDefinitionId(selectedEntry.definitionId);
-                  markDirty();
-                }}
-              >
-                {faceDefinitionId === selectedEntry.definitionId ? (
-                  <Check aria-hidden="true" />
-                ) : (
-                  <ImageJelly aria-hidden="true" />
-                )}
-              </Tooltip>
-            )}
-            <div className={s.inspector}>
-              {inspectedCard ? (
-                <div className={s.inspectorCardMotion}>
-                  <CardPreviewStage
-                    url={
-                      resolvedPrinting?.faceUrl ||
-                      inspectedCard.faceUrl ||
-                      null
-                    }
-                    name={inspectedCard.name}
-                    finish={
-                      resolvedPrinting?.finish ||
-                      inspectedCard.finish ||
-                      "Nonfoil"
-                    }
-                    promoTypes={
-                      resolvedPrinting?.promoTypes ??
-                      inspectedCard.promoTypes ??
-                      null
-                    }
-                    hideFinishTag={!resolvedPrinting && !inspectedCard.finish}
-                    size="builder"
-                  />
-                  {selectedEntry && !previewSearchCard ? (
-                    <>
-                      <QuantityControl
-                        label={`${selectedEntry.name} copies`}
-                        treatment="joined"
-                        value={String(selectedEntry.quantity)}
-                        canDecrease
-                        canIncrease={selectedEntry.quantity < 99}
-                        removeOnDecrease={selectedEntry.quantity === 1}
-                        onDecrease={() => adjustQuantity(selectedEntry.id, -1)}
-                        onIncrease={() => adjustQuantity(selectedEntry.id, 1)}
-                      />
-                      <div className={s.moves}>
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={() => {
-                            const currentlyConsidering =
-                              isConsideringEntry(selectedEntry);
-                            setEntries((prev) =>
-                              prev.map((entry) =>
-                                entry.id === selectedEntry.id
-                                  ? {
-                                      ...entry,
-                                      tags: currentlyConsidering
-                                        ? entry.tags.filter(
-                                            (t) => t !== CONSIDERING_TAG,
-                                          )
-                                        : [...entry.tags, CONSIDERING_TAG],
-                                    }
-                                  : entry,
-                              ),
-                            );
-                            markDirty();
-                          }}
-                        >
-                          {isConsideringEntry(selectedEntry)
-                            ? "Move to Main"
-                            : "Move to Considering"}
-                        </ActionButton>
-                      </div>
-                      <PrintingPicker
-                        definitionId={selectedEntry.definitionId}
-                        selectedPrintingId={selectedEntry.printingId}
-                        currentFaceUrl={inspectedCard.faceUrl}
-                        mode={cube.mode === "open" ? "open" : "collection"}
-                        onResolveActive={(choice) => {
-                          setActivePrinting(
-                            choice
-                              ? { key: `entry:${selectedEntry.id}`, choice }
-                              : null,
-                          );
-                        }}
-                        onSelect={(choice) => {
-                          setActivePrinting({
-                            key: `entry:${selectedEntry.id}`,
-                            choice,
-                          });
-                          setEntries((current) =>
-                            current.map((entry) =>
-                              entry.id === selectedEntry.id
-                                ? {
-                                    ...entry,
-                                    printingId: choice.printingId,
-                                    ...(entry.card
-                                      ? {
-                                          card: {
-                                            ...entry.card,
-                                            printingId: choice.printingId,
-                                            faceUrl:
-                                              choice.faceUrl ??
-                                              entry.card.faceUrl,
-                                            finish:
-                                              choice.finish ??
-                                              entry.card.finish ??
-                                              null,
-                                            promoTypes:
-                                              choice.promoTypes ??
-                                              entry.card.promoTypes ??
-                                              null,
-                                          },
-                                        }
-                                      : {}),
-                                  }
-                                : entry,
-                            ),
-                          );
-                          markDirty();
-                        }}
-                      />
-
-                      {/* Per-card Cube tags */}
-                      <div className={s.tagSection}>
-                        {selectedEntry.tags.some(
-                          (tag) => tag !== CONSIDERING_TAG,
-                        ) && (
+      }
+    >
+      <BuilderInspectorPane
+        ariaLabel="Card details"
+        backdropUrl={resolvedPrinting?.faceUrl || inspectedCard?.faceUrl || null}
+        showcase={
+          selectedEntry && !previewSearchCard
+            ? {
+                isActive:
+                  draft.faceDefinitionId !== null &&
+                  effectiveFaceEntry?.id === selectedEntry.id,
+                activeTooltip: "Cube face card",
+                inactiveTooltip: "Use as cube face card",
+                activeAriaLabel: `${selectedEntry.name} is the cube face card`,
+                inactiveAriaLabel: `Set ${selectedEntry.name} as cube face card`,
+                onActivate: () =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    faceDefinitionId: selectedEntry.definitionId,
+                    facePrintingId: selectedEntry.printingId,
+                  })),
+              }
+            : null
+        }
+        issueBadge={
+          selectedEntry && !previewSearchCard
+            ? (() => {
+                const entryTags = selectedEntry.tags.filter(
+                  (t) => t !== CONSIDERING_TAG,
+                );
+                const suggestedTags = allTags.filter(
+                  (t) => !entryTags.includes(t),
+                );
+                return (
+                  <div ref={tagDockRef} className={s.inspectorTagDock}>
+                    {tagPopoverOpen && (
+                      <div
+                        className={s.inspectorTagPopover}
+                        role="dialog"
+                        aria-label={`Tags for ${selectedEntry.name}`}
+                      >
+                        <div className={s.tagPopoverHeader}>
+                          <span className={s.tagPopoverTitle}>Tags</span>
+                          <span className={s.tagPopoverMeta}>
+                            {entryTags.length === 0
+                              ? "None"
+                              : `${entryTags.length} ${entryTags.length === 1 ? "tag" : "tags"}`}
+                          </span>
+                        </div>
+                        {entryTags.length > 0 && (
                           <div className={s.tagList}>
-                            {selectedEntry.tags
-                              .filter((tag) => tag !== CONSIDERING_TAG)
-                              .map((tag) => (
-                                <span key={tag} className={s.tagPill}>
-                                  {tag}
-                                  <button
-                                    type="button"
-                                    className={s.tagRemove}
-                                    aria-label={`Remove ${tag} tag`}
-                                    onClick={() => removeTagFromSelected(tag)}
-                                  >
-                                    <X size={12} aria-hidden="true" />
-                                  </button>
-                                </span>
-                              ))}
+                            {entryTags.map((tag) => (
+                              <span key={tag} className={s.tagPill}>
+                                #{tag}
+                                <button
+                                  type="button"
+                                  className={s.tagRemove}
+                                  aria-label={`Remove ${tag} tag`}
+                                  onClick={() => removeTagFromSelected(tag)}
+                                >
+                                  <X size={12} aria-hidden="true" />
+                                </button>
+                              </span>
+                            ))}
                           </div>
                         )}
                         <form
@@ -1135,825 +1302,429 @@ function ReadyCubeBuilder({
                           <div className={s.tagInputWrap}>
                             <TextField
                               label="Add tag"
-                              placeholder="Add tag (e.g. fixing, aggro)…"
+                              placeholder="New tag..."
                               hideLabel
                               treatment="compact-form"
                               value={tagInput}
                               onValueChange={setTagInput}
+                              trailing={
+                                <button
+                                  type="submit"
+                                  className={s.tagAddBtn}
+                                  aria-label="Add tag"
+                                  disabled={tagInput.trim().length === 0}
+                                >
+                                  <Plus
+                                    size={16}
+                                    strokeWidth={2.2}
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              }
                             />
                           </div>
                         </form>
-                      </div>
-                    </>
-                  ) : (
-                    previewSearchCard && (
-                      <>
-                        <div className={s.moves}>
-                          <div className={s.movePair}>
-                            <ActionButton
-                              treatment="compact-form"
-                              onClick={() =>
-                                addCardToCube(previewSearchCard, "main")
-                              }
-                            >
-                              Add to Main
-                            </ActionButton>
-                            <ActionButton
-                              treatment="compact-form"
-                              onClick={() =>
-                                addCardToCube(previewSearchCard, "considering")
-                              }
-                            >
-                              Add to Considering
-                            </ActionButton>
+                        {suggestedTags.length > 0 && (
+                          <div className={s.tagSuggestionsSection}>
+                            <span className={s.tagSuggestionsLabel}>
+                              In this cube
+                            </span>
+                            <div className={s.tagList}>
+                              {suggestedTags.slice(0, 8).map((tag) => (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  className={s.tagSuggestion}
+                                  onClick={() => addTagToSelected(tag)}
+                                >
+                                  +{tag}
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                        <PrintingPicker
-                          definitionId={previewSearchCard.definitionId}
-                          selectedPrintingId={
-                            resolvedPrinting?.printingId ??
-                            previewSearchCard.printingId
+                        )}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className={s.inspectorTagTrigger}
+                      data-empty={entryTags.length === 0 ? "true" : undefined}
+                      data-has-tags={entryTags.length > 0 ? "true" : undefined}
+                      aria-expanded={tagPopoverOpen}
+                      aria-label={
+                        entryTags.length > 0
+                          ? `Edit tags (${entryTags.join(", ")})`
+                          : "Add tags"
+                      }
+                      title={
+                        entryTags.length > 0
+                          ? entryTags.map((t) => `#${t}`).join(", ")
+                          : "Add tags"
+                      }
+                      onClick={() => setTagPopoverOpen((open) => !open)}
+                    >
+                      <Tag size={14} aria-hidden="true" />
+                      {entryTags.length > 0 && (
+                        <span>
+                          {entryTags.length === 1
+                            ? `#${entryTags[0]}`
+                            : `#${entryTags[0]} +${entryTags.length - 1}`}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })()
+            : null
+        }
+        hasSelection={Boolean(previewSearchCard || selectedEntry)}
+        preview={
+          inspectedCard
+            ? {
+                url: resolvedPrinting?.faceUrl || inspectedCard.faceUrl || null,
+                name: inspectedCard.name,
+                finish:
+                  resolvedPrinting?.finish || inspectedCard.finish || "Nonfoil",
+                promoTypes:
+                  resolvedPrinting?.promoTypes ??
+                  inspectedCard.promoTypes ??
+                  null,
+                hideFinishTag: !resolvedPrinting && !inspectedCard.finish,
+              }
+            : null
+        }
+        fallbackName={selectedEntry?.name ?? previewSearchCard?.name ?? null}
+      >
+        {selectedEntry && !previewSearchCard ? (
+          <>
+            <QuantityControl
+              label={`${selectedEntry.name} copies`}
+              treatment="joined"
+              value={String(selectedEntry.quantity)}
+              canDecrease
+              canIncrease={selectedEntry.quantity < 99}
+              removeOnDecrease={selectedEntry.quantity === 1}
+              edit={{
+                draft: quantityDraft ?? String(selectedEntry.quantity),
+                onChange: (text) => {
+                  setQuantityDraft(text);
+                  setQuantityError(null);
+                },
+                onCommit: () => commitQuantity(selectedEntry),
+                onCancel: () => {
+                  setQuantityDraft(null);
+                  setQuantityError(null);
+                },
+                ...(quantityError ? { error: quantityError } : {}),
+              }}
+              onDecrease={() => adjustQuantity(selectedEntry.id, -1)}
+              onIncrease={() => adjustQuantity(selectedEntry.id, 1)}
+            />
+            {quantityError && (
+              <p className={s.fieldError} role="alert">
+                {quantityError}
+              </p>
+            )}
+            <div className={s.moves}>
+              <ActionButton
+                treatment="compact-form"
+                aria-label={`Move every copy to ${isConsideringEntry(selectedEntry) ? "Main" : "Considering"}`}
+                onClick={() => {
+                  const currentlyConsidering =
+                    isConsideringEntry(selectedEntry);
+                  setDraft((prev) => ({
+                    ...prev,
+                    entries: prev.entries.map((entry) =>
+                      entry.id === selectedEntry.id
+                        ? {
+                            ...entry,
+                            tags: currentlyConsidering
+                              ? entry.tags.filter((t) => t !== CONSIDERING_TAG)
+                              : [...entry.tags, CONSIDERING_TAG],
                           }
-                          currentFaceUrl={previewSearchCard.faceUrl}
-                          mode={cube.mode === "open" ? "open" : "collection"}
-                          onResolveActive={(choice) => {
-                            setActivePrinting(
-                              choice
-                                ? {
-                                    key: `search:${previewSearchCard.definitionId}`,
-                                    choice,
-                                  }
-                                : null,
-                            );
-                          }}
-                          onSelect={(choice) => {
-                            setActivePrinting({
-                              key: `search:${previewSearchCard.definitionId}`,
-                              choice,
-                            });
-                          }}
-                        />
-                      </>
-                    )
-                  )}
-                </div>
-              ) : (
-                <WorkbenchEmptyCard />
-              )}
-            </div>
-          </section>
-
-          {/* Center pane: Cube List / Cards View */}
-          <section
-            className={`${s.pane} ${s.deckPane}`}
-            aria-label="Cube contents"
-          >
-            <div className={s.deckHead}>
-              <div
-                className={s.sectionTabs}
-                role="tablist"
-                aria-label="Cube sections"
-                onKeyDown={(event) => {
-                  const order: readonly CubeSection[] = ["main", "considering"];
-                  const idx = order.indexOf(section);
-                  let nextIdx = -1;
-                  if (event.key === "ArrowRight")
-                    nextIdx = (idx + 1) % order.length;
-                  else if (event.key === "ArrowLeft")
-                    nextIdx = (idx - 1 + order.length) % order.length;
-                  else if (event.key === "Home") nextIdx = 0;
-                  else if (event.key === "End") nextIdx = order.length - 1;
-                  if (nextIdx < 0) return;
-                  event.preventDefault();
-                  const nextSec = order[nextIdx]!;
-                  setSection(nextSec);
-                  const tabs =
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      '[role="tab"]',
-                    );
-                  tabs[nextIdx]?.focus();
+                        : entry,
+                    ),
+                  }));
                 }}
               >
-                {(
-                  [
-                    ["main", "Main", mainCards],
-                    ["considering", "Considering", consideringCards],
-                  ] as const
-                ).map(([sec, label, count]) => {
-                  const isActive = section === sec;
-                  return (
-                    <button
-                      key={sec}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      className={s.sectionTab}
-                      onClick={() => setSection(sec)}
-                    >
-                      <span>{label}</span>
-                      <span className={s.sectionCount}>{count}</span>
-                      {isActive && (
-                        <motion.span
-                          layoutId="cube-section-indicator"
-                          className={s.sectionIndicator}
-                          transition={{
-                            type: "spring",
-                            stiffness: 520,
-                            damping: 38,
-                          }}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
+                {isConsideringEntry(selectedEntry) ? "Main" : "Considering"}
+              </ActionButton>
+            </div>
+            <PrintingPicker
+              definitionId={selectedEntry.definitionId}
+              selectedPrintingId={selectedEntry.printingId}
+              currentFaceUrl={inspectedCard?.faceUrl ?? null}
+              mode={cube.mode === "open" ? "open" : "collection"}
+              onResolveActive={(choice, choices) => {
+                setChoicesByDefId((prev) =>
+                  prev[selectedEntry.definitionId] === choices
+                    ? prev
+                    : { ...prev, [selectedEntry.definitionId]: choices },
+                );
+                setActivePrinting(
+                  choice
+                    ? { key: `entry:${selectedEntry.id}`, choice, choices }
+                    : null,
+                );
+              }}
+              onSelect={(choice, choices) => {
+                setChoicesByDefId((prev) =>
+                  prev[selectedEntry.definitionId] === choices
+                    ? prev
+                    : { ...prev, [selectedEntry.definitionId]: choices },
+                );
+                if (
+                  cube.mode === "collection" &&
+                  !isConsideringEntry(selectedEntry) &&
+                  !isUnlimitedBasicEntry(selectedEntry)
+                ) {
+                  const owned =
+                    choice.ownedCopies ??
+                    ownedByPrinting.get(choice.printingId) ??
+                    0;
+                  const alreadyUsed = usedCopiesOfPrinting(
+                    draft.entries.filter((e) => e.id !== selectedEntry.id),
+                    choice.printingId,
                   );
-                })}
-              </div>
-              <div className={s.deckControls}>
-                <div
-                  className={s.viewToggle}
-                  role="group"
-                  aria-label="View mode"
-                >
-                  {(
-                    [
-                      ["list", "List", LayoutList],
-                      ["cards", "Cards", RectangleVertical],
-                    ] as const
-                  ).map(([modeValue, label, Icon]) => (
-                    <button
-                      key={modeValue}
-                      type="button"
-                      aria-pressed={view === modeValue}
-                      className={s.viewChoice}
-                      onClick={() => setView(modeValue)}
-                    >
-                      {view === modeValue && (
-                        <motion.span
-                          layoutId="cube-view-pill"
-                          className={s.viewChoicePill}
-                          transition={{
-                            type: "spring",
-                            stiffness: 480,
-                            damping: 36,
-                          }}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className={s.viewChoiceInner}>
-                        <Icon aria-hidden="true" />
-                        <span className={s.viewLabel}>{label}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {allTags.length > 0 && (
-                  <div className={s.sortBox}>
-                    <SelectMenu
-                      label="Filter by tag"
-                      leadingIcon={<Tag />}
-                      value={tagFilter}
-                      options={[
-                        { value: "all", label: "All tags" },
-                        ...allTags.map((t) => ({ value: t, label: t })),
-                      ]}
-                      onValueChange={setTagFilter}
-                    />
-                  </div>
-                )}
-                <div className={s.sortBox}>
-                  <SelectMenu
-                    label="Group"
-                    leadingIcon={<LayerGroup />}
-                    value={groupBy}
-                    options={GROUP_OPTIONS.map((opt) => ({
-                      value: opt.value,
-                      label: opt.label,
-                    }))}
-                    onValueChange={(next) => setGroupBy(next as GroupBy)}
-                  />
-                </div>
-                <div className={s.sortBox}>
-                  <SelectMenu
-                    label="Sort"
-                    leadingIcon={<ArrowUpDown />}
-                    value={sortBy}
-                    options={SORT_OPTIONS.map((opt) => ({
-                      value: opt.value,
-                      label: opt.label,
-                    }))}
-                    onValueChange={(next) => setSortBy(next as SortBy)}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div
-              ref={deckScrollRef}
-              className={s.deckScroll}
-              role="region"
-              aria-label="Cube cards"
-              tabIndex={0}
-            >
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={section}
-                  className={s.deckStage}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  {groups.length === 0 ? (
-                    <div className={s.quiet}>
-                      <EmptyState
-                        title={
-                          sectionEntries.length === 0
-                            ? section === "considering"
-                              ? "No cards in Considering"
-                              : "This cube is empty"
-                            : "No cards match that tag"
-                        }
-                        {...(sectionEntries.length > 0 && tagFilter !== "all"
-                          ? {
-                              action: (
-                                <ActionButton
-                                  treatment="compact-form"
-                                  onClick={() => setTagFilter("all")}
-                                >
-                                  Show all cards
-                                </ActionButton>
-                              ),
-                            }
-                          : {})}
-                      />
-                    </div>
-                  ) : view === "list" ? (
-                    groups.map((group) => {
-                      const isOpen = !collapsed.includes(group.label);
-                      return (
-                        <section key={group.label} className={s.group}>
-                          <button
-                            type="button"
-                            className={s.groupHead}
-                            aria-expanded={isOpen}
-                            onClick={() =>
-                              setCollapsed((current) =>
-                                current.includes(group.label)
-                                  ? current.filter((l) => l !== group.label)
-                                  : [...current, group.label],
-                              )
-                            }
-                          >
-                            <ChevronDown aria-hidden="true" />
-                            <span>{group.label}</span>
-                            <span className={s.groupCount}>
-                              {group.entries.reduce(
-                                (n, e) => n + e.quantity,
-                                0,
-                              )}
-                            </span>
-                          </button>
-                          {isOpen &&
-                            group.entries.map((entry) => {
-                              const isSelected =
-                                !previewSearchCard && selectedId === entry.id;
-                              const visibleTags = entry.tags.filter(
-                                (t) => t !== CONSIDERING_TAG,
-                              );
-                              const subLabel =
-                                visibleTags.length > 0
-                                  ? visibleTags.join(" · ")
-                                  : (entry.card?.type ?? "");
-                              return (
-                                <div
-                                  key={entry.id}
-                                  data-entry-id={entry.id}
-                                  className={s.listRow}
-                                  data-selected={isSelected || undefined}
-                                >
-                                  <button
-                                    type="button"
-                                    className={s.rowSelect}
-                                    aria-label={`Inspect ${entry.name}`}
-                                    aria-pressed={isSelected}
-                                    onClick={() => {
-                                      setPreviewSearchCard(null);
-                                      setSelectedId(entry.id);
-                                    }}
-                                  />
-                                  <div
-                                    className={s.inlineStepper}
-                                    data-inline-stepper=""
-                                  >
-                                    <button
-                                      type="button"
-                                      className={s.inlineStepperBtn}
-                                      aria-label={
-                                        entry.quantity === 1
-                                          ? `Remove ${entry.name}`
-                                          : `Remove one ${entry.name}`
-                                      }
-                                      onClick={() =>
-                                        adjustQuantity(entry.id, -1)
-                                      }
-                                    >
-                                      {entry.quantity === 1 ? (
-                                        <Trash2 aria-hidden="true" />
-                                      ) : (
-                                        <Minus aria-hidden="true" />
-                                      )}
-                                    </button>
-                                    <span className={s.inlineStepperCount}>
-                                      {entry.quantity}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      className={s.inlineStepperBtn}
-                                      aria-label={`Add one ${entry.name}`}
-                                      onClick={() =>
-                                        adjustQuantity(entry.id, 1)
-                                      }
-                                    >
-                                      <Plus aria-hidden="true" />
-                                    </button>
-                                  </div>
-                                  {entry.card?.faceUrl ? (
-                                    <img
-                                      className={s.thumb}
-                                      src={
-                                        toArtCropUrl(entry.card.faceUrl) ??
-                                        entry.card.faceUrl
-                                      }
-                                      alt=""
-                                      loading="eager"
-                                      decoding="async"
-                                    />
-                                  ) : (
-                                    <span
-                                      className={s.thumb}
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span className={s.cardName}>
-                                    {entry.name}
-                                  </span>
-                                  <span className={s.cardType}>
-                                    {subLabel}
-                                  </span>
-                                  <span className={s.rowEnd}>
-                                    <CardCostPips cost={entry.card?.cost} />
-                                  </span>
-                                </div>
-                              );
-                            })}
-                        </section>
-                      );
-                    })
-                  ) : (
-                    <div className={s.tiles}>
-                      {groups.map((group) => {
-                        const isOpen = !collapsed.includes(group.label);
-                        return (
-                          <section key={group.label} className={s.tileGroup}>
-                            <button
-                              type="button"
-                              className={s.groupHead}
-                              aria-expanded={isOpen}
-                              onClick={() =>
-                                setCollapsed((current) =>
-                                  current.includes(group.label)
-                                    ? current.filter((l) => l !== group.label)
-                                    : [...current, group.label],
-                                )
+                  if (alreadyUsed >= owned) {
+                    toast(
+                      "All owned copies of that printing are already in this cube.",
+                    );
+                    return;
+                  }
+                }
+                setActivePrinting({
+                  key: `entry:${selectedEntry.id}`,
+                  choice,
+                  choices,
+                });
+                setDraft((prev) => {
+                  const existingTarget = prev.entries.find(
+                    (e) =>
+                      e.id !== selectedEntry.id &&
+                      e.definitionId === selectedEntry.definitionId &&
+                      e.printingId === choice.printingId &&
+                      isConsideringEntry(e) ===
+                        isConsideringEntry(selectedEntry),
+                  );
+                  if (existingTarget) {
+                    setSelectedId(existingTarget.id);
+                    return {
+                      ...prev,
+                      entries: prev.entries
+                        .filter((e) => e.id !== selectedEntry.id)
+                        .map((e) =>
+                          e.id === existingTarget.id
+                            ? {
+                                ...e,
+                                quantity: Math.min(
+                                  99,
+                                  e.quantity + selectedEntry.quantity,
+                                ),
                               }
-                            >
-                              <ChevronDown aria-hidden="true" />
-                              <span>{group.label}</span>
-                              <span className={s.groupCount}>
-                                {group.entries.reduce(
-                                  (n, e) => n + e.quantity,
-                                  0,
-                                )}
-                              </span>
-                            </button>
-                            {isOpen && (
-                              <div className={s.cardStack}>
-                                {group.entries.map((entry) => {
-                                  const isSelected =
-                                    !previewSearchCard &&
-                                    selectedId === entry.id;
-                                  return (
-                                    <div
-                                      key={entry.id}
-                                      data-entry-id={entry.id}
-                                      className={s.stackCard}
-                                      data-selected={isSelected || undefined}
-                                    >
-                                      <button
-                                        type="button"
-                                        className={s.rowSelect}
-                                        aria-label={`Inspect ${entry.name}`}
-                                        aria-pressed={isSelected}
-                                        onClick={() => {
-                                          setPreviewSearchCard(null);
-                                          setSelectedId(entry.id);
-                                        }}
-                                      />
-                                      {entry.card?.faceUrl ? (
-                                        <img
-                                          className={s.stackCardImg}
-                                          src={entry.card.faceUrl}
-                                          alt={entry.name}
-                                          loading="eager"
-                                          decoding="async"
-                                        />
-                                      ) : (
-                                        <span className={s.stackCardFallback}>
-                                          {entry.name}
-                                        </span>
-                                      )}
-                                      <span
-                                        className={s.stackQtyBadge}
-                                        aria-hidden="true"
-                                      >
-                                        ×{entry.quantity}
-                                      </span>
-                                      <div className={s.stackQuickControls}>
-                                        <button
-                                          type="button"
-                                          className={s.stackQuickBtn}
-                                          aria-label={
-                                            entry.quantity === 1
-                                              ? `Remove ${entry.name}`
-                                              : `Remove one ${entry.name}`
-                                          }
-                                          onClick={() =>
-                                            adjustQuantity(entry.id, -1)
-                                          }
-                                        >
-                                          {entry.quantity === 1 ? (
-                                            <Trash2 aria-hidden="true" />
-                                          ) : (
-                                            <Minus aria-hidden="true" />
-                                          )}
-                                        </button>
-                                        <span
-                                          className={s.stackQuickCount}
-                                          aria-hidden="true"
-                                        >
-                                          {entry.quantity}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          className={s.stackQuickBtn}
-                                          aria-label={`Add one ${entry.name}`}
-                                          onClick={() =>
-                                            adjustQuantity(entry.id, 1)
-                                          }
-                                        >
-                                          <Plus aria-hidden="true" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </section>
-                        );
-                      })}
-                    </div>
-                  )}
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </section>
+                            : e,
+                        ),
+                    };
+                  }
+                  const isActiveFace =
+                    prev.faceDefinitionId === selectedEntry.definitionId &&
+                    (prev.facePrintingId === null ||
+                      prev.facePrintingId === selectedEntry.printingId);
+                  return {
+                    ...prev,
+                    ...(isActiveFace ? { facePrintingId: choice.printingId } : {}),
+                    entries: prev.entries.map((entry) =>
+                      entry.id === selectedEntry.id
+                        ? {
+                            ...entry,
+                            printingId: choice.printingId,
+                            ...(entry.card
+                              ? {
+                                  card: {
+                                    ...entry.card,
+                                    printingId: choice.printingId,
+                                    faceUrl:
+                                      choice.faceUrl ?? entry.card.faceUrl,
+                                    finish:
+                                      choice.finish ??
+                                      entry.card.finish ??
+                                      null,
+                                    promoTypes:
+                                      choice.promoTypes ??
+                                      entry.card.promoTypes ??
+                                      null,
+                                  },
+                                }
+                              : {}),
+                          }
+                        : entry,
+                    ),
+                  };
+                });
+              }}
+            />
+          </>
+        ) : (
+          previewSearchCard && (
+            <>
+              <div className={s.moves}>
+                <div className={s.movePair}>
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={() => addCardToCube(previewSearchCard, "main")}
+                  >
+                    Add to Main
+                  </ActionButton>
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={() =>
+                      addCardToCube(previewSearchCard, "considering")
+                    }
+                  >
+                    Add to Considering
+                  </ActionButton>
+                </div>
+              </div>
+              <PrintingPicker
+                definitionId={previewSearchCard.definitionId}
+                selectedPrintingId={
+                  resolvedPrinting?.printingId ?? previewSearchCard.printingId
+                }
+                currentFaceUrl={previewSearchCard.faceUrl}
+                mode={cube.mode === "open" ? "open" : "collection"}
+                onResolveActive={(choice, choices) => {
+                  setChoicesByDefId((prev) =>
+                    prev[previewSearchCard.definitionId] === choices
+                      ? prev
+                      : { ...prev, [previewSearchCard.definitionId]: choices },
+                  );
+                  setActivePrinting(
+                    choice
+                      ? {
+                          key: `search:${previewSearchCard.definitionId}`,
+                          choice,
+                          choices,
+                        }
+                      : null,
+                  );
+                }}
+                onSelect={(choice, choices) => {
+                  setChoicesByDefId((prev) =>
+                    prev[previewSearchCard.definitionId] === choices
+                      ? prev
+                      : { ...prev, [previewSearchCard.definitionId]: choices },
+                  );
+                  setActivePrinting({
+                    key: `search:${previewSearchCard.definitionId}`,
+                    choice,
+                    choices,
+                  });
+                }}
+              />
+            </>
+          )
+        )}
+      </BuilderInspectorPane>
 
-          {/* Right pane: Shared Card Search */}
-          <CardSearchPane
-            query={search.query}
-            onQueryChange={search.setQuery}
-            color={search.color}
-            onColorChange={search.setColor}
-            type={search.type}
-            onTypeChange={search.setType}
-            state={search.state}
-            results={search.results.map((card) => ({
-              ...card,
-              id: card.definitionId,
-            }))}
-            selectedId={previewSearchCard?.definitionId ?? null}
-            searchWrapRef={searchWrapRef}
-            searchListRef={searchListRef}
-            addLabel={(card) => `Add ${card.name} to cube`}
-            onSelect={setPreviewSearchCard}
-            onAdd={(card) => addCardToCube(card)}
-          />
-        </div>
-      </div>
-
-      {/* Narrow-viewport bottom pane switcher (matches DeckBuilderPage) */}
-      <nav className={s.paneSwitch} aria-label="Builder panels">
-        {(
-          [
-            { id: "deck", label: "Cube" },
-            { id: "search", label: "Search" },
-            { id: "inspector", label: "Card" },
-          ] as const
-        ).map((choice) => (
-          <button
-            key={choice.id}
-            type="button"
-            className={s.paneChoice}
-            aria-pressed={choice.id === pane}
-            onClick={() => setPane(choice.id)}
-          >
-            {choice.label}
-          </button>
-        ))}
-      </nav>
-
-      {/* Draft Rules Modal */}
-      <Dialog
-        open={dialog === "rules"}
-        title="Draft rules"
-        onClose={() => setDialog(null)}
-        actions={
-          <ActionButton
-            emphasis="primary"
-            treatment="compact-form"
-            onClick={() => setDialog(null)}
-          >
-            Done
-          </ActionButton>
+      <BuilderListPane
+        paneAriaLabel="Cube contents"
+        tabsAriaLabel="Cube sections"
+        scrollAriaLabel="Cube cards"
+        layoutIdPrefix="cube"
+        scrollRef={deckScrollRef}
+        sections={[
+          { id: "main", label: "Main", count: mainCards },
+          { id: "considering", label: "Considering", count: consideringCards },
+        ]}
+        activeSection={section}
+        onSectionChange={(sec) => setSection(sec as CubeSection)}
+        view={view}
+        onViewChange={setView}
+        extraFilterControl={
+          allTags.length > 0 ? (
+            <span className={s.sortBox}>
+              <SelectMenu
+                label="Filter by tag"
+                leadingIcon={<Tag />}
+                value={tagFilter}
+                options={[
+                  { value: "all", label: "All tags" },
+                  ...allTags.map((t) => ({ value: t, label: t })),
+                ]}
+                onValueChange={setTagFilter}
+              />
+            </span>
+          ) : null
         }
-      >
-        <div className={s.rulesStack}>
-          <div className={s.rulesSection}>
-            <span className={s.rulesLabel}>Cube format</span>
-            <div
-              role="group"
-              aria-label="Cube format"
-              className={s.rulesSegment}
-            >
-              {(
-                [
-                  [false, "Standard"],
-                  [true, "Commander"],
-                ] as const
-              ).map(([isCmd, label]) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={rules.isCommanderCube === isCmd}
-                  className={s.rulesSegmentBtn}
-                  onClick={() => {
-                    setRules((prev) => ({
-                      ...prev,
-                      isCommanderCube: isCmd,
-                      packSize: isCmd ? 20 : 15,
-                      picksPerPass: isCmd ? 2 : 1,
-                      minDeckSize: isCmd ? 60 : 40,
-                      startingLife: isCmd ? 40 : 20,
-                    }));
-                    markDirty();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={s.rulesSection}>
-            <span className={s.rulesLabel}>Draft method</span>
-            <div
-              role="group"
-              aria-label="Draft method"
-              className={s.rulesSegment}
-            >
-              {(
-                [
-                  ["booster_draft", "Booster Draft"],
-                  ["sealed", "Sealed"],
-                ] as const
-              ).map(([method, label]) => (
-                <button
-                  key={method}
-                  type="button"
-                  aria-pressed={rules.draftMethod === method}
-                  className={s.rulesSegmentBtn}
-                  onClick={() => {
-                    setRules((prev) => ({
-                      ...prev,
-                      draftMethod: method,
-                    }));
-                    markDirty();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={s.rulesNumberGrid}>
-            <NumericRuleField
-              label="Packs per player"
-              value={rules.packCount}
-              min={1}
-              max={12}
-              onCommit={(packCount) => {
-                setRules((prev) => ({ ...prev, packCount }));
-                markDirty();
-              }}
-            />
-            <NumericRuleField
-              label="Cards per pack"
-              value={rules.packSize}
-              min={5}
-              max={30}
-              onCommit={(packSize) => {
-                setRules((prev) => ({ ...prev, packSize }));
-                markDirty();
-              }}
-            />
-            {rules.draftMethod === "booster_draft" && (
-              <>
-                <NumericRuleField
-                  label="Picks per pass"
-                  value={rules.picksPerPass}
-                  min={1}
-                  max={4}
-                  onCommit={(picksPerPass) => {
-                    setRules((prev) => ({ ...prev, picksPerPass }));
-                    markDirty();
-                  }}
-                />
-                <NumericRuleField
-                  label="Burns per pass"
-                  value={rules.burnsPerPass}
-                  min={0}
-                  max={4}
-                  onCommit={(burnsPerPass) => {
-                    setRules((prev) => ({ ...prev, burnsPerPass }));
-                    markDirty();
-                  }}
-                />
-              </>
-            )}
-            <NumericRuleField
-              label="Minimum deck size"
-              value={rules.minDeckSize}
-              min={30}
-              max={100}
-              onCommit={(minDeckSize) => {
-                setRules((prev) => ({ ...prev, minDeckSize }));
-                markDirty();
-              }}
-            />
-            <NumericRuleField
-              label="Starting life"
-              value={rules.startingLife}
-              min={10}
-              max={60}
-              onCommit={(startingLife) => {
-                setRules((prev) => ({ ...prev, startingLife }));
-                markDirty();
-              }}
-            />
-          </div>
-
-          <div className={s.rulesSection}>
-            <span className={s.rulesLabel}>Basic lands</span>
-            <div
-              role="group"
-              aria-label="Basic lands"
-              className={s.rulesSegment}
-            >
-              {(
-                [
-                  [true, "Unlimited"],
-                  [false, "Drafted only"],
-                ] as const
-              ).map(([unlimited, label]) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={rules.unlimitedBasicLands === unlimited}
-                  className={s.rulesSegmentBtn}
-                  onClick={() => {
-                    setRules((prev) => ({
-                      ...prev,
-                      unlimitedBasicLands: unlimited,
-                    }));
-                    markDirty();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </Dialog>
-
-      {/* Export List Modal (matches DeckBuilderPage) */}
-      <Dialog
-        open={dialog === "export"}
-        title="Export cube"
-        onClose={() => setDialog(null)}
-        actions={
-          <ActionButton
-            emphasis="primary"
-            treatment="compact-form"
-            disabled={!exportText}
-            onClick={() => {
-              void saveTextFile(
-                textFileName(name, "cube"),
-                exportText,
-              ).then((outcome) => {
-                if (outcome === "saved") toast.success("Cube list saved.");
-                if (outcome === "failed")
-                  toast.error("Couldn't save the file.");
-              });
-            }}
-          >
-            Download .txt
-          </ActionButton>
+        groupBy={groupBy}
+        groupOptions={GROUP_OPTIONS}
+        onGroupByChange={(next) => setGroupBy(next as GroupBy)}
+        sortBy={sortBy}
+        sortOptions={SORT_OPTIONS}
+        onSortByChange={(next) => setSortBy(next as SortBy)}
+        groups={listGroups}
+        collapsed={collapsed}
+        onToggleGroup={(label) =>
+          setCollapsed((current) =>
+            current.includes(label)
+              ? current.filter((l) => l !== label)
+              : [...current, label],
+          )
         }
-      >
-        <div className={s.exportBox}>
-          <button
-            type="button"
-            className={s.exportCopy}
-            aria-label={copiedExport ? "Copied cube list" : "Copy cube list"}
-            data-copied={copiedExport ? "true" : undefined}
-            disabled={!exportText}
-            onClick={() => {
-              void navigator.clipboard.writeText(exportText);
-              setCopiedExport(true);
-              window.setTimeout(() => setCopiedExport(false), 1800);
-            }}
-          >
-            {copiedExport ? (
-              <Check aria-hidden="true" />
-            ) : (
-              <Copy aria-hidden="true" />
-            )}
-          </button>
-          <textarea
-            readOnly
-            className={s.exportText}
-            aria-label="Cube list"
-            value={exportText || "No cards yet."}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </div>
-      </Dialog>
-
-      {/* Unsaved Changes Confirmation */}
-      <UnsavedChangesDialog
-        open={dialog === "leave" || blocker.state === "blocked"}
-        itemName={name.trim() || "Untitled"}
-        isSaving={isSaving}
-        onClose={() => {
-          setDialog(null);
-          if (blocker.state === "blocked") blocker.reset();
-        }}
-        onDiscard={() => {
-          setIsDirty(false);
-          if (blocker.state === "blocked") blocker.proceed();
-          else void navigate(shelfPath);
-        }}
-        onSave={() =>
-          void handleSave().then((isSaved) => {
-            if (!isSaved) {
-              setDialog(null);
-              if (blocker.state === "blocked") blocker.reset();
-              return;
-            }
-            if (blocker.state === "blocked") blocker.proceed();
-            else void navigate(shelfPath);
-          })
+        onExpandGroup={(label) =>
+          setCollapsed((current) =>
+            current.includes(label)
+              ? current.filter((l) => l !== label)
+              : current,
+          )
+        }
+        selectedEntryId={previewSearchCard ? null : selectedId}
+        onSelectEntry={(item) => selectEntry(item.id)}
+        onDecreaseEntry={(item) => adjustQuantity(item.id, -1)}
+        onIncreaseEntry={(item) => adjustQuantity(item.id, 1)}
+        emptyTitle={
+          sectionEntries.length === 0
+            ? section === "considering"
+              ? "No cards in Considering"
+              : "This cube is empty"
+            : "No cards match that tag"
+        }
+        emptyAction={
+          sectionEntries.length > 0 && tagFilter !== "all" ? (
+            <ActionButton
+              treatment="compact-form"
+              onClick={() => setTagFilter("all")}
+            >
+              Show all cards
+            </ActionButton>
+          ) : undefined
         }
       />
 
-      {/* Delete Confirmation (matches DeckBuilderPage) */}
-      <ConfirmationDialog
-        open={dialog === "archive"}
-        appearance="lobby"
-        tone="danger"
-        title="Delete cube?"
-        description={`Delete ${name}? This cannot be undone.`}
-        cancelLabel="Cancel"
-        confirmLabel="Delete"
-        onCancel={() => {
-          if (!isArchiving) setDialog(null);
+      <CardSearchPane
+        query={search.query}
+        onQueryChange={search.setQuery}
+        filters={{
+          color: search.color,
+          onColorChange: search.setColor,
+          type: search.type,
+          onTypeChange: search.setType,
         }}
-        onConfirm={() => void handleArchive()}
+        state={search.state}
+        results={search.results.map((card) => ({
+          ...card,
+          id: card.definitionId,
+        }))}
+        selectedId={previewSearchCard?.definitionId ?? null}
+        searchWrapRef={searchWrapRef}
+        searchListRef={searchListRef}
+        addLabel={(card) => `Add ${card.name} to cube`}
+        onSelect={(card) => {
+          setPreviewSearchCard(card);
+          setPane("inspector");
+        }}
+        onAdd={(card) => addCardToCube(card)}
       />
-    </section>
+    </BuilderShell>
   );
 }

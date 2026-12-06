@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import {
   glassEdge,
@@ -48,11 +48,12 @@ globalStyle(`${formatBox} > button`, {
 });
 export const pointsPill = style({
   appearance: "none",
+  boxSizing: "border-box",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   gap: "7px",
-  minHeight: t.size.compactAction,
+  height: t.size.compactAction,
   padding: "0 14px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.formEdge}`,
@@ -89,19 +90,20 @@ export const issueCount = style({
   fontVariantNumeric: "tabular-nums",
 });
 /** Square icon action in the task header. */
-export const iconOnly = style({ width: "46px", paddingInline: 0 });
+export const iconOnly = style({ width: t.size.compactAction, paddingInline: 0 });
 globalStyle(`${iconOnly}`, {
-  "@media": { [touch]: { width: `max(46px, ${TOUCH_TARGET})` } },
+  "@media": { [touch]: { width: `max(${t.size.compactAction}, ${TOUCH_TARGET})` } },
 });
 
 /** An action whose destination is not available. It keeps its place and explains itself on hover and focus. */
 export const pendingAction = style({
   appearance: "none",
+  boxSizing: "border-box",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   gap: "10px",
-  minHeight: t.size.compactAction,
+  height: t.size.compactAction,
   padding: "0 18px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.formEdge}`,
@@ -509,7 +511,7 @@ export const rowSelect = style({
 export const listRow = style({
   ...rowBase,
   display: "grid",
-  gridTemplateColumns: "auto 64px minmax(0,1.2fr) minmax(0,0.85fr) auto",
+  gridTemplateColumns: "auto 64px minmax(0,1.2fr) minmax(0,0.85fr) 136px",
   alignItems: "center",
   gap: "12px",
   minHeight: "48px",
@@ -521,7 +523,7 @@ export const listRow = style({
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
   // One narrow pane gives the name the room the type line would take.
   "@container": {
-    [ONE_PANE]: { gridTemplateColumns: "auto 64px minmax(0,1fr) auto" },
+    [ONE_PANE]: { gridTemplateColumns: "auto 64px minmax(0,1fr) 112px" },
   },
 });
 globalStyle(`${listRow} > *:not(button):not([data-inline-stepper]), ${listRow} > *:not(button):not([data-inline-stepper]) *:not(button)`, {
@@ -1134,14 +1136,13 @@ export const inspectorEmptyLabel = style({
   letterSpacing: "0.01em",
 });
 export const inspectorCardMotion = style({
-  flex: 1,
+  flex: "1 0 auto",
   width: "100%",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "flex-start",
   gap: "18px",
-  padding: "16px 0 20px",
+  padding: "clamp(48px, 19vh, 210px) 0 24px",
 });
 export const faceWrap = style({
   position: "relative",
@@ -1315,119 +1316,253 @@ export const exportText = style({
   selectors: { "&:focus-visible": focus },
 });
 
-/** Cube inspector card tags (legitimate cube domain UI, styled to match builder tokens). */
-export const tagSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  width: "100%",
-  maxWidth: "308px",
-});
-export const tagHeading = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  font: `600 12px/1 ${shellTokens.serif}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: "rgba(226, 224, 214, 0.65)",
-});
-export const tagList = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "6px",
-});
-export const tagPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  padding: "3px 9px",
-  borderRadius: "999px",
-  background: "rgba(242, 200, 117, 0.11)",
-  border: "1px solid rgba(242, 200, 117, 0.28)",
-  color: "#f2deb0",
-  font: `500 13px/1.2 ${shellTokens.serif}`,
-});
-export const tagRemove = style({
+/** Cube tag badge used in the list row end slot and cards grid top-left slot (where Deck Builder places legality `!`). */
+export const rowTagBadge = style({
   appearance: "none",
-  border: 0,
-  background: "transparent",
-  color: "rgba(242, 222, 176, 0.72)",
-  cursor: "pointer",
-  padding: 0,
   display: "inline-flex",
   alignItems: "center",
-  justifyContent: "center",
+  gap: "3px",
+  maxWidth: "82px",
+  height: "22px",
+  padding: "0 7px",
+  borderRadius: "999px",
+  border: "1px solid rgba(242, 200, 117, 0.36)",
+  background: "rgba(14, 17, 24, 0.86)",
+  backdropFilter: "blur(6px)",
+  color: "#f2deb0",
+  font: `500 12px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.01em",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  cursor: "default",
+  flexShrink: 0,
   selectors: {
-    "&:hover": { color: "#fff3d2" },
     "&:focus-visible": focus,
   },
 });
-export const tagForm = style({
+
+/** Compact bottom-right tag dock in the Cube inspector pane (replaces Deck Builder's bottom-right legality `!`). */
+export const inspectorTagDock = style({
+  position: "absolute",
+  bottom: "14px",
+  right: "14px",
+  zIndex: 4,
   display: "flex",
-  gap: "6px",
   alignItems: "center",
-});
-export const tagInputWrap = style({
-  flex: 1,
-  minWidth: 0,
+  justifyContent: "flex-end",
 });
 
-/** Cube Draft Rules modal layout & segmented controls. */
-export const rulesStack = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "18px",
-});
-export const rulesSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-export const rulesLabel = style({
-  font: `500 14px/1.2 ${shellTokens.serif}`,
-  color: "rgba(242, 236, 220, 0.86)",
-});
-export const rulesSegment = style({
-  display: "grid",
-  gridAutoFlow: "column",
-  gridAutoColumns: "minmax(0, 1fr)",
-  gap: "4px",
-  padding: "3px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  background: "rgba(9, 12, 18, 0.56)",
-});
-export const rulesSegmentBtn = style({
+export const inspectorTagTrigger = style({
   appearance: "none",
-  border: "1px solid transparent",
-  borderRadius: "7px",
-  padding: "8px 12px",
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.7)",
-  font: `500 14px/1.2 ${shellTokens.serif}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "6px",
+  minWidth: "32px",
+  height: "32px",
+  padding: "0 10px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "rgba(16, 19, 26, 0.84)",
+  backdropFilter: "blur(8px)",
+  color: "rgba(232, 228, 218, 0.82)",
+  font: `500 12.5px/1 ${shellTokens.sans}`,
   cursor: "pointer",
-  transition: "background-color 160ms ease, color 160ms ease, border-color 160ms ease",
+  transition: "border-color 140ms ease, color 140ms ease, background-color 140ms ease",
   selectors: {
-    "&:hover:not([aria-pressed=true])": {
-      color: "#f2deb0",
-      background: "rgba(242, 200, 117, 0.06)",
+    '&[data-empty="true"]': {
+      width: "32px",
+      padding: 0,
     },
-    "&[aria-pressed=true]": {
-      background: "rgba(242, 200, 117, 0.16)",
-      borderColor: "rgba(242, 222, 176, 0.42)",
+    '&[data-has-tags="true"]': {
+      borderColor: "rgba(242, 200, 117, 0.42)",
+      color: "#f2deb0",
+    },
+    '&:hover, &[aria-expanded="true"]': {
+      borderColor: "rgba(242, 222, 176, 0.62)",
+      background: "rgba(24, 29, 40, 0.94)",
       color: "#fff3d2",
     },
     "&:focus-visible": focus,
   },
 });
-export const rulesNumberGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "12px",
+
+export const inspectorTagPopover = style({
+  position: "absolute",
+  bottom: "calc(100% + 10px)",
+  right: 0,
+  width: "268px",
+  padding: "12px",
+  borderRadius: "14px",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  background: "#141821",
+  boxShadow: "0 18px 42px rgba(0, 0, 0, 0.62)",
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  zIndex: 5,
 });
-export const rulesHint = style({
-  margin: 0,
-  font: `400 13px/1.45 ${shellTokens.serif}`,
-  color: "rgba(226, 224, 214, 0.65)",
+
+export const tagPopoverHeader = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  paddingBottom: "8px",
+  position: "relative",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      insetInline: 0,
+      insetBlockEnd: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const tagPopoverTitle = style({
+  font: `600 11px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.09em",
+  textTransform: "uppercase",
+  color: "rgba(226, 224, 214, 0.62)",
+});
+
+export const tagPopoverMeta = style({
+  font: `500 11.5px/1 ${shellTokens.sans}`,
+  color: "rgba(226, 224, 214, 0.44)",
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const tagList = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "6px",
+});
+
+export const tagPill = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  padding: "4px 9px",
+  borderRadius: "999px",
+  background: "rgba(242, 200, 117, 0.13)",
+  border: "1px solid rgba(242, 200, 117, 0.34)",
+  color: "#f5e3ba",
+  font: `500 12.5px/1.15 ${shellTokens.sans}`,
+});
+
+export const tagRemove = style({
+  appearance: "none",
+  border: 0,
+  background: "transparent",
+  color: "rgba(242, 222, 176, 0.68)",
+  cursor: "pointer",
+  padding: "1px",
+  borderRadius: "50%",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  transition: "color 120ms ease, background-color 120ms ease",
+  selectors: {
+    "&:hover": {
+      color: "#fff3d2",
+      background: "rgba(255, 255, 255, 0.08)",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const tagSuggestionsSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "7px",
+  paddingTop: "9px",
+  position: "relative",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      insetInline: 0,
+      insetBlockStart: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const tagSuggestionsLabel = style({
+  font: `500 11px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  color: "rgba(226, 224, 214, 0.44)",
+});
+
+export const tagSuggestion = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "3px 8px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 255, 255, 0.09)",
+  background: "rgba(255, 255, 255, 0.03)",
+  color: "rgba(226, 224, 214, 0.76)",
+  font: `500 12px/1.25 ${shellTokens.sans}`,
+  cursor: "pointer",
+  transition: "border-color 120ms ease, color 120ms ease, background-color 120ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(242, 200, 117, 0.38)",
+      background: "rgba(242, 200, 117, 0.08)",
+      color: "#f2deb0",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const tagForm = style({
+  display: "flex",
+  gap: "6px",
+  alignItems: "center",
+});
+
+export const tagInputWrap = style({
+  flex: 1,
+  minWidth: 0,
+});
+
+export const tagAddBtn = style({
+  appearance: "none",
+  flexShrink: 0,
+  width: "26px",
+  height: "26px",
+  padding: 0,
+  marginRight: "-4px",
+  borderRadius: "6px",
+  border: "1px solid rgba(242, 200, 117, 0.32)",
+  background: "rgba(242, 200, 117, 0.12)",
+  color: "#f5e3ba",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "border-color 120ms ease, background-color 120ms ease, color 120ms ease, opacity 120ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(242, 200, 117, 0.6)",
+      background: "rgba(242, 200, 117, 0.22)",
+      color: "#fff3d2",
+    },
+    "&:disabled": {
+      borderColor: "rgba(255, 255, 255, 0.14)",
+      background: "rgba(255, 255, 255, 0.05)",
+      color: "rgba(232, 228, 218, 0.62)",
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
 });
