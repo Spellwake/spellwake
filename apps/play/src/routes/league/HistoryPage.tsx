@@ -1,6 +1,25 @@
-// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass stage primitives and Sonner toast (remove TitleTrail, FeedbackMessages, and league.css).
-import { useEffect, useMemo, useRef, type ReactElement } from "react";
-import { EmptyState, FeedbackMessages } from "@spellwake/ui";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
+import { parseAsString, useQueryState } from "nuqs";
+import { ChevronDown, Download } from "@spellwake/ui/icons";
+import {
+  ActionButton,
+  ActionMenu,
+  EmptyState,
+  SelectMenu,
+  TextField,
+} from "@spellwake/ui";
+import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
+import { Portrait } from "../../account/Portrait";
+import { usePublicPlayerIdentity } from "../../account/player-portrait";
+import { StageEmpty } from "../../components/StageEmpty";
+import { isLimitedFormat } from "../../data/formats";
 import {
   formatMatchHistoryCsv,
   formatMatchHistoryJson,
@@ -8,91 +27,21 @@ import {
 } from "../../league/fair-play-stats";
 import {
   OUTCOME_LABEL,
+  durationLine,
   opponentsLine,
   playedLine,
+  type HistoryFormatOption,
   type HistoryMatch,
   type HistorySource,
 } from "../../league/history-sources";
 import { useArrival } from "../../lib/arrival";
-import { TitleTrail } from "../market/PredictionParts";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { GAP_COPY } from "./LeagueParts";
+import * as standingsCss from "./standings.css";
 import * as h from "./history.css";
-import * as s from "./league.css";
 
-function Row({
-  match,
-  now,
-  onOpen,
-}: {
-  match: HistoryMatch;
-  now: Date;
-  onOpen?: ((matchId: string) => void) | undefined;
-}): ReactElement {
-  return (
-    <div
-      className={h.row}
-      role="row"
-      data-outcome={match.outcome}
-      data-opens={onOpen ? true : undefined}
-    >
-      <span className={h.outcome} role="cell">
-        {/* The whole row opens the match's replay. */}
-        {onOpen && (
-          <button
-            type="button"
-            className={h.open}
-            aria-label={`Replay: ${OUTCOME_LABEL[match.outcome]} against ${opponentsLine(match.opponents)}, ${match.formatName}, ${playedLine(match.startedAt, now)}`}
-            onClick={() => onOpen(match.matchId)}
-          />
-        )}
-        {OUTCOME_LABEL[match.outcome]}
-        {match.games && (
-          <span className={h.outcomeGames} aria-hidden="true">
-            {" "}
-            {match.games.you}–{match.games.them}
-          </span>
-        )}
-      </span>
-      <span className={h.opponent} role="cell">
-        <span className={h.versus} aria-hidden="true">
-          vs{" "}
-        </span>
-        {opponentsLine(match.opponents)}
-      </span>
-      <span className={h.format} role="cell">
-        {match.formatName}
-        {match.ranked && <span className={h.ranked}> · Ranked</span>}
-      </span>
-      <span
-        className={h.games}
-        role="cell"
-        {...(match.games
-          ? {
-              "aria-label": `${match.games.you} games to ${match.games.them}`,
-            }
-          : {})}
-      >
-        {match.games ? `${match.games.you}–${match.games.them}` : "—"}
-      </span>
-      <span className={h.played} role="cell">
-        {playedLine(match.startedAt, now)}
-      </span>
-    </div>
-  );
-}
-
-/** A match whose facts are still being read keeps its place in the list. */
-function PendingRow(): ReactElement {
-  return (
-    <div className={`${h.row} ${s.skeletonRow}`} aria-hidden="true">
-      <span className={s.skeleton} style={{ width: "60%" }} />
-      <span className={s.skeleton} style={{ width: "45%" }} />
-      <span className={`${s.skeleton} ${h.pendingFact}`} />
-      <span className={`${s.skeleton} ${h.pendingFact}`} />
-      <span className={`${s.skeleton} ${h.pendingFact}`} />
-    </div>
-  );
-}
+type QueueFilter = "all" | "ranked" | "casual";
+type OutcomeFilter = "all" | "won" | "lost" | "draw";
 
 const NOTICE_MS = 5000;
 
@@ -110,9 +59,159 @@ function downloadTextFile(
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function OpponentCell({
+  match,
+  onProfile,
+}: {
+  match: HistoryMatch;
+  onProfile: (playerId: string) => void;
+}): ReactElement {
+  const primary = match.opponentDetails?.[0] ?? null;
+  const identity = usePublicPlayerIdentity(primary?.playerId ?? null);
+  const label = opponentsLine(match.opponents);
+  const sealId = primary?.sealId ?? identity.sealId ?? DEFAULT_UNBADGED_SEAL_ID;
+  const canOpenProfile = Boolean(primary?.playerId);
+
+  return (
+    <span className={h.opponentCell} role="cell">
+      <button
+        type="button"
+        className={h.opponentButton}
+        disabled={!canOpenProfile}
+        aria-label={canOpenProfile ? `${label}’s profile` : label}
+        aria-haspopup={canOpenProfile ? "dialog" : undefined}
+        onClick={() => {
+          if (primary?.playerId) onProfile(primary.playerId);
+        }}
+      >
+        <Portrait portrait={identity.portrait} sealId={sealId} diameter={38} />
+        <span className={h.opponentName} title={label}>
+          {label}
+        </span>
+      </button>
+    </span>
+  );
+}
+
+function MatchRow({
+  match,
+  now,
+  onOpen,
+  onProfile,
+}: {
+  match: HistoryMatch;
+  now: Date;
+  onOpen?: ((matchId: string) => void) | undefined;
+  onProfile: (playerId: string) => void;
+}): ReactElement {
+  const delta = match.rating?.delta ?? null;
+  const deltaSign =
+    delta === null ? undefined : delta > 0 ? "pos" : delta < 0 ? "neg" : "zero";
+  const deltaText =
+    delta === null
+      ? null
+      : delta > 0
+        ? `+${delta.toLocaleString()}`
+        : delta < 0
+          ? `−${Math.abs(delta).toLocaleString()}`
+          : "0";
+
+  return (
+    <div className={h.row} role="row" data-outcome={match.outcome}>
+      <span className={h.resultCell} role="cell">
+        <span className={h.outcomePill} data-outcome={match.outcome}>
+          {OUTCOME_LABEL[match.outcome]}
+        </span>
+        {match.games && (
+          <span
+            className={h.gamesScore}
+            aria-label={`${match.games.you} games to ${match.games.them}`}
+          >
+            {match.games.you}–{match.games.them}
+          </span>
+        )}
+      </span>
+
+      <OpponentCell match={match} onProfile={onProfile} />
+
+      <span className={h.formatDeckCell} role="cell">
+        <span
+          className={h.formatDeckText}
+          title={
+            match.deckName
+              ? `${match.formatName} · ${match.deckName}`
+              : match.formatName
+          }
+        >
+          {match.formatName}
+          {match.deckName && (
+            <span className={h.deckSub}>{` · ${match.deckName}`}</span>
+          )}
+        </span>
+        {match.ranked && <span className={h.rankedTag}>Ranked</span>}
+      </span>
+
+      <span className={h.durationCell} role="cell">
+        {durationLine(match.durationSec)}
+      </span>
+
+      <span className={h.ratingCell} role="cell">
+        {match.rating ? (
+          <>
+            <span>{match.rating.after.toLocaleString()}</span>
+            {deltaText !== null && (
+              <span className={h.ratingDelta} data-sign={deltaSign}>
+                {deltaText}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className={h.deckSub}>—</span>
+        )}
+      </span>
+
+      <span className={h.playedCell} role="cell">
+        {playedLine(match.startedAt, now)}
+      </span>
+
+      <span className={h.replayCell} role="cell">
+        {onOpen && (
+          <ActionButton
+            treatment="compact-form"
+            aria-label={`Replay: ${OUTCOME_LABEL[match.outcome]} against ${opponentsLine(match.opponents)}, ${match.formatName}, ${playedLine(match.startedAt, now)}`}
+            onClick={() => onOpen(match.matchId)}
+          >
+            Replay
+          </ActionButton>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function SkeletonRows({ count }: { count: number }): ReactElement {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: count }, (_, idx) => (
+        <div key={idx} className={h.row}>
+          <span className={h.skeletonBar} style={{ width: "74px" }} />
+          <span className={h.skeletonBar} style={{ width: "62%" }} />
+          <span className={h.skeletonBar} style={{ width: "70%" }} />
+          <span className={h.skeletonBar} style={{ width: "36px" }} />
+          <span className={h.skeletonBar} style={{ width: "68px" }} />
+          <span className={h.skeletonBar} style={{ width: "54px" }} />
+          <span className={h.skeletonBar} style={{ width: "52px" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
- * League · History: every match the player has finished, newest first, with
- * how it came out, who it was against, the format and when.
+ * League · History: finished matches newest-first in the shared `Standings`
+ * split layout (`416px` left Formats rail + main smoked-obsidian stage) using
+ * canonical `@spellwake/ui` controls (`TextField`, `PanelTabs`, `ActionMenu`,
+ * `ActionButton`, `SelectMenu`, `StageEmpty`).
  */
 export function HistoryPage({
   source,
@@ -122,8 +221,23 @@ export function HistoryPage({
   /** Opens a match's replay. */
   onOpen?: (matchId: string) => void;
 }): ReactElement {
+  const [, setPlayer] = useQueryState("player", parseAsString);
+  const [selectedFormat, setSelectedFormat] = useState<string>("all");
+  const [selectedSeason, setSelectedSeason] = useState<string>("all");
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
+  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
   const ready = source.status === "ready" ? source : null;
   const entries = ready?.entries ?? [];
+  const seasons = ready?.seasons ?? [];
+  const activeSeasonWindow = useMemo(
+    () =>
+      selectedSeason === "all"
+        ? null
+        : (seasons.find((item) => item.id === selectedSeason) ?? null),
+    [seasons, selectedSeason],
+  );
   const loadedMatches = useMemo(
     () =>
       entries
@@ -131,22 +245,118 @@ export function HistoryPage({
         .filter((match): match is HistoryMatch => match !== null),
     [entries],
   );
-  const ledgerSummary = useMemo(
-    () => summarizeMatchHistory(loadedMatches),
-    [loadedMatches],
+
+  const formats: readonly HistoryFormatOption[] = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const fmt of ready?.formats ?? []) {
+      map.set(fmt.name, fmt.id);
+    }
+    for (const match of loadedMatches) {
+      if (!map.has(match.formatName)) {
+        map.set(match.formatName, match.formatId ?? match.formatName);
+      }
+    }
+    return [...map.entries()].map(([name, id]) => ({ id, name }));
+  }, [ready?.formats, loadedMatches]);
+
+  const constructedFormats = useMemo(
+    () =>
+      formats.filter((f) => !isLimitedFormat(f.id) && !isLimitedFormat(f.name)),
+    [formats],
   );
-  const arrival = useArrival(entries.length > 0);
+  const limitedFormats = useMemo(
+    () =>
+      formats.filter((f) => isLimitedFormat(f.id) || isLimitedFormat(f.name)),
+    [formats],
+  );
+
+  const formatCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const match of loadedMatches) {
+      counts.set(match.formatName, (counts.get(match.formatName) ?? 0) + 1);
+    }
+    return counts;
+  }, [loadedMatches]);
+
+  const filteredEntries = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase();
+    const seasonStartMs = activeSeasonWindow
+      ? Date.parse(activeSeasonWindow.startAt)
+      : null;
+    const seasonEndMs = activeSeasonWindow
+      ? Date.parse(activeSeasonWindow.endAt)
+      : null;
+    return entries.filter((entry) => {
+      if (!entry.match) {
+        return (
+          selectedFormat === "all" &&
+          selectedSeason === "all" &&
+          queueFilter === "all" &&
+          outcomeFilter === "all" &&
+          needle === ""
+        );
+      }
+      const m = entry.match;
+      if (selectedFormat !== "all" && m.formatName !== selectedFormat) {
+        return false;
+      }
+      if (seasonStartMs !== null && seasonEndMs !== null) {
+        const playedMs = Date.parse(m.startedAt);
+        if (
+          !Number.isFinite(playedMs) ||
+          playedMs < seasonStartMs ||
+          playedMs >= seasonEndMs
+        ) {
+          return false;
+        }
+      }
+      if (queueFilter === "ranked" && !m.ranked) return false;
+      if (queueFilter === "casual" && m.ranked) return false;
+      if (outcomeFilter !== "all" && m.outcome !== outcomeFilter) return false;
+      if (needle) {
+        const oppMatch = m.opponents.some((name) =>
+          name.toLowerCase().includes(needle),
+        );
+        const deckMatch = m.deckName?.toLowerCase().includes(needle) ?? false;
+        const fmtMatch = m.formatName.toLowerCase().includes(needle);
+        if (!oppMatch && !deckMatch && !fmtMatch) return false;
+      }
+      return true;
+    });
+  }, [
+    entries,
+    selectedFormat,
+    selectedSeason,
+    activeSeasonWindow,
+    queueFilter,
+    outcomeFilter,
+    searchQuery,
+  ]);
+
+  const filteredMatches = useMemo(
+    () =>
+      filteredEntries
+        .map((entry) => entry.match)
+        .filter((match): match is HistoryMatch => match !== null),
+    [filteredEntries],
+  );
+
+  const summary = useMemo(
+    () => summarizeMatchHistory(filteredMatches),
+    [filteredMatches],
+  );
+
+  const arrival = useArrival(filteredEntries.length > 0);
   const now = new Date();
   const page = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  // Older matches are shown as the end of the list comes near.
+
   const loadMore = ready?.loadMore;
   const canLoad = !!ready?.hasMore;
   useEffect(() => {
     const node = end.current;
     if (!node || !canLoad || !loadMore) return;
-    // The list scrolls itself, except on a sideways phone, where the page does.
     const root =
       body.current && getComputedStyle(body.current).overflowY !== "visible"
         ? body.current
@@ -159,8 +369,8 @@ export function HistoryPage({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [canLoad, loadMore, entries.length]);
-  // A read's passive notice leaves by itself.
+  }, [canLoad, loadMore, filteredEntries.length]);
+
   const notice = ready?.notice ?? null;
   const dismissNotice = ready?.dismissNotice;
   useEffect(() => {
@@ -168,127 +378,381 @@ export function HistoryPage({
     const timer = window.setTimeout(dismissNotice, NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice, dismissNotice]);
+  useToastFeedback(
+    notice
+      ? [{ id: "history-read", tone: "error", text: notice, onDismiss: dismissNotice }]
+      : [],
+  );
+
+  const openProfile = (playerId: string): void => {
+    void setPlayer(playerId);
+  };
+
+  const orderedRailValues = useMemo(
+    () => [
+      "all",
+      ...constructedFormats.map((f) => f.name),
+      ...limitedFormats.map((f) => f.name),
+    ],
+    [constructedFormats, limitedFormats],
+  );
+
+  const handleRailKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (orderedRailValues.length === 0) return;
+    const activeIndex = Math.max(0, orderedRailValues.indexOf(selectedFormat));
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowDown") {
+      nextIndex = (activeIndex + 1) % orderedRailValues.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex =
+        (activeIndex - 1 + orderedRailValues.length) % orderedRailValues.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = orderedRailValues.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = orderedRailValues[nextIndex];
+    if (!next) return;
+    setSelectedFormat(next);
+    const button = event.currentTarget.querySelector<HTMLButtonElement>(
+      `[data-format-value="${CSS.escape(next)}"]`,
+    );
+    button?.focus();
+    button?.scrollIntoView({ block: "nearest" });
+  };
+
+  const hasActiveFilter =
+    selectedFormat !== "all" ||
+    selectedSeason !== "all" ||
+    queueFilter !== "all" ||
+    outcomeFilter !== "all" ||
+    searchQuery.trim() !== "";
 
   let content: ReactElement;
-  if (source.status === "loading")
+  if (source.status === "loading") {
+    content = <SkeletonRows count={6} />;
+  } else if (source.status === "signed-out" || source.status === "unregistered") {
     content = (
-      <div aria-hidden="true">
-        <PendingRow />
-        <PendingRow />
-        <PendingRow />
-      </div>
+      <StageEmpty>
+        <p className={h.quietState}>{GAP_COPY[source.status]}</p>
+      </StageEmpty>
     );
-  else if (source.status === "signed-out" || source.status === "unregistered")
-    content = <p className={s.quiet}>{GAP_COPY[source.status]}</p>;
-  else if (source.status !== "ready")
-    content = <p className={s.quiet}>History is unavailable.</p>;
-  else if (entries.length === 0)
-    // A list that could not be read says so in its notice, not as "none".
+  } else if (source.status !== "ready") {
+    content = (
+      <StageEmpty>
+        <p className={h.quietState}>History is unavailable.</p>
+      </StageEmpty>
+    );
+  } else if (entries.length === 0) {
     content = notice ? (
-      <div className={s.neutral} />
+      <StageEmpty>{null}</StageEmpty>
     ) : (
-      <div className={s.quiet}>
+      <StageEmpty>
         <EmptyState title="No matches yet" illustration="ranked" />
-      </div>
+      </StageEmpty>
     );
-  else
+  } else if (filteredEntries.length === 0) {
+    content = (
+      <StageEmpty>
+        <EmptyState
+          title="No matching matches"
+          illustration="ranked"
+          action={
+            hasActiveFilter ? (
+              <ActionButton
+                treatment="compact-form"
+                onClick={() => {
+                  setSelectedFormat("all");
+                  setSelectedSeason("all");
+                  setQueueFilter("all");
+                  setOutcomeFilter("all");
+                  setSearchQuery("");
+                }}
+              >
+                Reset filters
+              </ActionButton>
+            ) : undefined
+          }
+        />
+      </StageEmpty>
+    );
+  } else {
     content = (
       <div role="rowgroup" {...arrival.group}>
-        {entries.map((entry) =>
+        {filteredEntries.map((entry) =>
           entry.match ? (
-            <Row
+            <MatchRow
               key={entry.matchId}
               match={entry.match}
               now={now}
               onOpen={onOpen}
+              onProfile={openProfile}
             />
           ) : (
-            <PendingRow key={entry.matchId} />
+            <SkeletonRows key={entry.matchId} count={1} />
           ),
         )}
         <div ref={end} />
       </div>
     );
+  }
+
+  const streakLabel = summary.currentStreak
+    ? `${summary.currentStreak.count}${summary.currentStreak.outcome === "won" ? "W" : "L"}`
+    : "—";
+
+  const renderFormatButton = (value: string, label: string, count?: number) => {
+    const isSelected = selectedFormat === value;
+    return (
+      <button
+        key={value}
+        type="button"
+        role="tab"
+        data-format-value={value}
+        aria-selected={isSelected}
+        tabIndex={isSelected ? 0 : -1}
+        className={standingsCss.formatButton}
+        onClick={() => setSelectedFormat(value)}
+      >
+        <span className={standingsCss.formatName}>{label}</span>
+        {count !== undefined && count > 0 && (
+          <span className={standingsCss.formatMeta}>{count}</span>
+        )}
+      </button>
+    );
+  };
+
   return (
-    <section ref={page} className={s.root} aria-label="History" role="region">
-      <header>
-        <h1 className={s.title}>
-          History
-          <span className={s.trailSpace}>
-            <TitleTrail />
-          </span>
-        </h1>
-        {loadedMatches.length > 0 && (
-          <div className={h.ledgerBar} aria-label="Personal match statistics">
-            <div className={h.ledgerMetrics}>
-              <span>
-                Record: {ledgerSummary.wins}W-{ledgerSummary.losses}L
-                {ledgerSummary.draws > 0 ? `-${ledgerSummary.draws}D` : ""}
-                {ledgerSummary.winRatePct !== null
-                  ? ` (${ledgerSummary.winRatePct}%)`
-                  : ""}
-              </span>
-              {ledgerSummary.playFirstPct !== null && (
-                <span>
-                  On the play: {ledgerSummary.playFirstPct}% (
-                  {ledgerSummary.wentFirstCount}/
-                  {ledgerSummary.wentFirstCount + ledgerSummary.wentSecondCount}
-                  )
-                </span>
-              )}
+    <section ref={page} className={h.page} aria-label="History" role="region">
+      <div className={standingsCss.compactBar}>
+        <SelectMenu
+          label="Format"
+          value={selectedFormat}
+          options={[
+            { value: "all", label: "All formats" },
+            ...formats.map((f) => ({ value: f.name, label: f.name })),
+          ]}
+          onValueChange={setSelectedFormat}
+        />
+      </div>
+
+      <div className={standingsCss.splitLayout}>
+        <aside className={standingsCss.formatRail} aria-label="Formats">
+          <div className={standingsCss.railHeader}>
+            <h2 className={standingsCss.railTitle}>Formats</h2>
+          </div>
+
+          <div
+            className={standingsCss.railScroll}
+            role="tablist"
+            aria-orientation="vertical"
+            onKeyDown={handleRailKeyDown}
+          >
+            {renderFormatButton("all", "All formats", loadedMatches.length)}
+            {constructedFormats.length > 0 && (
+              <>
+                <div className={standingsCss.railGroupLabel}>Constructed</div>
+                {constructedFormats.map((f) =>
+                  renderFormatButton(f.name, f.name, formatCounts.get(f.name)),
+                )}
+              </>
+            )}
+            {limitedFormats.length > 0 && (
+              <>
+                <div className={standingsCss.railGroupLabel}>Limited</div>
+                {limitedFormats.map((f) =>
+                  renderFormatButton(f.name, f.name, formatCounts.get(f.name)),
+                )}
+              </>
+            )}
+          </div>
+        </aside>
+
+        <div className={h.mainColumn}>
+          <div className={h.topBar}>
+            <div className={h.searchField}>
+              <TextField
+                type="search"
+                label="Search opponent or deck"
+                hideLabel
+                treatment="compact-form"
+                placeholder="Search opponent or deck…"
+                value={searchQuery}
+                onValueChange={setSearchQuery}
+              />
             </div>
-            <div className={h.ledgerActions}>
-              <button
-                type="button"
-                className={h.exportButton}
-                onClick={() =>
-                  downloadTextFile(
-                    "spellwake-match-history.csv",
-                    formatMatchHistoryCsv(loadedMatches),
-                    "text/csv;charset=utf-8",
-                  )
+
+            <div className={h.topBarActions}>
+              <div className={h.selectWrap}>
+                <SelectMenu
+                  label="Season"
+                  value={selectedSeason}
+                  options={[
+                    { value: "all", label: "All seasons" },
+                    ...seasons.map((season) => ({
+                      value: season.id,
+                      label: season.label,
+                    })),
+                  ]}
+                  onValueChange={setSelectedSeason}
+                />
+              </div>
+              <div className={h.selectWrap}>
+                <SelectMenu
+                  label="Queue"
+                  value={queueFilter}
+                  options={[
+                    { value: "all", label: "All queues" },
+                    { value: "ranked", label: "Ranked" },
+                    { value: "casual", label: "Casual" },
+                  ]}
+                  onValueChange={(value) => setQueueFilter(value as QueueFilter)}
+                />
+              </div>
+              <div className={h.selectWrap}>
+                <SelectMenu
+                  label="Outcome"
+                  value={outcomeFilter}
+                  options={[
+                    { value: "all", label: "All outcomes" },
+                    { value: "won", label: "Won" },
+                    { value: "lost", label: "Lost" },
+                    { value: "draw", label: "Draw" },
+                  ]}
+                  onValueChange={(value) =>
+                    setOutcomeFilter(value as OutcomeFilter)
+                  }
+                />
+              </div>
+              <ActionMenu
+                label="Export match history"
+                disabled={filteredMatches.length === 0}
+                commands={[
+                  {
+                    id: "csv",
+                    label: "Export CSV",
+                    leading: <Download size={14} />,
+                    disabled: filteredMatches.length === 0,
+                  },
+                  {
+                    id: "json",
+                    label: "Export JSON",
+                    leading: <Download size={14} />,
+                    disabled: filteredMatches.length === 0,
+                  },
+                ]}
+                onCommand={(id) => {
+                  if (id === "csv") {
+                    downloadTextFile(
+                      "spellwake-match-history.csv",
+                      formatMatchHistoryCsv(filteredMatches),
+                      "text/csv;charset=utf-8",
+                    );
+                  } else if (id === "json") {
+                    downloadTextFile(
+                      "spellwake-match-history.json",
+                      formatMatchHistoryJson(filteredMatches),
+                      "application/json;charset=utf-8",
+                    );
+                  }
+                }}
+                trigger={
+                  <ActionButton
+                    icon={<Download size={15} />}
+                    disabled={filteredMatches.length === 0}
+                  >
+                    <span>Export</span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </ActionButton>
                 }
-              >
-                Export CSV
-              </button>
-              <button
-                type="button"
-                className={h.exportButton}
-                onClick={() =>
-                  downloadTextFile(
-                    "spellwake-match-history.json",
-                    formatMatchHistoryJson(loadedMatches),
-                    "application/json;charset=utf-8",
-                  )
-                }
-              >
-                Export JSON
-              </button>
+              />
             </div>
           </div>
-        )}
-      </header>
-      <div className={s.panel} role="table" aria-label="Match history">
-        <div className={h.head} role="row">
-          <span role="columnheader">Result</span>
-          <span role="columnheader">Opponent</span>
-          <span role="columnheader">Format</span>
-          <span role="columnheader" className={s.center}>
-            Games
-          </span>
-          <span role="columnheader" className={h.played}>
-            Played
-          </span>
-        </div>
-        <div className={s.body} ref={body} tabIndex={0}>
-          {content}
+
+          <div className={h.ledgerStrip} aria-label="Match statistics">
+            <div className={h.ledgerCell}>
+              <span className={h.ledgerLabel}>Record</span>
+              <span className={h.ledgerValue}>
+                <span>{summary.wins}W</span>
+                <span>–</span>
+                <span className={h.ledgerLossAccent}>{summary.losses}L</span>
+                {summary.draws > 0 && (
+                  <>
+                    <span>–</span>
+                    <span>{summary.draws}D</span>
+                  </>
+                )}
+              </span>
+              <span className={h.ledgerSub}>
+                {summary.totalMatches === 1
+                  ? "1 match"
+                  : `${summary.totalMatches} matches`}
+              </span>
+            </div>
+
+            <div className={h.ledgerCell}>
+              <span className={h.ledgerLabel}>Win Rate</span>
+              <span className={h.ledgerValue}>
+                {summary.winRatePct !== null ? `${summary.winRatePct}%` : "—"}
+              </span>
+              <div className={h.winRateTrack} aria-hidden="true">
+                <div
+                  className={h.winRateFill}
+                  style={{ width: `${summary.winRatePct ?? 0}%` }}
+                />
+              </div>
+            </div>
+
+            <div className={h.ledgerCell}>
+              <span className={h.ledgerLabel}>Current Streak</span>
+              <span className={h.ledgerValue}>
+                <span
+                  className={
+                    summary.currentStreak?.outcome === "won"
+                      ? h.ledgerWinAccent
+                      : summary.currentStreak?.outcome === "lost"
+                        ? h.ledgerLossAccent
+                        : undefined
+                  }
+                >
+                  {streakLabel}
+                </span>
+              </span>
+              <span className={h.ledgerSub}>
+                {summary.bestWinStreak > 0
+                  ? `Best: ${summary.bestWinStreak}W`
+                  : "No streak yet"}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={standingsCss.boardCard}
+            role="table"
+            aria-label="Match history"
+          >
+            <div className={h.tableHead} role="row">
+              <span role="columnheader">Result</span>
+              <span role="columnheader">Opponent</span>
+              <span role="columnheader">Format & Deck</span>
+              <span role="columnheader" className={h.hideCompact}>
+                Time
+              </span>
+              <span role="columnheader" className={h.hideCompact}>
+                Rating
+              </span>
+              <span role="columnheader">Played</span>
+              <span role="columnheader" aria-label="Replay" />
+            </div>
+
+            <div className={h.tableBody} ref={body} tabIndex={0}>
+              {content}
+            </div>
+          </div>
         </div>
       </div>
-      <FeedbackMessages
-        label="History messages"
-        presentation="toast"
-        items={notice ? [{ id: "read", text: notice }] : []}
-      />
     </section>
   );
 }

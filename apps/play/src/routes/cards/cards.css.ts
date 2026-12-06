@@ -69,10 +69,10 @@ globalStyle(`${search} > div > div`, {
   height: "48px",
   minHeight: "48px",
   borderRadius: "12px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
   boxShadow: "none",
 });
 globalStyle(`${search} input`, {
@@ -97,10 +97,10 @@ globalStyle(`${sortWrap} button`, {
   height: "48px",
   minHeight: "48px",
   borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
 });
 globalStyle(`${toolbar} > *`, { minWidth: 0 });
 
@@ -113,11 +113,11 @@ export const filtersButton = style({
   gap: "8px",
   minBlockSize: "48px",
   padding: "0 16px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
+  border: `1px solid ${t.glass.border}`,
   borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   color: "#b8b3a6",
   fontFamily: t.font.face,
   fontSize: "16px",
@@ -479,9 +479,12 @@ export const inspector = style({
   flexDirection: "column",
   gap: "0",
   padding: "40px 26px 24px 32px",
-  background:
-    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.78) 0%, rgba(16, 19, 26, 0.92) 68%, rgba(11, 13, 19, 0.96) 100%)",
-  borderLeft: "1px solid rgba(255, 255, 255, 0.09)",
+  backgroundColor: t.glass.panel,
+  backgroundImage:
+    "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.04) 0%, transparent 68%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  borderLeft: `1px solid ${t.glass.border}`,
   selectors: {
     [compact]: { display: "none" },
     "&[data-covered]": { visibility: "hidden" },
@@ -690,11 +693,11 @@ export const panel = style({
   width: "396px",
   display: "flex",
   flexDirection: "column",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
+  border: `1px solid ${t.glass.border}`,
   borderRadius: "16px",
-  background: "rgba(21, 25, 35, 0.94)",
-  backdropFilter: "blur(22px) saturate(140%)",
-  WebkitBackdropFilter: "blur(22px) saturate(140%)",
+  backgroundColor: t.glass.elevated,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 24px 64px rgba(0, 0, 0, 0.64)",
 });
 export const panelHead = style([

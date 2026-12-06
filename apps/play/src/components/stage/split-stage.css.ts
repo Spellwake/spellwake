@@ -4,10 +4,12 @@ import { shellTokens } from "../shell/shell.css";
 import { stageEmpty } from "../stage-empty.css";
 
 const compact = ':root[data-shell="compact"] &';
+const compactPortrait =
+  ':root[data-shell="compact"][data-orientation="portrait"] &';
 const phone = ':root[data-device="phone"] &';
 
-const glassSurface = "rgba(12, 13, 18, 0.78)";
-const glassEdge = "rgba(255, 255, 255, 0.11)";
+const glassSurface = t.glass.panel;
+const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.24)";
 const ivory = "#efe9d8";
 const ivoryHover = "#f7f2e6";
@@ -73,6 +75,7 @@ export const scroll = style({
   display: "flex",
   flexDirection: "column",
   overflowY: "auto",
+  scrollbarGutter: "stable",
   overscrollBehavior: "contain",
   padding: "2px 6px 28px 2px",
   vars: {
@@ -81,7 +84,7 @@ export const scroll = style({
   },
   scrollbarWidth: "thin",
   scrollbarColor: "var(--scrollbar-thumb) var(--scrollbar-track)",
-  selectors: { [phone]: { paddingBottom: "130px" } },
+  selectors: { [compactPortrait]: { paddingBottom: "130px" } },
   "@supports": {
     "not (scrollbar-color: auto)": {
       scrollbarWidth: "auto",
@@ -146,8 +149,8 @@ export const tile = style({
   borderRadius: "16px",
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassSurface,
-  backdropFilter: "blur(18px) saturate(130%)",
-  WebkitBackdropFilter: "blur(18px) saturate(130%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 14px 36px rgba(0, 0, 0, 0.42)",
   color: "#f2ede2",
   textAlign: "left",
@@ -171,13 +174,12 @@ export const tile = style({
         '&:hover:not([aria-pressed="true"])': {
           borderColor: glassEdgeHover,
           backgroundColor: "rgba(18, 19, 26, 0.84)",
-          transform: "translateY(-2px)",
         },
       },
     },
     "(prefers-reduced-motion: no-preference)": {
       transition:
-        "border-color 140ms ease, background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease",
+        "border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease",
     },
   },
 });
@@ -269,10 +271,11 @@ export const inspectorCard = style({
   flexDirection: "column",
   borderRadius: "18px",
   border: `1px solid ${glassEdge}`,
-  background:
-    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.78) 0%, rgba(16, 19, 26, 0.92) 68%, rgba(11, 13, 19, 0.96) 100%)",
-  backdropFilter: "blur(20px) saturate(135%)",
-  WebkitBackdropFilter: "blur(20px) saturate(135%)",
+  backgroundColor: t.glass.panel,
+  backgroundImage:
+    "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.045) 0%, transparent 68%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 22px 58px rgba(0, 0, 0, 0.54)",
   overflow: "hidden",
   selectors: {
@@ -413,6 +416,6 @@ export const primaryPillAction = style({
     "(prefers-reduced-motion: no-preference)": {
       transition: "background-color 140ms ease, border-color 140ms ease",
     },
-    "(pointer: coarse)": { minBlockSize: "44PX" },
+    "(pointer: coarse)": { minBlockSize: "44px" },
   },
 });

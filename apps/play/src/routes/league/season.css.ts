@@ -9,15 +9,15 @@ import {
 
 const ONE_COL = "cards (inline-size < 42rem)";
 
-const glass = "rgba(12, 13, 18, 0.78)";
-const glassHover = "rgba(19, 21, 29, 0.88)";
-const edge = "rgba(255, 255, 255, 0.11)";
+const glass = t.glass.panel;
+const glassHover = "rgba(19, 21, 27, 0.88)";
+const edge = t.glass.border;
 const edgeHover = "rgba(255, 255, 255, 0.24)";
 const ivory = "#efe9d8";
 const ivoryEdge = "rgba(239, 233, 216, 0.62)";
 const champagne = "#e7cf9f";
 const muted = "#a8a296";
-const rule = "rgba(255, 255, 255, 0.08)";
+const rule = t.glass.divider;
 
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -63,9 +63,9 @@ export const seasonPeakPill = style({
   padding: "0 18px",
   borderRadius: "999px",
   border: `1px solid ${edge}`,
-  backgroundColor: "rgba(14, 15, 20, 0.76)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   fontFamily: t.font.face,
   fontSize: "15px",
   color: ivory,
@@ -85,9 +85,9 @@ export const countdownPill = style({
   padding: "0 20px",
   borderRadius: "999px",
   border: `1px solid ${edge}`,
-  backgroundColor: "rgba(14, 15, 20, 0.76)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   fontFamily: t.font.face,
   fontVariantNumeric: "tabular-nums",
 });
@@ -149,8 +149,8 @@ export const formatCard = style({
   borderRadius: "18px",
   border: `1px solid ${edge}`,
   backgroundColor: glass,
-  backdropFilter: "blur(16px)",
-  WebkitBackdropFilter: "blur(16px)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   color: "#f4efe4",
   textAlign: "left",
   cursor: "pointer",

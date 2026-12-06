@@ -50,7 +50,8 @@
     "release:assets": "bun apps/play/scripts/fetch-release-assets.ts",
     "web:release:check": "bun apps/play/scripts/public-web-check.ts",
     "controls:build": "bun run --cwd apps/control-gallery build",
-    "controls:check": "bun run --cwd apps/control-gallery check"
+    "controls:check": "bun run --cwd apps/control-gallery check",
+    "check:tokens": "bun scripts/check-design-tokens.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

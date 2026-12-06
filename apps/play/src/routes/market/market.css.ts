@@ -15,9 +15,9 @@ const compact = ':root[data-shell="compact"] &';
 const phone = ':root[data-device="phone"] &';
 const rule = "#a698774c";
 const danger = "#e98a7a";
-const glassSurface = "rgba(12, 13, 18, 0.78)";
-const glassControl = "rgba(14, 15, 20, 0.74)";
-const glassEdge = "rgba(255, 255, 255, 0.11)";
+const glassSurface = t.glass.panel;
+const glassControl = t.glass.control;
+const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.24)";
 const ivory = "#efe9d8";
 const ivoryHover = "#f7f2e6";
@@ -68,8 +68,8 @@ globalStyle(`${search} > div > div`, {
   minHeight: "48px",
   borderRadius: "12px",
   backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   borderColor: glassEdge,
   boxShadow: "none",
 });
@@ -94,8 +94,8 @@ export const capsule = style({
   borderRadius: "999px",
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   color: mutedInk,
   fontFamily: t.font.face,
   fontSize: "16px",
@@ -191,8 +191,8 @@ globalStyle(`${sortWrap} button`, {
   minHeight: "48px",
   borderRadius: "999px",
   backgroundColor: glassControl,
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   borderColor: glassEdge,
   fontFamily: t.font.face,
   fontSize: "16px",
@@ -336,8 +336,8 @@ export const productCard = style({
   borderRadius: "16px",
   border: `1px solid ${glassEdge}`,
   backgroundColor: glassSurface,
-  backdropFilter: "blur(18px) saturate(130%)",
-  WebkitBackdropFilter: "blur(18px) saturate(130%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 14px 36px rgba(0, 0, 0, 0.42)",
   color: "#f2ede2",
   textAlign: "left",
@@ -495,10 +495,11 @@ export const inspectorCard = style({
   flexDirection: "column",
   borderRadius: "18px",
   border: `1px solid ${glassEdge}`,
-  background:
-    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.78) 0%, rgba(16, 19, 26, 0.92) 68%, rgba(11, 13, 19, 0.96) 100%)",
-  backdropFilter: "blur(20px) saturate(135%)",
-  WebkitBackdropFilter: "blur(20px) saturate(135%)",
+  backgroundColor: t.glass.panel,
+  backgroundImage:
+    "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.045) 0%, transparent 68%)",
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 22px 58px rgba(0, 0, 0, 0.54)",
   overflow: "hidden",
   selectors: {

@@ -15,8 +15,8 @@ const ONE = "supply (inline-size < 34rem)";
 const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
 const champagne = "#e2c489";
-const edge = "rgba(255, 255, 255, 0.11)";
-const rule = "rgba(255, 255, 255, 0.08)";
+const edge = t.glass.border;
+const rule = t.glass.divider;
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -63,10 +63,9 @@ export const banner = style({
   padding: "16px 24px",
   border: `1px solid ${edge}`,
   borderRadius: "16px",
-  background:
-    "linear-gradient(100deg, rgba(22, 24, 32, 0.90) 0%, rgba(16, 19, 27, 0.84) 52%, rgba(13, 16, 23, 0.88) 100%)",
-  backdropFilter: "blur(18px) saturate(135%)",
-  WebkitBackdropFilter: "blur(18px) saturate(135%)",
+  backgroundColor: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow:
     "inset 0 1px 0 rgba(226, 196, 137, 0.24), 0 16px 40px rgba(0, 0, 0, 0.44)",
   selectors: {
@@ -253,10 +252,10 @@ globalStyle(`${search} > div > div`, {
   height: "48px",
   minHeight: "48px",
   borderRadius: "12px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
   boxShadow: "none",
 });
 globalStyle(`${search} input`, {
@@ -294,10 +293,10 @@ globalStyle(`${filterSelect} button, ${productTypeSelect} button`, {
   height: "48px",
   minHeight: "48px",
   borderRadius: "999px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
   fontFamily: t.font.face,
   fontSize: "15px",
   boxShadow: "none",
@@ -328,20 +327,19 @@ export const tile = style({
   padding: "14px",
   borderRadius: "16px",
   border: `1px solid ${edge}`,
-  background: "rgba(17, 21, 29, 0.80)",
-  backdropFilter: "blur(18px) saturate(135%)",
-  WebkitBackdropFilter: "blur(18px) saturate(135%)",
+  backgroundColor: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: "0 16px 40px rgba(0, 0, 0, 0.40)",
   cursor: "pointer",
   textAlign: "left",
   font: "inherit",
   color: "inherit",
-  transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
+  transition: "border-color 160ms ease, box-shadow 160ms ease",
   selectors: {
     "&:hover": {
       borderColor: "rgba(226, 196, 137, 0.30)",
       boxShadow: "0 20px 48px rgba(0, 0, 0, 0.52)",
-      transform: "translateY(-2px)",
     },
     "&:focus-visible": focus,
     '&[data-selected="true"]': {
@@ -351,11 +349,10 @@ export const tile = style({
         "0 18px 42px rgba(0, 0, 0, 0.54), inset 0 0 0 1px rgba(239, 233, 216, 0.16)",
     },
     '&[data-sold-out="true"]': {
-      background: "rgba(14, 17, 24, 0.72)",
-      borderColor: "rgba(255, 255, 255, 0.08)",
+      backgroundColor: "rgba(12, 13, 18, 0.66)",
+      borderColor: t.glass.divider,
     },
     '&[data-sold-out="true"]:hover': {
-      transform: "none",
       borderColor: "rgba(255, 255, 255, 0.14)",
     },
   },

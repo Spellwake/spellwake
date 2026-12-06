@@ -10,9 +10,13 @@ export type FairPlayHistorySummary = {
   wentFirstCount: number;
   wentSecondCount: number;
   playFirstPct: number | null;
+  /** Active consecutive W or L streak from the most recent decided match. */
+  currentStreak: { outcome: "won" | "lost"; count: number } | null;
+  /** Longest consecutive win streak across the supplied matches. */
+  bestWinStreak: number;
 };
 
-/** Compute lifetime win rate and Play/Draw percentages across finished matches. */
+/** Compute win rate, streaks, and Play/Draw percentages across newest-first matches. */
 export function summarizeMatchHistory(
   matches: readonly HistoryMatch[],
 ): FairPlayHistorySummary {
@@ -22,10 +26,40 @@ export function summarizeMatchHistory(
   let wentFirstCount = 0;
   let wentSecondCount = 0;
 
+  let currentStreak: { outcome: "won" | "lost"; count: number } | null = null;
+  let streakClosed = false;
+  let runningWinStreak = 0;
+  let bestWinStreak = 0;
+
   for (const match of matches) {
-    if (match.outcome === "won") wins += 1;
-    else if (match.outcome === "lost") losses += 1;
-    else if (match.outcome === "draw") draws += 1;
+    if (match.outcome === "won") {
+      wins += 1;
+      runningWinStreak += 1;
+      if (runningWinStreak > bestWinStreak) bestWinStreak = runningWinStreak;
+    } else if (match.outcome === "lost") {
+      losses += 1;
+      runningWinStreak = 0;
+    } else if (match.outcome === "draw") {
+      draws += 1;
+      runningWinStreak = 0;
+    }
+
+    if (!streakClosed) {
+      if (match.outcome === "won" || match.outcome === "lost") {
+        if (!currentStreak) {
+          currentStreak = { outcome: match.outcome, count: 1 };
+        } else if (currentStreak.outcome === match.outcome) {
+          currentStreak = {
+            outcome: currentStreak.outcome,
+            count: currentStreak.count + 1,
+          };
+        } else {
+          streakClosed = true;
+        }
+      } else if (match.outcome === "draw") {
+        streakClosed = true;
+      }
+    }
 
     if (match.wentFirst === true) wentFirstCount += 1;
     else if (match.wentFirst === false) wentSecondCount += 1;
@@ -46,6 +80,8 @@ export function summarizeMatchHistory(
       playDrawTracked > 0
         ? Math.round((wentFirstCount / playDrawTracked) * 1000) / 10
         : null,
+    currentStreak,
+    bestWinStreak,
   };
 }
 
@@ -65,7 +101,12 @@ export function formatMatchHistoryCsv(
     "started_at",
     "format",
     "ranked",
+    "deck_name",
+    "duration_sec",
     "outcome",
+    "rating_before",
+    "rating_delta",
+    "rating_after",
     "went_first",
     "games_you",
     "games_them",
@@ -80,30 +121,34 @@ export function formatMatchHistoryCsv(
           ? "draw"
           : "";
     return [
-      match.matchId,
-      match.startedAt,
-      match.formatName,
+      escapeCsvField(match.matchId),
+      escapeCsvField(match.startedAt),
+      escapeCsvField(match.formatName),
       match.ranked ? "true" : "false",
-      match.outcome,
+      escapeCsvField(match.deckName ?? ""),
+      match.durationSec != null ? String(match.durationSec) : "",
+      escapeCsvField(match.outcome),
+      match.rating ? String(match.rating.before) : "",
+      match.rating ? String(match.rating.delta) : "",
+      match.rating ? String(match.rating.after) : "",
       wentFirstCell,
       match.games ? String(match.games.you) : "",
       match.games ? String(match.games.them) : "",
-      match.opponents.join("; "),
-    ]
-      .map(escapeCsvField)
-      .join(",");
+      escapeCsvField(match.opponents.join("; ")),
+    ].join(",");
   });
 
   return [header, ...rows].join("\n");
 }
 
-/** Format finished matches plus computed Play/Draw summary as structured JSON. */
+/** Format finished matches plus summary metrics as pretty-printed JSON. */
 export function formatMatchHistoryJson(
   matches: readonly HistoryMatch[],
   exportedAtIso: string = new Date().toISOString(),
 ): string {
   return JSON.stringify(
     {
+      schema: "spellwake.match-history.v1",
       exportedAt: exportedAtIso,
       summary: summarizeMatchHistory(matches),
       matches,
