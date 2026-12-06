@@ -232,6 +232,10 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
 
     // "Showcase" / "Slipcase" must never misclassify as wholesale sealed_case.
     expect(classifyMtgjsonProductLine("box_set", undefined, "Foundations Showcase Slipcase")).toBe("box_set");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Modern Horizons 3 Play Booster")).toBe("play_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Champions of Kamigawa Draft Booster")).toBe("draft_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Foundations Collector Booster")).toBe("collector_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Foundations Booster Box")).toBe("booster_box");
 
     // Collector boosters emit foil commons/uncommons (never nonfoil).
     const neo = openSealedProduct(UNIVERSAL_SEALED_CATALOG, "neo_collector_booster", { seedHex: seed1 });

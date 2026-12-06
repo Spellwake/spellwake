@@ -227,13 +227,17 @@ function createDefaultLeatherFlapTexture(
 }
 
 /**
- * Composites seamless full-bleed card artwork flush into the leather front flap
- * with a subtle edge vignette (matching `DeckBox`'s Dragons leather art integration).
+ * Composites showcase card artwork into the pebbled obsidian leather front flap
+ * using the same physical leather-ink blend pipeline as `DeckBox`:
+ * obsidian leather base, leather grain multiplied into the ink, soft 4-sided
+ * `destination-in` alpha feathering so art melts organically into the leather,
+ * and a dual-pass multiply + source-over print.
  */
 function createFlushCardArtTexture(
   image: CanvasImageSource,
   sourceWidth: number,
   sourceHeight: number,
+  leatherImage: HTMLImageElement | null,
 ): THREE.CanvasTexture {
   const width = 1024;
   const height = 356;
@@ -242,31 +246,98 @@ function createFlushCardArtTexture(
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    const crop = computeCoverCropRect(sourceWidth, sourceHeight, width, height);
-    ctx.drawImage(
-      image,
-      crop.sx,
-      crop.sy,
-      crop.sw,
-      crop.sh,
-      0,
-      0,
-      width,
-      height,
-    );
-    // Subtle dark leather-edge vignette so artwork integrates organically.
-    const edge = ctx.createRadialGradient(
+    // 1. Base pebbled obsidian leather surface matching the rest of the box.
+    ctx.fillStyle = "#1b1d23";
+    ctx.fillRect(0, 0, width, height);
+    if (leatherImage && leatherImage.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = "multiply";
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(leatherImage, 0, 0, width, height);
+      ctx.restore();
+    }
+    const baseVignette = ctx.createRadialGradient(
       width * 0.5,
-      height * 0.5,
-      height * 0.3,
+      height * 0.45,
+      height * 0.25,
       width * 0.5,
       height * 0.5,
       width * 0.62,
     );
-    edge.addColorStop(0, "rgba(0,0,0,0)");
-    edge.addColorStop(1, "rgba(10,12,18,0.36)");
-    ctx.fillStyle = edge;
+    baseVignette.addColorStop(0, "rgba(255,255,255,0.03)");
+    baseVignette.addColorStop(1, "rgba(0,0,0,0.34)");
+    ctx.fillStyle = baseVignette;
     ctx.fillRect(0, 0, width, height);
+
+    // 2. Offscreen artwork print pass with leather grain + 4-sided feathering.
+    const printCanvas = document.createElement("canvas");
+    printCanvas.width = width;
+    printCanvas.height = height;
+    const print = printCanvas.getContext("2d");
+    if (print) {
+      const crop = computeCoverCropRect(
+        sourceWidth,
+        sourceHeight,
+        width,
+        height,
+      );
+      print.save();
+      print.filter = "saturate(1.06) contrast(1.05) brightness(1.04)";
+      print.drawImage(
+        image,
+        crop.sx,
+        crop.sy,
+        crop.sw,
+        crop.sh,
+        0,
+        0,
+        width,
+        height,
+      );
+      print.filter = "none";
+
+      // Multiply leather grain into the ink so texture pores read through
+      // without dulling the artwork.
+      if (leatherImage && leatherImage.naturalWidth > 0) {
+        print.globalCompositeOperation = "multiply";
+        print.globalAlpha = 0.18;
+        print.drawImage(leatherImage, 0, 0, width, height);
+        print.globalAlpha = 1;
+      }
+
+      // Tight, crisp edge feathering right at the outer stitched perimeter so
+      // the artwork fills the whole front flap and melts cleanly into the bevel
+      // (matching DeckBox's full-flap presentation).
+      print.globalCompositeOperation = "destination-in";
+      const vFade = print.createLinearGradient(0, 0, 0, height);
+      vFade.addColorStop(0, "rgba(0,0,0,0)");
+      vFade.addColorStop(0.03, "rgba(0,0,0,0.55)");
+      vFade.addColorStop(0.075, "rgba(0,0,0,0.98)");
+      vFade.addColorStop(0.925, "rgba(0,0,0,0.98)");
+      vFade.addColorStop(0.97, "rgba(0,0,0,0.55)");
+      vFade.addColorStop(1, "rgba(0,0,0,0)");
+      print.fillStyle = vFade;
+      print.fillRect(0, 0, width, height);
+
+      const hFade = print.createLinearGradient(0, 0, width, 0);
+      hFade.addColorStop(0, "rgba(0,0,0,0)");
+      hFade.addColorStop(0.025, "rgba(0,0,0,0.55)");
+      hFade.addColorStop(0.06, "rgba(0,0,0,1)");
+      hFade.addColorStop(0.94, "rgba(0,0,0,1)");
+      hFade.addColorStop(0.975, "rgba(0,0,0,0.55)");
+      hFade.addColorStop(1, "rgba(0,0,0,0)");
+      print.fillStyle = hFade;
+      print.fillRect(0, 0, width, height);
+      print.restore();
+
+      // 3. Dual-pass composite onto the leather base (identical to DeckBox).
+      ctx.save();
+      ctx.globalCompositeOperation = "multiply";
+      ctx.globalAlpha = 0.14;
+      ctx.drawImage(printCanvas, 0, 0);
+      ctx.restore();
+      ctx.drawImage(printCanvas, 0, 0);
+    }
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -362,14 +433,15 @@ export async function mountCubeBoxMotion(
 
   const updateCamera = (): void => {
     const dist = BASE_CAMERA_DISTANCE * framingScale;
-    const targetY = baseTargetY + 0.06 * liftProgress;
+    // Keep camera target fixed so the cube box base stays planted on the shelf
+    // while only the lid lifts and tilts open on hover.
     camera.position.setFromSphericalCoords(
       dist,
       THREE.MathUtils.degToRad(90 - DEFAULT_BOX_VIEW.elevation),
       THREE.MathUtils.degToRad(DEFAULT_BOX_VIEW.azimuth),
     );
-    camera.position.y += targetY;
-    camera.lookAt(0, targetY, 0);
+    camera.position.y += baseTargetY;
+    camera.lookAt(0, baseTargetY, 0);
   };
 
   const draw = (): void => {
@@ -505,14 +577,17 @@ export async function mountCubeBoxMotion(
         loaded.bitmap,
         loaded.width,
         loaded.height,
+        sharedAssets?.leatherColorImage ?? null,
       );
       const previousTexture = activeDynamicTexture;
       activeDynamicTexture = nextTexture;
 
       rig.frontArtMaterial.map = nextTexture;
       rig.frontArtMaterial.normalMap = sharedAssets?.leatherNormal ?? null;
-      rig.frontArtMaterial.normalScale.set(0.28, 0.28);
-      rig.frontArtMaterial.roughness = 0.52;
+      rig.frontArtMaterial.normalScale.set(0.38, 0.38);
+      rig.frontArtMaterial.roughnessMap =
+        sharedAssets?.leatherRoughness ?? null;
+      rig.frontArtMaterial.roughness = 0.62;
       rig.frontArtMaterial.needsUpdate = true;
       previousTexture?.dispose();
       draw();

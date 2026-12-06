@@ -776,10 +776,653 @@ fn sync_mtgjson_sealed(
             .map_err(|_| "rpc_upsert_automated_release_schedules_failed".to_owned())?;
     }
 
+    // Automatically ingest per-set MTGJSON booster collation sheets & pack order
+    // for any newly released or uncollated sealed products.
+    let collated = sync_uncollated_sealed_products(client, backend).unwrap_or(0);
+
     Ok(Some(format!(
-        "mtgjson:{version}:{date}:releases-{}",
+        "mtgjson:{version}:{date}:releases-{}:collated-{collated}",
         schedules.len()
     )))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UncollatedSetBatch {
+    set_code: String,
+    products: Vec<UncollatedSealedProduct>,
+    printings: Vec<SetPrintingRef>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UncollatedSealedProduct {
+    id: String,
+    sku_key: String,
+    title: String,
+    product_line: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetPrintingRef {
+    id: String,
+    scryfall_id: String,
+    finish: String,
+}
+
+fn match_mtgjson_booster_key<'a>(
+    sku_key: &str,
+    title: &str,
+    product_line: &str,
+    available_keys: &'a [String],
+) -> Option<&'a str> {
+    let has = |target: &str| {
+        available_keys
+            .iter()
+            .find(|k| k.as_str() == target)
+            .map(String::as_str)
+    };
+    let sku = sku_key.to_ascii_lowercase();
+    let title_lower = title.to_ascii_lowercase();
+
+    if sku.contains("collector") && sku.contains("sample") {
+        return has("collector-sample");
+    }
+    if product_line == "collector_booster" || sku.contains("collector") {
+        return has("collector").or_else(|| has("collector-jp"));
+    }
+    if sku.contains("promo") || product_line == "promo_pack" {
+        return has("promo");
+    }
+    if sku.contains("prerelease") || product_line == "prerelease_pack" {
+        return has("prerelease");
+    }
+    if product_line == "set_booster" || sku.contains("set-booster") {
+        return has("set");
+    }
+    if product_line == "play_booster" {
+        if sku.contains("value-booster") || sku.contains("nightmare") {
+            return None;
+        }
+        return has("play").or_else(|| has("default"));
+    }
+    if product_line == "draft_booster" {
+        return has("draft").or_else(|| has("default"));
+    }
+    if product_line == "tournament_pack" {
+        return has("tournament");
+    }
+    if product_line == "jumpstart_booster" {
+        return has("jumpstart");
+    }
+    if product_line == "theme_booster" {
+        return available_keys
+            .iter()
+            .find(|k| k.starts_with("theme"))
+            .map(String::as_str);
+    }
+    if title_lower.contains("booster") {
+        return has("default")
+            .or_else(|| has("play"))
+            .or_else(|| has("draft"));
+    }
+    None
+}
+
+fn resolve_sheet_finish_kind(
+    sheet_key: &str,
+    sheet_is_foil: bool,
+    sample_promos: &std::collections::BTreeSet<String>,
+) -> &'static str {
+    let lower = sheet_key.to_ascii_lowercase();
+    let is_foil = sheet_is_foil
+        || lower.contains("foil")
+        || lower.contains("etched")
+        || lower.contains("textured")
+        || lower.contains("gilded")
+        || lower.contains("halo")
+        || lower.contains("galaxy")
+        || lower.contains("surge")
+        || lower.contains("confetti")
+        || lower.contains("fractured")
+        || lower.contains("raised")
+        || lower.contains("ripple")
+        || lower.contains("oilslick")
+        || lower.contains("oil_slick")
+        || lower.contains("neonink")
+        || lower.contains("neon_ink")
+        || lower.contains("doublerainbow")
+        || lower.contains("silverscroll")
+        || lower.contains("firstplace");
+
+    if !is_foil {
+        return "nonfoil";
+    }
+    if lower.contains("etched") || sample_promos.contains("etched") {
+        return "etched";
+    }
+    if lower.contains("fractured") || sample_promos.contains("fracturefoil") {
+        return "fractured";
+    }
+    if lower.contains("textured") || sample_promos.contains("textured") {
+        return "textured";
+    }
+    if lower.contains("raised") || sample_promos.contains("raisedfoil") {
+        return "raised_foil";
+    }
+    if lower.contains("galaxy") || sample_promos.contains("galaxyfoil") {
+        return "galaxy";
+    }
+    if lower.contains("surge") || sample_promos.contains("surgefoil") {
+        return "surge";
+    }
+    if lower.contains("halo") || sample_promos.contains("halofoil") {
+        return "halo";
+    }
+    if lower.contains("gilded") || sample_promos.contains("gilded") {
+        return "gilded";
+    }
+    if lower.contains("confetti") || sample_promos.contains("confettifoil") {
+        return "confetti";
+    }
+    if lower.contains("oilslick")
+        || lower.contains("oil_slick")
+        || sample_promos.contains("oilslick")
+    {
+        return "oil_slick";
+    }
+    if lower.contains("doublerainbow") || sample_promos.contains("doublerainbow") {
+        return "double_rainbow";
+    }
+    if lower.contains("ripple") || sample_promos.contains("ripplefoil") {
+        return "ripple";
+    }
+    if lower.contains("firstplace") || sample_promos.contains("firstplacefoil") {
+        return "first_place";
+    }
+    if lower.contains("silverscroll") || sample_promos.contains("silverscroll") {
+        return "silver_scroll";
+    }
+    if lower.contains("neon") || sample_promos.iter().any(|p| p.starts_with("neonink")) {
+        return "neon_ink";
+    }
+    if sample_promos.contains("stepandcompleat")
+        || sample_promos.contains("manafoil")
+        || sample_promos.contains("dragonscale")
+    {
+        return "pattern_foil";
+    }
+    "traditional"
+}
+
+fn resolve_reveal_chapter(product_line: &str, sheet_key: &str, is_foil: bool) -> u8 {
+    let k = sheet_key.to_ascii_lowercase();
+    let is_land = k.contains("land") || k.contains("basic");
+    let is_common = k.contains("common") && !k.contains("uncommon");
+    let is_uncommon = k.contains("uncommon");
+    let is_rare_mythic = k.contains("rare") || k.contains("mythic") || k.contains("rm");
+    let is_showcase_or_fun = k.contains("showcase")
+        || k.contains("borderless")
+        || k.contains("extended")
+        || k.contains("retro")
+        || k.contains("commander")
+        || k.contains("boosterfun")
+        || k.contains("headturner")
+        || k.contains("serialized")
+        || k.contains("textured")
+        || k.contains("specialguest")
+        || k.contains("guest");
+    let is_list = k.contains("list") || k.contains("specialguest");
+    let is_wildcard = k.contains("wildcard");
+    let is_reprint_or_bonus = k.contains("reprint")
+        || k.contains("bonus")
+        || k.contains("archive")
+        || k.contains("enchanting")
+        || k.contains("breaking")
+        || k.contains("bigscore")
+        || k.contains("multiverse")
+        || k.contains("timeshifted")
+        || k.contains("dfc")
+        || k.contains("lesson");
+
+    match product_line {
+        "collector_booster" => {
+            if is_common {
+                0
+            } else if is_uncommon {
+                1
+            } else if is_land {
+                2
+            } else if is_foil && is_rare_mythic && !is_showcase_or_fun {
+                3
+            } else if !is_foil && is_showcase_or_fun && !is_rare_mythic {
+                4
+            } else if is_foil && is_showcase_or_fun && !is_rare_mythic {
+                5
+            } else if !is_foil && (is_showcase_or_fun || is_rare_mythic) {
+                6
+            } else if k.contains("serialized") || k.contains("textured") || k.contains("fractured")
+            {
+                8
+            } else {
+                7
+            }
+        }
+        "play_booster" => {
+            if is_common && !is_foil {
+                0
+            } else if is_list && !is_foil {
+                1
+            } else if is_uncommon && !is_foil {
+                2
+            } else if is_reprint_or_bonus && !is_foil {
+                3
+            } else if is_wildcard && !is_foil {
+                4
+            } else if is_rare_mythic && !is_foil {
+                5
+            } else if is_foil && !is_land {
+                6
+            } else if is_land {
+                7
+            } else if is_foil {
+                6
+            } else {
+                4
+            }
+        }
+        "set_booster" => {
+            if is_land {
+                0
+            } else if is_common && !is_foil {
+                1
+            } else if is_uncommon && !is_foil {
+                2
+            } else if is_showcase_or_fun && !is_foil && !is_rare_mythic {
+                3
+            } else if is_wildcard && !is_foil {
+                4
+            } else if is_rare_mythic && !is_foil {
+                5
+            } else if is_foil {
+                6
+            } else if is_list {
+                7
+            } else {
+                4
+            }
+        }
+        "promo_pack" | "prerelease_pack" => {
+            if is_common {
+                0
+            } else if is_uncommon {
+                1
+            } else if is_rare_mythic && !is_foil {
+                2
+            } else {
+                3
+            }
+        }
+        _ => {
+            if is_common && !is_foil {
+                0
+            } else if is_uncommon && !is_foil {
+                1
+            } else if is_rare_mythic && !is_foil {
+                2
+            } else if is_reprint_or_bonus && !is_foil {
+                3
+            } else if is_foil && !is_land {
+                4
+            } else if is_land {
+                5
+            } else if is_foil {
+                4
+            } else {
+                3
+            }
+        }
+    }
+}
+
+type CardMetaMap = BTreeMap<String, (String, Vec<String>)>;
+
+fn extract_mtgjson_card_meta(set_json: &Value, card_meta: &mut CardMetaMap) {
+    let Some(cards) = set_json.pointer("/data/cards").and_then(Value::as_array) else {
+        return;
+    };
+    for card in cards {
+        let (Some(uuid), Some(scry_id)) = (
+            card.get("uuid").and_then(Value::as_str),
+            card.pointer("/identifiers/scryfallId")
+                .and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let promos: Vec<String> = card
+            .get("promoTypes")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_ascii_lowercase)
+                    .collect()
+            })
+            .unwrap_or_default();
+        card_meta.insert(uuid.to_owned(), (scry_id.to_ascii_lowercase(), promos));
+    }
+}
+
+fn collect_external_source_sets(
+    parent_set_code: &str,
+    boosters_obj: &serde_json::Map<String, Value>,
+    products: &[UncollatedSealedProduct],
+    available_keys: &[String],
+) -> std::collections::BTreeSet<String> {
+    let parent_upper = parent_set_code.to_ascii_uppercase();
+    let mut external = std::collections::BTreeSet::new();
+    for product in products {
+        let Some(booster_key) = match_mtgjson_booster_key(
+            &product.sku_key,
+            &product.title,
+            &product.product_line,
+            available_keys,
+        ) else {
+            continue;
+        };
+        let Some(source_codes) = boosters_obj
+            .get(booster_key)
+            .and_then(|def| def.get("sourceSetCodes"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for code in source_codes.iter().filter_map(Value::as_str) {
+            let upper = code.trim().to_ascii_uppercase();
+            if !upper.is_empty() && upper != parent_upper {
+                external.insert(upper);
+            }
+        }
+    }
+    external
+}
+
+fn sync_uncollated_sealed_products(
+    client: &reqwest::blocking::Client,
+    backend: &BackendClient,
+) -> Result<usize, String> {
+    let batches: Vec<UncollatedSetBatch> = backend
+        .rpc("list_uncollated_sealed_products", &json!({ "p_limit": 12 }))
+        .map_err(|_| "rpc_list_uncollated_sealed_products_failed".to_owned())?;
+
+    let mut total_collated = 0usize;
+    let mut external_set_cache: BTreeMap<String, CardMetaMap> = BTreeMap::new();
+
+    for batch in batches {
+        if batch.products.is_empty() || batch.printings.is_empty() {
+            continue;
+        }
+        let url = format!("https://mtgjson.com/api/v5/{}.json", batch.set_code);
+        let Ok(set_json) = fetch_json(client, &url) else {
+            continue;
+        };
+        let Some(boosters_obj) = set_json.pointer("/data/booster").and_then(Value::as_object)
+        else {
+            continue;
+        };
+        let available_keys: Vec<String> = boosters_obj.keys().cloned().collect();
+        if available_keys.is_empty() {
+            continue;
+        }
+
+        // Index MTGJSON card UUID -> (scryfallId, promoTypes) for parent set.
+        let mut card_meta: CardMetaMap = BTreeMap::new();
+        extract_mtgjson_card_meta(&set_json, &mut card_meta);
+
+        // Also index any cross-set bonus/insert sheets (EXP, MPS, STA, SPG, PLST, commander decks, etc.)
+        // declared in MTGJSON `sourceSetCodes`, caching secondary sets across batches.
+        let external_sets = collect_external_source_sets(
+            &batch.set_code,
+            boosters_obj,
+            &batch.products,
+            &available_keys,
+        );
+        for ext_code in external_sets {
+            let ext_meta = external_set_cache
+                .entry(ext_code.clone())
+                .or_insert_with(|| {
+                    let mut map = CardMetaMap::new();
+                    let ext_url = format!("https://mtgjson.com/api/v5/{ext_code}.json");
+                    if let Ok(ext_json) = fetch_json(client, &ext_url) {
+                        extract_mtgjson_card_meta(&ext_json, &mut map);
+                    }
+                    map
+                });
+            for (uuid, meta) in ext_meta {
+                card_meta
+                    .entry(uuid.clone())
+                    .or_insert_with(|| meta.clone());
+            }
+        }
+
+        // Index set printings by (scryfallId, isFoil) and fallback by scryfallId.
+        let mut by_scry_finish: BTreeMap<(String, bool), String> = BTreeMap::new();
+        let mut by_scry_any: BTreeMap<String, String> = BTreeMap::new();
+        for p in &batch.printings {
+            let is_foil = p.finish != "nonfoil" && p.finish != "non-foil";
+            by_scry_finish.insert((p.scryfall_id.clone(), is_foil), p.id.clone());
+            if !by_scry_any.contains_key(&p.scryfall_id) || !is_foil {
+                by_scry_any.insert(p.scryfall_id.clone(), p.id.clone());
+            }
+        }
+
+        // Resolve any cross-set scryfallIds referenced by this batch's booster sheets.
+        let mut missing_scry_ids: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        for product in &batch.products {
+            let Some(booster_key) = match_mtgjson_booster_key(
+                &product.sku_key,
+                &product.title,
+                &product.product_line,
+                &available_keys,
+            ) else {
+                continue;
+            };
+            let Some(sheets_obj) = boosters_obj
+                .get(booster_key)
+                .and_then(|d| d.get("sheets"))
+                .and_then(Value::as_object)
+            else {
+                continue;
+            };
+            for sheet_val in sheets_obj.values() {
+                let Some(cards_obj) = sheet_val.get("cards").and_then(Value::as_object) else {
+                    continue;
+                };
+                for uuid in cards_obj.keys() {
+                    if let Some((scry_id, _)) = card_meta.get(uuid)
+                        && !by_scry_any.contains_key(scry_id)
+                    {
+                        missing_scry_ids.insert(scry_id.clone());
+                    }
+                }
+            }
+        }
+
+        if !missing_scry_ids.is_empty() {
+            let all_missing: Vec<String> = missing_scry_ids.into_iter().collect();
+            for chunk in all_missing.chunks(1000) {
+                if let Ok(extra_printings) = backend.rpc::<Vec<SetPrintingRef>>(
+                    "resolve_printings_by_scryfall_ids",
+                    &json!({ "p_scryfall_ids": chunk }),
+                ) {
+                    for p in extra_printings {
+                        let is_foil = p.finish != "nonfoil" && p.finish != "non-foil";
+                        by_scry_finish.insert((p.scryfall_id.clone(), is_foil), p.id.clone());
+                        if !by_scry_any.contains_key(&p.scryfall_id) || !is_foil {
+                            by_scry_any.insert(p.scryfall_id.clone(), p.id.clone());
+                        }
+                    }
+                }
+            }
+        }
+
+        for product in &batch.products {
+            let Some(booster_key) = match_mtgjson_booster_key(
+                &product.sku_key,
+                &product.title,
+                &product.product_line,
+                &available_keys,
+            ) else {
+                continue;
+            };
+            let Some(def) = boosters_obj.get(booster_key) else {
+                continue;
+            };
+            let (Some(variants_arr), Some(sheets_obj)) = (
+                def.get("boosters").and_then(Value::as_array),
+                def.get("sheets").and_then(Value::as_object),
+            ) else {
+                continue;
+            };
+
+            let mut resolved_chapters: BTreeMap<String, u8> = BTreeMap::new();
+            let mut sheets_payload: Vec<Value> = Vec::new();
+
+            for (sheet_key, sheet_val) in sheets_obj {
+                let Some(cards_obj) = sheet_val.get("cards").and_then(Value::as_object) else {
+                    continue;
+                };
+                let sheet_foil = sheet_val
+                    .get("foil")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let mut sample_promos = std::collections::BTreeSet::new();
+                for uuid in cards_obj.keys().take(12) {
+                    if let Some((_, promos)) = card_meta.get(uuid) {
+                        for promo in promos {
+                            sample_promos.insert(promo.clone());
+                        }
+                    }
+                }
+                let finish_kind = resolve_sheet_finish_kind(sheet_key, sheet_foil, &sample_promos);
+                let is_foil = finish_kind != "nonfoil";
+                let chapter = resolve_reveal_chapter(&product.product_line, sheet_key, is_foil);
+
+                let mut entries_map: BTreeMap<String, u64> = BTreeMap::new();
+                for (uuid, weight_val) in cards_obj {
+                    let Some((scry_id, _)) = card_meta.get(uuid) else {
+                        continue;
+                    };
+                    let Some(printing_id) = by_scry_finish
+                        .get(&(scry_id.clone(), is_foil))
+                        .or_else(|| by_scry_any.get(scry_id))
+                    else {
+                        continue;
+                    };
+                    let w = weight_val.as_u64().unwrap_or(1).max(1);
+                    *entries_map.entry(printing_id.clone()).or_insert(0) += w;
+                }
+                if entries_map.is_empty() {
+                    continue;
+                }
+                let total_weight: u64 = entries_map.values().sum();
+                let entries: Vec<Value> = entries_map
+                    .into_iter()
+                    .map(|(printing_id, weight)| json!({ "printingId": printing_id, "weight": weight }))
+                    .collect();
+
+                resolved_chapters.insert(sheet_key.clone(), chapter);
+                sheets_payload.push(json!({
+                    "sheetKey": sheet_key,
+                    "entries": entries,
+                    "totalWeight": total_weight,
+                    "isFoil": is_foil,
+                    "finishKind": finish_kind,
+                    "isFixed": sheet_val.get("fixed").and_then(Value::as_bool).unwrap_or(false),
+                    "balanceColors": sheet_val.get("balanceColors").and_then(Value::as_bool).unwrap_or(false),
+                    "allowDuplicates": sheet_val.get("allowDuplicates").and_then(Value::as_bool).unwrap_or(false),
+                    "revealChapter": chapter,
+                }));
+            }
+
+            let mut variants_payload: Vec<Value> = Vec::new();
+            let mut total_variant_weight: u64 = 0;
+
+            for variant in variants_arr {
+                let Some(contents_obj) = variant.get("contents").and_then(Value::as_object) else {
+                    continue;
+                };
+                let mut slots: Vec<(u8, String, u64)> = Vec::new();
+                let mut all_resolved = true;
+                for (sheet_key, count_val) in contents_obj {
+                    let count = count_val.as_u64().unwrap_or(0);
+                    if count == 0 {
+                        continue;
+                    }
+                    if let Some(&chapter) = resolved_chapters.get(sheet_key) {
+                        slots.push((chapter, sheet_key.clone(), count));
+                    } else {
+                        all_resolved = false;
+                    }
+                }
+                if slots.is_empty() {
+                    continue;
+                }
+                slots.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                let card_sum: u64 = slots.iter().map(|s| s.2).sum();
+                if all_resolved || card_sum >= 8 {
+                    let weight = variant
+                        .get("weight")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(1)
+                        .max(1);
+                    total_variant_weight = total_variant_weight.saturating_add(weight);
+                    let slots_json: Vec<Value> = slots
+                        .into_iter()
+                        .map(|(chapter, sheet_key, count)| {
+                            json!({
+                                "sheetKey": sheet_key,
+                                "count": count,
+                                "chapter": chapter,
+                            })
+                        })
+                        .collect();
+                    variants_payload.push(json!({
+                        "weight": weight,
+                        "slots": slots_json,
+                    }));
+                }
+            }
+
+            if variants_payload.is_empty() || sheets_payload.is_empty() {
+                continue;
+            }
+
+            let payload = json!({
+                "sealedProductId": product.id,
+                "boosterConfig": {
+                    "boosterKey": booster_key,
+                    "totalWeight": total_variant_weight,
+                    "variants": variants_payload,
+                },
+                "sheets": sheets_payload,
+            });
+
+            if backend
+                .rpc::<i32>(
+                    "upsert_sealed_product_collation",
+                    &json!({ "p_payload": payload }),
+                )
+                .is_ok()
+            {
+                total_collated += 1;
+            }
+        }
+    }
+
+    Ok(total_collated)
 }
 
 fn sync_sealed_msrp(client: &reqwest::blocking::Client) -> Result<Option<String>, String> {
@@ -1288,5 +1931,131 @@ mod tests {
             .expect("Broken Mechanic Card definition");
         assert_eq!(broken["stage1Parsed"], json!(false));
         assert_eq!(broken["stage2Playable"], json!(false));
+    }
+
+    #[test]
+    fn reveal_chapters_differ_authentically_by_product_line() {
+        // Set Boosters open with Land (chapter 0) before Commons (1).
+        assert!(
+            resolve_reveal_chapter("set_booster", "land", false)
+                < resolve_reveal_chapter("set_booster", "common", false)
+        );
+        // Play Boosters place Commons (0) -> Uncommons (2) -> Rare (5) -> Foil (6) -> Land (7).
+        assert!(
+            resolve_reveal_chapter("play_booster", "common", false)
+                < resolve_reveal_chapter("play_booster", "newUncommon", false)
+        );
+        assert!(
+            resolve_reveal_chapter("play_booster", "newRareMythic", false)
+                < resolve_reveal_chapter("play_booster", "foilWithShowcase", true)
+        );
+        assert!(
+            resolve_reveal_chapter("play_booster", "foilWithShowcase", true)
+                < resolve_reveal_chapter("play_booster", "land", false)
+        );
+        // Collector Boosters lead with Foil Commons (0) -> Foil Uncommons (1) -> Foil Land (2)
+        // and finish with Foil Showcase Rare/Mythic (7) / Serialized (8).
+        assert_eq!(
+            resolve_reveal_chapter("collector_booster", "foilCommon", true),
+            0
+        );
+        assert!(
+            resolve_reveal_chapter("collector_booster", "foilRareMythic", true)
+                < resolve_reveal_chapter("collector_booster", "showcaseRm", false)
+        );
+        assert!(
+            resolve_reveal_chapter("collector_booster", "showcaseRm", false)
+                < resolve_reveal_chapter("collector_booster", "foilShowcaseRm", true)
+        );
+    }
+
+    #[test]
+    fn collects_external_source_sets_excluding_parent_set() {
+        let boosters: serde_json::Map<String, Value> = serde_json::from_value(json!({
+            "play": { "sourceSetCodes": ["MKM", "PLST", "SPG"] },
+            "collector": { "sourceSetCodes": ["MKC", "MKM", "SPG"] },
+            "promo": { "sourceSetCodes": ["PMKM"] }
+        }))
+        .expect("boosters map");
+        let available: Vec<String> = boosters.keys().cloned().collect();
+        let products = vec![
+            UncollatedSealedProduct {
+                id: "00000000-0000-0000-0000-000000000001".to_owned(),
+                sku_key: "mkm-play-booster".to_owned(),
+                title: "Murders at Karlov Manor Play Booster".to_owned(),
+                product_line: "play_booster".to_owned(),
+            },
+            UncollatedSealedProduct {
+                id: "00000000-0000-0000-0000-000000000002".to_owned(),
+                sku_key: "mkm-collector-booster".to_owned(),
+                title: "Murders at Karlov Manor Collector Booster".to_owned(),
+                product_line: "collector_booster".to_owned(),
+            },
+        ];
+
+        let external = collect_external_source_sets("mkm", &boosters, &products, &available);
+        let expected: std::collections::BTreeSet<String> = ["MKC", "PLST", "SPG"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(external, expected);
+    }
+
+    #[test]
+    fn extracts_mtgjson_card_meta_and_matches_2027_booster_pack_keys() {
+        let set_json = json!({
+            "data": {
+                "cards": [
+                    {
+                        "uuid": "u-1",
+                        "identifiers": { "scryfallId": "ABCDEF-1234" },
+                        "promoTypes": ["BoosterFun", "FractureFoil"]
+                    },
+                    {
+                        "uuid": "u-missing-scry",
+                        "identifiers": {}
+                    }
+                ]
+            }
+        });
+        let mut meta = CardMetaMap::new();
+        extract_mtgjson_card_meta(&set_json, &mut meta);
+        assert_eq!(meta.len(), 1);
+        assert_eq!(
+            meta.get("u-1"),
+            Some(&(
+                "abcdef-1234".to_owned(),
+                vec!["boosterfun".to_owned(), "fracturefoil".to_owned()]
+            ))
+        );
+
+        let keys_2027 = vec!["default".to_owned(), "collector".to_owned()];
+        assert_eq!(
+            match_mtgjson_booster_key(
+                "nau-booster-pack",
+                "Nauctis: The Sunken Realm Booster Pack",
+                "play_booster",
+                &keys_2027,
+            ),
+            Some("default")
+        );
+        assert_eq!(
+            match_mtgjson_booster_key(
+                "nau-collector-booster",
+                "Nauctis: The Sunken Realm Collector Booster",
+                "collector_booster",
+                &keys_2027,
+            ),
+            Some("collector")
+        );
+        assert_eq!(
+            match_mtgjson_booster_key(
+                "dsk-value-booster",
+                "Duskmourn Value Booster",
+                "play_booster",
+                &keys_2027,
+            ),
+            None
+        );
     }
 }
