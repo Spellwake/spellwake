@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import {
+  cleanCardCornerWedges,
+  cleanThreeTextureCorners,
+} from "@spellwake/stage-3d";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import {
@@ -45,6 +49,175 @@ function ensureUv2(geo: THREE.BufferGeometry): void {
   geo.setAttribute("uv2", new THREE.BufferAttribute(uv.array.slice(0), 2));
 }
 
+/**
+ * Generates a fine, high-frequency micro-pebbled polypropylene normal, roughness,
+ * and subtle welded-seam AO map set shared by all matte sleeves (Obsidian Charcoal
+ * Matte, Spellwake Midnight Matte, and all 12 Classic Solid Color Matte sleeves).
+ *
+ * Unlike coarse stucco noise, real tournament matte sleeves (e.g. Dragon Shield
+ * Matte / Katana) have tight, smooth micro-domes that catch crisp satin highlights
+ * without absorbing light into a chalky/faded grey haze, framed by a smoother
+ * heat-welded seam along the left, right, and bottom edges.
+ */
+let cachedMicroPebbleBuffers: {
+  W: number;
+  H: number;
+  normalData: Uint8Array;
+  roughData: Uint8Array;
+  aoData: Uint8Array;
+} | null = null;
+
+function getMicroPebbleBuffers(): {
+  W: number;
+  H: number;
+  normalData: Uint8Array;
+  roughData: Uint8Array;
+  aoData: Uint8Array;
+} {
+  if (cachedMicroPebbleBuffers) return cachedMicroPebbleBuffers;
+  const W = 512;
+  const H = 716;
+
+  // Smooth deterministic value-noise hash for fine rounded micro-pebbles
+  const hash2 = (ix: number, iy: number): number => {
+    let n = (ix * 374761393 + iy * 668265263) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+
+  // Evaluate smooth rounded micro-dome height at pixel (x, y) using a jittered
+  // cellular grid (cell size ~3.6px => tight tournament polypropylene micro-pebble).
+  const cellSize = 3.6;
+  const invCell = 1 / cellSize;
+  const heights = new Float32Array(W * H);
+
+  for (let y = 0; y < H; y++) {
+    const gy = y * invCell;
+    const cy = Math.floor(gy);
+    for (let x = 0; x < W; x++) {
+      const gx = x * invCell;
+      const cx = Math.floor(gx);
+
+      // Weld border mask: smooth lip along left, right, and bottom edges (open top)
+      const edgeDist = Math.min(x, W - 1 - x, H - 1 - y);
+      const weldMask = edgeDist < 12 ? 1.0 - Math.max(0, (edgeDist - 4) / 8) : 0.0;
+
+      let minD2 = 9.0;
+      for (let oy = -1; oy <= 1; oy++) {
+        const ny = cy + oy;
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = cx + ox;
+          const jx = nx + 0.18 + 0.64 * hash2(nx * 2 + 1, ny * 2 + 1);
+          const jy = ny + 0.18 + 0.64 * hash2(nx * 2 + 17, ny * 2 + 31);
+          const dx = gx - jx;
+          const dy = gy - jy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minD2) minD2 = d2;
+        }
+      }
+
+      // Smooth rounded dome profile (1 at pebble crest, 0 in valley)
+      const dome = Math.max(0, 1.0 - minD2 * 1.45);
+      const smoothDome = dome * dome * (3.0 - 2.0 * dome);
+      // Gentle macro variation so the surface feels organic, not tiled
+      const macro =
+        0.5 +
+        0.5 *
+          Math.sin(x * 0.045 + y * 0.028) *
+          Math.cos(y * 0.037 - x * 0.021);
+      // Slight raised seam ridge right at the weld crease
+      const seamRidge =
+        edgeDist >= 8 && edgeDist <= 14
+          ? Math.sin(((edgeDist - 8) / 6) * Math.PI) * 0.22
+          : 0.0;
+
+      heights[y * W + x] =
+        smoothDome * (1.0 - weldMask * 0.85) * 0.88 + macro * 0.06 + seamRidge;
+    }
+  }
+
+  const normalData = new Uint8Array(W * H * 4);
+  const roughData = new Uint8Array(W * H * 4);
+  const aoData = new Uint8Array(W * H * 4);
+  const normalStrength = 2.35;
+
+  for (let y = 0; y < H; y++) {
+    const ym = y > 0 ? y - 1 : 0;
+    const yp = y < H - 1 ? y + 1 : H - 1;
+    for (let x = 0; x < W; x++) {
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x < W - 1 ? x + 1 : W - 1;
+
+      const hL = heights[y * W + xm]!;
+      const hR = heights[y * W + xp]!;
+      const hU = heights[ym * W + x]!;
+      const hD = heights[yp * W + x]!;
+      const hC = heights[y * W + x]!;
+
+      const dx = (hL - hR) * normalStrength;
+      const dy = (hU - hD) * normalStrength;
+      const dz = 1.0;
+      const invLen = 1.0 / Math.hypot(dx, dy, dz);
+
+      const idx = (y * W + x) * 4;
+      normalData[idx] = Math.round((dx * invLen * 0.5 + 0.5) * 255);
+      normalData[idx + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255);
+      normalData[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      normalData[idx + 3] = 255;
+
+      // Satin-matte polypropylene roughness: pebble crests are slightly smoother
+      // (catching crisp micro-highlights), valleys slightly more diffuse, welded edge satin-smooth.
+      const edgeDist = Math.min(x, W - 1 - x, H - 1 - y);
+      const weldMask = edgeDist < 12 ? 1.0 - Math.max(0, (edgeDist - 4) / 8) : 0.0;
+      const fieldRough = 0.55 - hC * 0.14; // 0.41..0.55
+      const rVal = Math.round(
+        (fieldRough * (1.0 - weldMask) + 0.25 * weldMask) * 255,
+      );
+      roughData[idx] = rVal;
+      roughData[idx + 1] = rVal;
+      roughData[idx + 2] = rVal;
+      roughData[idx + 3] = 255;
+
+      // Clean, subtle AO (never muddies dark pigments)
+      const seamDip = edgeDist >= 9 && edgeDist <= 13 ? 0.08 : 0.0;
+      const aoVal = Math.round((0.91 + hC * 0.09 - seamDip) * 255);
+      aoData[idx] = aoVal;
+      aoData[idx + 1] = aoVal;
+      aoData[idx + 2] = aoVal;
+      aoData[idx + 3] = 255;
+    }
+  }
+
+  cachedMicroPebbleBuffers = { W, H, normalData, roughData, aoData };
+  return cachedMicroPebbleBuffers;
+}
+
+function createMicroPebbleMatteMaps(
+  trackTex: <T extends THREE.Texture>(tex: T) => T,
+): {
+  matteNormal: THREE.Texture;
+  matteRoughness: THREE.Texture;
+  matteAo: THREE.Texture;
+} {
+  const { W, H, normalData, roughData, aoData } = getMicroPebbleBuffers();
+  const makeDataTex = (data: Uint8Array): THREE.DataTexture => {
+    const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.anisotropy = 8;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return trackTex(tex);
+  };
+
+  return {
+    matteNormal: makeDataTex(normalData),
+    matteRoughness: makeDataTex(roughData),
+    matteAo: makeDataTex(aoData),
+  };
+}
+
 function loadApprovedSleevePbrMaps(
   loader: THREE.TextureLoader,
   trackTex: <T extends THREE.Texture>(tex: T) => T,
@@ -58,10 +231,11 @@ function loadApprovedSleevePbrMaps(
     tex.magFilter = THREE.LinearFilter;
     return trackTex(tex);
   };
+  const microMatte = createMicroPebbleMatteMaps(trackTex);
   return {
-    matteNormal: loadLinear("sleeve_matte_normal.png"),
-    matteRoughness: loadLinear("sleeve_matte_roughness.png"),
-    matteAo: loadLinear("sleeve_matte_ao.png"),
+    matteNormal: microMatte.matteNormal,
+    matteRoughness: microMatte.matteRoughness,
+    matteAo: microMatte.matteAo,
     glossNormal: loadLinear("sleeve_gloss_normal.png"),
     glossAo: loadLinear("sleeve_gloss_ao.png"),
     toploaderNormal: loadLinear("toploader_normal.png"),
@@ -375,10 +549,15 @@ export type MountCosmeticSleeve3DOptions = {
   cameraPreset: Sleeve3DCameraPreset;
   autoRotate: boolean;
   height: number;
+  width?: number;
   /** Render the circular studio plinth beneath the sleeve. Default true. */
   showPedestal?: boolean;
   /** Gently tilt the 3D sleeve toward the pointer on hover so foil & PBR lighting react to cursor motion. */
   hoverTilt?: boolean;
+  /** Tight centered framing for grid tile stills (no hero caption offset or zoom-out). */
+  tileFraming?: boolean;
+  /** Internal hook called once all TextureLoader assets for this mount finish loading. */
+  onTexturesLoaded?: () => void;
 };
 
 export type CosmeticSleeve3DHandle = {
@@ -764,6 +943,8 @@ function hexToCss(hex: number): string {
 
 export type PaintCosmeticSleeve2DOptions = {
   magicBackUrl?: string | undefined;
+  /** Draw 2D card clip & outer hairline border (default true for 2D UI tiles; set false for 3D UV texture maps). */
+  drawBorder?: boolean | undefined;
   onReady?: (() => void) | undefined;
 };
 
@@ -780,8 +961,10 @@ export function paintCosmeticSleeve2D(
 ): () => void {
   let cancelled = false;
   const radius = Math.max(6, Math.min(width, height) * 0.065);
+  const drawBorder = options?.drawBorder ?? true;
 
   const clipCard = (): void => {
+    if (!drawBorder) return;
     ctx.beginPath();
     ctx.roundRect(1, 1, width - 2, height - 2, radius);
     ctx.clip();
@@ -808,6 +991,7 @@ export function paintCosmeticSleeve2D(
   };
 
   const drawOuterBorder = (stroke: string, lw = 1.5): void => {
+    if (!drawBorder) return;
     ctx.save();
     ctx.strokeStyle = stroke;
     ctx.lineWidth = lw;
@@ -994,10 +1178,18 @@ export function paintCosmeticSleeve2D(
       img.crossOrigin = "anonymous";
       img.onload = () => {
         if (cancelled) return;
+        const off = document.createElement("canvas");
+        off.width = width;
+        off.height = height;
+        const offCtx = off.getContext("2d", { willReadFrequently: true });
+        if (offCtx) {
+          offCtx.drawImage(img, 0, 0, width, height);
+          cleanCardCornerWedges(offCtx, width, height);
+        }
         ctx.clearRect(0, 0, width, height);
         ctx.save();
         clipCard();
-        ctx.drawImage(img, 0, 0, width, height);
+        ctx.drawImage(offCtx ? off : img, 0, 0, width, height);
         ctx.restore();
         drawOuterBorder("rgba(180, 140, 96, 0.45)");
         options?.onReady?.();
@@ -1082,6 +1274,12 @@ export function mountCosmeticSleeve3D(
     preset: Sleeve3DCameraPreset,
     aspect: number,
   ): { pos: THREE.Vector3; target: THREE.Vector3 } => {
+    if (options.tileFraming) {
+      return {
+        pos: new THREE.Vector3(-0.85, 0.16, -6.35),
+        target: new THREE.Vector3(0, 0, 0),
+      };
+    }
     const pose = cameraPoseForPreset(preset, aspect);
     if (options.showPedestal === false) {
       pose.pos.multiplyScalar(1.36);
@@ -1091,7 +1289,7 @@ export function mountCosmeticSleeve3D(
     return pose;
   };
 
-  let curWidth = Math.max(120, container.clientWidth || 320);
+  let curWidth = Math.max(120, options.width || container.clientWidth || 320);
   let curHeight = Math.max(120, container.clientHeight || height);
   if (!sharedWebGLStudio.getRenderer()) {
     // Graceful 2D canvas fallback for non-WebGL unit test environments.
@@ -1128,7 +1326,7 @@ export function mountCosmeticSleeve3D(
   const scene = new THREE.Scene();
   const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
   if (sharedEnv) scene.environment = sharedEnv;
-  scene.environmentIntensity = 0.95;
+  scene.environmentIntensity = 1.35;
 
   const initialPose = resolvePresetPose(
     options.cameraPreset,
@@ -1156,7 +1354,7 @@ export function mountCosmeticSleeve3D(
   };
   controls.addEventListener("start", stopTween);
 
-  scene.add(new THREE.HemisphereLight(0xf6eedf, 0x1d2333, 0.95));
+  scene.add(new THREE.HemisphereLight(0xf6eedf, 0x0d121c, 0.68));
   const worldLightPos1 = new THREE.Vector3(-3.2, 4.4, -4.6);
   const worldLightPos2 = new THREE.Vector3(3.4, 3.0, 4.5);
   const worldLightPos3 = new THREE.Vector3(2.8, 3.8, -3.4);
@@ -1251,7 +1449,14 @@ export function mountCosmeticSleeve3D(
     displayCanvas.addEventListener("pointerleave", onPointerLeave);
   }
 
-  const loader = new THREE.TextureLoader();
+  const loadingManager = new THREE.LoadingManager();
+  if (options.onTexturesLoaded) {
+    const notifyLoaded = options.onTexturesLoaded;
+    loadingManager.onLoad = () => {
+      if (!disposed) notifyLoaded();
+    };
+  }
+  const loader = new THREE.TextureLoader(loadingManager);
   loader.setCrossOrigin("anonymous");
   const sleeveMaps = loadApprovedSleevePbrMaps(loader, trackTex);
 
@@ -1313,11 +1518,12 @@ export function mountCosmeticSleeve3D(
   const corsCardFaceUrl = cardFaceUrl.includes("?")
     ? `${cardFaceUrl}&cors=1`
     : `${cardFaceUrl}?cors=1`;
-  loader.load(corsCardFaceUrl, (tex: THREE.Texture) => {
+  loader.load(corsCardFaceUrl, (rawTex: THREE.Texture) => {
     if (disposed) {
-      tex.dispose();
+      rawTex.dispose();
       return;
     }
+    const tex = cleanThreeTextureCorners(rawTex);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     trackTex(tex);
@@ -1348,11 +1554,12 @@ export function mountCosmeticSleeve3D(
     const corsMagicUrl = magicBackUrl.includes("?")
       ? `${magicBackUrl}&cors=1`
       : `${magicBackUrl}?cors=1`;
-    loader.load(corsMagicUrl, (tex: THREE.Texture) => {
+    loader.load(corsMagicUrl, (rawTex: THREE.Texture) => {
       if (disposed) {
-        tex.dispose();
+        rawTex.dispose();
         return;
       }
+      const tex = cleanThreeTextureCorners(rawTex);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
       trackTex(tex);
@@ -1587,7 +1794,7 @@ export function mountCosmeticSleeve3D(
         metalness: isMatte ? 0.0 : 0.03,
         clearcoat: isMatte ? 0.08 : 1.0,
         clearcoatRoughness: isMatte ? 0.34 : 0.02,
-        envMapIntensity: isMatte ? 1.05 : 2.15,
+        envMapIntensity: isMatte ? 0.52 : 2.05,
       }),
     );
 
@@ -1597,16 +1804,18 @@ export function mountCosmeticSleeve3D(
       trackTex(metallicMask);
       backMat.map = albedo;
       backMat.metalnessMap = metallicMask;
-      backMat.metalness = 0.48;
-      backMat.roughness = 1.0;
+      backMat.metalness = 0.52;
+      backMat.roughness = 0.88;
       backMat.normalMap = sleeveMaps.matteNormal;
-      backMat.normalScale = new THREE.Vector2(0.42, 0.42);
+      backMat.normalScale = new THREE.Vector2(0.34, 0.34);
       backMat.roughnessMap = sleeveMaps.matteRoughness;
       backMat.aoMap = sleeveMaps.matteAo;
-      backMat.aoMapIntensity = 0.9;
-      backMat.clearcoat = 0.08;
-      backMat.clearcoatRoughness = 0.34;
-      backMat.envMapIntensity = 1.05;
+      backMat.aoMapIntensity = 0.45;
+      backMat.clearcoat = 0.0;
+      backMat.sheen = 0.0;
+      backMat.ior = 1.5;
+      backMat.specularIntensity = 0.92;
+      backMat.envMapIntensity = 1.15;
     } else if (spec.finishKind === "midnight-default-gloss") {
       const { albedo, metallicMask } = createSpellwakeMidnightDefaultTexture();
       trackTex(albedo);
@@ -1625,16 +1834,19 @@ export function mountCosmeticSleeve3D(
       backMat.specularIntensity = 1.0;
       backMat.envMapIntensity = 2.15;
     } else if (spec.finishKind === "charcoal-default-matte") {
-      backMat.color.setHex(0x1f222a);
-      backMat.roughness = 1.0;
+      backMat.color.setHex(0x11141a);
+      backMat.roughness = 0.86;
+      backMat.metalness = 0.04;
       backMat.normalMap = sleeveMaps.matteNormal;
-      backMat.normalScale = new THREE.Vector2(0.42, 0.42);
+      backMat.normalScale = new THREE.Vector2(0.34, 0.34);
       backMat.roughnessMap = sleeveMaps.matteRoughness;
       backMat.aoMap = sleeveMaps.matteAo;
-      backMat.aoMapIntensity = 0.9;
-      backMat.clearcoat = 0.08;
-      backMat.clearcoatRoughness = 0.34;
-      backMat.envMapIntensity = 1.05;
+      backMat.aoMapIntensity = 0.45;
+      backMat.clearcoat = 0.0;
+      backMat.sheen = 0.0;
+      backMat.ior = 1.5;
+      backMat.specularIntensity = 0.92;
+      backMat.envMapIntensity = 1.18;
     } else if (spec.finishKind === "charcoal-default-gloss") {
       backMat.color.setHex(0x1b1e26);
       backMat.roughness = 0.06;
@@ -1650,15 +1862,18 @@ export function mountCosmeticSleeve3D(
       backMat.envMapIntensity = 2.15;
     } else if (spec.finishKind === "solid-color-matte") {
       backMat.color.setHex(solidPigment);
-      backMat.roughness = 1.0;
+      backMat.roughness = 0.88;
+      backMat.metalness = 0.03;
       backMat.normalMap = sleeveMaps.matteNormal;
-      backMat.normalScale = new THREE.Vector2(0.42, 0.42);
+      backMat.normalScale = new THREE.Vector2(0.34, 0.34);
       backMat.roughnessMap = sleeveMaps.matteRoughness;
       backMat.aoMap = sleeveMaps.matteAo;
-      backMat.aoMapIntensity = 0.9;
-      backMat.clearcoat = 0.08;
-      backMat.clearcoatRoughness = 0.34;
-      backMat.envMapIntensity = 1.05;
+      backMat.aoMapIntensity = 0.45;
+      backMat.clearcoat = 0.0;
+      backMat.sheen = 0.0;
+      backMat.ior = 1.5;
+      backMat.specularIntensity = 0.92;
+      backMat.envMapIntensity = 1.15;
     } else if (spec.finishKind === "solid-color-gloss") {
       backMat.color.setHex(solidPigment);
       backMat.roughness = 0.06;
@@ -1804,7 +2019,7 @@ export function mountCosmeticSleeve3D(
 
   const onResize = (): void => {
     if (disposed) return;
-    curWidth = Math.max(120, container.clientWidth || 320);
+    curWidth = Math.max(120, container.clientWidth || options.width || 320);
     curHeight = Math.max(120, container.clientHeight || height);
     camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
@@ -1816,8 +2031,8 @@ export function mountCosmeticSleeve3D(
     }
     sharedWebGLStudio.wake();
   };
-  const ro = new ResizeObserver(onResize);
-  ro.observe(container);
+  const ro = options.tileFraming ? null : new ResizeObserver(onResize);
+  ro?.observe(container);
 
   return {
     setCameraPreset(preset: Sleeve3DCameraPreset) {
@@ -1834,7 +2049,7 @@ export function mountCosmeticSleeve3D(
       if (disposed) return;
       disposed = true;
       unregisterLive();
-      ro.disconnect();
+      ro?.disconnect();
       if (options.hoverTilt) {
         displayCanvas.removeEventListener("pointerdown", onPointerDown);
         window.removeEventListener("pointerup", onPointerUp);
@@ -1849,4 +2064,99 @@ export function mountCosmeticSleeve3D(
       displayCanvas.remove();
     },
   };
+}
+
+const SLEEVE_TILE_3D_CACHE = new Map<string, string>();
+const SLEEVE_TILE_3D_INFLIGHT = new Map<string, Promise<string | null>>();
+let sleeveTileQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Render an exact 3D studio still of any sleeve or card back using the exact
+ * same `mountCosmeticSleeve3D` PBR scene, shaders, and lighting as the hero
+ * preview, serialized through `sharedWebGLStudio` so grid tiles match 1:1.
+ */
+export function renderCosmeticSleeveTile3D(
+  spec: CosmeticSleeve3DSpec,
+  options: {
+    cardFaceUrl: string;
+    magicBackUrl: string;
+    cardBackStyle?: CardBack3DStyle;
+    width?: number;
+    height?: number;
+  },
+): Promise<string | null> {
+  const width = options.width ?? 160;
+  const height = options.height ?? 224;
+  const cardBackStyle: CardBack3DStyle =
+    options.cardBackStyle ?? spec.defaultBackStyle ?? "spellwake-midnight-default";
+  const key = `${spec.id}:${cardBackStyle}:${options.magicBackUrl}:${width}x${height}`;
+  const cached = SLEEVE_TILE_3D_CACHE.get(key);
+  if (cached) return Promise.resolve(cached);
+  const existing = SLEEVE_TILE_3D_INFLIGHT.get(key);
+  if (existing) return existing;
+
+  const task = new Promise<string | null>((resolve) => {
+    sleeveTileQueue = sleeveTileQueue.then(
+      () =>
+        new Promise<void>((done) => {
+          if (typeof document === "undefined" || !sharedWebGLStudio.getRenderer()) {
+            resolve(null);
+            done();
+            return;
+          }
+          const host = document.createElement("div");
+          host.style.width = `${width}px`;
+          host.style.height = `${height}px`;
+          let finished = false;
+          let handle: CosmeticSleeve3DHandle | null = null;
+          let timeoutId: number | null = null;
+
+          const capture = (): void => {
+            if (finished) return;
+            finished = true;
+            if (timeoutId !== null) window.clearTimeout(timeoutId);
+            sharedWebGLStudio.wake();
+            window.requestAnimationFrame(() => {
+              window.requestAnimationFrame(() => {
+                let dataUrl: string | null = null;
+                try {
+                  const canvas = host.querySelector("canvas");
+                  if (canvas && canvas.width > 0 && canvas.height > 0) {
+                    dataUrl = canvas.toDataURL("image/png");
+                    SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
+                  }
+                } catch {
+                  dataUrl = null;
+                }
+                handle?.dispose();
+                resolve(dataUrl);
+                done();
+              });
+            });
+          };
+
+          handle = mountCosmeticSleeve3D({
+            container: host,
+            spec,
+            cardFaceUrl: options.cardFaceUrl,
+            cardBackStyle,
+            magicBackUrl: options.magicBackUrl,
+            cameraPreset: "back",
+            autoRotate: false,
+            showPedestal: false,
+            hoverTilt: false,
+            tileFraming: true,
+            width,
+            height,
+            onTexturesLoaded: capture,
+          });
+          timeoutId = window.setTimeout(capture, 900);
+        }),
+    );
+  }).finally(() => {
+    SLEEVE_TILE_3D_INFLIGHT.delete(key);
+  });
+
+  SLEEVE_TILE_3D_INFLIGHT.set(key, task);
+  return task;
 }

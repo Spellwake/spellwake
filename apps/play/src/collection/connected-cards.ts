@@ -143,20 +143,75 @@ function usePageCardMetadata(pages: readonly (readonly string[])[]) {
   });
 }
 
+const UNLIMITED_BASIC_CACHE_KEY = "spellwake.unlimited-basic-printing-ids.v1";
+const UNLIMITED_BASIC_CACHE_SIGNATURE = UNLIMITED_BASIC_LAND_PRINTINGS.map(
+  (entry) => `${entry.setCode}:${entry.collectorNumber}:${entry.finish}`,
+).join(",");
+
+function readCachedUnlimitedBasicIds(): string[] | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.localStorage.getItem(UNLIMITED_BASIC_CACHE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as {
+      signature?: unknown;
+      ids?: unknown;
+    };
+    if (
+      parsed.signature !== UNLIMITED_BASIC_CACHE_SIGNATURE ||
+      !Array.isArray(parsed.ids) ||
+      parsed.ids.length !== UNLIMITED_BASIC_LAND_PRINTINGS.length ||
+      !parsed.ids.every((id): id is string => typeof id === "string" && id.length > 0)
+    ) {
+      return undefined;
+    }
+    return parsed.ids;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedUnlimitedBasicIds(ids: readonly string[]): void {
+  if (
+    typeof window === "undefined" ||
+    ids.length !== UNLIMITED_BASIC_LAND_PRINTINGS.length
+  ) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      UNLIMITED_BASIC_CACHE_KEY,
+      JSON.stringify({
+        signature: UNLIMITED_BASIC_CACHE_SIGNATURE,
+        ids,
+      }),
+    );
+  } catch {
+    // Storage quota or privacy mode; non-fatal.
+  }
+}
+
 /** Resolves the 6 canonical unlimited basic land printing IDs once per session. */
-function useUnlimitedBasicLandPrintingIds(enabled: boolean): readonly string[] {
+function useUnlimitedBasicLandPrintingIds(enabled: boolean): {
+  ids: readonly string[];
+  isPending: boolean;
+} {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.state !== "needs_registration"
       ? state.session
       : null;
+  const isEnabled = enabled && Boolean(owner && services);
+  const cachedIds = useMemo(() => readCachedUnlimitedBasicIds(), []);
   const query = useQuery({
     queryKey: [
       "collection-unlimited-basic-printings",
       owner?.accountId,
       owner?.sessionId,
+      UNLIMITED_BASIC_CACHE_SIGNATURE,
     ],
-    enabled: enabled && Boolean(owner && services),
+    enabled: isEnabled,
+    initialData: cachedIds,
     staleTime: Infinity,
     retry: 1,
     queryFn: async ({ signal }): Promise<string[]> => {
@@ -199,10 +254,15 @@ function useUnlimitedBasicLandPrintingIds(enabled: boolean): readonly string[] {
           return null;
         }),
       );
-      return ids.filter((id): id is string => id !== null);
+      const resolved = ids.filter((id): id is string => id !== null);
+      writeCachedUnlimitedBasicIds(resolved);
+      return resolved;
     },
   });
-  return query.data ?? [];
+  return {
+    ids: query.data ?? [],
+    isPending: isEnabled && query.isPending && !query.isError,
+  };
 }
 
 /**
@@ -213,7 +273,9 @@ function useUnlimitedBasicLandPrintingIds(enabled: boolean): readonly string[] {
 export function useConnectedCards(enabled = true): CardsSource {
   const gap = useInventoryGap();
   const inventory = useWholeInventory(enabled);
-  const unlimitedBasicIds = useUnlimitedBasicLandPrintingIds(enabled);
+  const unlimitedBasics = useUnlimitedBasicLandPrintingIds(enabled);
+  const unlimitedBasicIds = unlimitedBasics.ids;
+  const unlimitedBasicPending = unlimitedBasics.isPending;
   const printingPages = useMemo(() => {
     if (!enabled) return [];
     const seen = new Set<string>();
@@ -429,7 +491,12 @@ export function useConnectedCards(enabled = true): CardsSource {
   }, [formats, facets.formats]);
 
   if (gap) return { status: gap };
-  if (inventory.isPending || inventory.isAppending || labelsPending)
+  if (
+    inventory.isPending ||
+    inventory.isAppending ||
+    unlimitedBasicPending ||
+    labelsPending
+  )
     return { status: "loading" };
   const isUnread = inventory.isExhausted && inventory.pages.length === 0;
   return {

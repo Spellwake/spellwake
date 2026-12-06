@@ -14,6 +14,7 @@ import {
 } from "@spellwake/game-scene";
 import {
   FEATURED_STORE_PLAYMATS,
+  PATREON_PLAYMATS,
   resolvePlaymat,
 } from "spellwake-renderer-benchmark/playmats";
 import { useAccount } from "../auth/AccountProvider";
@@ -31,6 +32,7 @@ import { openNativeCheckout } from "../lib/checkout";
 import { MAGIC_CARD_BACK_ID } from "./card-backs";
 import {
   LOCKED_SLEEVE_AND_BACK_SPECS,
+  PATREON_SLEEVE_AND_BACK_SPECS,
   STORE_SLEEVE_AND_BACK_CANONICAL_IDS,
   resolveSleeve3DSpec,
 } from "./sleeve-catalog";
@@ -46,15 +48,15 @@ import {
   resolveWearEffect,
   type ConnectedWearDefaults,
 } from "./wear-effects";
-import type {
-  AppearanceOptions,
-  CheckoutNotice,
-  CosmeticItem,
-  CosmeticKind,
-  CosmeticsSource,
-  DefaultSelection,
-  DefaultSettingsSource,
-  ShopItem,
+import {
+  firstChoice,
+  type AppearanceOptions,
+  type CheckoutNotice,
+  type CosmeticItem,
+  type CosmeticKind,
+  type CosmeticsSource,
+  type DefaultSelection,
+  type ShopItem,
 } from "./cosmetic-sources";
 
 /**
@@ -94,6 +96,44 @@ const localSleeveNoneAtom = atomWithStorage<boolean>(
 const SAVE_ATTEMPTS = 3;
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, ms));
+
+const PATREON_MEMBERSHIP_URL = "https://www.patreon.com/spellwake/membership";
+
+const PATREON_TIER_INFO: ReadonlyArray<{
+  prefix: string;
+  rank: 1 | 2 | 3 | 4 | 5;
+  badge: string;
+  envKey: string;
+}> = [
+  { prefix: "patreon-01-", rank: 1, badge: "Patreon Tier I", envKey: "VITE_PATREON_TIER_1_URL" },
+  { prefix: "patreon-02-", rank: 2, badge: "Patreon Tier II", envKey: "VITE_PATREON_TIER_2_URL" },
+  { prefix: "patreon-03-", rank: 3, badge: "Patreon Tier III", envKey: "VITE_PATREON_TIER_3_URL" },
+  { prefix: "patreon-04-", rank: 4, badge: "Patreon Tier IV", envKey: "VITE_PATREON_TIER_4_URL" },
+  { prefix: "patreon-05-", rank: 5, badge: "Patreon Tier V", envKey: "VITE_PATREON_TIER_5_URL" },
+];
+
+function resolvePatreonExclusive(
+  ...candidates: Array<string | null | undefined>
+): { badge: string; patreonUrl: string } | null {
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const lowered = raw.toLowerCase();
+    for (const tier of PATREON_TIER_INFO) {
+      if (lowered.startsWith(tier.prefix)) {
+        const env = import.meta.env as Record<string, string | undefined>;
+        const configured = env[tier.envKey]?.trim();
+        return {
+          badge: tier.badge,
+          patreonUrl:
+            configured && configured.startsWith("https://")
+              ? configured
+              : PATREON_MEMBERSHIP_URL,
+        };
+      }
+    }
+  }
+  return null;
+}
 
 /** Attach live 3D looks to the two built-in backs in the existing catalogue. */
 function builtInBacks(
@@ -217,6 +257,99 @@ function useCatalogue(): {
       : query.data && !hasNextPage
         ? "ready"
         : "loading",
+  };
+}
+
+/**
+ * Resolves a complete `DefaultSelection` so every non-optional category always
+ * has a concrete owned default (preferring the account's saved server default,
+ * falling back to the first owned item of that kind) and optional categories
+ * (`sleeve`, `playmat`) cleanly resolve to either an owned ID or `null` (None).
+ */
+export function resolveDefaultSelection(
+  appearance: AppearanceSelection,
+  ownedItems: readonly CosmeticItem[],
+  wearDefaults?: ConnectedWearDefaults,
+  playmatEffectId?: string,
+): DefaultSelection {
+  const ownedIds = new Set(ownedItems.map((item) => item.id));
+  const pickRequired = (
+    preferred: string | null | undefined,
+    kind: CosmeticKind,
+    canonicalFallback?: string,
+  ): string | null => {
+    if (preferred && ownedIds.has(preferred)) return preferred;
+    if (canonicalFallback && ownedIds.has(canonicalFallback)) {
+      return canonicalFallback;
+    }
+    return firstChoice(ownedItems, kind) ?? preferred ?? canonicalFallback ?? null;
+  };
+  const pickOptional = (preferred: string | null | undefined): string | null => {
+    if (!preferred) return null;
+    return ownedIds.size === 0 || ownedIds.has(preferred) ? preferred : null;
+  };
+  return {
+    sleeve: pickOptional(appearance.sleeveId),
+    back: pickRequired(appearance.backId, "back", MAGIC_CARD_BACK_ID),
+    dice: pickRequired(appearance.diceId, "dice"),
+    playmat: pickOptional(appearance.playmatId),
+    card_effect: pickRequired(
+      wearDefaults?.cardEffectId,
+      "card_effect",
+      CARD_EFFECT_CANONICAL_IDS.nm,
+    ),
+    sleeve_effect: pickRequired(
+      wearDefaults?.sleeveEffectId,
+      "sleeve_effect",
+      SLEEVE_EFFECT_CANONICAL_IDS.nm,
+    ),
+    playmat_effect: pickRequired(
+      playmatEffectId,
+      "playmat_effect",
+      PLAYMAT_EFFECT_CANONICAL_IDS.clean,
+    ),
+    pet: null,
+  };
+}
+
+/** Account-wide cosmetic defaults (server profile defaults + wear/playmat effects). */
+export function useAccountDefaultSelection(): {
+  defaults: DefaultSelection | null;
+  wearDefaults: ConnectedWearDefaults;
+  playmatEffectDefault: string;
+  isPending: boolean;
+} {
+  const summary = useAccountSummary();
+  const catalogue = useCatalogue();
+  const [localSleeveNone] = useAtom(localSleeveNoneAtom);
+  const [wearDefaults] = useAtom(connectedWearDefaultsAtom);
+  const [playmatEffectDefault] = useAtom(connectedPlaymatEffectDefaultAtom);
+
+  const owned = useMemo(
+    () => ownedAppearances(catalogue.items),
+    [catalogue.items],
+  );
+  const currentDefaults = summary.data?.defaults ?? null;
+  const defaults = useMemo(() => {
+    if (!currentDefaults) return null;
+    return resolveDefaultSelection(
+      {
+        ...currentDefaults,
+        sleeveId: localSleeveNone ? null : currentDefaults.sleeveId,
+      },
+      owned,
+      wearDefaults,
+      playmatEffectDefault,
+    );
+  }, [currentDefaults, localSleeveNone, owned, wearDefaults, playmatEffectDefault]);
+
+  return {
+    defaults,
+    wearDefaults,
+    playmatEffectDefault,
+    isPending:
+      (summary.isPending && !summary.isError) ||
+      (catalogue.state === "loading" && currentDefaults !== null),
   };
 }
 
@@ -534,6 +667,12 @@ export function useConnectedCosmetics(): CosmeticsSource {
           kind === "playmat_effect"
             ? (resolvePlaymatEffect(id) ?? resolvePlaymatEffect(rich?.assetRef))
             : null;
+        const patreonInfo = resolvePatreonExclusive(
+          sleeveSpec?.id,
+          diceSpec?.id,
+          playmat?.slug,
+          rich?.assetRef,
+        );
         return {
           id,
           name:
@@ -544,18 +683,19 @@ export function useConnectedCosmetics(): CosmeticsSource {
             playmatEffect?.name ??
             (rich?.name || name),
           kind,
-          ...(diceSpec
-            ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
-            : sleeveSpec &&
-                (sleeveSpec.category === "Patreon Sleeve" ||
-                  sleeveSpec.category === "Patreon Card Back")
-              ? { subtitle: sleeveSpec.notes, badge: sleeveSpec.price }
-              : playmat && playmat.slug.startsWith("patreon-")
-                ? {
-                    subtitle: playmat.subtitle,
-                    badge: playmat.subtitle.split(" · ")[0] ?? "Patreon",
-                  }
-                : {}),
+          ...(patreonInfo
+            ? {
+                subtitle:
+                  diceSpec?.subtitle ??
+                  sleeveSpec?.notes ??
+                  playmat?.subtitle ??
+                  null,
+                badge: patreonInfo.badge,
+                patreonUrl: patreonInfo.patreonUrl,
+              }
+            : diceSpec
+              ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
+              : {}),
           look:
             back?.look ??
             (sleeveSpec
@@ -572,10 +712,12 @@ export function useConnectedCosmetics(): CosmeticsSource {
                         ? { imageUrl: rich.previewUrl }
                         : null),
           isOwned: rich ? rich.owned : isOwned,
-          isSold: rich
-            ? rich.priceCents !== null && rich.priceCents > 0
-            : !isFree,
-          price: rich ? formatUsdCents(rich.priceCents) : null,
+          isSold: patreonInfo
+            ? false
+            : rich
+              ? rich.priceCents !== null && rich.priceCents > 0
+              : !isFree,
+          price: patreonInfo ? null : rich ? formatUsdCents(rich.priceCents) : null,
         };
       },
     );
@@ -601,6 +743,12 @@ export function useConnectedCosmetics(): CosmeticsSource {
           ? (resolvePlaymatEffect(rich.id) ??
             resolvePlaymatEffect(rich.assetRef))
           : null;
+      const patreonInfo = resolvePatreonExclusive(
+        sleeveSpec?.id,
+        diceSpec?.id,
+        playmat?.slug,
+        rich.assetRef,
+      );
       base.push({
         id: rich.id,
         name:
@@ -610,9 +758,19 @@ export function useConnectedCosmetics(): CosmeticsSource {
           playmatEffect?.name ??
           rich.name,
         kind: rich.kind,
-        ...(diceSpec
-          ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
-          : {}),
+        ...(patreonInfo
+          ? {
+              subtitle:
+                diceSpec?.subtitle ??
+                sleeveSpec?.notes ??
+                playmat?.subtitle ??
+                null,
+              badge: patreonInfo.badge,
+              patreonUrl: patreonInfo.patreonUrl,
+            }
+          : diceSpec
+            ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
+            : {}),
         look: sleeveSpec
           ? { sleeve3d: { id: sleeveSpec.id } }
           : diceSpec
@@ -627,8 +785,10 @@ export function useConnectedCosmetics(): CosmeticsSource {
                     ? { imageUrl: rich.previewUrl }
                     : null,
         isOwned: rich.owned,
-        isSold: rich.priceCents !== null && rich.priceCents > 0,
-        price: formatUsdCents(rich.priceCents),
+        isSold: patreonInfo
+          ? false
+          : rich.priceCents !== null && rich.priceCents > 0,
+        price: patreonInfo ? null : formatUsdCents(rich.priceCents),
       });
     }
 
@@ -705,6 +865,66 @@ export function useConnectedCosmetics(): CosmeticsSource {
       });
     }
 
+    // Also surface all 20 Patreon Exclusive cosmetics in the catalog with
+    // direct Patreon tier links when not yet returned by the connected DB.
+    for (const spec of PATREON_SLEEVE_AND_BACK_SPECS) {
+      if (seenIds.has(spec.id) || seenSleeveIds.has(spec.id)) continue;
+      seenIds.add(spec.id);
+      seenSleeveIds.add(spec.id);
+      const patreonInfo = resolvePatreonExclusive(spec.id);
+      base.push({
+        id: spec.id,
+        name: spec.name,
+        kind: spec.finishKind === "bare-card" ? "back" : "sleeve",
+        subtitle: spec.notes,
+        badge: patreonInfo?.badge ?? spec.price,
+        patreonUrl: patreonInfo?.patreonUrl ?? PATREON_MEMBERSHIP_URL,
+        look: { sleeve3d: { id: spec.id } },
+        isOwned: false,
+        isSold: false,
+        price: null,
+      });
+    }
+
+    for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
+      if (!spec.category.startsWith("Patreon")) continue;
+      if (seenIds.has(spec.id) || seenDiceIds.has(spec.id)) continue;
+      seenIds.add(spec.id);
+      seenDiceIds.add(spec.id);
+      const patreonInfo = resolvePatreonExclusive(spec.id);
+      base.push({
+        id: spec.id,
+        name: spec.name,
+        kind: "dice",
+        subtitle: spec.subtitle,
+        badge: patreonInfo?.badge ?? spec.badge,
+        patreonUrl: patreonInfo?.patreonUrl ?? PATREON_MEMBERSHIP_URL,
+        look: { dice3d: { id: spec.id } },
+        isOwned: false,
+        isSold: false,
+        price: null,
+      });
+    }
+
+    for (const mat of PATREON_PLAYMATS) {
+      if (seenIds.has(mat.canonicalId) || seenPlaymatSlugs.has(mat.slug)) continue;
+      seenIds.add(mat.canonicalId);
+      seenPlaymatSlugs.add(mat.slug);
+      const patreonInfo = resolvePatreonExclusive(mat.slug);
+      base.push({
+        id: mat.canonicalId,
+        name: mat.name,
+        kind: "playmat",
+        subtitle: mat.subtitle,
+        badge: patreonInfo?.badge ?? mat.priceLabel,
+        patreonUrl: patreonInfo?.patreonUrl ?? PATREON_MEMBERSHIP_URL,
+        look: { playmat: { id: mat.slug } },
+        isOwned: false,
+        isSold: false,
+        price: null,
+      });
+    }
+
     return base;
   }, [catalogue.items, richById, richQuery.data]);
   const hasEffects = items.some(
@@ -726,9 +946,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
         item.id === chosenId ? { ...item, isOwned: true } : item,
       )
     : items;
-  const ownedIds = new Set(
-    resolvedItems.filter((item) => item.isOwned).map((item) => item.id),
-  );
+  const ownedItems = resolvedItems.filter((item) => item.isOwned);
   const currentDefaults = summary.data?.defaults ?? null;
   const effectiveDefaults = currentDefaults
     ? {
@@ -740,19 +958,11 @@ export function useConnectedCosmetics(): CosmeticsSource {
     ? {
         // Both sleeves and playmats are optional (None selectable).
         optional: ["sleeve", "playmat"] as readonly CosmeticKind[],
-        saved: selectionOf(
+        saved: resolveDefaultSelection(
           effectiveDefaults,
-          {
-            cardEffectId: ownedIds.has(wearDefaults.cardEffectId)
-              ? wearDefaults.cardEffectId
-              : CARD_EFFECT_CANONICAL_IDS.nm,
-            sleeveEffectId: ownedIds.has(wearDefaults.sleeveEffectId)
-              ? wearDefaults.sleeveEffectId
-              : SLEEVE_EFFECT_CANONICAL_IDS.nm,
-          },
-          ownedIds.has(playmatEffectDefault)
-            ? playmatEffectDefault
-            : PLAYMAT_EFFECT_CANONICAL_IDS.clean,
+          ownedItems,
+          wearDefaults,
+          playmatEffectDefault,
         ),
         save: async (selection: DefaultSelection): Promise<Outcome> => {
           const appearance = appearanceOf(selection);
@@ -866,24 +1076,6 @@ export function useConnectedCosmetics(): CosmeticsSource {
     items: resolvedItems,
     defaults,
     checkout,
-  };
-}
-
-/** Back-compat hook for the standalone DefaultSettingsDialog on dev. */
-export function useConnectedDefaultSettings(): DefaultSettingsSource {
-  const source = useConnectedCosmetics();
-  if (source.status !== "ready") return source;
-  if (!source.defaults) return { status: "loading" };
-  return {
-    status: "ready",
-    categories: source.categories,
-    optional: source.defaults.optional,
-    options: {
-      state: source.state,
-      items: source.items.filter((item) => item.isOwned),
-    },
-    saved: source.defaults.saved,
-    save: source.defaults.save,
   };
 }
 

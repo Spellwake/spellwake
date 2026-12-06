@@ -45,6 +45,8 @@ export type CosmeticEffect3DSpec =
       readonly cardFaceUrl: string;
       readonly magicBackUrl: string;
       readonly sleeveColorHex?: number | undefined;
+      readonly sleeveBackUrl?: string | undefined;
+      readonly sleeveFinish?: "matte" | "smooth" | undefined;
     }
   | {
       readonly mode: "playmat";
@@ -260,6 +262,10 @@ export function mountCosmeticEffect3D(
   container.replaceChildren(displayCanvas);
 
   const scene = new THREE.Scene();
+  const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
+  if (sharedEnv) scene.environment = sharedEnv;
+  scene.environmentIntensity = 0.55;
+
   const camera = new THREE.PerspectiveCamera(
     34,
     curWidth / curHeight,
@@ -269,25 +275,27 @@ export function mountCosmeticEffect3D(
   const isPlaymat = spec.mode === "playmat";
   const baseCamZ = isPlaymat ? 12.0 : 8.8;
   const baseCamY = isPlaymat ? 1.55 : 0.16;
+  const lookY = isPlaymat ? 0.0 : -0.18;
   let targetCamZ = baseCamZ;
   let camZ = baseCamZ;
   camera.position.set(0, baseCamY, baseCamZ);
-  camera.lookAt(0, isPlaymat ? 0.14 : -0.24, 0);
+  camera.lookAt(0, lookY, 0);
 
-  // Studio 3-point lighting matching CosmeticSleeve3D's warm-gold key + cool fill.
-  const hemi = new THREE.HemisphereLight(0xf6efe0, 0x1a2232, 0.92);
+  // Neutral gallery 3-point lighting: deep dark-ground hemisphere keeps blacks rich
+  // while a crisp neutral white key light lets artwork colors pop at full saturation.
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x090c12, 0.36);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xfff4df, 1.55);
-  keyLight.position.set(3.2, 4.8, 5.2);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 2.45);
+  keyLight.position.set(2.6, 5.2, 5.4);
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0x88b4e8, 0.65);
-  fillLight.position.set(-4.2, 1.6, 3.4);
+  const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+  fillLight.position.set(-4.4, 2.4, 3.8);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0xf0c97e, 0.72);
-  rimLight.position.set(0.4, 2.8, -5.0);
+  const rimLight = new THREE.DirectionalLight(0xfff1d6, 1.15);
+  rimLight.position.set(0.4, 3.4, -5.0);
   scene.add(rimLight);
 
   const pivot = new THREE.Group();
@@ -497,20 +505,35 @@ export function mountCosmeticEffect3D(
       side: THREE.DoubleSide,
     });
     const sleeveColor = spec.sleeveColorHex ?? 0x16181e;
+    const isMatteSleeve = spec.sleeveFinish !== "smooth";
     const backSleeveMat = new THREE.MeshPhysicalMaterial({
       color: sleeveColor,
-      roughness: 0.5,
-      metalness: 0.06,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.45,
+      roughness: isMatteSleeve ? 0.88 : 0.14,
+      metalness: isMatteSleeve ? 0.02 : 0.04,
+      clearcoat: isMatteSleeve ? 0.0 : 0.85,
+      clearcoatRoughness: isMatteSleeve ? 0.8 : 0.1,
+      envMapIntensity: isMatteSleeve ? 0.35 : 1.05,
       side: THREE.DoubleSide,
     });
+    if (spec.sleeveBackUrl) {
+      const sleeveFallback = makeFallbackCardTexture("back");
+      disposers.push(
+        loadImageTexture(
+          spec.sleeveBackUrl,
+          sleeveFallback,
+          (tex) => {
+            backSleeveMat.map = tex;
+            backSleeveMat.color.setHex(0xffffff);
+            backSleeveMat.needsUpdate = true;
+          },
+          maxAnisotropy,
+        ),
+      );
+    }
     const seamMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(sleeveColor).offsetHSL(0, 0, 0.04),
-      roughness: 0.45,
-      metalness: 0.04,
-      transparent: true,
-      opacity: 0.88,
+      color: new THREE.Color(sleeveColor),
+      roughness: isMatteSleeve ? 0.65 : 0.24,
+      metalness: 0.03,
       side: THREE.DoubleSide,
     });
 
@@ -570,6 +593,7 @@ export function mountCosmeticEffect3D(
           : {}),
         onReady: () => {
           texture.needsUpdate = true;
+          sharedWebGLStudio.wake();
         },
       });
       texture.needsUpdate = true;
@@ -578,11 +602,10 @@ export function mountCosmeticEffect3D(
 
     const topMat = new THREE.MeshPhysicalMaterial({
       map: texture,
-      roughness: 0.86,
-      metalness: 0.02,
-      sheen: 0.25,
-      sheenRoughness: 0.85,
-      sheenColor: new THREE.Color(0xdfd5c2),
+      roughness: 0.74,
+      metalness: 0.0,
+      sheen: 0.0,
+      envMapIntensity: 0.35,
     });
     const edgeMat = new THREE.MeshStandardMaterial({
       color: 0x161920,
@@ -698,7 +721,9 @@ export function mountCosmeticEffect3D(
       rotX += (targetRotX - rotX) * 0.12;
       rotY += (targetRotY - rotY) * 0.12;
       camZ += (targetCamZ - camZ) * 0.14;
-      camera.position.z = camZ;
+      const zoomRatio = camZ / baseCamZ;
+      camera.position.set(0, lookY + (baseCamY - lookY) * zoomRatio, camZ);
+      camera.lookAt(0, lookY, 0);
       pivot.rotation.set(rotX, rotY, 0);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       sharedWebGLStudio.renderAndBlit(
@@ -760,7 +785,7 @@ export async function renderCosmeticEffectTile3D(
     if (!renderer) return null;
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.16;
 
     const faceImg = await loadCachedImage(spec.cardFaceUrl);
     const faceTex = faceImg
@@ -773,21 +798,25 @@ export async function renderCosmeticEffectTile3D(
       : makeFallbackCardTexture("face");
 
     const scene = new THREE.Scene();
+    const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
+    if (sharedEnv) scene.environment = sharedEnv;
+    scene.environmentIntensity = 0.55;
+
     const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
-    camera.position.set(0, 0.08, 6.2);
+    camera.position.set(0, 0.04, 7.6);
     camera.lookAt(0, 0, 0);
 
-    // Match mountCosmeticEffect3D's exact 3-point studio lighting so grid tiles
-    // look identical to the left 3D showcase.
-    scene.add(new THREE.HemisphereLight(0xf6efe0, 0x1a2232, 0.92));
-    const keyLight = new THREE.DirectionalLight(0xfff4df, 1.55);
-    keyLight.position.set(3.2, 4.8, 5.2);
+    // Match mountCosmeticEffect3D's exact neutral gallery 3-point lighting + PMREM so grid
+    // tiles look identical to the left 3D showcase with generous breathing room.
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x090c12, 0.36));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.45);
+    keyLight.position.set(2.6, 5.2, 5.4);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x88b4e8, 0.65);
-    fillLight.position.set(-4.2, 1.6, 3.4);
+    const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+    fillLight.position.set(-4.4, 2.4, 3.8);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xf0c97e, 0.72);
-    rimLight.position.set(0.4, 2.8, -5.0);
+    const rimLight = new THREE.DirectionalLight(0xfff1d6, 1.15);
+    rimLight.position.set(0.4, 3.4, -5.0);
     scene.add(rimLight);
 
     const pivot = new THREE.Group();
@@ -898,20 +927,33 @@ export async function renderCosmeticEffectTile3D(
         side: THREE.DoubleSide,
       });
       const sleeveColor = spec.sleeveColorHex ?? 0x16181e;
+      const sleeveBackImg = spec.sleeveBackUrl
+        ? await loadCachedImage(spec.sleeveBackUrl)
+        : null;
+      const sleeveBackTex = sleeveBackImg
+        ? (() => {
+            const t = new THREE.Texture(sleeveBackImg);
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.needsUpdate = true;
+            return t;
+          })()
+        : null;
+      if (sleeveBackTex) disposers.push(() => sleeveBackTex.dispose());
+      const isMatteSleeve = spec.sleeveFinish !== "smooth";
       const backSleeveMat = new THREE.MeshPhysicalMaterial({
-        color: sleeveColor,
-        roughness: 0.5,
-        metalness: 0.06,
-        clearcoat: 0.14,
-        clearcoatRoughness: 0.45,
+        color: sleeveBackTex ? 0xffffff : sleeveColor,
+        ...(sleeveBackTex ? { map: sleeveBackTex } : {}),
+        roughness: isMatteSleeve ? 0.88 : 0.14,
+        metalness: isMatteSleeve ? 0.02 : 0.04,
+        clearcoat: isMatteSleeve ? 0.0 : 0.85,
+        clearcoatRoughness: isMatteSleeve ? 0.8 : 0.1,
+        envMapIntensity: isMatteSleeve ? 0.35 : 1.05,
         side: THREE.DoubleSide,
       });
       const seamMat = new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(sleeveColor).offsetHSL(0, 0, 0.04),
-        roughness: 0.45,
-        metalness: 0.04,
-        transparent: true,
-        opacity: 0.88,
+        color: new THREE.Color(sleeveColor),
+        roughness: isMatteSleeve ? 0.65 : 0.24,
+        metalness: 0.03,
         side: THREE.DoubleSide,
       });
       if (tierSpec.cornerBend > 0.001 || tierSpec.grimeHaze > 0.001) {
@@ -950,6 +992,133 @@ export async function renderCosmeticEffectTile3D(
     const dataUrl = renderer.domElement.toDataURL("image/png");
     for (const fn of disposers) fn();
     return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+let playmatTileRenderQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Render an exact 3D beveled neoprene playmat studio still (with optional
+ * playmat effect) using `sharedWebGLStudio` so grid tiles match the left 3D
+ * showcase 1:1.
+ *
+ * Image/SVG painting runs concurrently, then the WebGL snapshot is serialized
+ * through `playmatTileRenderQueue` so simultaneous tiles never clobber the
+ * shared renderer, and timed-out loads return `null` rather than caching a
+ * blank fallback slab.
+ */
+export async function renderCosmeticPlaymatTile3D(
+  spec: Extract<CosmeticEffect3DSpec, { mode: "playmat" }>,
+  width = 260,
+  height = 164,
+): Promise<string | null> {
+  try {
+    if (!sharedWebGLStudio.getRenderer()) return null;
+    const playmatSpec =
+      resolvePlaymat(spec.playmatId) ?? resolvePlaymat("woven-natural-linen");
+    if (!playmatSpec) return null;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    const loadedOk = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(ok);
+      };
+      const timer = window.setTimeout(() => finish(false), 10000);
+      paintPlaymatCanvas(ctx, 512, 320, playmatSpec, {
+        assetBaseUrl: spec.assetBaseUrl,
+        ...(spec.effectId
+          ? {
+              effect: {
+                id: spec.effectId,
+                seed: spec.effectSeed ?? 1,
+              },
+            }
+          : {}),
+        onReady: () => finish(true),
+      });
+    });
+
+    if (!loadedOk) return null;
+
+    return await new Promise<string | null>((resolve) => {
+      playmatTileRenderQueue = playmatTileRenderQueue.then(() => {
+        try {
+          const renderer = sharedWebGLStudio.getRenderer();
+          if (!renderer) {
+            resolve(null);
+            return;
+          }
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+          texture.needsUpdate = true;
+
+          renderer.setPixelRatio(1);
+          renderer.setSize(width, height, false);
+          renderer.toneMappingExposure = 1.16;
+
+          const scene = new THREE.Scene();
+          const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
+          if (sharedEnv) scene.environment = sharedEnv;
+          scene.environmentIntensity = 0.55;
+
+          const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
+          camera.position.set(0, 0.82, 6.2);
+          camera.lookAt(0, 0, 0);
+
+          scene.add(new THREE.HemisphereLight(0xffffff, 0x090c12, 0.36));
+          const keyLight = new THREE.DirectionalLight(0xffffff, 2.45);
+          keyLight.position.set(2.6, 5.2, 5.4);
+          scene.add(keyLight);
+          const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+          fillLight.position.set(-4.4, 2.4, 3.8);
+          scene.add(fillLight);
+          const rimLight = new THREE.DirectionalLight(0xfff1d6, 1.15);
+          rimLight.position.set(0.4, 3.4, -5.0);
+          scene.add(rimLight);
+
+          const topMat = new THREE.MeshPhysicalMaterial({
+            map: texture,
+            roughness: 0.74,
+            metalness: 0.0,
+            sheen: 0.0,
+            envMapIntensity: 0.35,
+          });
+          const edgeMat = new THREE.MeshStandardMaterial({
+            color: 0x161920,
+            roughness: 0.92,
+            metalness: 0.04,
+          });
+
+          const playmat = buildPlaymatMesh(4.55, 2.84, 0.075, 0.14, topMat, edgeMat);
+          const pivot = new THREE.Group();
+          pivot.rotation.set(0.62, -0.18, 0);
+          pivot.add(playmat.group);
+          scene.add(pivot);
+
+          renderer.render(scene, camera);
+          const dataUrl = renderer.domElement.toDataURL("image/png");
+          playmat.dispose();
+          texture.dispose();
+          topMat.dispose();
+          edgeMat.dispose();
+          resolve(dataUrl);
+        } catch {
+          resolve(null);
+        }
+      });
+    });
   } catch {
     return null;
   }

@@ -790,7 +790,7 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
 export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   {
     slug: "patreon-01-initiate-playmat",
-    canonicalId: "e0000004-0001-4000-8000-000000000004",
+    canonicalId: "e0000006-0001-4000-8000-000000000004",
     previewId: "preview-playmat-patreon-01-initiate",
     assetRef: "patreon-01-initiate-playmat",
     name: "Initiate Apprentice Playmat",
@@ -812,7 +812,7 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   },
   {
     slug: "patreon-02-adept-playmat",
-    canonicalId: "e0000004-0001-4000-8000-000000000008",
+    canonicalId: "e0000006-0001-4000-8000-000000000008",
     previewId: "preview-playmat-patreon-02-adept",
     assetRef: "patreon-02-adept-playmat",
     name: "Adept Lunar Astrolabe Playmat",
@@ -834,7 +834,7 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   },
   {
     slug: "patreon-03-mage-playmat",
-    canonicalId: "e0000004-0001-4000-8000-000000000012",
+    canonicalId: "e0000006-0001-4000-8000-000000000012",
     previewId: "preview-playmat-patreon-03-mage",
     assetRef: "patreon-03-mage-playmat",
     name: "Mage Spellweaver Playmat",
@@ -850,7 +850,7 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   },
   {
     slug: "patreon-04-archmage-playmat",
-    canonicalId: "e0000004-0001-4000-8000-000000000016",
+    canonicalId: "e0000006-0001-4000-8000-000000000016",
     previewId: "preview-playmat-patreon-04-archmage",
     assetRef: "patreon-04-archmage-playmat",
     name: "Archmage Celestial Star-Chart Playmat",
@@ -872,7 +872,7 @@ export const PATREON_PLAYMATS: readonly PlaymatSpec[] = [
   },
   {
     slug: "patreon-05-benefactor-playmat",
-    canonicalId: "e0000004-0001-4000-8000-000000000020",
+    canonicalId: "e0000006-0001-4000-8000-000000000020",
     previewId: "preview-playmat-patreon-05-benefactor",
     assetRef: "patreon-05-benefactor-playmat",
     name: "Benefactor Sovereign Velvet Playmat",

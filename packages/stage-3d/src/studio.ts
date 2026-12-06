@@ -46,9 +46,16 @@ function buildStudioEnvironment(
       { color: 0x2b3446, intensity: 1.1, pos: [0, -4, 0], scale: [10, 0.2, 10] },
     ],
     foil: [
+      // Front (+Z) studio softboxes for card fronts / foil stages
       { color: 0xffffff, intensity: 3.8, pos: [3.5, 4.0, 5.0], scale: [6, 6, 0.2] },
       { color: 0xb6d8ff, intensity: 2.4, pos: [-4.5, 1.5, 4.0], scale: [5, 5, 0.2] },
       { color: 0xffe4b8, intensity: 2.6, pos: [0, -3.5, 4.5], scale: [6, 3, 0.2] },
+      // Back (-Z) wrap-around studio softboxes so sleeve backs (facing -Z) reflect
+      // warm/cool softboxes instead of a black void on metallic/PBR sleeves.
+      { color: 0xfff4e0, intensity: 3.8, pos: [-3.5, 4.0, -5.0], scale: [6, 6, 0.2] },
+      { color: 0xc2ddff, intensity: 2.6, pos: [4.5, 1.8, -4.2], scale: [5, 5, 0.2] },
+      { color: 0xffe0a8, intensity: 2.4, pos: [0, -3.2, -4.5], scale: [6, 3, 0.2] },
+      { color: 0xeef3ff, intensity: 1.6, pos: [0, 5.5, 0], scale: [8, 0.2, 8] },
     ],
     dice: [
       { color: 0xfff3de, intensity: 4.0, pos: [4.5, 6.0, 5.2], scale: [6, 4, 0.2] },

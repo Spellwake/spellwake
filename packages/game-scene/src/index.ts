@@ -123,6 +123,7 @@ export {
   isPatreonTierSlug,
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
+  renderCosmeticSleeveTile3D,
   type CardBack3DStyle,
   type CosmeticSleeve3DHandle,
   type CosmeticSleeve3DSpec,

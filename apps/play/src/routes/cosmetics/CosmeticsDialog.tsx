@@ -39,9 +39,11 @@ import type { Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import {
   COSMETIC_KIND_ICON,
+  CosmeticPreviewProvider,
   ItemPreview,
   TileGrid,
   WearSeedControls,
+  type CosmeticPreviewContextValue,
   type Tile,
 } from "./CosmeticPicker";
 import * as s from "./cosmetics.css";
@@ -181,6 +183,7 @@ export function CosmeticsDialog({
   view,
   onViewChange,
   selection,
+  showcaseCardFaceUrl,
   onClose,
   returnFocusRef,
 }: {
@@ -190,6 +193,8 @@ export function CosmeticsDialog({
   onViewChange?: (view: CosmeticView) => void;
   /** Per-deck or per-cube selection override used when `mode="appearance"`. */
   selection?: AppearanceSelectionOverride | null;
+  /** Optional deck/cube showcase card front face URL (falls back to Lightning Bolt). */
+  showcaseCardFaceUrl?: string | null;
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
@@ -198,6 +203,7 @@ export function CosmeticsDialog({
   const panelId = useId();
   const catPlateId = useId();
   const filterPlateId = useId();
+  const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null);
   const [localView, setLocalView] = useState<CosmeticView>("owned");
   const resolvedView = view ?? localView;
   const handleViewChange = onViewChange ?? setLocalView;
@@ -233,6 +239,24 @@ export function CosmeticsDialog({
   const [optimisticDefaults, setOptimisticDefaults] = useState<
     Partial<Record<CosmeticKind, string | null>>
   >({});
+  const effectiveSelection = activeSelection
+    ? { ...activeSelection.saved, ...optimisticDefaults }
+    : null;
+  const previewContext = useMemo<CosmeticPreviewContextValue>(
+    () => ({
+      cardFaceUrl: isAppearance ? (showcaseCardFaceUrl ?? null) : null,
+      backId: isAppearance ? (effectiveSelection?.back ?? null) : null,
+      sleeveId: isAppearance ? (effectiveSelection?.sleeve ?? null) : null,
+      playmatId: isAppearance ? (effectiveSelection?.playmat ?? null) : null,
+    }),
+    [
+      isAppearance,
+      showcaseCardFaceUrl,
+      effectiveSelection?.back,
+      effectiveSelection?.sleeve,
+      effectiveSelection?.playmat,
+    ],
+  );
   const savedDefaultId =
     kind in optimisticDefaults
       ? (optimisticDefaults[kind] ?? null)
@@ -270,7 +294,9 @@ export function CosmeticsDialog({
       ...(showNoneTile ? [{ item: null }] : []),
       ...shown.map((item) => ({
         item,
-        detail: !item.isOwned ? item.price : null,
+        detail: !item.isOwned
+          ? (item.price ?? (item.patreonUrl ? "Patreon" : null))
+          : null,
       })),
     ],
     [showNoneTile, shown],
@@ -421,6 +447,21 @@ export function CosmeticsDialog({
         </ActionButton>
       );
     }
+    if (selected?.patreonUrl) {
+      const patreonUrl = selected.patreonUrl;
+      const tierSuffix = selected.badge?.replace(/^Patreon\s+/i, "");
+      return (
+        <ActionButton
+          className={s.stageBuyButton}
+          emphasis="primary"
+          onClick={() => {
+            window.open(patreonUrl, "_blank", "noopener,noreferrer");
+          }}
+        >
+          {tierSuffix ? `Patreon Exclusive · ${tierSuffix}` : "Patreon Exclusive"}
+        </ActionButton>
+      );
+    }
     if (selected?.badge) {
       return <span className={s.stageStatusPill}>{selected.badge}</span>;
     }
@@ -432,15 +473,18 @@ export function CosmeticsDialog({
       open
       title={dialogTitle}
       chrome="bare"
+      showCloseButton
       className={s.modalShell}
       busy={saveCommand.isBusy || (checkout?.isBusy ?? false)}
       onClose={onClose}
       {...(returnFocusRef ? { returnFocusRef } : {})}
     >
-      <div
-        className={s.modalBody}
-        data-cosmetic-picker={isAppearance ? "appearance" : filter}
-      >
+      <CosmeticPreviewProvider value={previewContext}>
+        <div
+          ref={setPortalHost}
+          className={s.modalBody}
+          data-cosmetic-picker={isAppearance ? "appearance" : filter}
+        >
         <aside
           className={s.showcaseChamber}
           aria-label={isAppearance ? "Appearance preview" : "Cosmetic preview"}
@@ -515,6 +559,7 @@ export function CosmeticsDialog({
                 <ActionMenu
                   label="Effects"
                   commands={effectCommands}
+                  portalContainer={portalHost}
                   onCommand={(id) => setKind(id as CosmeticKind)}
                   trigger={
                     <button
@@ -634,7 +679,8 @@ export function CosmeticsDialog({
             />
           </div>
         </div>
-      </div>
+        </div>
+      </CosmeticPreviewProvider>
     </Dialog>
   );
 }
@@ -648,30 +694,58 @@ export function CosmeticsDialog({
 export function AppearanceDialog({
   initial,
   optional,
+  showcaseCardFaceUrl,
   onConfirm,
   onClose,
   returnFocusRef,
 }: {
   initial: DefaultSelection;
   optional?: readonly CosmeticKind[];
+  showcaseCardFaceUrl?: string | null;
   onConfirm: (selection: DefaultSelection) => Promise<Outcome>;
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
   const source = useConnectedCosmetics();
+  const accountSaved =
+    source.status === "ready" ? (source.defaults?.saved ?? null) : null;
+  const resolvedOptional =
+    optional ??
+    (source.status === "ready" ? source.defaults?.optional : undefined) ?? [
+      "sleeve",
+      "playmat",
+    ];
+  const mergedInitial = useMemo<DefaultSelection>(() => {
+    if (!accountSaved) return initial;
+    return {
+      sleeve: resolvedOptional.includes("sleeve")
+        ? initial.sleeve
+        : (initial.sleeve ?? accountSaved.sleeve),
+      back: initial.back ?? accountSaved.back,
+      dice: initial.dice ?? accountSaved.dice,
+      playmat: resolvedOptional.includes("playmat")
+        ? initial.playmat
+        : (initial.playmat ?? accountSaved.playmat),
+      card_effect: initial.card_effect ?? accountSaved.card_effect,
+      sleeve_effect: initial.sleeve_effect ?? accountSaved.sleeve_effect,
+      playmat_effect: initial.playmat_effect ?? accountSaved.playmat_effect,
+      pet: initial.pet ?? accountSaved.pet,
+    };
+  }, [initial, accountSaved, resolvedOptional]);
   const selection = useMemo<AppearanceSelectionOverride>(
     () => ({
-      saved: initial,
+      saved: mergedInitial,
       save: onConfirm,
-      ...(optional ? { optional } : {}),
+      optional: resolvedOptional,
     }),
-    [initial, onConfirm, optional],
+    [mergedInitial, onConfirm, resolvedOptional],
   );
   return (
     <CosmeticsDialog
       mode="appearance"
       source={source}
       selection={selection}
+      {...(showcaseCardFaceUrl !== undefined ? { showcaseCardFaceUrl } : {})}
       onClose={onClose}
       {...(returnFocusRef ? { returnFocusRef } : {})}
     />

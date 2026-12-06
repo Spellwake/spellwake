@@ -4,6 +4,10 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
   type ReactElement,
 } from "react";
 import { ImageOff } from "@spellwake/ui/icons";
@@ -20,6 +24,42 @@ import * as s from "./cards.css";
 const FoilCardCanvas = lazy(() =>
   import("./FoilCardCanvas").then((mod) => ({ default: mod.FoilCardCanvas })),
 );
+
+/** Cards flagged with `content_warning: true` by Scryfall, blurred until the viewer explicitly clicks Show. */
+const CONTENT_WARNING_CARDS = new Set<string>([
+  "invoke prejudice",
+  "cleanse",
+  "stone-throwing devils",
+  "pradesh gypsies",
+  "jihad",
+  "imprison",
+  "crusade",
+]);
+const revealedContentWarningCards = new Set<string>();
+const contentWarningListeners = new Set<() => void>();
+let contentWarningVersion = 0;
+
+function normalizeCardName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function subscribeContentWarning(listener: () => void): () => void {
+  contentWarningListeners.add(listener);
+  return () => {
+    contentWarningListeners.delete(listener);
+  };
+}
+
+function getContentWarningSnapshot(): number {
+  return contentWarningVersion;
+}
+
+function revealContentWarningCard(normalizedName: string): void {
+  if (revealedContentWarningCards.has(normalizedName)) return;
+  revealedContentWarningCards.add(normalizedName);
+  contentWarningVersion += 1;
+  for (const listener of contentWarningListeners) listener();
+}
 
 /** Total tries at loading one face, the first included. */
 const ART_ATTEMPTS = 3;
@@ -54,6 +94,7 @@ export function CardFace({
   serialNumber,
   borderColor,
   squareCorners = false,
+  contentWarning = false,
   interactiveFoil = false,
   reportStatus = false,
   onStateChange,
@@ -75,6 +116,8 @@ export function CardFace({
   borderColor?: CardBorderColor | null | undefined;
   /** Square-corner geometry for Collector's Edition (CED/CEI). */
   squareCorners?: boolean | undefined;
+  /** Dynamic Scryfall `content_warning` flag (also matched automatically for the 7 canonical cards). */
+  contentWarning?: boolean | undefined;
   /** Mounts the real interactive 3D WebGL2 foil shader (used in CardInspector & Live Opener). */
   interactiveFoil?: boolean;
   /** Suppresses the small corner finish tag when the host renders its own stage badge. */
@@ -98,11 +141,36 @@ export function CardFace({
   const resolvedNeon = neonColor ?? treatment.neonColor;
   const resolvedPattern = patternKind ?? treatment.patternKind;
   const isFoil = foilId !== "nonfoil";
+  useSyncExternalStore(
+    subscribeContentWarning,
+    getContentWarningSnapshot,
+    getContentWarningSnapshot,
+  );
+  const normalizedName = normalizeCardName(name);
+  const isContentWarningBlurred =
+    (contentWarning || CONTENT_WARNING_CARDS.has(normalizedName)) &&
+    !revealedContentWarningCards.has(normalizedName);
+  const handleRevealContentWarning = (
+    event: MouseEvent<HTMLSpanElement> | KeyboardEvent<HTMLSpanElement>,
+  ) => {
+    event.stopPropagation();
+    event.preventDefault();
+    revealContentWarningCard(normalizedName);
+  };
+  const handleContentWarningKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === "Enter" || event.key === " ") {
+      handleRevealContentWarning(event);
+    }
+  };
+  const stopContentWarningPointer = (event: PointerEvent<HTMLSpanElement>) => {
+    event.stopPropagation();
+  };
   const resolvedSerial = treatment.serialNumber ?? serialNumber ?? null;
   // Mount the interactive 3D WebGL2 stage for ALL cards when interactiveFoil is enabled
-  // (foil finishes AND nonfoil cardstock/holo-stamp).
-  const wantsInteractiveStage = interactiveFoil;
-  const wantsHoverFoilStage = !interactiveFoil && isFoil && isHovered;
+  // (foil finishes AND nonfoil cardstock/holo-stamp), unless blurred behind a content warning.
+  const wantsInteractiveStage = interactiveFoil && !isContentWarningBlurred;
+  const wantsHoverFoilStage =
+    !interactiveFoil && isFoil && isHovered && !isContentWarningBlurred;
   const mountLiveStage = wantsInteractiveStage || wantsHoverFoilStage;
 
   const stageReadyRef = useRef(false);
@@ -260,7 +328,11 @@ export function CardFace({
       {source && state !== "failed" && (
         <img
           ref={imgRef}
-          className={s.faceImage}
+          className={
+            isContentWarningBlurred
+              ? `${s.faceImage} ${s.faceImageBlurred}`
+              : s.faceImage
+          }
           style={stageReady && mountLiveStage ? { opacity: 0 } : undefined}
           src={source}
           alt={name}
@@ -286,7 +358,11 @@ export function CardFace({
       )}
       {activeStill && !(mountLiveStage && stageReady) && (
         <img
-          className={s.foilStillImage}
+          className={
+            isContentWarningBlurred
+              ? `${s.foilStillImage} ${s.faceImageBlurred}`
+              : s.foilStillImage
+          }
           src={activeStill}
           alt=""
           aria-hidden="true"
@@ -331,6 +407,30 @@ export function CardFace({
         <span className={s.artStatus} role="status">
           <span className={s.smallSpinner} aria-hidden="true" />
           Loading artwork…
+        </span>
+      )}
+      {isContentWarningBlurred && source && state !== "failed" && (
+        <span
+          className={s.contentWarningOverlay}
+          onPointerDown={stopContentWarningPointer}
+          onClick={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+          }}
+        >
+          <span className={s.contentWarningText}>
+            Removed by Wizards for culturally offensive art.
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            className={s.contentWarningButton}
+            aria-label={`Show artwork for ${name}`}
+            onClick={handleRevealContentWarning}
+            onKeyDown={handleContentWarningKeyDown}
+          >
+            Show
+          </span>
         </span>
       )}
     </span>

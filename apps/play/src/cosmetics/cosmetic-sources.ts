@@ -73,6 +73,8 @@ export type ShopItem = CosmeticItem & {
   isSold: boolean;
   /** The listed price, such as "$4.99", or null where the source has none to show. */
   price: string | null;
+  /** External Patreon tier URL for supporter-exclusive cosmetics (never sold via Stripe). */
+  patreonUrl?: string | null;
 };
 
 /** One line of passive status about the chosen item's purchase. */
@@ -81,24 +83,6 @@ export type CheckoutNotice = {
   /** A working line stays until replaced. A result leaves by itself. */
   kind: "working" | "result";
 };
-
-export type DefaultSettingsSource =
-  | { status: SourceGap }
-  | {
-      status: "ready";
-      categories: readonly CosmeticKind[];
-      /** Categories that may be left at None. */
-      optional: readonly CosmeticKind[];
-      /** What the account owns. "failed" is a list that could not be read. */
-      options: {
-        state: "loading" | "ready" | "failed";
-        items: readonly CosmeticItem[];
-      };
-      /** The defaults as last saved. New decks start from these. */
-      saved: DefaultSelection;
-      /** `message` on failure is ready to show: it tells a failed save from an unconfirmed one. */
-      save: (selection: DefaultSelection) => Promise<Outcome>;
-    };
 
 export type CosmeticsSource =
   | { status: SourceGap }

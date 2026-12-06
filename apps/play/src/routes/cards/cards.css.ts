@@ -1,5 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -35,12 +39,6 @@ export const page = style({
   gridTemplateColumns: "minmax(0,1fr) 372px",
   selectors: { [compact]: { gridTemplateColumns: "minmax(0,1fr)" } },
 });
-export const pageSolo = style([
-  page,
-  {
-    gridTemplateColumns: "minmax(0,1fr)",
-  },
-]);
 export const main = style({
   containerName: "cards",
   containerType: "inline-size",
@@ -184,6 +182,7 @@ export const scroll = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
+  scrollbarGutter: "stable",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
@@ -294,6 +293,17 @@ export const caption = style({
 export const name = style({
   font: `25px/1.15 ${shellTokens.serif}`,
   overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+/** Top-right sparkle notification dot for newly acquired cards in the grid. */
+export const newCardDot = style({
+  top: "-3px",
+  right: "-3px",
+  zIndex: 4,
 });
 
 /** A card face, at the printed proportions. */
@@ -334,6 +344,58 @@ export const faceImage = style({
   objectFit: "cover",
 });
 
+export const faceImageBlurred = style({
+  filter: "blur(18px) brightness(0.55)",
+  transform: "scale(1.1)",
+  pointerEvents: "none",
+});
+
+export const contentWarningOverlay = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: 3,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  padding: "12%",
+  borderRadius: "inherit",
+  background: "rgba(10, 12, 16, 0.56)",
+  backdropFilter: "blur(14px)",
+  WebkitBackdropFilter: "blur(14px)",
+  textAlign: "center",
+});
+
+export const contentWarningText = style({
+  margin: 0,
+  color: "#e6dec8",
+  font: `500 12px/1.35 ${shellTokens.sans}`,
+  textShadow: "0 1px 6px rgba(0, 0, 0, 0.85)",
+});
+
+export const contentWarningButton = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "6px 14px",
+  borderRadius: "999px",
+  border: "1px solid rgba(231, 207, 159, 0.42)",
+  background: "rgba(14, 15, 20, 0.84)",
+  color: "#f5f1e6",
+  font: `600 12px/1 ${shellTokens.sans}`,
+  cursor: "pointer",
+  userSelect: "none",
+  transition: "border-color 140ms ease, background-color 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(231, 207, 159, 0.82)",
+      background: "rgba(24, 26, 34, 0.92)",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
 /** WebGL2 foil still rendered through the shared 18-treatment GLSL shader. */
 export const foilStillImage = style({
   position: "absolute",
@@ -344,154 +406,6 @@ export const foilStillImage = style({
   borderRadius: "inherit",
   objectFit: "cover",
   pointerEvents: "none",
-});
-
-const foilSweep = keyframes({
-  "0%": { backgroundPosition: "0% 50%" },
-  "50%": { backgroundPosition: "100% 50%" },
-  "100%": { backgroundPosition: "0% 50%" },
-});
-
-/**
- * Calibrated CSS optical foil overlays for grid tiles & pack reveals across
- * all 17 foil finishes (distinct per treatment, zero WebGL overhead).
- */
-export const foilOverlay = style({
-  position: "absolute",
-  inset: 0,
-  borderRadius: "inherit",
-  pointerEvents: "none",
-  mixBlendMode: "color-dodge",
-  opacity: 0.56,
-  selectors: {
-    '&[data-foil="traditional"]': {
-      background:
-        "linear-gradient(122deg, transparent 16%, rgba(18, 214, 146, 0.42) 32%, rgba(36, 186, 252, 0.48) 46%, rgba(164, 62, 244, 0.44) 60%, rgba(250, 184, 48, 0.42) 74%, transparent 88%)",
-      backgroundSize: "220% 220%",
-    },
-    '&[data-foil="etched"]': {
-      mixBlendMode: "overlay",
-      opacity: 0.72,
-      background:
-        "repeating-linear-gradient(45deg, rgba(242, 184, 96, 0.08) 0 2px, transparent 2px 5px), linear-gradient(128deg, rgba(40, 26, 12, 0.28) 0%, rgba(235, 174, 88, 0.52) 48%, rgba(154, 172, 198, 0.22) 72%, rgba(28, 18, 10, 0.34) 100%)",
-      boxShadow: "inset 0 0 0 2px rgba(218, 166, 92, 0.55)",
-    },
-    '&[data-foil="galaxy"]': {
-      opacity: 0.74,
-      background:
-        "radial-gradient(circle at 26% 30%, rgba(114, 224, 255, 0.62) 0%, transparent 18%), radial-gradient(circle at 72% 46%, rgba(210, 108, 255, 0.58) 0%, transparent 22%), radial-gradient(circle at 46% 74%, rgba(255, 198, 92, 0.42) 0%, transparent 20%), linear-gradient(135deg, rgba(24, 96, 232, 0.38), rgba(140, 32, 224, 0.34), rgba(18, 196, 168, 0.36))",
-      backgroundSize: "170% 170%",
-    },
-    '&[data-foil="surge"]': {
-      opacity: 0.72,
-      background:
-        "repeating-linear-gradient(-38deg, transparent 0 10px, rgba(168, 236, 255, 0.44) 10px 16px, rgba(144, 118, 255, 0.32) 16px 21px, transparent 21px 34px), linear-gradient(115deg, rgba(220, 240, 255, 0.22), rgba(74, 206, 248, 0.40), rgba(196, 134, 255, 0.28))",
-      backgroundSize: "200% 200%",
-    },
-    '&[data-foil="fractured"]': {
-      opacity: 0.68,
-      background:
-        "conic-gradient(from 42deg at 36% 38%, rgba(30, 228, 190, 0.48), transparent 14%, rgba(164, 92, 255, 0.48) 28%, transparent 42%, rgba(255, 198, 66, 0.48) 58%, transparent 72%, rgba(56, 192, 255, 0.46) 86%, transparent 100%), conic-gradient(from 195deg at 68% 62%, rgba(255, 106, 174, 0.42), transparent 18%, rgba(80, 224, 255, 0.46) 44%, transparent 66%)",
-    },
-    '&[data-foil="halo"]': {
-      opacity: 0.7,
-      background:
-        "repeating-radial-gradient(ellipse at 50% 38%, rgba(24, 212, 148, 0.42) 0 8px, rgba(36, 118, 242, 0.36) 8px 16px, rgba(154, 48, 228, 0.34) 16px 24px, rgba(246, 168, 36, 0.32) 24px 32px)",
-    },
-    '&[data-foil="gilded"]': {
-      mixBlendMode: "screen",
-      opacity: 0.64,
-      background:
-        "linear-gradient(132deg, rgba(255, 224, 130, 0.08) 12%, rgba(255, 204, 78, 0.46) 46%, rgba(255, 244, 196, 0.56) 52%, rgba(212, 142, 32, 0.34) 64%, rgba(255, 214, 112, 0.12) 88%)",
-      boxShadow:
-        "inset 0 0 0 3px rgba(242, 188, 68, 0.78), inset 0 0 18px rgba(242, 188, 68, 0.34)",
-      backgroundSize: "210% 210%",
-    },
-    '&[data-foil="neon_ink"]': {
-      mixBlendMode: "screen",
-      opacity: 0.76,
-      background:
-        "linear-gradient(128deg, rgba(8, 6, 16, 0.25) 0%, rgba(255, 36, 174, 0.46) 36%, rgba(20, 224, 255, 0.42) 64%, rgba(8, 6, 16, 0.28) 100%)",
-      boxShadow:
-        "inset 0 0 0 2px rgba(255, 76, 196, 0.78), inset 0 0 20px rgba(255, 42, 178, 0.36)",
-      backgroundSize: "200% 200%",
-    },
-    '&[data-foil="pattern_foil"]': {
-      mixBlendMode: "color-dodge",
-      opacity: 0.7,
-      background:
-        "repeating-linear-gradient(60deg, rgba(110, 226, 255, 0.28) 0 3px, transparent 3px 12px), repeating-linear-gradient(-60deg, rgba(245, 200, 92, 0.28) 0 3px, transparent 3px 12px), linear-gradient(130deg, rgba(36, 152, 232, 0.3), rgba(226, 178, 68, 0.32))",
-      backgroundSize: "190% 190%",
-    },
-    '&[data-foil="double_rainbow"]': {
-      mixBlendMode: "color-dodge",
-      opacity: 0.78,
-      background:
-        "linear-gradient(118deg, transparent 10%, rgba(255, 72, 134, 0.5) 26%, rgba(255, 208, 62, 0.52) 40%, rgba(44, 232, 168, 0.52) 54%, rgba(62, 174, 255, 0.52) 68%, rgba(196, 86, 255, 0.5) 82%, transparent 94%), linear-gradient(242deg, transparent 18%, rgba(255, 228, 128, 0.38) 50%, transparent 82%)",
-      boxShadow: "inset 0 0 0 2px rgba(255, 214, 108, 0.72)",
-      backgroundSize: "240% 240%",
-    },
-    '&[data-foil="confetti"]': {
-      mixBlendMode: "color-dodge",
-      opacity: 0.76,
-      background:
-        "radial-gradient(circle at 22% 28%, rgba(244, 114, 182, 0.62) 0 4px, transparent 5px), radial-gradient(circle at 74% 34%, rgba(56, 189, 248, 0.62) 0 4px, transparent 5px), radial-gradient(circle at 48% 66%, rgba(250, 204, 21, 0.58) 0 4px, transparent 5px), linear-gradient(128deg, rgba(244, 114, 182, 0.34), rgba(56, 189, 248, 0.38), rgba(167, 139, 250, 0.34))",
-      backgroundSize: "180% 180%",
-    },
-    '&[data-foil="oil_slick"]': {
-      mixBlendMode: "screen",
-      opacity: 0.74,
-      background:
-        "linear-gradient(132deg, rgba(8, 10, 16, 0.36) 0%, rgba(16, 185, 129, 0.44) 32%, rgba(59, 130, 246, 0.42) 54%, rgba(168, 85, 247, 0.42) 76%, rgba(8, 10, 16, 0.36) 100%)",
-      boxShadow: "inset 0 0 0 2px rgba(52, 211, 153, 0.62)",
-      backgroundSize: "210% 210%",
-    },
-    '&[data-foil="textured"]': {
-      mixBlendMode: "color-dodge",
-      opacity: 0.7,
-      background:
-        "repeating-radial-gradient(circle at 50% 44%, rgba(96, 165, 250, 0.28) 0 4px, transparent 4px 10px), linear-gradient(125deg, rgba(96, 165, 250, 0.34), rgba(192, 132, 252, 0.34), rgba(52, 211, 153, 0.32))",
-      backgroundSize: "190% 190%",
-    },
-    '&[data-foil="raised_foil"]': {
-      mixBlendMode: "screen",
-      opacity: 0.68,
-      background:
-        "linear-gradient(130deg, rgba(251, 191, 36, 0.14) 16%, rgba(251, 191, 36, 0.48) 48%, rgba(254, 243, 199, 0.56) 54%, rgba(217, 119, 6, 0.28) 72%, transparent 90%)",
-      boxShadow: "inset 0 0 0 2px rgba(251, 191, 36, 0.76)",
-      backgroundSize: "210% 210%",
-    },
-    '&[data-foil="ripple"]': {
-      mixBlendMode: "color-dodge",
-      opacity: 0.72,
-      background:
-        "repeating-radial-gradient(circle at 32% 34%, rgba(56, 189, 248, 0.36) 0 6px, transparent 6px 14px), repeating-radial-gradient(circle at 72% 62%, rgba(125, 211, 252, 0.34) 0 6px, transparent 6px 14px), linear-gradient(120deg, rgba(56, 189, 248, 0.3), rgba(165, 243, 252, 0.34))",
-      backgroundSize: "190% 190%",
-    },
-    '&[data-foil="first_place"]': {
-      mixBlendMode: "screen",
-      opacity: 0.74,
-      background:
-        "linear-gradient(126deg, rgba(120, 72, 12, 0.26) 8%, rgba(250, 204, 21, 0.56) 44%, rgba(254, 249, 195, 0.68) 52%, rgba(234, 179, 8, 0.44) 66%, rgba(120, 72, 12, 0.24) 92%)",
-      boxShadow:
-        "inset 0 0 0 3px rgba(250, 204, 21, 0.88), inset 0 0 20px rgba(250, 204, 21, 0.38)",
-      backgroundSize: "220% 220%",
-    },
-    '&[data-foil="silver_scroll"]': {
-      mixBlendMode: "screen",
-      opacity: 0.7,
-      background:
-        "linear-gradient(128deg, rgba(71, 85, 105, 0.24) 10%, rgba(203, 213, 225, 0.54) 46%, rgba(248, 250, 252, 0.66) 54%, rgba(148, 163, 184, 0.36) 70%, rgba(71, 85, 105, 0.22) 92%)",
-      boxShadow:
-        "inset 0 0 0 3px rgba(203, 213, 225, 0.82), inset 0 0 18px rgba(226, 232, 240, 0.32)",
-      backgroundSize: "220% 220%",
-    },
-  },
-  "@media": {
-    [standardMotion]: {
-      animation: `${foilSweep} 7.5s ease-in-out infinite`,
-    },
-  },
 });
 
 export const foilCanvasHost = style({
@@ -580,25 +494,6 @@ export const inspectorBody = style({
   display: "flex",
   flexDirection: "column",
 });
-export const inspectorFace = style({
-  position: "relative",
-  width: "268px",
-  maxWidth: "100%",
-  flexShrink: 0,
-  transition: `transform ${m.duration.settle}s ${arrive}`,
-  selectors: {
-    [`${inspectorBody}[data-in-dialog] &`]: {
-      width: "min(62%, 300px)",
-      margin: "0 auto",
-    },
-    '&[data-rotation="90"]': {
-      transform: "rotate(90deg) scale(0.76)",
-    },
-    '&[data-rotation="180"]': {
-      transform: "rotate(180deg)",
-    },
-  },
-});
 export const flip = style({
   marginTop: "16px",
   alignSelf: "flex-start",
@@ -615,14 +510,6 @@ export const inspectorHeader = style({
   selectors: {
     [`${inspectorBody}[data-in-dialog] &`]: { display: "none" },
   },
-});
-export const inspectorName = style({
-  margin: 0,
-  minWidth: 0,
-  font: `40px/1.12 ${shellTokens.serif}`,
-  fontWeight: 400,
-  color: shellTokens.ink,
-  overflowWrap: "anywhere",
 });
 export const copiesBadge = style({
   flexShrink: 0,
@@ -749,12 +636,6 @@ export const center = style({
     "&::after": { content: '""' },
   },
 });
-export const emptyIcon = style({
-  width: "48px",
-  height: "48px",
-  color: champagne,
-  marginBottom: "4px",
-});
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 export const spinner = style({
   width: "38px",
@@ -816,13 +697,15 @@ export const panel = style({
   WebkitBackdropFilter: "blur(22px) saturate(140%)",
   boxShadow: "0 24px 64px rgba(0, 0, 0, 0.64)",
 });
-export const panelHead = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  padding: "20px 18px 14px 26px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-});
+export const panelHead = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "20px 18px 14px 26px",
+  },
+]);
 export const panelTitle = style({
   margin: 0,
   font: `30px/1.1 ${shellTokens.serif}`,
@@ -867,10 +750,12 @@ export const panelScroll = style({
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(255, 255, 255, 0.22) transparent",
 });
-export const panelFoot = style({
-  padding: "16px 26px 20px",
-  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-});
+export const panelFoot = style([
+  dividerTop,
+  {
+    padding: "16px 26px 20px",
+  },
+]);
 globalStyle(`${panelFoot} > button`, { width: "100%" });
 
 export const facet = style({
@@ -982,14 +867,6 @@ export const segment = style({
   },
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
-export const segmentThumb = style({
-  position: "absolute",
-  inset: 0,
-  borderRadius: "999px",
-  background: "#efe9d8",
-  zIndex: 0,
-  pointerEvents: "none",
-});
 export const segmentLabel = style({
   position: "relative",
   zIndex: 1,
@@ -1015,50 +892,7 @@ export const symbol = style({
   "@media": { [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET } },
 });
 globalStyle(`${symbol} img`, { width: "100%", height: "100%" });
-export const colorNote = style([quiet, { textAlign: "center" }]);
-
 /** Card type: a field-like trigger holding the chosen types, opening a checklist. */
-export const typeTrigger = style({
-  appearance: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  minHeight: "50px",
-  padding: "6px 16px 6px 10px",
-  border: `1px solid ${t.color.formEdge}`,
-  borderRadius: "10px",
-  background: "#0b1016",
-  color: shellTokens.ink,
-  font: `22px/1 ${shellTokens.serif}`,
-  textAlign: "left",
-  cursor: "pointer",
-  selectors: { "&:focus-visible": focus },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
-export const typeChosen = style({
-  flex: 1,
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "8px",
-  minWidth: 0,
-});
-export const typePill = style({
-  padding: "5px 12px",
-  borderRadius: "8px",
-  border: "1px solid #ffffff33",
-  background: "#ffffff12",
-  font: `20px/1 ${shellTokens.serif}`,
-});
-export const typeAny = style({ paddingLeft: "6px", color: "#cfc4b1" });
-export const typeList = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  gap: "8px 14px",
-  padding: "12px 14px",
-  border: `1px solid ${t.color.formEdge}`,
-  borderRadius: "10px",
-  background: "#0b1016",
-});
 export const rarities = style({
   display: "flex",
   flexWrap: "wrap",

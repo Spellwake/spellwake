@@ -289,6 +289,9 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     expect(resolveDice3DSpec("00000000-0000-4000-8000-000000000003")?.id).toBe(
       "default-dice-classic-charcoal",
     );
+    expect(resolveDice3DSpec("00000000-0000-4000-8000-000000000015")?.id).toBe(
+      "default-dice-classic-cream",
+    );
 
     // Core procedural geometries construct finite vertices
     for (const geo of [

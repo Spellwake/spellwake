@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { sharedWebGLStudio } from "@spellwake/stage-3d";
+import { cleanCardCornerWedges, sharedWebGLStudio } from "@spellwake/stage-3d";
 
 export type FoilFinishId =
   | "nonfoil"
@@ -1357,11 +1357,12 @@ function buildCardTextures(
   const albedoCanvas = document.createElement("canvas");
   albedoCanvas.width = srcW;
   albedoCanvas.height = srcH;
-  const aCtx = albedoCanvas.getContext("2d");
+  const aCtx = albedoCanvas.getContext("2d", { willReadFrequently: true });
   if (aCtx) {
     aCtx.fillStyle = borderFill;
     aCtx.fillRect(0, 0, srcW, srcH);
     aCtx.drawImage(img, 0, 0, srcW, srcH);
+    cleanCardCornerWedges(aCtx, srcW, srcH);
     if (borderColor !== "black" && borderColor !== "borderless") {
       // Paint a crisp printed outer frame in the requested border pigment (white/silver/gold)
       // so special borders remain visibly distinct even on standard black-bordered Scryfall scans.
@@ -1392,6 +1393,7 @@ function buildCardTextures(
   wCtx.fillStyle = borderFill;
   wCtx.fillRect(0, 0, w, h);
   wCtx.drawImage(img, 0, 0, w, h);
+  cleanCardCornerWedges(wCtx, w, h);
   const src = wCtx.getImageData(0, 0, w, h).data;
 
   const lumaArr = new Float32Array(w * h);
@@ -1448,29 +1450,36 @@ function buildCardTextures(
       const xm1 = Math.max(0, x - 1);
       const xp1 = Math.min(w - 1, x + 1);
 
-      const artM = rectMask(u, vTop, 0.075, 0.925, 0.112, 0.56, 0.008);
-      const rulesBoxM = rectMask(u, vTop, 0.074, 0.926, 0.628, 0.92, 0.009);
-      const titleTextM = rectMask(u, vTop, 0.078, 0.84, 0.054, 0.098, 0.007);
-      const typeTextM = rectMask(u, vTop, 0.078, 0.84, 0.571, 0.612, 0.007);
-      const textProtectM = Math.min(
-        1,
-        Math.max(rulesBoxM, titleTextM * 0.72, typeTextM * 0.72),
-      );
+      const tl = lumaArr[ym1 * w + xm1] ?? 0;
+      const tc = lumaArr[ym1 * w + x] ?? 0;
+      const tr = lumaArr[ym1 * w + xp1] ?? 0;
+      const ml = lumaArr[y * w + xm1] ?? 0;
+      const mc = lumaArr[y * w + x] ?? 0;
+      const mr = lumaArr[y * w + xp1] ?? 0;
+      const bl = lumaArr[yp1 * w + xm1] ?? 0;
+      const bc = lumaArr[yp1 * w + x] ?? 0;
+      const br = lumaArr[yp1 * w + xp1] ?? 0;
 
+      const gx = -tl + tr - 2 * ml + 2 * mr - bl + br;
+      const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
+      const mag = Math.min(1, Math.sqrt(gx * gx + gy * gy) * 1.45);
+      const nx = Math.max(-1, Math.min(1, gx * 1.65));
+      const ny = Math.max(-1, Math.min(1, -gy * 1.65));
+      const grain =
+        (((x * 374761393 + y * 668265263) ^ (x * y)) >>> 0) / 4294967295;
+
+      // Frame-agnostic physical foil sheet: real MTG foils laminate a single
+      // continuous metallic layer across the entire card face without hardcoded
+      // M15 art/rules-box cutouts (which leave ghost rectangles on borderless,
+      // full-art land, Saga, Planeswalker, Split, and Showcase frames).
+      // Ink luminance naturally attenuates foil in the fragment shader, while
+      // high-contrast dark strokes (printed typography) get local protection.
       const innerFrameArea = rectMask(u, vTop, 0.006, 0.994, 0.006, 0.994, 0.006);
-      const setSymbolM = rectMask(u, vTop, 0.855, 0.935, 0.566, 0.618, 0.008);
-      const bottomCut = 1;
-      let frameM =
-        innerFrameArea * bottomCut * (1 - artM) * (1 - rulesBoxM * 0.97);
-      frameM = Math.max(frameM, setSymbolM * 0.95);
-      const artOuterBevel =
-        rectMask(u, vTop, 0.06, 0.94, 0.1, 0.571, 0.005) * (1 - artM);
-      const rulesOuterBevel =
-        rectMask(u, vTop, 0.06, 0.94, 0.616, 0.93, 0.005) * (1 - rulesBoxM);
-      frameM = Math.min(
-        1,
-        Math.max(frameM, artOuterBevel * 0.96, rulesOuterBevel * 0.96),
-      );
+      const artM = innerFrameArea;
+      const frameM = Math.min(1, innerFrameArea * (0.22 + mag * 0.65));
+      const darkStroke = 1 - smoothstep(0.06, 0.24, mc);
+      const sharpStroke = smoothstep(0.16, 0.42, mag);
+      const textProtectM = darkStroke * sharpStroke;
 
       let holoM = 0;
       if (hasHoloStamp) {
@@ -1484,24 +1493,6 @@ function buildCardTextures(
       maskBytes[dstIdx + 1] = Math.round(frameM * 255);
       maskBytes[dstIdx + 2] = Math.round(textProtectM * 255);
       maskBytes[dstIdx + 3] = Math.round(holoM * 255);
-
-      const tl = lumaArr[ym1 * w + xm1] ?? 0;
-      const tc = lumaArr[ym1 * w + x] ?? 0;
-      const tr = lumaArr[ym1 * w + xp1] ?? 0;
-      const ml = lumaArr[y * w + xm1] ?? 0;
-      const mr = lumaArr[y * w + xp1] ?? 0;
-      const bl = lumaArr[yp1 * w + xm1] ?? 0;
-      const bc = lumaArr[yp1 * w + x] ?? 0;
-      const br = lumaArr[yp1 * w + xp1] ?? 0;
-
-      const sobelScale = 1 - rulesBoxM * 0.85;
-      const gx = (-tl + tr - 2 * ml + 2 * mr - bl + br) * sobelScale;
-      const gy = (-tl - 2 * tc - tr + bl + 2 * bc + br) * sobelScale;
-      const mag = Math.min(1, Math.sqrt(gx * gx + gy * gy) * 1.45);
-      const nx = Math.max(-1, Math.min(1, gx * 1.65));
-      const ny = Math.max(-1, Math.min(1, -gy * 1.65));
-      const grain =
-        (((x * 374761393 + y * 668265263) ^ (x * y)) >>> 0) / 4294967295;
 
       normalBytes[dstIdx] = Math.round((nx * 0.5 + 0.5) * 255);
       normalBytes[dstIdx + 1] = Math.round((ny * 0.5 + 0.5) * 255);

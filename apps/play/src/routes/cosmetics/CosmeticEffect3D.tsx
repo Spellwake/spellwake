@@ -18,7 +18,7 @@ export function CosmeticEffect3D({
   const specKey =
     spec.mode === "playmat"
       ? `${spec.mode}:${spec.playmatId}:${spec.effectId ?? "none"}:${spec.effectSeed ?? 0}:${spec.assetBaseUrl}`
-      : `${spec.mode}:${spec.tier}:${spec.seed}:${spec.cardFaceUrl}:${spec.magicBackUrl}:${spec.mode === "sleeve_wear" ? (spec.sleeveColorHex ?? "") : ""}`;
+      : `${spec.mode}:${spec.tier}:${spec.seed}:${spec.cardFaceUrl}:${spec.magicBackUrl}:${spec.mode === "sleeve_wear" ? `${spec.sleeveColorHex ?? ""}:${spec.sleeveBackUrl ?? ""}:${spec.sleeveFinish ?? "matte"}` : ""}`;
 
   useEffect(() => {
     const container = containerRef.current;

@@ -762,16 +762,12 @@ export const blank = style({
 });
 globalStyle(`${blank} svg`, { width: "34%", height: "34%", strokeWidth: 1.1 });
 
-/** Live procedural wear preview frame for card & sleeve condition effects. */
+/** Live 3D wear preview frame for card & sleeve condition effects (transparent, no inner box). */
 export const wearFrame = style({
   display: "grid",
   placeItems: "center",
   width: "100%",
   aspectRatio: "5 / 7",
-  borderRadius: "7% / 5%",
-  border: "1px solid #ffffff2e",
-  background: "radial-gradient(circle at 50% 45%, #1c2430, #0d1219 78%)",
-  boxShadow: "0 6px 18px #00000080",
   overflow: "hidden",
 });
 export const wearCanvas = style({
@@ -783,19 +779,18 @@ export const wearCanvas = style({
 
 /** Crisp 16:10 playmat frame with custom merrowed or saddle-stitched edges (no surface sheen). */
 export const playmatFrame = style({
-  display: "block",
+  display: "grid",
+  placeItems: "center",
   width: "100%",
   aspectRatio: "16 / 10",
   margin: "20% 0",
-  borderRadius: "5%",
   overflow: "hidden",
-  background: "#10141a",
-  boxShadow: "0 6px 18px #00000080, inset 0 0 0 1px #ffffff1a",
 });
 export const playmatCanvas = style({
   display: "block",
   width: "100%",
   height: "100%",
+  objectFit: "contain",
 });
 
 /** Studio 3D cosmetic render frame (sleeves, card backs, polyhedral dice sets, featured playmats). */
@@ -850,9 +845,7 @@ export const sleeveTileFrame = style({
   placeItems: "center",
   width: "100%",
   aspectRatio: "5 / 7",
-  borderRadius: "7% / 5%",
   overflow: "hidden",
-  boxShadow: "0 6px 18px #00000080",
 });
 
 export const diceTileFrame = style({

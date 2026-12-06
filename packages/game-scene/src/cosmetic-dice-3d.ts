@@ -1298,14 +1298,15 @@ export const STORE_DICE_CANONICAL_IDS: Readonly<Record<string, string>> = {
 };
 
 const LEGACY_DICE_ALIASES: Readonly<Record<string, string>> = {
-  // Starter DB UUID ("Spellwake Obsidian Die")
+  // Starter DB UUIDs ("Classic Charcoal Full Set" & "Classic Cream Full Set")
   "00000000-0000-4000-8000-000000000003": "default-dice-classic-charcoal",
+  "00000000-0000-4000-8000-000000000015": "default-dice-classic-cream",
   // Canonical Patreon Dice DB UUIDs
-  "e0000004-0001-4000-8000-000000000003": "patreon-01-initiate-dice",
-  "e0000004-0001-4000-8000-000000000007": "patreon-02-adept-dice",
-  "e0000004-0001-4000-8000-000000000011": "patreon-03-mage-dice",
-  "e0000004-0001-4000-8000-000000000015": "patreon-04-archmage-dice",
-  "e0000004-0001-4000-8000-000000000019": "patreon-05-benefactor-dice",
+  "e0000006-0001-4000-8000-000000000003": "patreon-01-initiate-dice",
+  "e0000006-0001-4000-8000-000000000007": "patreon-02-adept-dice",
+  "e0000006-0001-4000-8000-000000000011": "patreon-03-mage-dice",
+  "e0000006-0001-4000-8000-000000000015": "patreon-04-archmage-dice",
+  "e0000006-0001-4000-8000-000000000019": "patreon-05-benefactor-dice",
   // Canonical Paid Store Dice DB UUIDs
   ...Object.fromEntries(
     Object.entries(STORE_DICE_CANONICAL_IDS).map(([specId, uuid]) => [uuid, specId]),
@@ -2008,18 +2009,9 @@ function createD20AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
     const cx = col * cellW + cellW * 0.5;
     const cy = row * cellH + cellH * 0.55;
 
-    if (cfg.borderPatina) {
-      cCtx.save();
-      cCtx.strokeStyle = cfg.borderPatina;
-      cCtx.lineWidth = 2.0;
-      cCtx.beginPath();
-      cCtx.moveTo(col * cellW + cellW * 0.5, row * cellH + cellH * 0.16);
-      cCtx.lineTo(col * cellW + cellW * 0.82, row * cellH + cellH * 0.78);
-      cCtx.lineTo(col * cellW + cellW * 0.18, row * cellH + cellH * 0.78);
-      cCtx.closePath();
-      cCtx.stroke();
-      cCtx.restore();
-    }
+    // Face border patina is rendered per-polyhedron as true shape-matched 3D inset
+    // frames (triangles on d20/d8/d4, pentagons on d12, kites on d10) so non-triangular
+    // dice never inherit a mismatched triangle from this shared 20-face number atlas.
 
     const label = String(num);
     const fontSize = num >= 10 ? 64 : 70;
@@ -2170,6 +2162,15 @@ function createD6AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
     const row = Math.floor(f / cols);
     const cx = col * cellW + cellW * 0.5;
     const cy = row * cellH + cellH * 0.5;
+
+    if (cfg.borderPatina) {
+      const pad = cellW * 0.12;
+      cCtx.save();
+      cCtx.strokeStyle = cfg.borderPatina;
+      cCtx.lineWidth = 2.4;
+      cCtx.strokeRect(col * cellW + pad, row * cellH + pad, cellW - pad * 2, cellH - pad * 2);
+      cCtx.restore();
+    }
 
     const pips = pipLayouts[f]!;
     for (const [px, py] of pips) {
@@ -4602,7 +4603,9 @@ function orientFacesOutward(
     const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
     const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
     const normal = new THREE.Vector3().crossVectors(e1, e2);
-    return normal.dot(center) < 0 ? [...face].reverse() : [...face];
+    // Keep face[0] fixed as the canonical "up" apex (e.g. kite pole on d10)
+    // while reversing the remaining vertices when flipping winding.
+    return normal.dot(center) < 0 ? [face[0]!, ...face.slice(1).reverse()] : [...face];
   });
 }
 
@@ -4774,7 +4777,7 @@ function createBeveledPolyhedronGeometry(
       const rel = new THREE.Vector3().subVectors(p, fi.center);
       const x = rel.dot(right) / maxExtent;
       const y = rel.dot(up) / maxExtent;
-      return [u0 + cw * (0.5 + x * 0.36), vTop - ch * (0.54 - y * 0.36)];
+      return [u0 + cw * (0.5 + x * 0.36), vTop - ch * (0.55 - y * 0.36)];
     });
 
     for (let i = 1; i < fi.pts.length - 1; i++) {
@@ -4875,6 +4878,87 @@ function createBeveledPolyhedronGeometry(
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
+}
+
+function parseBorderPatinaColor(css: string): { color: THREE.Color; opacity: number } {
+  const m = css.match(
+    /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i,
+  );
+  if (m) {
+    const r = Math.min(255, Math.max(0, Number(m[1]))) / 255;
+    const g = Math.min(255, Math.max(0, Number(m[2]))) / 255;
+    const b = Math.min(255, Math.max(0, Number(m[3]))) / 255;
+    const a = m[4] !== undefined ? Math.min(1, Math.max(0, Number(m[4]))) : 1;
+    return { color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), opacity: a };
+  }
+  return { color: new THREE.Color(css), opacity: 0.35 };
+}
+
+/**
+ * Builds a shape-exact inset border ribbon on every polygon face of a beveled
+ * polyhedron (triangle on d20/d8/d4, pentagon on d12, kite on d10) so every die
+ * carries a crisp, aligned outline matching its true face geometry.
+ */
+function createFaceBorderPatinaGeometry(
+  verts: readonly THREE.Vector3[],
+  faces: readonly (readonly number[])[],
+  faceInset: number,
+  outerFrac = 0.085,
+  innerFrac = 0.132,
+  lift = 0.0014,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+
+  for (const face of faces) {
+    if (face.length < 3) continue;
+    const center = new THREE.Vector3();
+    for (const idx of face) center.add(verts[idx]!);
+    center.multiplyScalar(1 / face.length);
+
+    const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
+    const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
+    const normal = new THREE.Vector3().crossVectors(e1, e2).normalize();
+    if (normal.dot(center) < 0) normal.negate();
+
+    const insetPts = face.map((idx) => verts[idx]!.clone().lerp(center, faceInset));
+    const outerPts = insetPts.map((p) =>
+      p.clone().lerp(center, outerFrac).addScaledVector(normal, lift),
+    );
+    const innerPts = insetPts.map((p) =>
+      p.clone().lerp(center, innerFrac).addScaledVector(normal, lift),
+    );
+
+    const n = face.length;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const o0 = outerPts[i]!;
+      const o1 = outerPts[j]!;
+      const i0 = innerPts[i]!;
+      const i1 = innerPts[j]!;
+      // Ensure outward winding matching face normal
+      const triN = new THREE.Vector3()
+        .subVectors(o1, o0)
+        .cross(new THREE.Vector3().subVectors(i1, o0));
+      if (triN.dot(normal) >= 0) {
+        positions.push(
+          o0.x, o0.y, o0.z, o1.x, o1.y, o1.z, i1.x, i1.y, i1.z,
+          o0.x, o0.y, o0.z, i1.x, i1.y, i1.z, i0.x, i0.y, i0.z,
+        );
+      } else {
+        positions.push(
+          o0.x, o0.y, o0.z, i1.x, i1.y, i1.z, o1.x, o1.y, o1.z,
+          o0.x, o0.y, o0.z, i0.x, i0.y, i0.z, i1.x, i1.y, i1.z,
+        );
+      }
+      for (let k = 0; k < 6; k++) normals.push(normal.x, normal.y, normal.z);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -5077,9 +5161,8 @@ export function buildDice3DAssembly(
   } else {
     const atlasCfg = spec.atlas!;
     const matCfg = spec.material ?? {};
-    const d20Geo = track.geo(
-      createBeveledD20Geometry(d20Radius, matCfg.gemBevel ? 0.132 : 0.115),
-    );
+    const d20Inset = matCfg.gemBevel ? 0.132 : 0.115;
+    const d20Geo = track.geo(createBeveledD20Geometry(d20Radius, d20Inset));
     const d6Geo = includeD6
       ? track.geo(
           createBeveledD6Geometry(d6HalfSize, matCfg.gemBevel ? 0.17 : 0.15),
@@ -5179,11 +5262,38 @@ export function buildDice3DAssembly(
       return m;
     };
 
+    const borderPatinaMat = atlasCfg.borderPatina
+      ? (() => {
+          const parsed = parseBorderPatinaColor(atlasCfg.borderPatina);
+          return track.mat(
+            new THREE.MeshStandardMaterial({
+              color: parsed.color,
+              opacity: parsed.opacity,
+              transparent: true,
+              roughness: 0.34,
+              metalness: 0.65,
+              depthWrite: false,
+              polygonOffset: true,
+              polygonOffsetFactor: -1,
+              polygonOffsetUnits: -1,
+            }),
+          );
+        })()
+      : null;
+
     const d20Mat = buildMat(a20);
     const shell20 = new THREE.Mesh(d20Geo, d20Mat);
     shell20.castShadow = true;
     shell20.receiveShadow = true;
     d20.add(shell20);
+    if (borderPatinaMat) {
+      const ico = getIcosahedronTopology(d20Radius);
+      const border20 = new THREE.Mesh(
+        track.geo(createFaceBorderPatinaGeometry(ico.verts, ico.faces, d20Inset)),
+        borderPatinaMat,
+      );
+      d20.add(border20);
+    }
 
     if (includeD6 && d6Geo) {
       d6 = new THREE.Group();
@@ -5204,6 +5314,14 @@ export function buildDice3DAssembly(
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         g.add(mesh);
+        if (borderPatinaMat) {
+          g.add(
+            new THREE.Mesh(
+              track.geo(createFaceBorderPatinaGeometry(topo.verts, topo.faces, polyInset)),
+              borderPatinaMat,
+            ),
+          );
+        }
         return g;
       };
       d12 = makePoly(getD12Topology(0.5 * scale20));
@@ -5327,6 +5445,49 @@ export type CosmeticDice3DHandle = {
   flipCoin(): void;
   dispose(): void;
 };
+
+function createDiceStudioEnvironment(
+  renderer: THREE.WebGLRenderer,
+): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x090c14);
+
+  const addPanel = (
+    w: number,
+    h: number,
+    color: number,
+    intensity: number,
+    pos: [number, number, number],
+  ): void => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.lookAt(0, 0, 0);
+    envScene.add(mesh);
+  };
+
+  // Warm key softbox, cool moonlight rim, overhead atelier strip, specular kickers
+  addPanel(10, 8, 0xfff0d8, 2.8, [7, 8, 9]);
+  addPanel(9, 7, 0x9ac8ff, 2.2, [-8, 5, -7]);
+  addPanel(14, 3.2, 0xffffff, 2.4, [0, 11, 2]);
+  addPanel(2.4, 10, 0xffe0b0, 2.6, [11, 2, -2]);
+  addPanel(2.4, 10, 0x9ed4ff, 2.2, [-11, 2, 2]);
+  addPanel(12, 12, 0x26201a, 0.9, [0, -9, 0]);
+
+  const target = pmrem.fromScene(envScene, 0.035);
+  envScene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry.dispose();
+      (obj.material as THREE.Material).dispose();
+    }
+  });
+  pmrem.dispose();
+  return target;
+}
 
 function createPlinthMesh(
   glowHex: string,
