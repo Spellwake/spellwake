@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { identifierSchema, instantSchema } from "./primitives.ts";
 
+export const cubeAppearanceSchema = z.strictObject({
+  backId: identifierSchema.nullable(),
+  sleeveId: identifierSchema.nullable(),
+  diceId: identifierSchema.nullable(),
+  playmatId: identifierSchema.nullable(),
+});
+export type CubeAppearance = z.infer<typeof cubeAppearanceSchema>;
+
 export const cubeModeSchema = z.enum(["open", "collection"]);
 export type CubeMode = z.infer<typeof cubeModeSchema>;
 
@@ -36,11 +44,9 @@ export const cubeRulesSchema = z
   .refine(
     (r) =>
       r.collationMode !== "tagged_slots" ||
-      (Array.isArray(r.collationSlots) &&
-        r.collationSlots.length > 0 &&
-        r.collationSlots.reduce((sum, s) => sum + s.count, 0) === r.packSize),
+      (Array.isArray(r.collationSlots) && r.collationSlots.length > 0),
     {
-      message: "tagged_slots requires non-empty collationSlots summing to packSize",
+      message: "tagged_slots requires at least one collation slot",
     },
   );
 export type CubeRules = z.infer<typeof cubeRulesSchema>;
@@ -51,6 +57,8 @@ export const cubeSummarySchema = z.strictObject({
   name: z.string().min(1).max(128),
   description: z.string().nullable(),
   faceDefinitionId: identifierSchema.nullable(),
+  facePrintingId: identifierSchema.nullable().optional(),
+  faceArtUrl: z.string().max(2048).nullable().optional(),
   faceCustomCardRevisionId: identifierSchema.nullable(),
   currentRevisionId: identifierSchema.nullable(),
   cardCount: z.number().int().nonnegative(),
@@ -60,6 +68,9 @@ export const cubeSummarySchema = z.strictObject({
   defaultDraftMethod: cubeDraftMethodSchema,
   defaultPackCount: z.number().int().min(1).max(12),
   defaultPackSize: z.number().int().min(5).max(30),
+  collationMode: cubeCollationModeSchema.optional(),
+  collationSlots: z.array(cubeCollationSlotSchema).nullable().optional(),
+  appearance: cubeAppearanceSchema.optional(),
   updatedAt: instantSchema,
 });
 export type CubeSummary = z.infer<typeof cubeSummarySchema>;

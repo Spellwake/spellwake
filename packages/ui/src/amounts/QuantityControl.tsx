@@ -1,6 +1,5 @@
 import { Minus, Plus, Trash2 } from "../icons";
 import { useEffect, useRef } from "react";
-import { AmountDigits } from "./AmountDigits";
 import { useHoldRepeat } from "./useHoldRepeat";
 import * as s from "./amounts.css";
 
@@ -104,9 +103,7 @@ export function QuantityControl({
           }}
         />
       ) : (
-        <span className={valueClass}>
-          <AmountDigits value={value} />
-        </span>
+        <span className={valueClass}>{value}</span>
       )}
       <button
         className={[

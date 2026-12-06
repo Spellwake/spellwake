@@ -12,15 +12,42 @@ export const CUSTOM_CARD_LAYOUTS = [
   "transform",
   "modal_dfc",
   "adventure",
+  "omen",
   "split",
+  "room",
+  "aftermath",
+  "flip",
   "planeswalker",
   "saga",
+  "class",
+  "case",
+  "mutate",
+  "prototype",
+  "leveler",
+  "station",
+  "token",
+  "emblem",
+  "meld",
+  "dungeon",
+  "plane",
+  "phenomenon",
+  "scheme",
+  "conspiracy",
 ] as const;
 export const customCardLayoutSchema = z.enum(CUSTOM_CARD_LAYOUTS);
 export type CustomCardLayout = z.infer<typeof customCardLayoutSchema>;
 
 export const TWO_FACE_CUSTOM_CARD_LAYOUTS: ReadonlySet<CustomCardLayout> =
-  new Set(["transform", "modal_dfc", "adventure", "split"]);
+  new Set([
+    "transform",
+    "modal_dfc",
+    "adventure",
+    "omen",
+    "split",
+    "room",
+    "aftermath",
+    "flip",
+  ]);
 
 export const CUSTOM_CARD_RARITIES = [
   "common",
@@ -49,6 +76,80 @@ export type CustomCardFrameAccent = z.infer<typeof customCardFrameAccentSchema>;
 export const CUSTOM_CARD_COLORS = ["W", "U", "B", "R", "G"] as const;
 export const customCardColorSchema = z.enum(CUSTOM_CARD_COLORS);
 export type CustomCardColor = z.infer<typeof customCardColorSchema>;
+
+export const CUSTOM_CARD_FRAME_STYLES = [
+  "modern",
+  "modern_2003",
+  "future_sight",
+  "textless",
+  "borderless",
+  "extended",
+  "retro",
+  "showcase",
+  "full_art",
+] as const;
+export const customCardFrameStyleSchema = z.enum(CUSTOM_CARD_FRAME_STYLES);
+export type CustomCardFrameStyle = z.infer<typeof customCardFrameStyleSchema>;
+
+export const CUSTOM_CARD_BORDER_COLORS = [
+  "black",
+  "white",
+  "silver",
+  "gold",
+] as const;
+export const customCardBorderColorSchema = z.enum(CUSTOM_CARD_BORDER_COLORS);
+export type CustomCardBorderColor = z.infer<typeof customCardBorderColorSchema>;
+
+export const CUSTOM_CARD_FRAME_EFFECTS = [
+  "snow",
+  "miracle",
+  "devoid",
+  "companion",
+  "lesson",
+  "tombstone",
+  "universesbeyond",
+  "nyxtouched",
+] as const;
+export const customCardFrameEffectSchema = z.enum(CUSTOM_CARD_FRAME_EFFECTS);
+export type CustomCardFrameEffect = z.infer<typeof customCardFrameEffectSchema>;
+
+export const CUSTOM_CARD_SECURITY_STAMPS = [
+  "auto",
+  "oval",
+  "triangle",
+  "acorn",
+  "heart",
+  "none",
+] as const;
+export const customCardSecurityStampSchema = z.enum(CUSTOM_CARD_SECURITY_STAMPS);
+export type CustomCardSecurityStamp = z.infer<typeof customCardSecurityStampSchema>;
+
+export const CUSTOM_CARD_WATERMARKS = [
+  "azorius",
+  "bolt",
+  "boros",
+  "colorpie",
+  "crest",
+  "dimir",
+  "dragon",
+  "dungeons",
+  "flame",
+  "golgari",
+  "gruul",
+  "izzet",
+  "mirran",
+  "orzhov",
+  "palm",
+  "phyrexian",
+  "planeswalker",
+  "rakdos",
+  "selesnya",
+  "simic",
+  "snowflake",
+  "sphere",
+] as const;
+export const customCardWatermarkSchema = z.enum(CUSTOM_CARD_WATERMARKS);
+export type CustomCardWatermark = z.infer<typeof customCardWatermarkSchema>;
 
 export const ENCHANTMENT_SUBTYPES = [
   "Background",
@@ -227,9 +328,24 @@ export const customCardFileFaceArtSchema = z.strictObject({
 });
 export type CustomCardFileFaceArt = z.infer<typeof customCardFileFaceArtSchema>;
 
+export const customCardReverseFaceHintSchema = z.strictObject({
+  typeLine: safeDisplayText(80),
+  manaHint: safeDisplayText(80).nullable().optional(),
+  color: safeDisplayText(16).nullable().optional(),
+});
+export type CustomCardReverseFaceHint = z.infer<
+  typeof customCardReverseFaceHintSchema
+>;
+
 export const customCardFileFaceSchema = customCardFaceRulesSchema.extend({
+  flavorName: safeDisplayText(120).nullable().optional(),
   flavorText: safeDisplayText(512).nullable(),
   frameAccent: customCardFrameAccentSchema.default("auto"),
+  prototypeManaCost: safeDisplayText(64).nullable().optional(),
+  prototypePower: safeDisplayText(16).nullable().optional(),
+  prototypeToughness: safeDisplayText(16).nullable().optional(),
+  backPowerToughness: safeDisplayText(16).nullable().optional(),
+  reverseFaceHint: customCardReverseFaceHintSchema.nullable().optional(),
   art: customCardFileFaceArtSchema.nullable(),
 });
 export type CustomCardFileFace = z.infer<typeof customCardFileFaceSchema>;
@@ -241,6 +357,21 @@ export const customCardFileV1Schema = z
     layout: customCardLayoutSchema,
     rarity: customCardRaritySchema,
     collectorNote: safeDisplayText(120).nullable(),
+    frameStyle: customCardFrameStyleSchema.optional(),
+    borderColor: customCardBorderColorSchema.optional(),
+    frameEffects: z
+      .array(customCardFrameEffectSchema)
+      .max(8)
+      .refine((xs) => new Set(xs).size === xs.length)
+      .optional(),
+    securityStamp: customCardSecurityStampSchema.optional(),
+    watermark: customCardWatermarkSchema.nullable().optional(),
+    setCode: safeDisplayText(8).nullable().optional(),
+    collectorNumber: safeDisplayText(16).nullable().optional(),
+    collectorTotal: safeDisplayText(16).nullable().optional(),
+    collectorLanguage: safeDisplayText(8).nullable().optional(),
+    collectorCopyright: safeDisplayText(80).nullable().optional(),
+    setSymbolIconId: safeDisplayText(32).nullable().optional(),
     faces: z.array(customCardFileFaceSchema).min(1).max(2),
   })
   .refine(
@@ -256,13 +387,6 @@ export const phrasingChangeSchema = z.strictObject({
   reason: z.string().min(1).max(256),
 });
 export type PhrasingChange = z.infer<typeof phrasingChangeSchema>;
-
-export const standardizeResultSchema = z.strictObject({
-  faces: z.array(customCardFaceRulesSchema).min(1).max(2),
-  changes: z.array(phrasingChangeSchema).max(64),
-  changed: z.boolean(),
-});
-export type StandardizeResult = z.infer<typeof standardizeResultSchema>;
 
 export const compileDiagnosticSchema = z.strictObject({
   severity: z.enum(["error", "warning", "info"]),
@@ -305,6 +429,19 @@ export const customCardCompileResultSchema = z.strictObject({
 export type CustomCardCompileResult = z.infer<
   typeof customCardCompileResultSchema
 >;
+
+export const standardizeResultSchema = z.strictObject({
+  faces: z.array(customCardFaceRulesSchema).min(1).max(2),
+  changes: z.array(phrasingChangeSchema).max(64),
+  changed: z.boolean(),
+  status: z.enum(["standardized", "unchanged", "failed"]).optional(),
+  playable: z.boolean().optional(),
+  attempts: z.number().int().min(0).max(5).optional(),
+  failureReason: z.string().max(512).nullable().optional(),
+  usedAi: z.boolean().optional(),
+  compileReport: customCardCompileResultSchema.optional(),
+});
+export type StandardizeResult = z.infer<typeof standardizeResultSchema>;
 
 export const customCardSaveArtItemSchema = z
   .strictObject({
@@ -520,6 +657,7 @@ export const deckFaceCardSchema = z.union([
   z.strictObject({
     kind: z.literal("official"),
     definitionId: identifierSchema,
+    printingId: identifierSchema.nullable().optional(),
     artUrl: z.string().max(2048).startsWith("https://").nullable(),
   }),
   z.strictObject({
@@ -540,6 +678,7 @@ export const deckFaceCardSchema = z.union([
     .transform((legacy) => ({
       kind: "official" as const,
       definitionId: legacy.definitionId,
+      printingId: null as string | null,
       artUrl: legacy.artUrl,
     })),
 ]);

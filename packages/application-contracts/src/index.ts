@@ -485,6 +485,7 @@ export const deckSettingsSchema = z.strictObject({
 export const deckSettingsChangeSchema = deckSettingsSchema
   .extend({
     faceCardId: identifierSchema.optional(),
+    facePrintingId: identifierSchema.optional(),
     faceCustomCardRevisionId: identifierSchema.optional(),
   })
   .refine(
@@ -494,6 +495,11 @@ export const deckSettingsChangeSchema = deckSettingsSchema
         value.faceCustomCardRevisionId !== undefined
       ),
     "faceCardId and faceCustomCardRevisionId are mutually exclusive.",
+  )
+  .refine(
+    (value) =>
+      !(value.facePrintingId !== undefined && value.faceCardId === undefined),
+    "facePrintingId requires faceCardId.",
   );
 export const changeDeckSettingsSchema = z
   .strictObject({

@@ -31,7 +31,7 @@ export const controlTokens = createGlobalTheme(":root", {
     field: "rgba(10, 12, 18, 0.76)",
     surface: "rgba(255, 255, 255, 0.05)",
     emphasis: "rgba(239, 233, 216, 0.12)",
-    menu: "rgba(21, 25, 35, 0.95)",
+    menu: "rgba(12, 13, 18, 0.84)",
     highlight: "rgba(255, 255, 255, 0.07)",
     hover: "rgba(255, 255, 255, 0.10)",
     focus: "rgba(239, 233, 216, 0.72)",
@@ -470,8 +470,10 @@ export const popup = style({
   transformOrigin: "var(--radix-select-content-transform-origin)",
   zIndex: 1100,
   boxSizing: "border-box",
+  display: "flex",
+  flexDirection: "column",
   width: "var(--radix-select-trigger-width)",
-  maxHeight: "var(--radix-select-content-available-height)",
+  maxHeight: "min(320px, var(--radix-select-content-available-height, 320px))",
   overflow: "hidden",
   padding: "6px",
   borderRadius: "12px",
@@ -486,7 +488,12 @@ export const popup = style({
   boxShadow: `${topBevel}, 0 24px 60px rgba(0, 0, 0, 0.66)`,
 });
 
-export const viewport = style({ paddingBlock: "2px" });
+export const viewport = style({
+  paddingBlock: "2px",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+});
 
 export const option = style({
   display: "flex",
@@ -505,10 +512,9 @@ export const option = style({
   selectors: {
     '&[data-size="compact"]': {
       minHeight: "38px",
-      padding: "8px 12px",
+      padding: "0 12px",
       fontSize: t.font.small,
-      lineHeight: 1.28,
-      whiteSpace: "normal",
+      whiteSpace: "nowrap",
     },
     '&[data-state="checked"]': {
       background: t.color.emphasis,

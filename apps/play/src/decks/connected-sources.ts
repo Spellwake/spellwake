@@ -4,12 +4,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import {
   identifierSchema,
+  isUnlimitedBasicLandPrinting,
+  UNLIMITED_BASIC_LAND_PRINTINGS,
   type CardMetadata,
   type DeckDetail,
 } from "@spellwake/application-contracts";
 import type { ManaColor } from "@spellwake/deck-box";
-import { accountLastFormatAtoms } from "../atoms/deck-shelf";
+import {
+  accountLastFormatAtoms,
+  deckIssuesCacheAtom,
+} from "../atoms/deck-shelf";
+import type { MtgColorFilterValue } from "../components/ColorSelector";
 import { useAccount } from "../auth/AccountProvider";
+import { useConnectedCards } from "../collection/connected-cards";
 import { ownerBearer, useDeckLibrary } from "../data/account";
 import { cardKey, type BuilderCard } from "../data/builder-catalogue";
 import {
@@ -17,6 +24,7 @@ import {
   lookupFormatLegality,
   matchesBuilderColorFilter,
   matchesBuilderTypeFilter,
+  parseCardCharacteristics,
 } from "../data/card-metadata-adapter";
 import {
   acquireCustomArtUrl,
@@ -24,9 +32,16 @@ import {
 } from "../data/custom-art-cache";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { isCommanderFormatLabel } from "../data/commander-brackets";
-import { isCardLegalInFormat } from "../data/deck-rules";
+import { inferDeckFormat, isCardLegalInFormat } from "../data/deck-rules";
 import { useDeckImportCommand } from "../data/deck-import-command";
-import { importEntries } from "../data/deck-import-flow";
+import {
+  importEntries,
+  reconcileCollectionImportEntries,
+} from "../data/deck-import-flow";
+import {
+  parseDeckMetadataHeader,
+  resolveImportedAppearance,
+} from "../data/spellwake-list-format";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
 import {
   useDeckCommand,
@@ -35,8 +50,9 @@ import {
 } from "../data/deck-commands";
 import {
   appearanceOf,
+  resolveDefaultSelection,
   sameAppearance,
-  selectionOf,
+  useAccountDefaultSelection,
   useConnectedAppearanceOptions,
 } from "../cosmetics/connected-cosmetics";
 import {
@@ -161,8 +177,12 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   const { formats, gap: formatGap } = useFormats();
   const create = useDeckCommand({ kind: "create" });
   const importCommand = useDeckImportCommand();
+  const collectionCardsForImport = useConnectedCards(mode === "collection");
+  const accountDefaults = useAccountDefaultSelection();
+  const appearanceOptions = useConnectedAppearanceOptions();
   const { state, services } = useAccount();
   const [lastFormatId, rememberFormat] = useAtom(accountLastFormatAtoms[mode]);
+  const [issuesCache] = useAtom(deckIssuesCacheAtom);
   // Search and the format filter work on the whole shelf, so the whole shelf is read.
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = library;
   useEffect(() => {
@@ -177,21 +197,31 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   );
   const decks = useMemo(
     () =>
-      modeDecks.map((deck) => ({
-        id: deck.id,
-        name: deck.name,
-        format: { id: deck.format.id, name: deck.format.name },
-        // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
-        // so the shelf renders immediately without an N+1+M client waterfall.
-        appearance: {
-          colors: (deck.colorIdentity ?? []) as readonly ManaColor[],
-          faceArt:
-            deck.faceCard?.kind === "official"
-              ? toArtCropUrl(deck.faceCard.artUrl)
-              : null,
-        },
-      })),
-    [modeDecks],
+      modeDecks.map((deck) => {
+        const cached = issuesCache[deck.id];
+        const issues =
+          !deck.currentRevisionId
+            ? ["Empty deck."]
+            : cached && cached.formatId === deck.format.id
+              ? cached.issues
+              : [];
+        return {
+          id: deck.id,
+          name: deck.name,
+          format: { id: deck.format.id, name: deck.format.name },
+          // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
+          // so the shelf renders immediately without an N+1+M client waterfall.
+          appearance: {
+            colors: (deck.colorIdentity ?? []) as readonly ManaColor[],
+            faceArt:
+              deck.faceCard?.kind === "official"
+                ? toArtCropUrl(deck.faceCard.artUrl)
+                : null,
+          },
+          ...(issues.length > 0 ? { issues } : {}),
+        };
+      }),
+    [modeDecks, issuesCache],
   );
   if (accountGap) return { status: accountGap };
   if (library.isError) return { status: "unavailable" };
@@ -242,15 +272,108 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
           expected = settled;
         }
         const bearer = await ownerBearer(services, owner);
-        const found = await importEntries(services.api, bearer, text, () =>
-          pause(600),
+        const found = await importEntries(
+          services.api,
+          bearer,
+          text,
+          () => pause(600),
+          { strictPrintingHints: mode === "collection" },
         );
         if (found.status !== "found") return failed(IMPORT_FAILED);
-        const deckName = name?.trim().slice(0, 120) || "Untitled";
+        let entriesToImport = found.entries;
+        let importedCount = found.importedCount;
+        let totalCount = found.totalCount;
+        let missingCount = found.missingCount;
+        if (
+          mode === "collection" &&
+          collectionCardsForImport.status === "ready"
+        ) {
+          const ownedPrintingsByDef = new Map<
+            string,
+            { printingId: string; available: number }[]
+          >();
+          const unlimitedBasicPrintingByDef = new Map<string, string>();
+          for (const card of collectionCardsForImport.cards) {
+            const ownedList: { printingId: string; available: number }[] = [];
+            for (const p of card.printings) {
+              if (p.isUnlimitedBasic) {
+                unlimitedBasicPrintingByDef.set(card.id, p.id);
+              }
+              if (p.copies > 0) {
+                ownedList.push({ printingId: p.id, available: p.copies });
+              }
+            }
+            if (ownedList.length > 0) {
+              ownedPrintingsByDef.set(card.id, ownedList);
+            }
+          }
+          const reconciled = reconcileCollectionImportEntries(
+            found.entries,
+            { ownedPrintingsByDef, unlimitedBasicPrintingByDef },
+            found.totalCount,
+          );
+          entriesToImport = reconciled.entries;
+          importedCount = reconciled.importedCount;
+          totalCount = reconciled.totalCount;
+          missingCount = reconciled.missingCount;
+        }
+        const deckMeta = parseDeckMetadataHeader(text);
+        // Prefer explicit Spellwake export format metadata; otherwise auto-detect from cards.
+        let resolvedFormatId = formatId;
+        const formatFromMeta = deckMeta?.formatId
+          ? formats.find((f) => f.id === deckMeta.formatId)
+          : deckMeta?.format
+            ? formats.find(
+                (f) => f.name.toLowerCase() === deckMeta.format!.toLowerCase(),
+              )
+            : undefined;
+        if (formatFromMeta) {
+          resolvedFormatId = formatFromMeta.id;
+        }
+        const metaByDef = new Map<string, BuilderCard>();
+        try {
+          const uniqueDefs = [
+            ...new Set(entriesToImport.map((entry) => entry.definitionId)),
+          ].slice(0, 100);
+          if (uniqueDefs.length > 0) {
+            const metaRes = await services.api.cardMetadata(bearer, {
+              definitionIds: uniqueDefs,
+            });
+            if (metaRes.status === "success") {
+              for (const meta of metaRes.data.definitions) {
+                metaByDef.set(meta.definitionId, builderCardFromMetadata(meta));
+              }
+              if (!formatFromMeta) {
+                const inferred = inferDeckFormat({
+                  entries: entriesToImport,
+                  formats,
+                  lookup: (entry) =>
+                    entry.definitionId
+                      ? metaByDef.get(entry.definitionId)
+                      : undefined,
+                });
+                if (inferred) {
+                  resolvedFormatId = inferred.id;
+                }
+              }
+            }
+          }
+        } catch {
+          // Non-critical: fall back to the caller-provided formatId.
+        }
+        const deckName =
+          deckMeta?.name?.trim().slice(0, 120) ||
+          name?.trim().slice(0, 120) ||
+          "Untitled";
         let journal = await importCommand.run.mutateAsync({
           type: "submit",
           expected,
-          draft: { name: deckName, mode, formatId, entries: found.entries },
+          draft: {
+            name: deckName,
+            mode,
+            formatId: resolvedFormatId,
+            entries: entriesToImport,
+          },
         });
         for (
           let attempt = 1;
@@ -263,19 +386,105 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             expected: journal,
           });
         }
-        if (journal.state === "accepted")
+        if (journal.state === "accepted") {
+          const importedDeckId = journal.ack.resourceId;
+          if (deckMeta?.appearance || deckMeta?.faceCard) {
+            try {
+              const opened = await services.api.deck(bearer, importedDeckId);
+              if (opened.status === "success") {
+                const expectedSettings = settingsOf(opened.data.deck);
+                const ownedItems =
+                  appearanceOptions.items.state === "ready"
+                    ? appearanceOptions.items.items
+                    : [];
+                const resolvedAppearance = deckMeta.appearance
+                  ? resolveImportedAppearance(
+                      deckMeta.appearance,
+                      ownedItems,
+                      accountDefaults.defaults,
+                    )
+                  : null;
+                let faceCardId: string | undefined;
+                let facePrintingId: string | undefined;
+                if (deckMeta.faceCard) {
+                  const needle = deckMeta.faceCard.name.trim().toLowerCase();
+                  for (const [defId, card] of metaByDef.entries()) {
+                    if (card.name.trim().toLowerCase() === needle) {
+                      faceCardId = defId;
+                      break;
+                    }
+                  }
+                  if (faceCardId && deckMeta.faceCard.setCode) {
+                    const wantedPrint = await services.api.namedPrintings(
+                      bearer,
+                      deckMeta.faceCard.name,
+                      {
+                        setCode: deckMeta.faceCard.setCode,
+                        ...(deckMeta.faceCard.collectorNumber
+                          ? {
+                              collectorNumber:
+                                deckMeta.faceCard.collectorNumber,
+                            }
+                          : {}),
+                      },
+                    );
+                    if (wantedPrint.status === "success") {
+                      const matched = wantedPrint.data.items.find((item) =>
+                        entriesToImport.some(
+                          (entry) =>
+                            entry.definitionId === faceCardId &&
+                            entry.printingId === item.id,
+                        ),
+                      );
+                      if (matched) facePrintingId = matched.id;
+                    }
+                  }
+                  if (faceCardId && !facePrintingId) {
+                    const entryMatch = entriesToImport.find(
+                      (entry) =>
+                        entry.definitionId === faceCardId && entry.printingId,
+                    );
+                    if (entryMatch?.printingId) {
+                      facePrintingId = entryMatch.printingId;
+                    }
+                  }
+                }
+                const nextAppearance =
+                  resolvedAppearance ?? expectedSettings.appearance;
+                if (
+                  !sameAppearance(nextAppearance, expectedSettings.appearance) ||
+                  faceCardId !== undefined
+                ) {
+                  await services.api.changeDeckSettings(bearer, {
+                    requestId: crypto.randomUUID(),
+                    deckId: importedDeckId,
+                    expected: expectedSettings,
+                    settings: {
+                      ...expectedSettings,
+                      appearance: nextAppearance,
+                      ...(faceCardId !== undefined
+                        ? {
+                            faceCardId,
+                            ...(facePrintingId !== undefined
+                              ? { facePrintingId }
+                              : {}),
+                          }
+                        : {}),
+                    },
+                  });
+                }
+              }
+            } catch {
+              // Non-critical: the deck itself is already imported.
+            }
+          }
           return succeeded({
-            deckId: journal.ack.resourceId,
-            ...(found.importedCount !== undefined
-              ? { importedCount: found.importedCount }
-              : {}),
-            ...(found.totalCount !== undefined
-              ? { totalCount: found.totalCount }
-              : {}),
-            ...(found.missingCount !== undefined
-              ? { missingCount: found.missingCount }
-              : {}),
+            deckId: importedDeckId,
+            ...(importedCount !== undefined ? { importedCount } : {}),
+            ...(totalCount !== undefined ? { totalCount } : {}),
+            ...(missingCount !== undefined ? { missingCount } : {}),
           });
+        }
         return failed(
           journal.state === "rejected" ? IMPORT_FAILED : IMPORT_UNCONFIRMED,
         );
@@ -334,6 +543,7 @@ export function useConnectedDeckBuilder(
   const { state: accountState, services } = useAccount();
   const queries = useQueryClient();
   const appearanceOptions = useConnectedAppearanceOptions();
+  const accountDefaults = useAccountDefaultSelection();
   const owned = useOwnedDeck(isValidId ? id : "");
   const { formats, gap: formatGap } = useFormats();
   const createDraftDeck = useDeckCommand({ kind: "create" });
@@ -354,7 +564,7 @@ export function useConnectedDeckBuilder(
   const labels = useDeckLabels(opened?.revision?.entries ?? []);
   const [query, setQuery] = useState("");
   const [sent, setSent] = useState("");
-  const [colorFilter, setColorFilter] = useState("All");
+  const [colorFilter, setColorFilter] = useState<MtgColorFilterValue>("All");
   const [typeFilter, setTypeFilter] = useState("All");
   const [activeFormatName, setActiveFormatName] = useState("");
   const trimmedQuery = query.trim();
@@ -370,10 +580,19 @@ export function useConnectedDeckBuilder(
     );
     return () => window.clearTimeout(timer);
   }, [trimmedQuery, hasSearchQuery]);
-  const found = useCardSearch(sent);
   const isOpenPlayDeck = isNewDraft
     ? draftMode === "open"
     : opened?.deck.mode === "open";
+  const isCollectionDeck = isNewDraft
+    ? draftMode === "collection"
+    : opened?.deck.mode === "collection";
+  const collectionCards = useConnectedCards(isCollectionDeck);
+  const matchesUnlimitedBasicQuery =
+    sent.length > 0 &&
+    UNLIMITED_BASIC_LAND_PRINTINGS.some((entry) =>
+      entry.name.toLowerCase().includes(sent.toLowerCase()),
+    );
+  const found = useCardSearch(isOpenPlayDeck ? sent : "");
   const owner =
     accountState.status === "ready" && accountState.session.accountId
       ? accountState.session
@@ -426,7 +645,12 @@ export function useConnectedDeckBuilder(
       owner?.sessionId,
       sent,
     ],
-    enabled: Boolean(owner && services && sent.length > 0),
+    enabled: Boolean(
+      owner &&
+        services &&
+        sent.length > 0 &&
+        (isOpenPlayDeck || matchesUnlimitedBasicQuery),
+    ),
     staleTime: 60_000,
     retry: 1,
     queryFn: async ({ signal }): Promise<CardMetadata[]> => {
@@ -566,6 +790,29 @@ export function useConnectedDeckBuilder(
     for (const meta of richSearch.data ?? []) {
       map.set(cardKey(meta.name), builderCardFromMetadata(meta));
     }
+    if (isCollectionDeck && collectionCards.status === "ready") {
+      for (const ownedCard of collectionCards.cards) {
+        const primary = ownedCard.printings[0];
+        if (!primary) continue;
+        const faceUrl = primary.faceUrl ?? "";
+        map.set(cardKey(ownedCard.name), {
+          name: ownedCard.name,
+          faceUrl,
+          artUrl: toArtCropUrl(faceUrl) ?? faceUrl,
+          cost: ownedCard.cost ?? [],
+          manaValue: ownedCard.manaValue ?? 0,
+          type: ownedCard.type ?? "Card",
+          rules: ownedCard.rules ?? "",
+          artist: null,
+          colors: ownedCard.colors ?? [],
+          legality: ownedCard.legality,
+          printing:
+            primary.setCode && primary.number
+              ? { set: primary.setCode, number: primary.number }
+              : null,
+        });
+      }
+    }
     for (const facts of customFactsByRevisionId.values()) {
       map.set(cardKey(facts.name), facts);
     }
@@ -574,6 +821,8 @@ export function useConnectedDeckBuilder(
   }, [
     deckMetadata.data,
     richSearch.data,
+    isCollectionDeck,
+    collectionCards,
     customFactsByRevisionId,
   ]);
 
@@ -593,6 +842,93 @@ export function useConnectedDeckBuilder(
   );
   const results = useMemo(() => {
     const q = sent.toLowerCase();
+    if (isCollectionDeck) {
+      if (q.length === 0) return [];
+      const ownedCards =
+        collectionCards.status === "ready" ? collectionCards.cards : [];
+      const seenDefinitions = new Set<string>();
+      const ownedMatches = ownedCards.flatMap((ownedCard) => {
+        const primary = ownedCard.printings[0];
+        if (!primary) return [];
+        if (!ownedCard.name.toLowerCase().includes(q)) return [];
+        seenDefinitions.add(ownedCard.id);
+        const faceUrl = primary.faceUrl ?? "";
+        const facts: BuilderCard = {
+          name: ownedCard.name,
+          faceUrl,
+          artUrl: toArtCropUrl(faceUrl) ?? faceUrl,
+          cost: ownedCard.cost ?? [],
+          manaValue: ownedCard.manaValue ?? 0,
+          type: ownedCard.type ?? "Card",
+          rules: ownedCard.rules ?? "",
+          artist: null,
+          colors: ownedCard.colors ?? [],
+          legality: ownedCard.legality,
+          printing:
+            primary.setCode && primary.number
+              ? { set: primary.setCode, number: primary.number }
+              : null,
+        };
+        if (
+          (activeFormatName && !isCardLegalInFormat(facts, activeFormatName)) ||
+          !matchesBuilderColorFilter(facts, colorFilter) ||
+          !matchesBuilderTypeFilter(facts, typeFilter)
+        ) {
+          return [];
+        }
+        return [
+          {
+            name: ownedCard.name,
+            card: {
+              definitionId: ownedCard.id,
+              printingId: primary.id,
+            },
+            facts,
+          },
+        ];
+      });
+
+      const unlimitedBasicMatches = matchesUnlimitedBasicQuery
+        ? (richSearch.data ?? [])
+            .filter((meta) => {
+              if (seenDefinitions.has(meta.definitionId)) return false;
+              const collectorNumber =
+                parseCardCharacteristics(meta).collectorNumber;
+              if (
+                !isUnlimitedBasicLandPrinting({
+                  setCode: meta.setCode,
+                  collectorNumber,
+                  finish: "nonfoil",
+                })
+              ) {
+                return false;
+              }
+              seenDefinitions.add(meta.definitionId);
+              return true;
+            })
+            .map((meta) => {
+              const facts = builderCardFromMetadata(meta);
+              return {
+                name: meta.name,
+                card: {
+                  definitionId: meta.definitionId,
+                  printingId: meta.printingId,
+                },
+                facts,
+              };
+            })
+            .filter(
+              (entry) =>
+                (!activeFormatName ||
+                  isCardLegalInFormat(entry.facts, activeFormatName)) &&
+                matchesBuilderColorFilter(entry.facts, colorFilter) &&
+                matchesBuilderTypeFilter(entry.facts, typeFilter),
+            )
+        : [];
+
+      return [...ownedMatches, ...unlimitedBasicMatches];
+    }
+
     const customMatches =
       isOpenPlayDeck && q.length > 0
         ? (customVault.data ?? [])
@@ -661,6 +997,9 @@ export function useConnectedDeckBuilder(
             );
     return [...customMatches, ...officialMatches];
   }, [
+    isCollectionDeck,
+    collectionCards,
+    matchesUnlimitedBasicQuery,
     found.data,
     richSearch.data,
     richFactsByName,
@@ -717,6 +1056,28 @@ export function useConnectedDeckBuilder(
     },
   });
 
+  const searchState: "idle" | "loading" | "ready" | "failed" = !hasSearchQuery
+    ? isOpenPlayDeck && results.length > 0
+      ? "ready"
+      : "idle"
+    : isCollectionDeck
+      ? sent !== trimmedQuery ||
+        collectionCards.status === "loading" ||
+        (matchesUnlimitedBasicQuery && richSearch.isPending)
+        ? "loading"
+        : collectionCards.status === "unavailable"
+          ? "failed"
+          : "ready"
+      : found.isError && richSearch.isError
+        ? "failed"
+        : sent !== trimmedQuery ||
+            (richSearch.isPending && found.isPending) ||
+            (!richSearch.data?.length && found.isPending)
+          ? "loading"
+          : !richSearch.data?.length && found.isError
+            ? "failed"
+            : "ready";
+
   if (accountGap) return { status: accountGap };
   if (isNewDraft) {
     if (formatGap) return { status: formatGap };
@@ -727,7 +1088,7 @@ export function useConnectedDeckBuilder(
       formats.find((choice) => choice.id === requestedFormatId)?.id ??
       standardFormatId ??
       formats[0]?.id;
-    if (!initialFormatId) return { status: "loading" };
+    if (!initialFormatId || accountDefaults.isPending) return { status: "loading" };
     return {
       status: "ready",
       deck: {
@@ -736,7 +1097,7 @@ export function useConnectedDeckBuilder(
         formatId: initialFormatId,
         mode: draftMode,
         lines: [],
-        appearance: null,
+        appearance: accountDefaults.defaults,
         faceCard: null,
       },
       formats,
@@ -765,20 +1126,7 @@ export function useConnectedDeckBuilder(
           type: typeFilter,
           setType: setTypeFilter,
         },
-        state:
-          !hasSearchQuery
-            ? isOpenPlayDeck && results.length > 0
-              ? "ready"
-              : "idle"
-            : found.isError && richSearch.isError
-              ? "failed"
-              : sent !== trimmedQuery ||
-                  (richSearch.isPending && found.isPending) ||
-                  (!richSearch.data?.length && found.isPending)
-                ? "loading"
-                : !richSearch.data?.length && found.isError
-                  ? "failed"
-                  : "ready",
+        state: searchState,
         results,
       },
       hasCardsFailed: found.isError,
@@ -852,9 +1200,13 @@ export function useConnectedDeckBuilder(
                 );
               }
             }
-            const faceLine = draft.lines.find(
-              (line) => line.name === draft.faceCard,
-            );
+            const faceLine =
+              draft.lines.find(
+                (line) =>
+                  line.name === draft.faceCard &&
+                  (line.card?.printingId ?? null) ===
+                    (draft.facePrintingId ?? null),
+              ) ?? draft.lines.find((line) => line.name === draft.faceCard);
             if (faceLine?.card || faceLine?.customCardRevisionId) {
               const refreshed = await services.api.deck(bearer, newDeckId);
               const latest =
@@ -867,7 +1219,12 @@ export function useConnectedDeckBuilder(
                 settings: {
                   ...expected,
                   ...(faceLine.card
-                    ? { faceCardId: faceLine.card.definitionId }
+                    ? {
+                        faceCardId: faceLine.card.definitionId,
+                        ...(faceLine.card.printingId
+                          ? { facePrintingId: faceLine.card.printingId }
+                          : {}),
+                      }
                     : {
                         faceCustomCardRevisionId:
                           faceLine.customCardRevisionId,
@@ -908,6 +1265,10 @@ export function useConnectedDeckBuilder(
       : opened.deck.faceCard?.kind === "custom"
         ? (customNames.get(opened.deck.faceCard.customCardRevisionId) ?? null)
         : null;
+  const currentFacePrintingId =
+    opened.deck.faceCard?.kind === "official"
+      ? (opened.deck.faceCard.printingId ?? null)
+      : null;
   return {
     status: "ready",
     deck: {
@@ -916,8 +1277,14 @@ export function useConnectedDeckBuilder(
       formatId: opened.deck.format.id,
       mode: opened.deck.mode,
       lines,
-      appearance: selectionOf(opened.deck.appearance),
+      appearance: resolveDefaultSelection(
+        opened.deck.appearance,
+        appearanceOptions.items.items,
+        accountDefaults.wearDefaults,
+        accountDefaults.playmatEffectDefault,
+      ),
       faceCard: currentFaceName,
+      facePrintingId: currentFacePrintingId,
     },
     formats,
     appearanceOptions,
@@ -947,20 +1314,7 @@ export function useConnectedDeckBuilder(
         type: typeFilter,
         setType: setTypeFilter,
       },
-      state:
-        !hasSearchQuery
-          ? isOpenPlayDeck && results.length > 0
-            ? "ready"
-            : "idle"
-          : found.isError && richSearch.isError
-            ? "failed"
-            : sent !== trimmedQuery ||
-                (richSearch.isPending && found.isPending) ||
-                (!richSearch.data?.length && found.isPending)
-              ? "loading"
-              : !richSearch.data?.length && found.isError
-                ? "failed"
-                : "ready",
+      state: searchState,
       results,
     },
     hasCardsFailed: found.isError,
@@ -1016,10 +1370,19 @@ export function useConnectedDeckBuilder(
         current = (await rebase()) ?? current;
       }
       // The face card is set last, once the cards it names are saved.
-      const faceLine = draft.lines.find((line) => line.name === draft.faceCard);
+      const faceLine =
+        draft.lines.find(
+          (line) =>
+            line.name === draft.faceCard &&
+            (line.card?.printingId ?? null) === (draft.facePrintingId ?? null),
+        ) ?? draft.lines.find((line) => line.name === draft.faceCard);
       const currentOfficialFaceId =
         current.deck.faceCard?.kind === "official"
           ? current.deck.faceCard.definitionId
+          : null;
+      const currentOfficialFacePrintingId =
+        current.deck.faceCard?.kind === "official"
+          ? (current.deck.faceCard.printingId ?? null)
           : null;
       const currentCustomFaceId =
         current.deck.faceCard?.kind === "custom"
@@ -1027,7 +1390,8 @@ export function useConnectedDeckBuilder(
           : null;
       if (
         faceLine?.card &&
-        faceLine.card.definitionId !== currentOfficialFaceId
+        (faceLine.card.definitionId !== currentOfficialFaceId ||
+          (faceLine.card.printingId ?? null) !== currentOfficialFacePrintingId)
       ) {
         const expected = settingsOf(current.deck);
         const faced = await submit(changeSettings, {
@@ -1038,11 +1402,82 @@ export function useConnectedDeckBuilder(
             settings: {
               ...expected,
               faceCardId: faceLine.card.definitionId,
+              ...(faceLine.card.printingId
+                ? { facePrintingId: faceLine.card.printingId }
+                : {}),
             },
           },
         });
         if (faced.status === "fail") return faced;
-        await rebase();
+        const nextArtUrl =
+          richFactsByName.get(cardKey(faceLine.name))?.artUrl ?? null;
+        if (nextArtUrl) {
+          const cropped = toArtCropUrl(nextArtUrl);
+          if (cropped) {
+            const preload = new Image();
+            preload.src = cropped;
+          }
+          queries.setQueriesData(
+            { queryKey: ["deck-library"] },
+            (
+              existing:
+                | {
+                    pages: Array<{
+                      items: Array<Record<string, unknown>>;
+                    }>;
+                  }
+                | undefined,
+            ) => {
+              if (!existing?.pages) return existing;
+              return {
+                ...existing,
+                pages: existing.pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === id
+                      ? {
+                          ...item,
+                          faceCard: {
+                            kind: "official",
+                            definitionId: faceLine.card!.definitionId,
+                            artUrl: nextArtUrl,
+                          },
+                        }
+                      : item,
+                  ),
+                })),
+              };
+            },
+          );
+        }
+        const rebased = await rebase();
+        if (rebased?.deck.faceCard) {
+          queries.setQueriesData(
+            { queryKey: ["deck-library"] },
+            (
+              existing:
+                | {
+                    pages: Array<{
+                      items: Array<Record<string, unknown>>;
+                    }>;
+                  }
+                | undefined,
+            ) => {
+              if (!existing?.pages) return existing;
+              return {
+                ...existing,
+                pages: existing.pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === id
+                      ? { ...item, faceCard: rebased.deck.faceCard }
+                      : item,
+                  ),
+                })),
+              };
+            },
+          );
+        }
       } else if (
         faceLine?.customCardRevisionId &&
         faceLine.customCardRevisionId !== currentCustomFaceId
@@ -1060,6 +1495,37 @@ export function useConnectedDeckBuilder(
           },
         });
         if (faced.status === "fail") return faced;
+        queries.setQueriesData(
+          { queryKey: ["deck-library"] },
+          (
+            existing:
+              | {
+                  pages: Array<{
+                    items: Array<Record<string, unknown>>;
+                  }>;
+                }
+              | undefined,
+          ) => {
+            if (!existing?.pages) return existing;
+            return {
+              ...existing,
+              pages: existing.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) =>
+                  item.id === id
+                    ? {
+                        ...item,
+                        faceCard: {
+                          kind: "custom",
+                          customCardRevisionId: faceLine.customCardRevisionId,
+                        },
+                      }
+                    : item,
+                ),
+              })),
+            };
+          },
+        );
         await rebase();
       }
       return succeeded(undefined);

@@ -335,18 +335,21 @@ export function buildLuxuryCubeBoxRig(
   frontFlapPad.receiveShadow = true;
   lidContent.add(frontFlapPad);
 
-  // Flush-inset rounded showcase plane sitting directly on the front leather flap.
+  // Full-front showcase plane covering the entire front leather flap right out
+  // to the rounded bevel, with the saddle-stitching running cleanly on top of
+  // the feathered perimeter (matching `DeckBox`'s full-flap artwork wrap).
   const frontArtPlate = new THREE.Mesh(
-    createRoundedShowcasePlane(2.14, 0.74, 0.055),
+    createRoundedShowcasePlane(2.22, 0.82, 0.068),
     frontArtMaterial,
   );
   frontArtPlate.name = "FrontShowcaseArt";
-  frontArtPlate.position.set(0, 0.88, 0.638);
+  frontArtPlate.position.set(0, 0.88, 0.6375);
   lidContent.add(frontArtPlate);
 
-  // Saddle-stitching around the front flap perimeter, right wall, and top.
-  const lidFrontStitch = createStitchingPerimeter(2.16, 0.76, stitchMaterial);
-  lidFrontStitch.position.set(0, 0.88, 0.637);
+  // Saddle-stitching around the front flap perimeter (sits over the feathered
+  // art edge just like DeckBox), right wall, and top.
+  const lidFrontStitch = createStitchingPerimeter(2.14, 0.74, stitchMaterial);
+  lidFrontStitch.position.set(0, 0.88, 0.6405);
   lidContent.add(lidFrontStitch);
 
   const lidRightStitch = createStitchingPerimeter(1.02, 0.72, stitchMaterial);

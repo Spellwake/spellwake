@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useCallback, useState, type ReactNode } from "react";
 import * as Select from "@radix-ui/react-select";
 import { Check, ChevronDown } from "../icons";
 import * as s from "../controls.css";
@@ -38,10 +38,17 @@ export function SelectMenu({
   const triggerLeading = selectedOption?.leading ?? leadingIcon;
   const usesOptionLeading = selectedOption?.leading !== undefined;
   const isCompact = size === "compact";
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(
+    null,
+  );
+  const setTriggerNode = useCallback((node: HTMLButtonElement | null) => {
+    setPortalContainer(node?.closest("dialog") ?? null);
+  }, []);
 
   return (
     <Select.Root {...props}>
       <Select.Trigger
+        ref={setTriggerNode}
         aria-label={label}
         className={s.trigger}
         data-size={isCompact ? "compact" : undefined}
@@ -88,12 +95,13 @@ export function SelectMenu({
           />
         </Select.Icon>
       </Select.Trigger>
-      <Select.Portal>
+      <Select.Portal container={portalContainer ?? undefined}>
         <Select.Content
           position="popper"
           align="start"
           sideOffset={5}
-          collisionPadding={8}
+          collisionPadding={10}
+          collisionBoundary={portalContainer ?? undefined}
           className={s.popup}
         >
           <Select.Viewport className={s.viewport}>
@@ -120,15 +128,8 @@ export function SelectMenu({
                         alignItems: "center",
                         gap: "0.55em",
                         minWidth: 0,
-                        ...(isCompact
-                          ? {
-                              whiteSpace: "normal",
-                              overflowWrap: "break-word",
-                            }
-                          : {
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                            }),
+                        overflow: "hidden",
+                        whiteSpace: "nowrap",
                       }}
                     >
                       <span
@@ -142,7 +143,15 @@ export function SelectMenu({
                       >
                         {option.leading}
                       </span>
-                      <span style={{ minWidth: 0, flex: "1 1 auto" }}>
+                      <span
+                        style={{
+                          minWidth: 0,
+                          flex: "1 1 auto",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         <Select.ItemText>{option.label}</Select.ItemText>
                       </span>
                     </span>

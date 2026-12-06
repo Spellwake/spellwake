@@ -2,7 +2,10 @@
 //! CRUD, revision sealing, CubeCobra import/export, and scoped Open Cube custom-card reads.
 
 use super::*;
-use crate::cubes::{CubeCardEntry, CubeRules, export_cubecobra_list, validate_cube_for_event};
+use crate::cubes::{
+    CubeCardEntry, CubeRules, export_cubecobra_list, validate_cube_for_event,
+    validate_export_entries,
+};
 
 const MAX_CUBE_BODY_BYTES: usize = 512 * 1024;
 const MAX_CUBECOBRA_TEXT_BYTES: usize = 256 * 1024;
@@ -175,7 +178,7 @@ pub(super) async fn detail(
             let cubes = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/cube?id=eq.{cube_id}&archived_at=is.null&select=id,mode,name,description,face_definition_id,face_custom_card_revision_id,current_revision_id,default_draft_method,default_pack_count,default_pack_size,default_picks_per_pass,default_burns_per_pass,collation_mode,collation_slots,is_commander_cube,min_deck_size,starting_life,unlimited_basic_lands,created_at,updated_at"
+                    "/rest/v1/cube?id=eq.{cube_id}&archived_at=is.null&select=id,mode,name,description,face_definition_id,face_printing_id,face_custom_card_revision_id,current_revision_id,default_draft_method,default_pack_count,default_pack_size,default_picks_per_pass,default_burns_per_pass,collation_mode,collation_slots,is_commander_cube,min_deck_size,starting_life,unlimited_basic_lands,back_id,sleeve_id,dice_id,playmat_id,created_at,updated_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -187,7 +190,7 @@ pub(super) async fn detail(
             let revision_id = cube_row
                 .get("current_revision_id")
                 .and_then(Value::as_str)
-                .map(|raw| Uuid::parse_str(raw))
+                .map(Uuid::parse_str)
                 .transpose();
             let revision_id = match revision_id {
                 Ok(id) => id,
@@ -250,11 +253,15 @@ struct SaveCubeRevisionBody {
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     face_definition_id: Option<Uuid>,
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    face_printing_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     face_custom_card_revision_id: Option<Uuid>,
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default)]
+    appearance: Option<Value>,
 }
 
 fn default_empty_array() -> Value {
@@ -299,9 +306,59 @@ pub(super) async fn save_revision(
                             "p_custom_entries": input.custom_entries,
                             "p_rules": rules_json,
                             "p_face_definition_id": input.face_definition_id,
+                            "p_face_printing_id": input.face_printing_id,
                             "p_face_custom_card_revision_id": input.face_custom_card_revision_id,
                             "p_name": input.name,
                             "p_description": input.description,
+                            "p_appearance": input.appearance,
+                        }),
+                    )
+                }),
+                &["cube"],
+                StatusCode::CREATED,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DuplicateCubeBody {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// `POST /v1/cubes/{cube}/duplicate`: duplicate an owned Cube and its current sealed revision.
+pub(super) async fn duplicate(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let cube_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "cube", "invalid"),
+    };
+    let (token, input): (String, DuplicateCubeBody) = match parse_cube_body(request, 8 * 1024).await
+    {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if let Some(ref name) = input.name {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.len() > 128 {
+            return fail(StatusCode::BAD_REQUEST, "name", "invalid");
+        }
+    }
+    state
+        .blocking(move |config| {
+            relay_cube_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "duplicate_cube",
+                        &json!({
+                            "p_cube_id": cube_id,
+                            "p_name": input.name,
                         }),
                     )
                 }),
@@ -410,6 +467,9 @@ pub(super) async fn export_cubecobra(State(state): State<ApiState>, request: Req
             };
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            if let Err(reason) = validate_export_entries(&input.entries) {
+                return fail(StatusCode::BAD_REQUEST, "entries", reason);
             }
             let text = export_cubecobra_list(&input.entries);
             success(json!({ "text": text }))
@@ -932,12 +992,12 @@ fn parse_leading_quantity(line: &str) -> (u16, &str) {
         .strip_suffix('x')
         .or_else(|| first.strip_suffix('X'))
         .unwrap_or(first);
-    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        if let Ok(qty) = digits.parse::<u16>()
-            && (1..=99).contains(&qty)
-        {
-            return (qty, rest.trim());
-        }
+    if !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(qty) = digits.parse::<u16>()
+        && (1..=99).contains(&qty)
+    {
+        return (qty, rest.trim());
     }
     (1, line)
 }

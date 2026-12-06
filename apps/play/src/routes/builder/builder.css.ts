@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import {
   glassEdge,
@@ -48,11 +48,12 @@ globalStyle(`${formatBox} > button`, {
 });
 export const pointsPill = style({
   appearance: "none",
+  boxSizing: "border-box",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   gap: "7px",
-  minHeight: t.size.compactAction,
+  height: t.size.compactAction,
   padding: "0 14px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.formEdge}`,
@@ -71,20 +72,38 @@ export const pointsPill = style({
     },
   },
 });
+/** Imprinted issue counter badge nested inside the Issues pill. */
+export const issueCount = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "20px",
+  height: "20px",
+  padding: "0 6px",
+  borderRadius: "999px",
+  background: "rgba(0, 0, 0, 0.36)",
+  boxShadow: "inset 0 1px 2px rgba(0, 0, 0, 0.55)",
+  color: "#ffe6e1",
+  fontSize: "12px",
+  fontWeight: 700,
+  lineHeight: 1,
+  fontVariantNumeric: "tabular-nums",
+});
 /** Square icon action in the task header. */
-export const iconOnly = style({ width: "46px", paddingInline: 0 });
+export const iconOnly = style({ width: t.size.compactAction, paddingInline: 0 });
 globalStyle(`${iconOnly}`, {
-  "@media": { [touch]: { width: `max(46px, ${TOUCH_TARGET})` } },
+  "@media": { [touch]: { width: `max(${t.size.compactAction}, ${TOUCH_TARGET})` } },
 });
 
 /** An action whose destination is not available. It keeps its place and explains itself on hover and focus. */
 export const pendingAction = style({
   appearance: "none",
+  boxSizing: "border-box",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   gap: "10px",
-  minHeight: t.size.compactAction,
+  height: t.size.compactAction,
   padding: "0 18px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.formEdge}`,
@@ -218,7 +237,8 @@ export const deckHead = style({
 });
 export const sectionTabs = style({
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gridAutoFlow: "column",
+  gridAutoColumns: "minmax(0, 1fr)",
   gap: "4px",
   borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
 });
@@ -491,7 +511,7 @@ export const rowSelect = style({
 export const listRow = style({
   ...rowBase,
   display: "grid",
-  gridTemplateColumns: "auto 64px minmax(0,1.2fr) minmax(0,0.85fr) auto",
+  gridTemplateColumns: "auto 64px minmax(0,1.2fr) minmax(0,0.85fr) 136px",
   alignItems: "center",
   gap: "12px",
   minHeight: "48px",
@@ -503,10 +523,10 @@ export const listRow = style({
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
   // One narrow pane gives the name the room the type line would take.
   "@container": {
-    [ONE_PANE]: { gridTemplateColumns: "auto 64px minmax(0,1fr) auto" },
+    [ONE_PANE]: { gridTemplateColumns: "auto 64px minmax(0,1fr) 112px" },
   },
 });
-globalStyle(`${listRow} > *:not(button):not([data-inline-stepper]), ${listRow} > *:not(button):not([data-inline-stepper]) *`, {
+globalStyle(`${listRow} > *:not(button):not([data-inline-stepper]), ${listRow} > *:not(button):not([data-inline-stepper]) *:not(button)`, {
   pointerEvents: "none",
 });
 export const inlineStepper = style({
@@ -626,6 +646,7 @@ export const cost = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "flex-end",
+  flexShrink: 0,
   gap: "3px",
   minWidth: "56px",
 });
@@ -701,15 +722,13 @@ export const stackCard = style({
       marginTop: "-116%",
     },
     "&:hover": {
-      transform: "translateY(-3px)",
+      transform: "translateY(-4px)",
       boxShadow:
         "0 0 0 1.5px rgba(242, 222, 176, 0.65), 0 12px 24px rgba(0, 0, 0, 0.62)",
-      zIndex: 4,
     },
     "&[data-selected=true]": {
       boxShadow:
         "0 0 0 2px #f2deb0, 0 10px 26px rgba(242, 200, 117, 0.34)",
-      zIndex: 3,
     },
   },
 });
@@ -734,25 +753,31 @@ export const stackCardFallback = style({
   color: "#f4eee2",
   pointerEvents: "none",
 });
-export const stackQtyPill = style({
+export const stackQtyBadge = style({
   position: "absolute",
-  top: "7px",
-  left: "7px",
-  zIndex: 2,
+  top: "6px",
+  right: "6px",
+  zIndex: 3,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minWidth: "24px",
-  height: "22px",
-  padding: "0 6px",
+  height: "24px",
+  minWidth: "30px",
+  padding: "0 7px",
   borderRadius: "6px",
-  background: "rgba(11, 14, 21, 0.88)",
-  border: "1px solid rgba(242, 222, 176, 0.45)",
-  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.65)",
-  color: "#fff3d2",
-  font: `700 12.5px/1 ${shellTokens.sans}`,
+  border: "1px solid rgba(242, 222, 176, 0.48)",
+  background: "#0b0f14",
+  color: shellTokens.ink,
+  font: `600 13px/1 ${shellTokens.serif}`,
   fontVariantNumeric: "tabular-nums",
+  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.58)",
   pointerEvents: "none",
+  transition: "opacity 140ms ease",
+  selectors: {
+    [`${stackCard}:hover &, ${stackCard}:focus-within &`]: {
+      opacity: 0,
+    },
+  },
 });
 export const stackQuickControls = style({
   position: "absolute",
@@ -761,12 +786,19 @@ export const stackQuickControls = style({
   zIndex: 3,
   display: "inline-flex",
   alignItems: "center",
-  gap: "3px",
+  height: "24px",
+  borderRadius: "6px",
+  border: "1px solid rgba(242, 222, 176, 0.52)",
+  background: "#0b0f14",
+  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.62)",
+  overflow: "hidden",
   opacity: 0,
-  transition: "opacity 150ms ease",
+  pointerEvents: "none",
+  transition: "opacity 140ms ease",
   selectors: {
     [`${stackCard}:hover &, ${stackCard}:focus-within &`]: {
       opacity: 1,
+      pointerEvents: "auto",
     },
   },
 });
@@ -775,29 +807,40 @@ export const stackQuickBtn = style({
   display: "grid",
   placeItems: "center",
   width: "24px",
-  height: "24px",
+  height: "100%",
   padding: 0,
-  borderRadius: "6px",
-  border: "1px solid rgba(242, 222, 176, 0.42)",
-  background: "rgba(11, 14, 21, 0.90)",
+  border: 0,
+  background: "transparent",
   color: "#f4eee2",
   cursor: "pointer",
   transition: "background-color 140ms ease, color 140ms ease",
   selectors: {
     "&:hover:not(:disabled)": {
-      background: "rgba(44, 36, 22, 0.96)",
-      borderColor: "#f2deb0",
+      background: "rgba(242, 200, 117, 0.2)",
       color: "#fff3d2",
     },
     "&:disabled": { opacity: 0.35, cursor: "default" },
   },
 });
 globalStyle(`${stackQuickBtn} svg`, { width: "13px", height: "13px" });
+export const stackQuickCount = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "20px",
+  padding: "0 3px",
+  color: shellTokens.ink,
+  font: `600 13px/1 ${shellTokens.serif}`,
+  fontVariantNumeric: "tabular-nums",
+  userSelect: "none",
+  pointerEvents: "none",
+});
 export const stackInvalid = style({
   position: "absolute",
-  bottom: "8px",
-  right: "8px",
-  zIndex: 2,
+  top: "8px",
+  left: "8px",
+  zIndex: 3,
+  pointerEvents: "auto",
 });
 
 /* Search pane -------------------------------------------------------------- */
@@ -847,16 +890,16 @@ export const searchScroll = style([
 ]);
 export const result = style({
   ...rowBase,
-  display: "grid",
-  gridTemplateColumns: "76px minmax(0,1fr) auto auto",
+  display: "flex",
   alignItems: "center",
   gap: "12px",
   minHeight: "68px",
-  padding: "7px 10px 7px 7px",
+  padding: "7px 16px 7px 7px",
   borderRadius: "10px",
   background: "rgba(255, 255, 255, 0.025)",
   boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.055)",
   color: "#f4eee2",
+  "@media": { [touch]: { paddingRight: "12px" } },
   selectors: {
     ...rowBase.selectors,
     '&[data-highlighted="true"]:not([data-selected=true])': {
@@ -881,10 +924,11 @@ export const resultSkeleton = style({
   alignItems: "center",
   gap: "12px",
   minHeight: "68px",
-  padding: "7px 10px 7px 7px",
+  padding: "7px 16px 7px 7px",
   borderRadius: "10px",
   background: "rgba(255, 255, 255, 0.02)",
   boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.045)",
+  "@media": { [touch]: { paddingRight: "12px" } },
 });
 export const resultSkeletonArt = style({
   ...skeletonSurface,
@@ -919,6 +963,7 @@ globalStyle(`${result} > *:not(button), ${result} > *:not(button) *`, {
   pointerEvents: "none",
 });
 export const resultArt = style({
+  flexShrink: 0,
   width: "76px",
   height: "54px",
   objectFit: "cover",
@@ -929,6 +974,7 @@ export const resultArt = style({
   boxShadow: "0 3px 10px rgba(0, 0, 0, 0.42)",
 });
 export const resultMeta = style({
+  flex: "1 1 0%",
   display: "flex",
   flexDirection: "column",
   gap: "3px",
@@ -956,6 +1002,7 @@ export const resultType = style({
 export const add = style({
   position: "relative",
   zIndex: 1,
+  flexShrink: 0,
   appearance: "none",
   display: "grid",
   placeItems: "center",
@@ -1089,14 +1136,13 @@ export const inspectorEmptyLabel = style({
   letterSpacing: "0.01em",
 });
 export const inspectorCardMotion = style({
-  flex: 1,
+  flex: "1 0 auto",
   width: "100%",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
   gap: "18px",
-  padding: "8px 0 18px",
+  padding: "clamp(48px, 19vh, 210px) 0 24px",
 });
 export const faceWrap = style({
   position: "relative",
@@ -1154,6 +1200,34 @@ export const faceBadge = style({
   },
 });
 globalStyle(`${faceBadge} svg`, { width: "16px", height: "16px" });
+export const inspectorIssueBadge = style({
+  position: "absolute",
+  bottom: "14px",
+  right: "14px",
+  zIndex: 3,
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "32px",
+  height: "32px",
+  padding: 0,
+  borderRadius: "50%",
+  border: "1px solid #ff9d8f",
+  background: "#5c2824",
+  color: "#ffd9d2",
+  font: "700 18px/1 system-ui, sans-serif",
+  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.52)",
+  cursor: "help",
+  transition: "border-color 150ms ease, background-color 150ms ease, color 150ms ease",
+  selectors: {
+    "&:hover": {
+      color: "#fff0ed",
+      borderColor: "#ffb8ad",
+      background: "#74302a",
+    },
+    "&:focus-visible": focus,
+  },
+});
 export const moves = style({
   display: "flex",
   flexDirection: "column",
@@ -1240,4 +1314,255 @@ export const exportText = style({
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
   selectors: { "&:focus-visible": focus },
+});
+
+/** Cube tag badge used in the list row end slot and cards grid top-left slot (where Deck Builder places legality `!`). */
+export const rowTagBadge = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  maxWidth: "82px",
+  height: "22px",
+  padding: "0 7px",
+  borderRadius: "999px",
+  border: "1px solid rgba(242, 200, 117, 0.36)",
+  background: "rgba(14, 17, 24, 0.86)",
+  backdropFilter: "blur(6px)",
+  color: "#f2deb0",
+  font: `500 12px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.01em",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  cursor: "default",
+  flexShrink: 0,
+  selectors: {
+    "&:focus-visible": focus,
+  },
+});
+
+/** Compact bottom-right tag dock in the Cube inspector pane (replaces Deck Builder's bottom-right legality `!`). */
+export const inspectorTagDock = style({
+  position: "absolute",
+  bottom: "14px",
+  right: "14px",
+  zIndex: 4,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+});
+
+export const inspectorTagTrigger = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "6px",
+  minWidth: "32px",
+  height: "32px",
+  padding: "0 10px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "rgba(16, 19, 26, 0.84)",
+  backdropFilter: "blur(8px)",
+  color: "rgba(232, 228, 218, 0.82)",
+  font: `500 12.5px/1 ${shellTokens.sans}`,
+  cursor: "pointer",
+  transition: "border-color 140ms ease, color 140ms ease, background-color 140ms ease",
+  selectors: {
+    '&[data-empty="true"]': {
+      width: "32px",
+      padding: 0,
+    },
+    '&[data-has-tags="true"]': {
+      borderColor: "rgba(242, 200, 117, 0.42)",
+      color: "#f2deb0",
+    },
+    '&:hover, &[aria-expanded="true"]': {
+      borderColor: "rgba(242, 222, 176, 0.62)",
+      background: "rgba(24, 29, 40, 0.94)",
+      color: "#fff3d2",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const inspectorTagPopover = style({
+  position: "absolute",
+  bottom: "calc(100% + 10px)",
+  right: 0,
+  width: "268px",
+  padding: "12px",
+  borderRadius: "14px",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  background: "#141821",
+  boxShadow: "0 18px 42px rgba(0, 0, 0, 0.62)",
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  zIndex: 5,
+});
+
+export const tagPopoverHeader = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  paddingBottom: "8px",
+  position: "relative",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      insetInline: 0,
+      insetBlockEnd: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const tagPopoverTitle = style({
+  font: `600 11px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.09em",
+  textTransform: "uppercase",
+  color: "rgba(226, 224, 214, 0.62)",
+});
+
+export const tagPopoverMeta = style({
+  font: `500 11.5px/1 ${shellTokens.sans}`,
+  color: "rgba(226, 224, 214, 0.44)",
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const tagList = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "6px",
+});
+
+export const tagPill = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  padding: "4px 9px",
+  borderRadius: "999px",
+  background: "rgba(242, 200, 117, 0.13)",
+  border: "1px solid rgba(242, 200, 117, 0.34)",
+  color: "#f5e3ba",
+  font: `500 12.5px/1.15 ${shellTokens.sans}`,
+});
+
+export const tagRemove = style({
+  appearance: "none",
+  border: 0,
+  background: "transparent",
+  color: "rgba(242, 222, 176, 0.68)",
+  cursor: "pointer",
+  padding: "1px",
+  borderRadius: "50%",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  transition: "color 120ms ease, background-color 120ms ease",
+  selectors: {
+    "&:hover": {
+      color: "#fff3d2",
+      background: "rgba(255, 255, 255, 0.08)",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const tagSuggestionsSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "7px",
+  paddingTop: "9px",
+  position: "relative",
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      insetInline: 0,
+      insetBlockStart: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const tagSuggestionsLabel = style({
+  font: `500 11px/1 ${shellTokens.sans}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  color: "rgba(226, 224, 214, 0.44)",
+});
+
+export const tagSuggestion = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "3px 8px",
+  borderRadius: "999px",
+  border: "1px solid rgba(255, 255, 255, 0.09)",
+  background: "rgba(255, 255, 255, 0.03)",
+  color: "rgba(226, 224, 214, 0.76)",
+  font: `500 12px/1.25 ${shellTokens.sans}`,
+  cursor: "pointer",
+  transition: "border-color 120ms ease, color 120ms ease, background-color 120ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(242, 200, 117, 0.38)",
+      background: "rgba(242, 200, 117, 0.08)",
+      color: "#f2deb0",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
+export const tagForm = style({
+  display: "flex",
+  gap: "6px",
+  alignItems: "center",
+});
+
+export const tagInputWrap = style({
+  flex: 1,
+  minWidth: 0,
+});
+
+export const tagAddBtn = style({
+  appearance: "none",
+  flexShrink: 0,
+  width: "26px",
+  height: "26px",
+  padding: 0,
+  marginRight: "-4px",
+  borderRadius: "6px",
+  border: "1px solid rgba(242, 200, 117, 0.32)",
+  background: "rgba(242, 200, 117, 0.12)",
+  color: "#f5e3ba",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "border-color 120ms ease, background-color 120ms ease, color 120ms ease, opacity 120ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(242, 200, 117, 0.6)",
+      background: "rgba(242, 200, 117, 0.22)",
+      color: "#fff3d2",
+    },
+    "&:disabled": {
+      borderColor: "rgba(255, 255, 255, 0.14)",
+      background: "rgba(255, 255, 255, 0.05)",
+      color: "rgba(232, 228, 218, 0.62)",
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
 });

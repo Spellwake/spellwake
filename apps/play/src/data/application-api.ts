@@ -6,6 +6,8 @@ import {
   addAiDispositionSchema,
   aiQuotaStatusSchema,
   aiStatusPageSchema,
+  appearanceSchema,
+  type AppearanceSelection,
   bootstrapAckSchema,
   bootstrapDispositionSchema,
   bootstrapRequestSchema,
@@ -28,7 +30,6 @@ import {
   customCardArchiveRequestSchema,
   customCardCompileInputSchema,
   customCardCompileResultSchema,
-  customCardFaceRulesSchema,
   customCardMutationAckSchema,
   customCardPageSchema,
   customCardRevisionViewSchema,
@@ -41,7 +42,6 @@ import {
   visionImportResultSchema,
   type CustomCardArchiveRequest,
   type CustomCardCompileInput,
-  type CustomCardFaceRules,
   type QuickTestCommand,
   type SaveCustomCardRequest,
   type SetAiDeckRequest,
@@ -1190,6 +1190,24 @@ export class ApplicationApi {
       commandAckSchema,
       parsed.data,
     );
+    if (
+      result.status === "fail" &&
+      result.data.body === "invalid" &&
+      "facePrintingId" in parsed.data &&
+      parsed.data.facePrintingId !== undefined
+    ) {
+      const { facePrintingId: _ignored, ...legacyBody } = parsed.data;
+      const retry = await this.request(
+        `/v1/decks/${parsed.data.deckId}/settings`,
+        bearer,
+        commandAckSchema,
+        legacyBody,
+      );
+      return retry.status === "success" &&
+        retry.data.resourceId !== parsed.data.deckId
+        ? unavailable
+        : retry;
+    }
     return result.status === "success" &&
       result.data.resourceId !== parsed.data.deckId
       ? unavailable
@@ -3275,24 +3293,22 @@ export class ApplicationApi {
         });
   }
 
-  /** Deterministically standardize custom card Oracle phrasing into modern Foundations syntax. */
+  /** Standardize custom card Oracle phrasing (deterministic pass + Terra iterative compiler-validated loop). */
   standardizeCustomCard(
     bearer: string,
-    faces: CustomCardFaceRules[],
+    input: CustomCardCompileInput,
     signal?: AbortSignal,
   ) {
-    const parsed = z
-      .array(customCardFaceRulesSchema)
-      .min(1)
-      .max(2)
-      .safeParse(faces);
+    const parsed = customCardCompileInputSchema.safeParse(input);
     return parsed.success
       ? this.request(
           "/v1/custom-cards/standardize",
           bearer,
           standardizeResultSchema,
-          { faces: parsed.data },
+          parsed.data,
           signal,
+          "POST",
+          90000,
         )
       : Promise.resolve<ApiResponse<z.infer<typeof standardizeResultSchema>>>({
           status: "fail",
@@ -3949,8 +3965,8 @@ export class ApplicationApi {
     );
   }
 
-  /** Seal a new immutable Cube revision with entries, rules, and showcase card. */
-  saveCubeRevision(
+  /** Seal a new immutable Cube revision with entries, rules, appearance, and showcase card. */
+  async saveCubeRevision(
     bearer: string,
     cubeId: string,
     input: {
@@ -3958,9 +3974,11 @@ export class ApplicationApi {
       customEntries?: CubeCustomEntryInput[];
       rules?: CubeRules;
       faceDefinitionId?: string | null;
+      facePrintingId?: string | null;
       faceCustomCardRevisionId?: string | null;
       name?: string;
       description?: string | null;
+      appearance?: AppearanceSelection | null;
     },
     signal?: AbortSignal,
   ) {
@@ -3972,28 +3990,86 @@ export class ApplicationApi {
       hasCustomCards: z.boolean(),
       playable: z.boolean(),
     });
-    const entriesOk = z.array(cubeEntryInputSchema).safeParse(input.entries).success;
-    const customOk =
-      input.customEntries === undefined ||
-      z.array(cubeCustomEntryInputSchema).safeParse(input.customEntries).success;
-    const rulesOk =
-      input.rules === undefined || cubeRulesSchema.safeParse(input.rules).success;
+    const entriesParsed = z.array(cubeEntryInputSchema).safeParse(input.entries);
+    const customParsed =
+      input.customEntries === undefined
+        ? { success: true as const }
+        : z.array(cubeCustomEntryInputSchema).safeParse(input.customEntries);
+    const rulesParsed =
+      input.rules === undefined
+        ? { success: true as const }
+        : cubeRulesSchema.safeParse(input.rules);
+    const appearanceParsed =
+      input.appearance === undefined || input.appearance === null
+        ? { success: true as const }
+        : appearanceSchema.safeParse(input.appearance);
     if (
       !identifierSchema.safeParse(cubeId).success ||
-      !entriesOk ||
-      !customOk ||
-      !rulesOk
+      !entriesParsed.success ||
+      !customParsed.success ||
+      !rulesParsed.success ||
+      !appearanceParsed.success
     ) {
+      const reason = !rulesParsed.success
+        ? (rulesParsed.error.issues[0]?.message ?? "invalid rules")
+        : !entriesParsed.success
+          ? (entriesParsed.error.issues[0]?.message ?? "invalid entries")
+          : "invalid";
+      return {
+        status: "fail",
+        data: { cube: reason },
+      } as ApiResponse<z.infer<typeof ackSchema>>;
+    }
+    const result = await this.request(
+      `/v1/cubes/${encodeURIComponent(cubeId)}/revisions`,
+      bearer,
+      ackSchema,
+      input,
+      signal,
+    );
+    if (
+      result.status === "fail" &&
+      result.data.body === "invalid" &&
+      (input.facePrintingId !== undefined || input.appearance !== undefined)
+    ) {
+      const {
+        facePrintingId: _ignoredFacePrinting,
+        appearance: _ignoredAppearance,
+        ...legacyInput
+      } = input;
+      return this.request(
+        `/v1/cubes/${encodeURIComponent(cubeId)}/revisions`,
+        bearer,
+        ackSchema,
+        legacyInput,
+        signal,
+      );
+    }
+    return result;
+  }
+
+  /** Duplicate an owned Cube together with its current sealed revision and appearance. */
+  duplicateCube(
+    bearer: string,
+    cubeId: string,
+    input?: { name?: string },
+    signal?: AbortSignal,
+  ) {
+    const ackSchema = z.strictObject({
+      cubeId: identifierSchema,
+      revisionId: identifierSchema,
+    });
+    if (!identifierSchema.safeParse(cubeId).success) {
       return Promise.resolve<ApiResponse<z.infer<typeof ackSchema>>>({
         status: "fail",
         data: { cube: "invalid" },
       });
     }
     return this.request(
-      `/v1/cubes/${encodeURIComponent(cubeId)}/revisions`,
+      `/v1/cubes/${encodeURIComponent(cubeId)}/duplicate`,
       bearer,
       ackSchema,
-      input,
+      input ?? {},
       signal,
     );
   }
@@ -4160,22 +4236,77 @@ export class ApplicationApi {
     );
   }
 
-  /** Debit the canonical coin buy-in to start a League Milestone questline. */
+  /** Sync and read the caller's active League Milestones and today's 3 daily offers. */
+  leagueMilestones(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/league/milestones",
+      bearer,
+      leagueMilestonesPayloadSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Start one of today's server-rolled daily League Milestone offers (atomic coin buy-in). */
   startMilestone(
     bearer: string,
-    input: { milestoneId: string; requestId: string },
+    input: { offerId: string; requestId: string },
     signal?: AbortSignal,
   ) {
-    const startSchema = z.object({
-      operationId: z.string(),
-      milestoneId: z.string(),
-      chargedCoins: z.string(),
-      remainingAvailableCoins: z.string(),
-    });
     return this.request(
       "/v1/league/milestones/start",
       bearer,
-      startSchema,
+      startMilestoneResponseSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Abandon an active League Milestone while preserving already-earned step rewards. */
+  abandonMilestone(
+    bearer: string,
+    milestoneId: string,
+    input: { requestId: string },
+    signal?: AbortSignal,
+  ) {
+    if (!identifierSchema.safeParse(milestoneId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof abandonMilestoneResponseSchema>>
+      >({
+        status: "fail",
+        data: { milestone: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/league/milestones/${encodeURIComponent(milestoneId)}/abandon`,
+      bearer,
+      abandonMilestoneResponseSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Submit a player bug report with diagnostics and optional image attachments. */
+  submitBugReport(
+    bearer: string,
+    input: {
+      category: "visual" | "gameplay" | "cards" | "market" | "other";
+      description: string;
+      route?: string | null;
+      diagnostics: unknown;
+      attachments: readonly {
+        name: string;
+        mimeType: string;
+        dataUrl: string;
+        autoCaptured?: boolean;
+      }[];
+    },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/bug-reports",
+      bearer,
+      bugReportResponseSchema,
       input,
       signal,
     );
@@ -4329,3 +4460,84 @@ function patreonAuthorizationState(value: string, expected: string): boolean {
     return false;
   }
 }
+
+export const leagueMilestoneStepSchema = z.object({
+  index: z.number().int().nonnegative(),
+  objective: z.string(),
+  factKind: z.string(),
+  target: z.number().int().positive(),
+  rewardCoins: z.number().int().nonnegative(),
+  iconKey: z.string(),
+  state: z.enum(["completed", "active", "locked"]),
+  current: z.number().int().nonnegative(),
+  awardedAt: z.string().nullable().optional(),
+});
+
+export const leagueActiveMilestoneSchema = z.object({
+  id: z.string(),
+  definitionKey: z.string(),
+  title: z.string(),
+  artQuery: z.string(),
+  iconKey: z.string(),
+  buyInCoins: z.number().int().nonnegative(),
+  status: z.enum(["active", "completed", "abandoned", "expired"]),
+  currentStepIndex: z.number().int().nonnegative(),
+  currentStepProgress: z.number().int().nonnegative(),
+  startedAt: z.string(),
+  expiresAt: z.string(),
+  steps: z.array(leagueMilestoneStepSchema),
+});
+
+export const leagueMilestoneDailyOfferSchema = z.object({
+  offerId: z.string(),
+  slotIndex: z.number().int().nonnegative(),
+  definitionKey: z.string(),
+  title: z.string(),
+  artQuery: z.string(),
+  iconKey: z.string(),
+  durationDays: z.number().int().positive(),
+  buyInCoins: z.number().int().nonnegative(),
+  stepCount: z.number().int().positive(),
+  totalRewardCoins: z.number().int().nonnegative(),
+  startedToday: z.boolean(),
+});
+
+export const leagueMilestonesPayloadSchema = z.object({
+  activeMilestones: z.array(leagueActiveMilestoneSchema),
+  dailyOffers: z.array(leagueMilestoneDailyOfferSchema),
+  maxActiveSlots: z.number().int().positive(),
+  utcDay: z.string(),
+  resetsAt: z.string(),
+});
+
+export const startMilestoneResponseSchema = z.object({
+  assignmentId: z.string(),
+  definitionKey: z.string(),
+  chargedCoins: z.number().int().nonnegative(),
+  remainingAvailableCoins: z.number().int().nonnegative(),
+  milestones: leagueMilestonesPayloadSchema,
+});
+
+export const abandonMilestoneResponseSchema = z.object({
+  abandonedId: z.string(),
+  milestones: leagueMilestonesPayloadSchema,
+});
+
+export const bugReportResponseSchema = z.object({
+  bugReportId: z.string().nullable().optional(),
+});
+
+export type LeagueMilestoneStep = z.infer<typeof leagueMilestoneStepSchema>;
+export type LeagueActiveMilestone = z.infer<typeof leagueActiveMilestoneSchema>;
+export type LeagueMilestoneDailyOffer = z.infer<
+  typeof leagueMilestoneDailyOfferSchema
+>;
+export type LeagueMilestonesPayload = z.infer<
+  typeof leagueMilestonesPayloadSchema
+>;
+export type StartMilestoneResponse = z.infer<
+  typeof startMilestoneResponseSchema
+>;
+export type AbandonMilestoneResponse = z.infer<
+  typeof abandonMilestoneResponseSchema
+>;

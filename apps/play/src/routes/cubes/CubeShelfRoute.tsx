@@ -1,15 +1,32 @@
 import { useCallback, useMemo, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "@spellwake/ui";
 import type { CubeMode } from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
+import {
+  useAccountDefaultSelection,
+  useConnectedAppearanceOptions,
+} from "../../cosmetics/connected-cosmetics";
 import { ownerBearer } from "../../data/account";
+import { resolveDeckLines } from "../../data/deck-resolution";
 import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
+import {
+  CUBE_CONSIDERING_TAG,
+  isCubeCobraCsvText,
+  mergeImportedCubeRules,
+  parseCubeMetadataHeader,
+  parseCubePlainText,
+  resolveImportedAppearance,
+  type ParsedCubeTextEntry,
+} from "../../data/spellwake-list-format";
 import { CubeShelfPage, type CubeShelfSource } from "./CubeShelfPage";
 
 /** Connected Cube shelf backed by `/v1/cubes`. */
 export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
+  const accountDefaults = useAccountDefaultSelection();
+  const appearanceOptions = useConnectedAppearanceOptions();
 
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
@@ -29,12 +46,17 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
     refetchOnWindowFocus: true,
   });
 
-  const faceDefinitionIds = useMemo(() => {
-    const ids = new Set<string>();
+  const { faceDefinitionIds, facePrintingIds } = useMemo(() => {
+    const defIds = new Set<string>();
+    const printIds = new Set<string>();
     for (const cube of cubesQuery.data ?? []) {
-      if (cube.faceDefinitionId) ids.add(cube.faceDefinitionId);
+      if (cube.faceDefinitionId) defIds.add(cube.faceDefinitionId);
+      if (cube.facePrintingId) printIds.add(cube.facePrintingId);
     }
-    return [...ids].sort();
+    return {
+      faceDefinitionIds: [...defIds].sort(),
+      facePrintingIds: [...printIds].sort(),
+    };
   }, [cubesQuery.data]);
 
   const faceArtQuery = useQuery({
@@ -43,15 +65,24 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
       owner?.accountId,
       owner?.sessionId,
       faceDefinitionIds.join(","),
+      facePrintingIds.join(","),
     ],
-    enabled: Boolean(owner && services && faceDefinitionIds.length > 0),
+    enabled: Boolean(
+      owner &&
+        services &&
+        (faceDefinitionIds.length > 0 || facePrintingIds.length > 0),
+    ),
     staleTime: 5 * 60_000,
     queryFn: async ({ signal }): Promise<ReadonlyMap<string, string>> => {
-      if (!owner || !services || faceDefinitionIds.length === 0) {
+      if (
+        !owner ||
+        !services ||
+        (faceDefinitionIds.length === 0 && facePrintingIds.length === 0)
+      ) {
         return new Map();
       }
       const token = await ownerBearer(services, owner);
-      const artByDefId = new Map<string, string>();
+      const artByKey = new Map<string, string>();
       for (let at = 0; at < faceDefinitionIds.length; at += 100) {
         const res = await services.api.cardMetadata(
           token,
@@ -63,10 +94,24 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
           const url =
             scryfallImage(meta.externalPrintingRef, "art_crop") ??
             toArtCropUrl(meta.imageUrl);
-          if (url) artByDefId.set(meta.definitionId, url);
+          if (url) artByKey.set(meta.definitionId, url);
         }
       }
-      return artByDefId;
+      for (let at = 0; at < facePrintingIds.length; at += 100) {
+        const res = await services.api.cardMetadata(
+          token,
+          { printingIds: facePrintingIds.slice(at, at + 100) },
+          signal,
+        );
+        if (res.status !== "success") continue;
+        for (const meta of res.data.printings) {
+          const url =
+            scryfallImage(meta.externalPrintingRef, "art_crop") ??
+            toArtCropUrl(meta.imageUrl);
+          if (url) artByKey.set(meta.printingId, url);
+        }
+      }
+      return artByKey;
     },
   });
 
@@ -102,22 +147,181 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
         return { ok: false as const, message: "Sign in to import a cube." };
       }
       const token = await ownerBearer(services, owner);
-      const parsed = await services.api.importCubeCobra(token, {
-        text: input.text,
-      });
-      if (parsed.status !== "success") {
+      const cubeMeta = parseCubeMetadataHeader(input.text);
+
+      // Parse plain text locally to preserve Considering sections, (SET) 123
+      // printing hints, and tags; use the server CubeCobra parser for CSVs or
+      // any format that yields no plain-text entries.
+      let entries: ParsedCubeTextEntry[] = isCubeCobraCsvText(input.text)
+        ? []
+        : parseCubePlainText(input.text);
+      if (entries.length === 0) {
+        const parsed = await services.api.importCubeCobra(token, {
+          text: input.text,
+        });
+        if (parsed.status !== "success") {
+          return {
+            ok: false as const,
+            message:
+              parsed.status === "error"
+                ? parsed.message
+                : "Couldn’t parse that cube list.",
+          };
+        }
+        entries = parsed.data.entries.map((e, index) => ({
+          line: index + 1,
+          name: e.name,
+          quantity: e.quantity,
+          section: "main" as const,
+          tags: [...e.tags],
+          printingHint: null,
+        }));
+      }
+      if (entries.length === 0) {
+        return { ok: false as const, message: "No cards found in that cube list." };
+      }
+
+      // Resolve parsed card names (and optional printing hints) to canonical UUIDs.
+      const lookupLines = entries.map((e, index) => ({
+        line: index + 1,
+        section: "main" as const,
+        quantity: String(e.quantity),
+        name: e.name,
+        sourceText: e.name,
+        printingHint: e.printingHint,
+      }));
+      let resolved = await resolveDeckLines(services.api, token, lookupLines);
+
+      // If a specific printing hint wasn't found, fall back to name-only lookup.
+      const fallbackIndices: number[] = [];
+      for (let i = 0; i < resolved.length; i += 1) {
+        const r = resolved[i];
+        if (r && r.state === "missing" && r.line.printingHint) {
+          fallbackIndices.push(i);
+        }
+      }
+      if (fallbackIndices.length > 0) {
+        const retried = await resolveDeckLines(
+          services.api,
+          token,
+          fallbackIndices.map((idx) => ({
+            ...lookupLines[idx]!,
+            printingHint: null,
+          })),
+        );
+        resolved = resolved.map((item) => item);
+        for (let k = 0; k < fallbackIndices.length; k += 1) {
+          const idx = fallbackIndices[k]!;
+          const retry = retried[k];
+          if (retry && retry.state === "resolved") {
+            resolved[idx] = retry;
+          }
+        }
+      }
+
+      const mergedByKey = new Map<
+        string,
+        {
+          definitionId: string;
+          printingId: string | null;
+          quantity: number;
+          tags: Set<string>;
+        }
+      >();
+      let faceDefinitionId: string | null = null;
+      let facePrintingId: string | null = null;
+      const faceNeedle = cubeMeta?.faceCard?.name.trim().toLowerCase() ?? null;
+      const faceSetNeedle =
+        cubeMeta?.faceCard?.setCode?.trim().toLowerCase() ?? null;
+      const faceNumNeedle =
+        cubeMeta?.faceCard?.collectorNumber?.trim().toLowerCase() ?? null;
+      let faceMatchedExactPrinting = false;
+      let skipped = 0;
+      for (let i = 0; i < entries.length; i += 1) {
+        const raw = entries[i]!;
+        const match = resolved[i];
+        if (!match || match.state !== "resolved") {
+          skipped += 1;
+          continue;
+        }
+        const defId = match.identity.definitionId;
+        const printingId = match.identity.printingId;
+        if (faceNeedle && raw.name.trim().toLowerCase() === faceNeedle) {
+          const isExactPrinting = Boolean(
+            faceSetNeedle &&
+              raw.printingHint?.setCode.trim().toLowerCase() ===
+                faceSetNeedle &&
+              (!faceNumNeedle ||
+                raw.printingHint?.collectorNumber?.trim().toLowerCase() ===
+                  faceNumNeedle),
+          );
+          if (isExactPrinting && !faceMatchedExactPrinting) {
+            faceDefinitionId = defId;
+            facePrintingId = printingId;
+            faceMatchedExactPrinting = true;
+          } else if (!faceDefinitionId) {
+            faceDefinitionId = defId;
+            facePrintingId = printingId;
+          }
+        }
+        const entryTags = new Set(raw.tags);
+        if (raw.section === "considering") {
+          entryTags.add(CUBE_CONSIDERING_TAG);
+        }
+        const mergeKey = `${defId}:${printingId ?? ""}:${raw.section}`;
+        const existing = mergedByKey.get(mergeKey);
+        if (existing) {
+          existing.quantity = Math.min(99, existing.quantity + raw.quantity);
+          for (const t of entryTags) existing.tags.add(t);
+        } else {
+          mergedByKey.set(mergeKey, {
+            definitionId: defId,
+            printingId,
+            quantity: Math.min(99, Math.max(1, raw.quantity)),
+            tags: entryTags,
+          });
+        }
+      }
+      if (mergedByKey.size === 0) {
         return {
           ok: false as const,
-          message:
-            parsed.status === "error"
-              ? parsed.message
-              : "Couldn’t parse that cube list.",
+          message: "Couldn’t match any card names in that cube list.",
         };
       }
+
+      if (!faceDefinitionId) {
+        const defaultFace =
+          [...mergedByKey.values()].find(
+            (e) => !e.tags.has(CUBE_CONSIDERING_TAG),
+          ) ?? [...mergedByKey.values()][0];
+        if (defaultFace) {
+          faceDefinitionId = defaultFace.definitionId;
+          facePrintingId = defaultFace.printingId;
+        }
+      }
+
+      const mergedRules = mergeImportedCubeRules(
+        cubeMeta?.rules,
+        input.isCommanderCube,
+      );
+      const ownedItems =
+        appearanceOptions.items.state === "ready"
+          ? appearanceOptions.items.items
+          : [];
+      const resolvedAppearance = cubeMeta?.appearance
+        ? resolveImportedAppearance(
+            cubeMeta.appearance,
+            ownedItems,
+            accountDefaults.defaults,
+          )
+        : null;
+      const cubeName =
+        cubeMeta?.name?.trim().slice(0, 128) || input.name.trim().slice(0, 128);
+
       const created = await services.api.createCube(token, {
         mode,
-        name: input.name,
-        isCommanderCube: input.isCommanderCube,
+        name: cubeName,
+        isCommanderCube: mergedRules.isCommanderCube,
       });
       if (created.status !== "success") {
         return {
@@ -128,21 +332,52 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
               : "Couldn’t create that cube.",
         };
       }
-      const entries = parsed.data.entries;
-      if (entries.length > 0) {
-        await services.api.saveCubeRevision(token, created.data.cubeId, {
-          entries: entries.map((e) => ({
-            definitionId: e.cardId,
-            printingId: null,
+      const saved = await services.api.saveCubeRevision(
+        token,
+        created.data.cubeId,
+        {
+          entries: [...mergedByKey.values()].map((e) => ({
+            definitionId: e.definitionId,
+            printingId: e.printingId,
             quantity: e.quantity,
-            tags: e.tags,
+            tags: [...e.tags],
           })),
-        });
+          rules: mergedRules,
+          ...(cubeMeta?.description ? { description: cubeMeta.description } : {}),
+          ...(faceDefinitionId
+            ? {
+                faceDefinitionId,
+                ...(facePrintingId ? { facePrintingId } : {}),
+              }
+            : {}),
+          ...(resolvedAppearance ? { appearance: resolvedAppearance } : {}),
+        },
+      );
+      if (saved.status !== "success") {
+        return {
+          ok: false as const,
+          message:
+            saved.status === "error"
+              ? saved.message
+              : "Cube was created, but its card list couldn’t be saved.",
+        };
+      }
+      if (skipped > 0) {
+        toast(
+          `Imported ${mergedByKey.size} cards (${skipped} unrecognized ${skipped === 1 ? "line" : "lines"} skipped).`,
+        );
       }
       await queryClient.invalidateQueries({ queryKey: ["cubes"] });
       return { ok: true as const, cubeId: created.data.cubeId };
     },
-    [owner, services, mode, queryClient],
+    [
+      owner,
+      services,
+      mode,
+      queryClient,
+      appearanceOptions.items,
+      accountDefaults.defaults,
+    ],
   );
 
   const source: CubeShelfSource = useMemo(() => {
