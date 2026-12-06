@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtom } from "jotai";
-import { useQuery } from "@tanstack/react-query";
+import { atomWithStorage } from "jotai/utils";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import type {
   AppearanceSelection,
   CosmeticSummary,
 } from "@spellwake/application-contracts";
-import { resolveDice3DSpec } from "@spellwake/game-scene";
-import { resolvePlaymat } from "spellwake-renderer-benchmark/playmats";
+import {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  STORE_DICE_CANONICAL_IDS,
+  resolveDice3DSpec,
+} from "@spellwake/game-scene";
+import {
+  FEATURED_STORE_PLAYMATS,
+  resolvePlaymat,
+} from "spellwake-renderer-benchmark/playmats";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { useCheckout } from "../data/checkout";
@@ -21,7 +29,11 @@ import {
 } from "../decks/deck-sources";
 import { openNativeCheckout } from "../lib/checkout";
 import { MAGIC_CARD_BACK_ID } from "./card-backs";
-import { resolveSleeve3DSpec } from "./sleeve-catalog";
+import {
+  LOCKED_SLEEVE_AND_BACK_SPECS,
+  STORE_SLEEVE_AND_BACK_CANONICAL_IDS,
+  resolveSleeve3DSpec,
+} from "./sleeve-catalog";
 import {
   PLAYMAT_EFFECT_CANONICAL_IDS,
   connectedPlaymatEffectDefaultAtom,
@@ -73,6 +85,11 @@ const CATEGORIES_WITH_EFFECTS: readonly CosmeticKind[] = [
 ];
 const SAVE_FAILED = "Couldn’t save defaults.";
 const SAVE_UNCONFIRMED = "Couldn’t confirm defaults.";
+/** Local preference when a player chooses None for sleeve before the backend nullable-sleeve migration is deployed. */
+const localSleeveNoneAtom = atomWithStorage<boolean>(
+  "spellwake.cosmetics.sleeve-none.v1",
+  false,
+);
 /** Total tries at settling one save, the first included. */
 const SAVE_ATTEMPTS = 3;
 const pause = (ms: number): Promise<void> =>
@@ -223,7 +240,7 @@ export function appearanceOf(
   selection: DefaultSelection,
 ): AppearanceSelection | null {
   const { sleeve, back, dice, playmat } = selection;
-  return sleeve && back && dice
+  return back && dice
     ? { sleeveId: sleeve, backId: back, diceId: dice, playmatId: playmat }
     : null;
 }
@@ -250,113 +267,13 @@ export function useConnectedAppearanceOptions(): AppearanceOptions {
     );
     return {
       categories: hasEffects ? CATEGORIES_WITH_EFFECTS : CATEGORIES,
-      optional: ["playmat"],
+      optional: ["sleeve", "playmat"],
       items: {
         state: catalogue.state,
         items: owned,
       },
     };
   }, [catalogue.state, catalogue.items]);
-}
-
-export function useConnectedDefaultSettings(): DefaultSettingsSource {
-  const gap = useAccountGap();
-  const summary = useAccountSummary();
-  const catalogue = useCatalogue();
-  const command = useProfileDefaultsCommand();
-  const [wearDefaults, setWearDefaults] = useAtom(connectedWearDefaultsAtom);
-  const [playmatEffectDefault, setPlaymatEffectDefault] = useAtom(
-    connectedPlaymatEffectDefaultAtom,
-  );
-  if (gap) return { status: gap };
-  if (!summary.data)
-    return { status: summary.isError ? "unavailable" : "loading" };
-  const current = summary.data.defaults;
-  const owned = ownedAppearances(catalogue.items);
-  const hasEffects = owned.some(
-    (item) =>
-      item.kind === "card_effect" ||
-      item.kind === "sleeve_effect" ||
-      item.kind === "playmat_effect",
-  );
-  const ownedIds = new Set(owned.map((item) => item.id));
-  const resolvedWear: ConnectedWearDefaults = {
-    cardEffectId: ownedIds.has(wearDefaults.cardEffectId)
-      ? wearDefaults.cardEffectId
-      : CARD_EFFECT_CANONICAL_IDS.nm,
-    sleeveEffectId: ownedIds.has(wearDefaults.sleeveEffectId)
-      ? wearDefaults.sleeveEffectId
-      : SLEEVE_EFFECT_CANONICAL_IDS.nm,
-  };
-  const resolvedPlaymatEffect = ownedIds.has(playmatEffectDefault)
-    ? playmatEffectDefault
-    : PLAYMAT_EFFECT_CANONICAL_IDS.clean;
-  return {
-    status: "ready",
-    categories: hasEffects ? CATEGORIES_WITH_EFFECTS : CATEGORIES,
-    optional: ["playmat"],
-    options: {
-      state: catalogue.state,
-      items: owned,
-    },
-    saved: selectionOf(current, resolvedWear, resolvedPlaymatEffect),
-    save: async (selection: DefaultSelection): Promise<Outcome> => {
-      // The server requires sleeve, back and dice. The screen never offers None for them.
-      const appearance = appearanceOf(selection);
-      if (!appearance) return failed(SAVE_FAILED);
-      const nextWear: ConnectedWearDefaults = {
-        cardEffectId: selection.card_effect ?? CARD_EFFECT_CANONICAL_IDS.nm,
-        sleeveEffectId:
-          selection.sleeve_effect ?? SLEEVE_EFFECT_CANONICAL_IDS.nm,
-      };
-      const nextPlaymatEffect =
-        selection.playmat_effect ?? PLAYMAT_EFFECT_CANONICAL_IDS.clean;
-      if (sameAppearance(current, appearance)) {
-        setWearDefaults(nextWear);
-        setPlaymatEffectDefault(nextPlaymatEffect);
-        return succeeded(undefined);
-      }
-      // Without its record, a retry could write the defaults twice.
-      if (command.journal.status === "unavailable") return failed(SAVE_FAILED);
-      const last =
-        command.journal.status === "saved" ? command.journal.value : null;
-      try {
-        if (last?.state === "unresolved") {
-          // An earlier save never got its answer. It is settled first, and
-          // these new choices are not written over it.
-          await command.run.mutateAsync({ type: "recover", expected: last });
-          return failed(SAVE_UNCONFIRMED);
-        }
-        let journal = await command.run.mutateAsync({
-          type: "submit",
-          expected: last,
-          draft: { expected: current, appearance },
-        });
-        for (
-          let attempt = 1;
-          journal.state === "unresolved" && attempt < SAVE_ATTEMPTS;
-          attempt += 1
-        ) {
-          await pause(800);
-          journal = await command.run.mutateAsync({
-            type: "recover",
-            expected: journal,
-          });
-        }
-        if (journal.state === "accepted") {
-          setWearDefaults(nextWear);
-          setPlaymatEffectDefault(nextPlaymatEffect);
-          return succeeded(undefined);
-        }
-        return failed(
-          journal.state === "rejected" ? SAVE_FAILED : SAVE_UNCONFIRMED,
-        );
-      } catch {
-        // No answer is not a refusal: the save may have been received.
-        return failed(SAVE_UNCONFIRMED);
-      }
-    },
-  };
 }
 
 const ENDED = ["canceled", "refunded", "reversed"];
@@ -551,6 +468,14 @@ function formatUsdCents(cents: number | null): string | null {
 export function useConnectedCosmetics(): CosmeticsSource {
   const gap = useAccountGap();
   const { state, services } = useAccount();
+  const queries = useQueryClient();
+  const summary = useAccountSummary();
+  const defaultsCommand = useProfileDefaultsCommand();
+  const [wearDefaults, setWearDefaults] = useAtom(connectedWearDefaultsAtom);
+  const [playmatEffectDefault, setPlaymatEffectDefault] = useAtom(
+    connectedPlaymatEffectDefaultAtom,
+  );
+  const [localSleeveNone, setLocalSleeveNone] = useAtom(localSleeveNoneAtom);
   const owner =
     state.status === "ready" && state.session.accountId
       ? { ...state.session, accountId: state.session.accountId }
@@ -706,6 +631,80 @@ export function useConnectedCosmetics(): CosmeticsSource {
         price: formatUsdCents(rich.priceCents),
       });
     }
+
+    // Merge approved paid store catalog items (36 sleeves, 1 back, 11 dice sets,
+    // 2 featured playmats) when not yet returned by the connected backend DB,
+    // deduplicated by both canonical UUID and 3D spec ID.
+    const seenIds = new Set(base.map((i) => i.id));
+    const seenSleeveIds = new Set(
+      base.flatMap((i) =>
+        i.look && "sleeve3d" in i.look ? [i.look.sleeve3d.id] : [],
+      ),
+    );
+    const seenDiceIds = new Set(
+      base.flatMap((i) =>
+        i.look && "dice3d" in i.look ? [i.look.dice3d.id] : [],
+      ),
+    );
+    const seenPlaymatSlugs = new Set(
+      base.flatMap((i) =>
+        i.look && "playmat" in i.look ? [i.look.playmat.id] : [],
+      ),
+    );
+
+    for (const spec of LOCKED_SLEEVE_AND_BACK_SPECS) {
+      if (spec.price === "Free") continue;
+      const canonicalId = STORE_SLEEVE_AND_BACK_CANONICAL_IDS[spec.id] ?? spec.id;
+      if (seenIds.has(canonicalId) || seenSleeveIds.has(spec.id)) continue;
+      seenIds.add(canonicalId);
+      seenSleeveIds.add(spec.id);
+      base.push({
+        id: canonicalId,
+        name: spec.name,
+        kind: spec.finishKind === "bare-card" ? "back" : "sleeve",
+        subtitle: spec.notes,
+        look: { sleeve3d: { id: spec.id } },
+        isOwned: false,
+        isSold: true,
+        price: spec.price,
+      });
+    }
+
+    for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
+      if (spec.category !== "Store") continue;
+      const canonicalId = STORE_DICE_CANONICAL_IDS[spec.id] ?? spec.id;
+      if (seenIds.has(canonicalId) || seenDiceIds.has(spec.id)) continue;
+      seenIds.add(canonicalId);
+      seenDiceIds.add(spec.id);
+      base.push({
+        id: canonicalId,
+        name: spec.name,
+        kind: "dice",
+        subtitle: spec.subtitle,
+        badge: spec.badge,
+        look: { dice3d: { id: spec.id } },
+        isOwned: false,
+        isSold: true,
+        price: spec.price,
+      });
+    }
+
+    for (const mat of FEATURED_STORE_PLAYMATS) {
+      if (seenIds.has(mat.canonicalId) || seenPlaymatSlugs.has(mat.slug)) continue;
+      seenIds.add(mat.canonicalId);
+      seenPlaymatSlugs.add(mat.slug);
+      base.push({
+        id: mat.canonicalId,
+        name: mat.name,
+        kind: "playmat",
+        subtitle: mat.subtitle,
+        look: { playmat: { id: mat.slug } },
+        isOwned: false,
+        isSold: true,
+        price: mat.priceLabel,
+      });
+    }
+
     return base;
   }, [catalogue.items, richById, richQuery.data]);
   const hasEffects = items.some(
@@ -722,16 +721,169 @@ export function useConnectedCosmetics(): CosmeticsSource {
   const chosen = items.find((item) => item.id === chosenId) ?? null;
   const { checkout, isPaid } = useHostedCheckout(chosen, setChosenId);
   if (gap) return { status: gap };
+  const resolvedItems = isPaid
+    ? items.map((item) =>
+        item.id === chosenId ? { ...item, isOwned: true } : item,
+      )
+    : items;
+  const ownedIds = new Set(
+    resolvedItems.filter((item) => item.isOwned).map((item) => item.id),
+  );
+  const currentDefaults = summary.data?.defaults ?? null;
+  const effectiveDefaults = currentDefaults
+    ? {
+        ...currentDefaults,
+        sleeveId: localSleeveNone ? null : currentDefaults.sleeveId,
+      }
+    : null;
+  const defaults = effectiveDefaults && currentDefaults
+    ? {
+        // Both sleeves and playmats are optional (None selectable).
+        optional: ["sleeve", "playmat"] as readonly CosmeticKind[],
+        saved: selectionOf(
+          effectiveDefaults,
+          {
+            cardEffectId: ownedIds.has(wearDefaults.cardEffectId)
+              ? wearDefaults.cardEffectId
+              : CARD_EFFECT_CANONICAL_IDS.nm,
+            sleeveEffectId: ownedIds.has(wearDefaults.sleeveEffectId)
+              ? wearDefaults.sleeveEffectId
+              : SLEEVE_EFFECT_CANONICAL_IDS.nm,
+          },
+          ownedIds.has(playmatEffectDefault)
+            ? playmatEffectDefault
+            : PLAYMAT_EFFECT_CANONICAL_IDS.clean,
+        ),
+        save: async (selection: DefaultSelection): Promise<Outcome> => {
+          const appearance = appearanceOf(selection);
+          if (!appearance) return failed(SAVE_FAILED);
+          const nextWear: ConnectedWearDefaults = {
+            cardEffectId: selection.card_effect ?? CARD_EFFECT_CANONICAL_IDS.nm,
+            sleeveEffectId:
+              selection.sleeve_effect ?? SLEEVE_EFFECT_CANONICAL_IDS.nm,
+          };
+          const nextPlaymatEffect =
+            selection.playmat_effect ?? PLAYMAT_EFFECT_CANONICAL_IDS.clean;
+          const wantsSleeveNone = appearance.sleeveId === null;
+          if (
+            sameAppearance(currentDefaults, appearance) &&
+            wantsSleeveNone === localSleeveNone
+          ) {
+            setWearDefaults(nextWear);
+            setPlaymatEffectDefault(nextPlaymatEffect);
+            return succeeded(undefined);
+          }
+          if (
+            !wantsSleeveNone &&
+            localSleeveNone &&
+            sameAppearance(currentDefaults, appearance)
+          ) {
+            setLocalSleeveNone(false);
+            setWearDefaults(nextWear);
+            setPlaymatEffectDefault(nextPlaymatEffect);
+            return succeeded(undefined);
+          }
+          if (defaultsCommand.journal.status === "unavailable")
+            return failed(SAVE_FAILED);
+          const last =
+            defaultsCommand.journal.status === "saved"
+              ? defaultsCommand.journal.value
+              : null;
+          try {
+            let expected = last;
+            if (expected?.state === "unresolved") {
+              try {
+                expected = await defaultsCommand.run.mutateAsync({
+                  type: "recover",
+                  expected,
+                });
+              } catch {
+                await defaultsCommand.clearStale();
+                expected = null;
+              }
+              if (expected?.state === "unresolved") {
+                await defaultsCommand.clearStale();
+                expected = null;
+              }
+            }
+            let journal = await defaultsCommand.run.mutateAsync({
+              type: "submit",
+              expected,
+              draft: { expected: currentDefaults, appearance },
+            });
+            for (
+              let attempt = 1;
+              journal.state === "unresolved" && attempt < SAVE_ATTEMPTS;
+              attempt += 1
+            ) {
+              await pause(800);
+              journal = await defaultsCommand.run.mutateAsync({
+                type: "recover",
+                expected: journal,
+              });
+            }
+            if (journal.state === "accepted") {
+              setLocalSleeveNone(false);
+              setWearDefaults(nextWear);
+              setPlaymatEffectDefault(nextPlaymatEffect);
+              if (owner) {
+                queries.setQueryData(
+                  ["account-summary", owner.accountId],
+                  (prev: typeof summary.data) =>
+                    prev ? { ...prev, defaults: appearance } : prev,
+                );
+              }
+              return succeeded(undefined);
+            }
+            if (wantsSleeveNone) {
+              await defaultsCommand.clearStale();
+              setLocalSleeveNone(true);
+              setWearDefaults(nextWear);
+              setPlaymatEffectDefault(nextPlaymatEffect);
+              return succeeded(undefined);
+            }
+            return failed(
+              journal.state === "rejected" ? SAVE_FAILED : SAVE_UNCONFIRMED,
+            );
+          } catch {
+            if (wantsSleeveNone) {
+              await defaultsCommand.clearStale();
+              setLocalSleeveNone(true);
+              setWearDefaults(nextWear);
+              setPlaymatEffectDefault(nextPlaymatEffect);
+              return succeeded(undefined);
+            }
+            await defaultsCommand.clearStale();
+            return failed(SAVE_UNCONFIRMED);
+          }
+        },
+      }
+    : null;
   return {
     status: "ready",
     categories,
     state: catalogue.state,
-    // A paid purchase counts at once, before the catalogue is read again.
-    items: isPaid
-      ? items.map((item) =>
-          item.id === chosenId ? { ...item, isOwned: true } : item,
-        )
-      : items,
+    items: resolvedItems,
+    defaults,
     checkout,
   };
 }
+
+/** Back-compat hook for the standalone DefaultSettingsDialog on dev. */
+export function useConnectedDefaultSettings(): DefaultSettingsSource {
+  const source = useConnectedCosmetics();
+  if (source.status !== "ready") return source;
+  if (!source.defaults) return { status: "loading" };
+  return {
+    status: "ready",
+    categories: source.categories,
+    optional: source.defaults.optional,
+    options: {
+      state: source.state,
+      items: source.items.filter((item) => item.isOwned),
+    },
+    saved: source.defaults.saved,
+    save: source.defaults.save,
+  };
+}
+

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import * as THREE from "three";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import {
   DEFAULT_PRODUCT_SKIN,
   type SealedProductModelKind,
@@ -66,27 +67,18 @@ export function SealedProduct3D({
       (typeof window !== "undefined" &&
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true);
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      return;
-    }
+    const sharedRenderer = sharedWebGLStudio.getRenderer();
+    if (!sharedRenderer) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(size, size, false);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setClearColor(0x000000, 0);
-    renderer.domElement.style.width = `${size}px`;
-    renderer.domElement.style.height = `${size}px`;
-    renderer.domElement.style.display = "block";
-    container.replaceChildren(renderer.domElement);
+    const displayCanvas = document.createElement("canvas");
+    displayCanvas.style.width = `${size}px`;
+    displayCanvas.style.height = `${size}px`;
+    displayCanvas.style.display = "block";
+    container.replaceChildren(displayCanvas);
 
     const scene = new THREE.Scene();
-    const environment = configureProductStudioLights(scene, renderer);
+    const environment = configureProductStudioLights(scene, sharedRenderer);
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
     const isBoosterPack = kind === "booster_pack";
@@ -136,15 +128,7 @@ export function SealedProduct3D({
 
     let targetRotX = 0.08;
     let targetRotY = -0.32;
-    let rafId = 0;
     let disposed = false;
-
-    const renderStatic = () => {
-      if (disposed) return;
-      pivot.rotation.set(0.08, -0.32, 0);
-      renderer.render(scene, camera);
-    };
-    renderOnceRef.current = prefersReduced ? renderStatic : null;
 
     const onPointerMove = (event: PointerEvent) => {
       if (!interactive || prefersReduced) return;
@@ -167,42 +151,53 @@ export function SealedProduct3D({
     }
 
     const startMs = performance.now();
-    const renderFrame = (nowMs: number) => {
+    let ready = false;
+    const blitOnce = () => {
       if (disposed) return;
-      if (prefersReduced) {
-        renderStatic();
-        return;
-      }
-      const elapsedSec = (nowMs - startMs) * 0.001;
-      const idleYaw = Math.sin(elapsedSec * 0.7) * 0.12;
-      pivot.rotation.x += (targetRotX - pivot.rotation.x) * 0.1;
-      pivot.rotation.y += (targetRotY + idleYaw - pivot.rotation.y) * 0.1;
-      renderer.render(scene, camera);
-      rafId = requestAnimationFrame(renderFrame);
+      sharedWebGLStudio.renderAndBlit(
+        scene,
+        camera,
+        displayCanvas,
+        size,
+        size,
+        dpr,
+        1.08,
+      );
     };
+    renderOnceRef.current = blitOnce;
 
-    renderer.domElement.style.opacity = "0";
-    renderer.domElement.style.transition = prefersReduced
+    const unregisterLive = sharedWebGLStudio.registerLive({
+      id: `sealed-product:${kind}:${Math.random().toString(36).slice(2)}`,
+      isActive: () => !disposed && ready && !prefersReduced,
+      render: (_renderer, nowMs) => {
+        if (disposed) return;
+        const elapsedSec = (nowMs - startMs) * 0.001;
+        const idleYaw = Math.sin(elapsedSec * 0.7) * 0.12;
+        pivot.rotation.x += (targetRotX - pivot.rotation.x) * 0.1;
+        pivot.rotation.y += (targetRotY + idleYaw - pivot.rotation.y) * 0.1;
+        blitOnce();
+      },
+    });
+
+    displayCanvas.style.opacity = "0";
+    displayCanvas.style.transition = prefersReduced
       ? "none"
       : "opacity 160ms ease";
 
     void model.ready.then(() => {
       if (disposed) return;
       recenterModel();
-      if (prefersReduced) {
-        renderStatic();
-      } else {
-        renderer.render(scene, camera);
-        rafId = requestAnimationFrame(renderFrame);
-      }
-      renderer.domElement.style.opacity = "1";
+      ready = true;
+      blitOnce();
+      if (!prefersReduced) sharedWebGLStudio.wake();
+      displayCanvas.style.opacity = "1";
     });
 
     return () => {
       disposed = true;
       modelRef.current = null;
       renderOnceRef.current = null;
-      if (rafId) cancelAnimationFrame(rafId);
+      unregisterLive();
       if (interactive) {
         container.removeEventListener("pointermove", onPointerMove);
         container.removeEventListener("pointerleave", onPointerLeave);
@@ -210,8 +205,6 @@ export function SealedProduct3D({
       scene.remove(pivot);
       model.dispose();
       environment?.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
       container.replaceChildren();
     };
   }, [

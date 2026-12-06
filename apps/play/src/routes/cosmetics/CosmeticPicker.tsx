@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   type CSSProperties,
   type KeyboardEvent,
@@ -11,59 +12,65 @@ import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { motion } from "motion/react";
 import {
   Ban,
-  Box,
+  CardsBlank,
   Check,
-  Droplets,
-  GalleryVerticalEnd,
-  Layers,
+  DiceD20,
+  NotdogRectangle,
+  NotdogRectangleVertical,
   PawPrint,
+  Playmat,
   RectangleVertical,
-  RotateCcw,
-  Scroll,
   Shuffle,
-  Sparkles,
   type IconComponent,
 } from "@spellwake/ui/icons";
-import { LoadingShape, LoadingState, SplitStageBackdrop } from "@spellwake/ui";
 import {
-  paintCosmeticDice2D,
+  CardsIcon,
+  LoadingShape,
+  LoadingState,
+  SplitStageBackdrop,
+} from "@spellwake/ui";
+import {
+  createCosmeticDiceTileSubject,
   paintCosmeticSleeve2D,
   resolveDice3DSpec,
 } from "@spellwake/game-scene";
+import { Model3D } from "@spellwake/stage-3d";
 import {
   paintPlaymatCanvas,
   resolvePlaymat,
 } from "spellwake-renderer-benchmark/playmats";
 import type { PlaymatEffectId } from "spellwake-renderer-benchmark/playmat-effects";
-import {
-  paintCardWearPreview,
-  paintSleeveWearPreview,
-  type WearTierId,
-} from "spellwake-renderer-benchmark/wear-effects";
+import { renderCosmeticEffectTile3D } from "spellwake-renderer-benchmark/cosmetic-effect-3d";
+import type { WearTierId } from "spellwake-renderer-benchmark/wear-effects";
 import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import {
   KIND_LABEL,
+  displayCosmeticName,
   type CosmeticItem,
   type CosmeticKind,
 } from "../../cosmetics/cosmetic-sources";
 import { usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { useActivePlaymat } from "../../cosmetics/use-active-playmat";
+import {
+  useCardBackUrl,
+  useEquippedSleeveSpec,
+} from "../../cosmetics/use-card-back-url";
 import { useWearSeeds, type WearTarget } from "../../cosmetics/wear-effects";
-import { motionLanguage as m } from "../../lib/motion";
+import { BrowseTile } from "../../components/stage";
 import { CosmeticDice3D } from "./CosmeticDice3D";
 import { CosmeticEffect3D } from "./CosmeticEffect3D";
 import { CosmeticSleeve3D } from "./CosmeticSleeve3D";
 import * as s from "./cosmetics.css";
 
 const KIND_ICON: Readonly<Record<CosmeticKind, IconComponent>> = {
-  sleeve: GalleryVerticalEnd,
+  sleeve: CardsBlank,
   back: RectangleVertical,
-  dice: Box,
-  playmat: Scroll,
-  card_effect: Sparkles,
-  sleeve_effect: Layers,
-  playmat_effect: Droplets,
+  dice: DiceD20,
+  playmat: Playmat,
+  card_effect: CardsIcon,
+  sleeve_effect: NotdogRectangleVertical,
+  playmat_effect: NotdogRectangle,
   pet: PawPrint,
 };
 /** Pip positions for the five face, which the approved dice show. */
@@ -74,6 +81,9 @@ const FIVE: readonly (readonly [number, number])[] = [
   [28, 72],
   [72, 72],
 ];
+
+const WEAR_TILE_CACHE = new Map<string, string>();
+const FALLBACK_SLEEVE_COLOR_HEX = 0x16181e;
 
 function WearLookCanvas({
   target,
@@ -86,32 +96,96 @@ function WearLookCanvas({
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { seedFor } = useWearSeeds();
+  const equippedBackUrl = useCardBackUrl();
+  const equippedSleeve = useEquippedSleeveSpec();
   const seed = seedFor(target, tier);
-  const width = 120;
-  const height = 168;
+  const sleeveColorHex =
+    equippedSleeve?.solidHex ??
+    (equippedSleeve?.finishKind?.startsWith("charcoal")
+      ? FALLBACK_SLEEVE_COLOR_HEX
+      : equippedSleeve
+        ? 0x172540
+        : FALLBACK_SLEEVE_COLOR_HEX);
+  const magicBackUrl = equippedBackUrl || MAGIC_CARD_BACK_URL;
+  const width = 200;
+  const height = 280;
+  const cacheKey = `${target}:${tier}:${seed}:${magicBackUrl}:${target === "sleeve" ? sleeveColorHex : ""}`;
 
   useEffect(() => {
     if (size === "preview") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    if (target === "card") {
-      paintCardWearPreview(ctx, width, height, tier, seed);
-    } else {
-      paintSleeveWearPreview(ctx, width, height, tier, seed);
+
+    let cancelled = false;
+    const paintDataUrl = (url: string): void => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = url;
+    };
+
+    const cached = WEAR_TILE_CACHE.get(cacheKey);
+    if (cached) {
+      paintDataUrl(cached);
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [target, tier, seed, size]);
+
+    const tileSpec =
+      target === "card"
+        ? ({
+            mode: "card_wear",
+            tier,
+            seed,
+            cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+            magicBackUrl,
+          } as const)
+        : ({
+            mode: "sleeve_wear",
+            tier,
+            seed,
+            cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+            magicBackUrl,
+            sleeveColorHex,
+          } as const);
+
+    void renderCosmeticEffectTile3D(tileSpec, width, height).then((rendered) => {
+      if (cancelled || !rendered) return;
+      WEAR_TILE_CACHE.set(cacheKey, rendered);
+      paintDataUrl(rendered);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [target, tier, seed, size, cacheKey, magicBackUrl, sleeveColorHex]);
 
   if (size === "preview") {
     return (
       <CosmeticEffect3D
-        spec={{
-          mode: target === "card" ? "card_wear" : "sleeve_wear",
-          tier,
-          seed,
-          cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
-          magicBackUrl: MAGIC_CARD_BACK_URL,
-        }}
+        spec={
+          target === "card"
+            ? {
+                mode: "card_wear",
+                tier,
+                seed,
+                cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+                magicBackUrl,
+              }
+            : {
+                mode: "sleeve_wear",
+                tier,
+                seed,
+                cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+                magicBackUrl,
+                sleeveColorHex,
+              }
+        }
         height={292}
       />
     );
@@ -129,7 +203,7 @@ function WearLookCanvas({
   );
 }
 
-/** Randomize / Reset controls for wear and playmat effects. */
+/** Discreet top-right Randomize control for wear and playmat effects. */
 export function WearSeedControls({
   item,
 }: {
@@ -141,29 +215,16 @@ export function WearSeedControls({
   if (item?.look && "playmatEffect" in item.look) {
     const effectId = item.look.playmatEffect.id;
     if (effectId === "clean") return null;
-    const customized = playmatSeeds.isCustomSeed(effectId);
     return (
       <div className={s.seedControls}>
-        <div className={s.seedActions}>
-          <button
-            type="button"
-            className={s.seedButton}
-            onClick={() => playmatSeeds.randomizeSeed(effectId)}
-          >
-            <Shuffle aria-hidden="true" />
-            <span>Randomize</span>
-          </button>
-          {customized && (
-            <button
-              type="button"
-              className={s.seedButton}
-              onClick={() => playmatSeeds.resetSeed(effectId)}
-            >
-              <RotateCcw aria-hidden="true" />
-              <span>Reset</span>
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className={s.seedButton}
+          onClick={() => playmatSeeds.randomizeSeed(effectId)}
+        >
+          <Shuffle aria-hidden="true" />
+          <span>Randomize</span>
+        </button>
       </div>
     );
   }
@@ -171,29 +232,16 @@ export function WearSeedControls({
   if (!item?.look || !("wear" in item.look)) return null;
   const { target, tier } = item.look.wear;
   if (tier === "nm") return null;
-  const customized = wearSeeds.isCustomSeed(target, tier);
   return (
     <div className={s.seedControls}>
-      <div className={s.seedActions}>
-        <button
-          type="button"
-          className={s.seedButton}
-          onClick={() => wearSeeds.randomizeSeed(target, tier)}
-        >
-          <Shuffle aria-hidden="true" />
-          <span>Randomize</span>
-        </button>
-        {customized && (
-          <button
-            type="button"
-            className={s.seedButton}
-            onClick={() => wearSeeds.resetSeed(target, tier)}
-          >
-            <RotateCcw aria-hidden="true" />
-            <span>Reset</span>
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        className={s.seedButton}
+        onClick={() => wearSeeds.randomizeSeed(target, tier)}
+      >
+        <Shuffle aria-hidden="true" />
+        <span>Randomize</span>
+      </button>
     </div>
   );
 }
@@ -280,8 +328,7 @@ function PlaymatEffectLookCanvas({
   const seed = seedFor(effectId);
   const width = 240;
   const height = 150;
-  const fallbackPlaymatId =
-    effectId === "dusty" ? "obsidian-and-brass" : "woven-natural-linen";
+  const fallbackPlaymatId = "gilded-sunburst";
   const baseSpec =
     resolvePlaymat(equippedPlaymatId) ?? resolvePlaymat(fallbackPlaymatId);
   const resolvedPlaymatId = baseSpec?.slug ?? fallbackPlaymatId;
@@ -379,49 +426,33 @@ function Sleeve3DLookCanvas({
   );
 }
 
-const DICE_TILE_CACHE = new Map<string, string>();
-
 function Dice3DLookCanvas({
   diceId,
 }: {
   diceId: string;
 }): ReactElement {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const spec = resolveDice3DSpec(diceId);
-  const width = 180;
-  const height = 180;
-  const cacheKey = `${diceId}:${width}x${height}`;
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !spec) return;
+  const createSubject = useMemo(
+    () => () => createCosmeticDiceTileSubject(spec!),
+    [spec],
+  );
 
-    const cached = DICE_TILE_CACHE.get(cacheKey);
-    if (cached) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-      };
-      img.src = cached;
-      return;
-    }
-
-    paintCosmeticDice2D(ctx, width, height, spec);
-    try {
-      DICE_TILE_CACHE.set(cacheKey, canvas.toDataURL("image/png"));
-    } catch {
-      // Skip cache if canvas export is unavailable in headless environments.
-    }
-  }, [spec, cacheKey]);
+  if (!spec) {
+    return <span className={s.diceTileFrame} aria-hidden="true" />;
+  }
 
   return (
-    <span className={s.sleeveTileFrame} aria-hidden="true">
-      <canvas
-        ref={canvasRef}
-        width={width}
-        height={height}
+    <span className={s.diceTileFrame} aria-hidden="true">
+      <Model3D
+        createSubject={createSubject}
+        subjectKey={`dice-tile:${diceId}`}
+        lighting="dice"
+        exposure={1.15}
+        stillWidth={180}
+        stillHeight={180}
+        maxTiltY={0.28}
+        maxTiltX={0.18}
         className={s.sleeveTileCanvas}
       />
     </span>
@@ -463,8 +494,10 @@ export function ItemLook({
           cardBackStyle={spec.defaultBackStyle ?? "spellwake-midnight-default"}
           magicBackUrl={MAGIC_CARD_BACK_URL}
           cameraPreset="back"
-          autoRotate
-          height={360}
+          autoRotate={false}
+          showPedestal={false}
+          hoverTilt
+          height={340}
           transparent
         />
       );
@@ -476,7 +509,16 @@ export function ItemLook({
   if (item?.look && "dice3d" in item.look) {
     const spec = resolveDice3DSpec(item.look.dice3d.id);
     if (spec && size === "preview") {
-      return <CosmeticDice3D spec={spec} autoRotate height={340} transparent />;
+      return (
+        <CosmeticDice3D
+          spec={spec}
+          autoRotate
+          height={340}
+          transparent
+          showPedestal={false}
+          showCoinButton={false}
+        />
+      );
     }
     if (spec) {
       return <Dice3DLookCanvas diceId={spec.id} />;
@@ -525,7 +567,7 @@ export function ItemLook({
   if (!item || !painted) {
     const Icon = item ? KIND_ICON[kind] : Ban;
     return (
-      <span className={s.blank} aria-hidden="true">
+      <span className={s.blank} data-kind={kind} aria-hidden="true">
         {/* None is an empty frame. A known item without artwork shows its kind. */}
         {item && <Icon />}
       </span>
@@ -715,84 +757,6 @@ export function CategoryStrip({
   );
 }
 
-/** The five categories, as a tab list that reads top to bottom or side to side. */
-export function CategoryList({
-  categories,
-  current,
-  onChange,
-  panelId,
-}: {
-  categories: readonly CosmeticKind[];
-  current: CosmeticKind;
-  onChange: (kind: CosmeticKind) => void;
-  panelId: string;
-}): ReactElement {
-  const id = useId();
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const index = categories.indexOf(current);
-    const step =
-      event.key === "ArrowDown" || event.key === "ArrowRight"
-        ? 1
-        : event.key === "ArrowUp" || event.key === "ArrowLeft"
-          ? -1
-          : 0;
-    const next =
-      event.key === "Home"
-        ? categories[0]
-        : event.key === "End"
-          ? categories.at(-1)
-          : step !== 0
-            ? categories[(index + step + categories.length) % categories.length]
-            : undefined;
-    if (!next) return;
-    event.preventDefault();
-    onChange(next);
-    event.currentTarget
-      .querySelector<HTMLElement>(`[data-kind="${next}"]`)
-      ?.focus();
-  };
-  return (
-    <div
-      role="tablist"
-      aria-label="Categories"
-      aria-orientation="vertical"
-      className={s.categories}
-      onKeyDown={onKeyDown}
-    >
-      {categories.map((kind) => {
-        const Icon = KIND_ICON[kind];
-        const isSelected = kind === current;
-        return (
-          <button
-            key={kind}
-            type="button"
-            role="tab"
-            data-kind={kind}
-            className={s.category}
-            aria-selected={isSelected}
-            aria-controls={panelId}
-            tabIndex={isSelected ? 0 : -1}
-            onClick={() => onChange(kind)}
-          >
-            {isSelected && (
-              <motion.span
-                layoutId={`${id}-plate`}
-                className={s.categoryPlate}
-                transition={{
-                  duration: m.duration.marker,
-                  ease: m.ease.travel,
-                }}
-              />
-            )}
-            <Icon aria-hidden="true" />
-            <span className={s.categoryLabel}>{KIND_LABEL[kind]}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export type Tile = {
   /** Null is the None choice. */
   item: CosmeticItem | null;
@@ -800,25 +764,31 @@ export type Tile = {
   detail?: string | null;
 };
 
-/** The choices of one category. The selected one is marked, and a tick shows the chosen default. */
+/** The choices of one category. The inspected tile is outlined, and a tick marks the active default. */
 export function TileGrid({
   kind,
   tiles,
   selectedId,
   showTick,
+  checkedId,
   onSelect,
   state,
   emptyText,
+  footer,
 }: {
   kind: CosmeticKind;
   tiles: readonly Tile[];
   selectedId: string | null;
-  /** True where the selection is a choice being made, as in Default settings. */
+  /** True where a checkmark marks the active choice. */
   showTick: boolean;
+  /** Explicit item id that receives the checkmark; defaults to `selectedId` when omitted. */
+  checkedId?: string | null | undefined;
   onSelect: (itemId: string | null) => void;
   /** "failed" with nothing loaded shows an empty gallery, never "nothing here". */
   state: "loading" | "ready" | "failed";
   emptyText: string;
+  /** Optional footer rendered at the bottom of the scrollable grid. */
+  footer?: ReactNode;
 }): ReactElement {
   if (tiles.length === 0) {
     if (state === "loading")
@@ -831,34 +801,57 @@ export function TileGrid({
           </div>
         </LoadingState>
       );
-    return <p className={s.empty}>{state === "ready" ? emptyText : ""}</p>;
+    return (
+      <>
+        <p className={s.empty}>{state === "ready" ? emptyText : ""}</p>
+        {footer}
+      </>
+    );
   }
+  const tickedId = checkedId !== undefined ? checkedId : selectedId;
   return (
     <div className={s.grid}>
-      {tiles.map(({ item, detail }) => {
+      {tiles.map(({ item, detail }, index) => {
         const itemId = item?.id ?? null;
         const isSelected = itemId === selectedId;
+        const isTicked = showTick && itemId === tickedId;
         return (
-          <button
+          <motion.div
             key={itemId ?? "none"}
-            type="button"
-            className={s.tile}
-            aria-pressed={isSelected}
-            onClick={() => onSelect(itemId)}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: 0.22,
+              ease: [0.22, 1, 0.36, 1],
+              delay: Math.min(index, 11) * 0.022,
+            }}
           >
-            <span className={s.tileArt}>
-              <ItemLook item={item} kind={kind} />
-              {showTick && isSelected && (
-                <span className={s.tick} aria-hidden="true">
-                  <Check />
+            <BrowseTile
+              selected={isSelected}
+              className={s.cosmeticTile}
+              artBoxClassName={s.cosmeticTileArtBox}
+              tiltOptions={{ maxX: 12, maxY: 14, scale: 1.04 }}
+              art={<ItemLook item={item} kind={kind} />}
+              artOverlay={
+                isTicked ? (
+                  <span className={s.tick} aria-hidden="true">
+                    <Check />
+                  </span>
+                ) : undefined
+              }
+              onClick={() => onSelect(itemId)}
+            >
+              <span className={s.tileBody}>
+                <span className={s.tileName}>
+                  {item ? displayCosmeticName(item.name, item.kind) : "None"}
                 </span>
-              )}
-            </span>
-            <span className={s.tileName}>{item?.name ?? "None"}</span>
-            {detail && <span className={s.tilePrice}>{detail}</span>}
-          </button>
+                {detail && <span className={s.tilePrice}>{detail}</span>}
+              </span>
+            </BrowseTile>
+          </motion.div>
         );
       })}
+      {footer}
     </div>
   );
 }

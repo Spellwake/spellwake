@@ -317,6 +317,8 @@ export type LiveMatchSceneHandle = {
   triggerEffect(event: SceneEffectEvent): boolean;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
+  /** Roll any die from the player's equipped 3D polyhedral set (d4, d6, d8, d10, d12, d20). */
+  rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number;
   /** Flip the real 3D milled d2 coin seated beside the viewer's playmat. */
   flipCoin(forced?: "heads" | "tails"): "heads" | "tails";
   /** Inspect current camera framing state (used by DEV camera inspector). */
@@ -3535,6 +3537,13 @@ export function mountLiveMatchScene(
     },
     rollDice(seedValue?: number): number {
       const value = tabletopProps.rollD20(seedValue);
+      const pos = tabletopProps.getDiceWorldPosition();
+      vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
+      scheduleRender();
+      return value;
+    },
+    rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number {
+      const value = tabletopProps.rollDie(sides, seedValue);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();

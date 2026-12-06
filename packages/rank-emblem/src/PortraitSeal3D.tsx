@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { PortraitSealId } from "./emblem-spec";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import { createEmblemStudioEnvironment } from "./emblem-studio";
 import {
   buildSealGemOverlays,
@@ -88,17 +89,11 @@ class SharedSealRenderer {
     if (this.renderer) return true;
     if (this.initFailed) return false;
     try {
-      const renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        preserveDrawingBuffer: true,
-        powerPreference: "high-performance",
-      });
-      renderer.setPixelRatio(1);
-      renderer.setSize(256, 256, false);
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      const renderer = sharedWebGLStudio.getRenderer();
+      if (!renderer) {
+        this.initFailed = true;
+        return false;
+      }
       this.bufferSize = 256;
       this.envTex = createEmblemStudioEnvironment(renderer);
       this.renderer = renderer;
@@ -127,6 +122,9 @@ class SharedSealRenderer {
     this.ensureBufferCapacity(px);
 
     entry.tick(dt);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(this.bufferSize, this.bufferSize, false);
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
     this.renderer.render(entry.scene, entry.camera);

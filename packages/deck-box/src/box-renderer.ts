@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 
 /**
  * A box's own visible canvas. The page's one WebGL renderer draws the box's
@@ -51,12 +52,10 @@ function roomEnvironment(
  */
 function sharedRenderer(): SharedRenderer {
   if (shared) return shared;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  // Surfaces have their own ratios, so this canvas is sized in device pixels.
-  renderer.setPixelRatio(1);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.9;
+  const renderer = sharedWebGLStudio.getRenderer();
+  if (!renderer) {
+    throw new Error("Shared WebGL studio renderer unavailable.");
+  }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const state: SharedRenderer = {
@@ -130,17 +129,19 @@ export function createBoxSurface(
       if (disposed || !canvas.width || !canvas.height) return;
       // A lost context draws nothing; the box keeps its last picture until restored.
       if (renderer.getContext().isContextLost()) return;
-      fit(state);
       scene.environment = state.environment.texture;
-      // The box is drawn in the shared canvas's lower left, its own size.
+      renderer.setPixelRatio(1);
+      renderer.setSize(canvas.width, canvas.height, false);
       renderer.setViewport(0, 0, canvas.width, canvas.height);
+      renderer.toneMappingExposure = 0.9;
+      renderer.shadowMap.enabled = true;
       renderer.render(scene, camera);
       // Copied in the same task, before the drawing buffer can be presented.
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(
         renderer.domElement,
         0,
-        state.height - canvas.height,
+        0,
         canvas.width,
         canvas.height,
         0,

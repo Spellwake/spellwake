@@ -12,11 +12,15 @@ export function CosmeticDice3D({
   autoRotate = true,
   height = 340,
   transparent = false,
+  showPedestal = true,
+  showCoinButton = true,
 }: {
   spec: CosmeticDice3DSpec;
   autoRotate?: boolean;
   height?: number;
   transparent?: boolean;
+  showPedestal?: boolean;
+  showCoinButton?: boolean;
 }): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<CosmeticDice3DHandle | null>(null);
@@ -31,6 +35,7 @@ export function CosmeticDice3D({
       autoRotate,
       height,
       coinSide: "heads",
+      showPedestal,
     });
     handleRef.current = handle;
     setCoinSide("heads");
@@ -38,7 +43,7 @@ export function CosmeticDice3D({
       handle.dispose();
       handleRef.current = null;
     };
-  }, [spec, height]);
+  }, [spec, height, showPedestal]);
 
   useEffect(() => {
     handleRef.current?.setAutoRotate(autoRotate);
@@ -49,8 +54,8 @@ export function CosmeticDice3D({
       style={{
         position: "relative",
         width: "100%",
-        height,
-        borderRadius: 12,
+        height: "100%",
+        ...(transparent ? {} : { maxHeight: height, borderRadius: 12 }),
         overflow: "hidden",
         background: transparent
           ? "transparent"
@@ -65,31 +70,33 @@ export function CosmeticDice3D({
           cursor: "grab",
         }}
       />
-      <button
-        type="button"
-        onClick={() => {
-          const next = coinSide === "heads" ? "tails" : "heads";
-          setCoinSide(next);
-          handleRef.current?.setCoinSide(next);
-        }}
-        style={{
-          position: "absolute",
-          right: 10,
-          bottom: 10,
-          padding: "5px 10px",
-          borderRadius: 999,
-          border: "1px solid rgba(215, 183, 124, 0.42)",
-          background: "rgba(12, 15, 22, 0.78)",
-          color: "#ece4d6",
-          fontSize: 11,
-          fontWeight: 600,
-          letterSpacing: "0.02em",
-          cursor: "pointer",
-          backdropFilter: "blur(6px)",
-        }}
-      >
-        Flip Coin: {coinSide === "heads" ? "Heads" : "Tails"}
-      </button>
+      {showCoinButton && (
+        <button
+          type="button"
+          onClick={() => {
+            const next = coinSide === "heads" ? "tails" : "heads";
+            setCoinSide(next);
+            handleRef.current?.setCoinSide(next);
+          }}
+          style={{
+            position: "absolute",
+            right: 10,
+            bottom: 10,
+            padding: "5px 10px",
+            borderRadius: 999,
+            border: "1px solid rgba(215, 183, 124, 0.42)",
+            background: "rgba(12, 15, 22, 0.78)",
+            color: "#ece4d6",
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: "0.02em",
+            cursor: "pointer",
+            backdropFilter: "blur(6px)",
+          }}
+        >
+          Flip Coin: {coinSide === "heads" ? "Heads" : "Tails"}
+        </button>
+      )}
     </div>
   );
 }

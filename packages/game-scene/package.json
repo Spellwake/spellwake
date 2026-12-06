@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@spellwake/application-contracts": "workspace:*",
+    "@spellwake/stage-3d": "workspace:*",
     "spellwake-renderer-benchmark": "workspace:*",
     "three": "0.186.0",
     "zod": "4.6.7"

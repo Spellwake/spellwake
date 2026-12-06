@@ -1042,7 +1042,75 @@ export function useConnectedDeckBuilder(
           },
         });
         if (faced.status === "fail") return faced;
-        await rebase();
+        const nextArtUrl =
+          richFactsByName.get(cardKey(faceLine.name))?.artUrl ?? null;
+        if (nextArtUrl) {
+          const cropped = toArtCropUrl(nextArtUrl);
+          if (cropped) {
+            const preload = new Image();
+            preload.src = cropped;
+          }
+          queries.setQueriesData(
+            { queryKey: ["deck-library"] },
+            (
+              existing:
+                | {
+                    pages: Array<{
+                      items: Array<Record<string, unknown>>;
+                    }>;
+                  }
+                | undefined,
+            ) => {
+              if (!existing?.pages) return existing;
+              return {
+                ...existing,
+                pages: existing.pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === id
+                      ? {
+                          ...item,
+                          faceCard: {
+                            kind: "official",
+                            definitionId: faceLine.card!.definitionId,
+                            artUrl: nextArtUrl,
+                          },
+                        }
+                      : item,
+                  ),
+                })),
+              };
+            },
+          );
+        }
+        const rebased = await rebase();
+        if (rebased?.deck.faceCard) {
+          queries.setQueriesData(
+            { queryKey: ["deck-library"] },
+            (
+              existing:
+                | {
+                    pages: Array<{
+                      items: Array<Record<string, unknown>>;
+                    }>;
+                  }
+                | undefined,
+            ) => {
+              if (!existing?.pages) return existing;
+              return {
+                ...existing,
+                pages: existing.pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === id
+                      ? { ...item, faceCard: rebased.deck.faceCard }
+                      : item,
+                  ),
+                })),
+              };
+            },
+          );
+        }
       } else if (
         faceLine?.customCardRevisionId &&
         faceLine.customCardRevisionId !== currentCustomFaceId
@@ -1060,6 +1128,37 @@ export function useConnectedDeckBuilder(
           },
         });
         if (faced.status === "fail") return faced;
+        queries.setQueriesData(
+          { queryKey: ["deck-library"] },
+          (
+            existing:
+              | {
+                  pages: Array<{
+                    items: Array<Record<string, unknown>>;
+                  }>;
+                }
+              | undefined,
+          ) => {
+            if (!existing?.pages) return existing;
+            return {
+              ...existing,
+              pages: existing.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) =>
+                  item.id === id
+                    ? {
+                        ...item,
+                        faceCard: {
+                          kind: "custom",
+                          customCardRevisionId: faceLine.customCardRevisionId,
+                        },
+                      }
+                    : item,
+                ),
+              })),
+            };
+          },
+        );
         await rebase();
       }
       return succeeded(undefined);

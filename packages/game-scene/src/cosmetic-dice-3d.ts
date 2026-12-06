@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { sharedWebGLStudio, type Model3DSubject } from "@spellwake/stage-3d";
 
 // =============================================================================
 // 1. PUBLIC TYPES & CANONICAL 18-SET DICE CATALOG
@@ -1281,6 +1282,21 @@ const SPEC_BY_SLUG = new Map<string, CosmeticDice3DSpec>(
   ALL_COSMETIC_DICE_3D_SPECS.map((s) => [s.slug, s]),
 );
 
+/** Canonical DB UUIDs for the 11 paid Store dice sets (matching 20261205010000 migration). */
+export const STORE_DICE_CANONICAL_IDS: Readonly<Record<string, string>> = {
+  "store-dice-molten-ember-obsidian": "e0000005-0001-4000-8000-000000000038",
+  "store-dice-white-marble": "e0000005-0001-4000-8000-000000000039",
+  "store-dice-dark-onyx": "e0000005-0001-4000-8000-000000000040",
+  "store-dice-astral-brass-enamel": "e0000005-0001-4000-8000-000000000041",
+  "store-dice-labradorite-relic": "e0000005-0001-4000-8000-000000000042",
+  "store-dice-opalite-moonstone-store": "e0000005-0001-4000-8000-000000000043",
+  "store-dice-dichroic-prism-crystal": "e0000005-0001-4000-8000-000000000044",
+  "store-dice-aurora-nebula-resin": "e0000005-0001-4000-8000-000000000045",
+  "store-dice-living-flame-glass": "e0000005-0001-4000-8000-000000000046",
+  "store-dice-hollow-filigree-cage-ruby": "e0000005-0001-4000-8000-000000000047",
+  "store-dice-chrono-astrolabe-cage": "e0000005-0001-4000-8000-000000000048",
+};
+
 const LEGACY_DICE_ALIASES: Readonly<Record<string, string>> = {
   // Starter DB UUID ("Spellwake Obsidian Die")
   "00000000-0000-4000-8000-000000000003": "default-dice-classic-charcoal",
@@ -1290,6 +1306,10 @@ const LEGACY_DICE_ALIASES: Readonly<Record<string, string>> = {
   "e0000004-0001-4000-8000-000000000011": "patreon-03-mage-dice",
   "e0000004-0001-4000-8000-000000000015": "patreon-04-archmage-dice",
   "e0000004-0001-4000-8000-000000000019": "patreon-05-benefactor-dice",
+  // Canonical Paid Store Dice DB UUIDs
+  ...Object.fromEntries(
+    Object.entries(STORE_DICE_CANONICAL_IDS).map(([specId, uuid]) => [uuid, specId]),
+  ),
   // Legacy TabletopDiceStyle values
   cream: "default-dice-classic-cream",
   charcoal: "default-dice-classic-charcoal",
@@ -4565,6 +4585,337 @@ function buildThemedD2Coin(
   return group;
 }
 
+type PolyhedronTopology = {
+  verts: THREE.Vector3[];
+  faces: number[][];
+  faceNumbers: number[];
+};
+
+function orientFacesOutward(
+  verts: THREE.Vector3[],
+  rawFaces: number[][],
+): number[][] {
+  return rawFaces.map((face) => {
+    const center = new THREE.Vector3();
+    for (const idx of face) center.add(verts[idx]!);
+    center.multiplyScalar(1 / face.length);
+    const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
+    const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
+    const normal = new THREE.Vector3().crossVectors(e1, e2);
+    return normal.dot(center) < 0 ? [...face].reverse() : [...face];
+  });
+}
+
+function getD4Topology(radius = 0.44): PolyhedronTopology {
+  const s = radius / Math.sqrt(3);
+  const verts = [
+    new THREE.Vector3(s, s, s),
+    new THREE.Vector3(s, -s, -s),
+    new THREE.Vector3(-s, s, -s),
+    new THREE.Vector3(-s, -s, s),
+  ];
+  const faces = orientFacesOutward(verts, [
+    [0, 1, 2],
+    [0, 3, 1],
+    [0, 2, 3],
+    [1, 3, 2],
+  ]);
+  return { verts, faces, faceNumbers: [1, 2, 3, 4] };
+}
+
+function getD8Topology(radius = 0.48): PolyhedronTopology {
+  const verts = [
+    new THREE.Vector3(0, radius, 0),
+    new THREE.Vector3(radius, 0, 0),
+    new THREE.Vector3(0, 0, radius),
+    new THREE.Vector3(-radius, 0, 0),
+    new THREE.Vector3(0, 0, -radius),
+    new THREE.Vector3(0, -radius, 0),
+  ];
+  const faces = orientFacesOutward(verts, [
+    [0, 2, 1],
+    [0, 1, 4],
+    [0, 4, 3],
+    [0, 3, 2],
+    [5, 1, 2],
+    [5, 4, 1],
+    [5, 3, 4],
+    [5, 2, 3],
+  ]);
+  return { verts, faces, faceNumbers: [1, 3, 5, 7, 8, 6, 4, 2] };
+}
+
+function getD10Topology(radius = 0.48): PolyhedronTopology {
+  const eqR = radius * 0.94;
+  const eqY = radius * 0.12;
+  const verts: THREE.Vector3[] = [
+    new THREE.Vector3(0, radius, 0),
+    new THREE.Vector3(0, -radius, 0),
+  ];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    verts.push(new THREE.Vector3(Math.cos(a) * eqR, eqY, Math.sin(a) * eqR));
+  }
+  for (let k = 0; k < 5; k++) {
+    const a = ((k + 0.5) / 5) * Math.PI * 2;
+    verts.push(new THREE.Vector3(Math.cos(a) * eqR, -eqY, Math.sin(a) * eqR));
+  }
+  const rawFaces: number[][] = [];
+  for (let k = 0; k < 5; k++) {
+    const u0 = 2 + k;
+    const u1 = 2 + ((k + 1) % 5);
+    const l0 = 7 + k;
+    const l1 = 7 + ((k + 1) % 5);
+    rawFaces.push([0, u1, l0, u0]);
+    rawFaces.push([1, l0, u1, l1]);
+  }
+  const faces = orientFacesOutward(verts, rawFaces);
+  return { verts, faces, faceNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+}
+
+function getD12Topology(radius = 0.5): PolyhedronTopology {
+  const ico = getIcosahedronTopology(1.0);
+  const verts = ico.faces.map(([a, b, c]) =>
+    new THREE.Vector3()
+      .add(ico.verts[a]!)
+      .add(ico.verts[b]!)
+      .add(ico.verts[c]!)
+      .normalize()
+      .multiplyScalar(radius),
+  );
+  const rawFaces: number[][] = [];
+  for (let vIdx = 0; vIdx < ico.verts.length; vIdx++) {
+    const axis = ico.verts[vIdx]!.clone().normalize();
+    const incident: number[] = [];
+    for (let fIdx = 0; fIdx < ico.faces.length; fIdx++) {
+      const f = ico.faces[fIdx]!;
+      if (f[0] === vIdx || f[1] === vIdx || f[2] === vIdx) incident.push(fIdx);
+    }
+    const ref = verts[incident[0]!]!.clone().sub(axis.clone().multiplyScalar(verts[incident[0]!]!.dot(axis))).normalize();
+    const ortho = new THREE.Vector3().crossVectors(axis, ref).normalize();
+    incident.sort((a, b) => {
+      const va = verts[a]!;
+      const vb = verts[b]!;
+      return Math.atan2(va.dot(ortho), va.dot(ref)) - Math.atan2(vb.dot(ortho), vb.dot(ref));
+    });
+    rawFaces.push(incident);
+  }
+  const faces = orientFacesOutward(verts, rawFaces);
+  return {
+    verts,
+    faces,
+    faceNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  };
+}
+
+function createBeveledPolyhedronGeometry(
+  topo: PolyhedronTopology,
+  inset = 0.13,
+): THREE.BufferGeometry {
+  const { verts, faces, faceNumbers } = topo;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const blankUV: [number, number] = [0.018, 0.982];
+
+  const pushTri = (
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    n0: THREE.Vector3,
+    n1: THREE.Vector3,
+    n2: THREE.Vector3,
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+  ): void => {
+    positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+    normals.push(n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z);
+    uvs.push(uv0[0], uv0[1], uv1[0], uv1[1], uv2[0], uv2[1]);
+  };
+
+  const faceInsets = faces.map((face) => {
+    const center = new THREE.Vector3();
+    for (const idx of face) center.add(verts[idx]!);
+    center.multiplyScalar(1 / face.length);
+    const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
+    const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
+    const normal = new THREE.Vector3().crossVectors(e1, e2).normalize();
+    const map = new Map<number, THREE.Vector3>();
+    const pts = face.map((idx) => {
+      const p = verts[idx]!.clone().lerp(center, inset);
+      map.set(idx, p);
+      return p;
+    });
+    return { face, pts, map, center, normal };
+  });
+
+  const cols = 4;
+  const rows = 5;
+  const cw = 1 / cols;
+  const ch = 1 / rows;
+
+  faceInsets.forEach((fi, fIdx) => {
+    const num = faceNumbers[fIdx] ?? ((fIdx % 20) + 1);
+    const tile = Math.max(0, Math.min(19, num - 1));
+    const col = tile % cols;
+    const row = Math.floor(tile / cols);
+    const u0 = col / cols;
+    const vTop = 1 - row / rows;
+
+    const up = new THREE.Vector3().subVectors(fi.pts[0]!, fi.center).normalize();
+    const right = new THREE.Vector3().crossVectors(up, fi.normal).normalize();
+    let maxExtent = 0.001;
+    for (const p of fi.pts) {
+      const d = p.distanceTo(fi.center);
+      if (d > maxExtent) maxExtent = d;
+    }
+    const faceUvs: [number, number][] = fi.pts.map((p) => {
+      const rel = new THREE.Vector3().subVectors(p, fi.center);
+      const x = rel.dot(right) / maxExtent;
+      const y = rel.dot(up) / maxExtent;
+      return [u0 + cw * (0.5 + x * 0.36), vTop - ch * (0.54 - y * 0.36)];
+    });
+
+    for (let i = 1; i < fi.pts.length - 1; i++) {
+      pushTri(
+        fi.pts[0]!,
+        fi.pts[i]!,
+        fi.pts[i + 1]!,
+        fi.normal,
+        fi.normal,
+        fi.normal,
+        faceUvs[0]!,
+        faceUvs[i]!,
+        faceUvs[i + 1]!,
+      );
+    }
+  });
+
+  // Edge bevels between adjacent faces
+  const edgeMap = new Map<string, { a: number; b: number; faces: number[] }>();
+  faces.forEach((face, fIdx) => {
+    for (let i = 0; i < face.length; i++) {
+      const u = face[i]!;
+      const v = face[(i + 1) % face.length]!;
+      const lo = Math.min(u, v);
+      const hi = Math.max(u, v);
+      const key = `${lo}:${hi}`;
+      let entry = edgeMap.get(key);
+      if (!entry) {
+        entry = { a: lo, b: hi, faces: [] };
+        edgeMap.set(key, entry);
+      }
+      entry.faces.push(fIdx);
+    }
+  });
+
+  for (const e of edgeMap.values()) {
+    if (e.faces.length !== 2) continue;
+    const f0 = faceInsets[e.faces[0]!]!;
+    const f1 = faceInsets[e.faces[1]!]!;
+    const p0a = f0.map.get(e.a)!;
+    const p0b = f0.map.get(e.b)!;
+    const p1a = f1.map.get(e.a)!;
+    const p1b = f1.map.get(e.b)!;
+    const edgeMid = new THREE.Vector3()
+      .add(p0a)
+      .add(p0b)
+      .add(p1a)
+      .add(p1b)
+      .multiplyScalar(0.25);
+    const nEdge = new THREE.Vector3()
+      .addVectors(f0.normal, f1.normal)
+      .normalize();
+    const triN = new THREE.Vector3()
+      .subVectors(p0b, p0a)
+      .cross(new THREE.Vector3().subVectors(p1b, p0a));
+    if (triN.dot(edgeMid) >= 0) {
+      pushTri(p0a, p0b, p1b, f0.normal, f0.normal, f1.normal, blankUV, blankUV, blankUV);
+      pushTri(p0a, p1b, p1a, f0.normal, f1.normal, f1.normal, blankUV, blankUV, blankUV);
+    } else {
+      pushTri(p0a, p1b, p0b, f0.normal, f1.normal, f0.normal, blankUV, blankUV, blankUV);
+      pushTri(p0a, p1a, p1b, f0.normal, f1.normal, f1.normal, blankUV, blankUV, blankUV);
+    }
+    void nEdge;
+  }
+
+  // Vertex corner caps
+  for (let vIdx = 0; vIdx < verts.length; vIdx++) {
+    const vPos = verts[vIdx]!;
+    const vNorm = vPos.clone().normalize();
+    const cornerPts: { pt: THREE.Vector3; n: THREE.Vector3 }[] = [];
+    for (const fi of faceInsets) {
+      const pt = fi.map.get(vIdx);
+      if (pt) cornerPts.push({ pt, n: fi.normal });
+    }
+    if (cornerPts.length < 3) continue;
+    const ref = cornerPts[0]!.pt
+      .clone()
+      .sub(vPos)
+      .projectOnPlane(vNorm)
+      .normalize();
+    const ortho = new THREE.Vector3().crossVectors(vNorm, ref).normalize();
+    cornerPts.sort((a, b) => {
+      const da = a.pt.clone().sub(vPos);
+      const db = b.pt.clone().sub(vPos);
+      return Math.atan2(da.dot(ortho), da.dot(ref)) - Math.atan2(db.dot(ortho), db.dot(ref));
+    });
+    const capCenter = new THREE.Vector3();
+    for (const c of cornerPts) capCenter.add(c.pt);
+    capCenter.multiplyScalar(1 / cornerPts.length);
+    for (let i = 0; i < cornerPts.length; i++) {
+      const c0 = cornerPts[i]!;
+      const c1 = cornerPts[(i + 1) % cornerPts.length]!;
+      pushTri(capCenter, c0.pt, c1.pt, vNorm, c0.n, c1.n, blankUV, blankUV, blankUV);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
+}
+
+function buildHollowMetalPolyhedronCage(
+  topo: PolyhedronTopology,
+  primaryMat: THREE.Material,
+  trimMat: THREE.Material,
+  track: ResourceTracker,
+): THREE.Group {
+  const group = new THREE.Group();
+  const { verts, faces } = topo;
+  const edgeSet = new Set<string>();
+  const strutR = 0.028;
+  const upY = new THREE.Vector3(0, 1, 0);
+
+  for (const face of faces) {
+    for (let i = 0; i < face.length; i++) {
+      const a = face[i]!;
+      const b = face[(i + 1) % face.length]!;
+      const key = `${Math.min(a, b)}:${Math.max(a, b)}`;
+      if (edgeSet.has(key)) continue;
+      edgeSet.add(key);
+      const va = verts[a]!;
+      const vb = verts[b]!;
+      const len = va.distanceTo(vb);
+      const strutGeo = track.geo(new THREE.CylinderGeometry(strutR, strutR, len, 6, 1));
+      const mesh = new THREE.Mesh(strutGeo, primaryMat);
+      mesh.position.addVectors(va, vb).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(upY, new THREE.Vector3().subVectors(vb, va).normalize());
+      group.add(mesh);
+    }
+  }
+  const bossGeo = track.geo(new THREE.OctahedronGeometry(strutR * 1.55, 0));
+  for (const v of verts) {
+    const boss = new THREE.Mesh(bossGeo, trimMat);
+    boss.position.copy(v);
+    group.add(boss);
+  }
+  return group;
+}
+
 // =============================================================================
 // 8. REUSABLE 3D DICE SET ASSEMBLY BUILDER (FOR BOTH PICKER & MATCH TABLETOP)
 // =============================================================================
@@ -4572,6 +4923,8 @@ function buildThemedD2Coin(
 export type BuildDice3DAssemblyOptions = {
   includeD6?: boolean;
   includeCoin?: boolean;
+  /** Build the full 7-piece tabletop set (d20, d12, d10, d8, d6, d4, d2 coin). */
+  includePolyhedralSet?: boolean;
   d20Radius?: number;
   d6HalfSize?: number;
   coinRadius?: number;
@@ -4581,7 +4934,11 @@ export type BuildDice3DAssemblyOptions = {
 export type BuiltDice3DAssembly = {
   spec: CosmeticDice3DSpec;
   d20: THREE.Group;
+  d12?: THREE.Group;
+  d10?: THREE.Group;
+  d8?: THREE.Group;
   d6?: THREE.Group;
+  d4?: THREE.Group;
   coin?: THREE.Group;
   heroD20Quat: THREE.Quaternion;
   animate(
@@ -4606,6 +4963,7 @@ export function buildDice3DAssembly(
   const {
     includeD6 = true,
     includeCoin = true,
+    includePolyhedralSet = false,
     d20Radius = 0.86,
     d6HalfSize = 0.39,
     coinRadius = 0.42,
@@ -4618,7 +4976,11 @@ export function buildDice3DAssembly(
   const domReady = hasDomCanvas();
 
   const d20 = new THREE.Group();
+  let d12: THREE.Group | undefined;
+  let d10: THREE.Group | undefined;
+  let d8: THREE.Group | undefined;
   let d6: THREE.Group | undefined;
+  let d4: THREE.Group | undefined;
   const animators: ((
     t: number,
     d20WorldQuat?: THREE.Quaternion,
@@ -4656,6 +5018,12 @@ export function buildDice3DAssembly(
     if (includeD6) {
       d6 = new THREE.Group();
       d6.add(buildHollowMetalD6Cage(d6HalfSize, primaryMat, trimMat, track));
+    }
+    if (includePolyhedralSet) {
+      d12 = buildHollowMetalPolyhedronCage(getD12Topology(0.5 * scale20), primaryMat, trimMat, track);
+      d10 = buildHollowMetalPolyhedronCage(getD10Topology(0.48 * scale20), primaryMat, trimMat, track);
+      d8 = buildHollowMetalPolyhedronCage(getD8Topology(0.48 * scale20), primaryMat, trimMat, track);
+      d4 = buildHollowMetalPolyhedronCage(getD4Topology(0.44 * scale20), primaryMat, trimMat, track);
     }
 
     if (c.coreKind === "ruby") {
@@ -4811,7 +5179,8 @@ export function buildDice3DAssembly(
       return m;
     };
 
-    const shell20 = new THREE.Mesh(d20Geo, buildMat(a20));
+    const d20Mat = buildMat(a20);
+    const shell20 = new THREE.Mesh(d20Geo, d20Mat);
     shell20.castShadow = true;
     shell20.receiveShadow = true;
     d20.add(shell20);
@@ -4822,6 +5191,25 @@ export function buildDice3DAssembly(
       shell6.castShadow = true;
       shell6.receiveShadow = true;
       d6.add(shell6);
+    }
+
+    if (includePolyhedralSet) {
+      const polyInset = matCfg.gemBevel ? 0.145 : 0.125;
+      const makePoly = (topo: PolyhedronTopology): THREE.Group => {
+        const g = new THREE.Group();
+        const mesh = new THREE.Mesh(
+          track.geo(createBeveledPolyhedronGeometry(topo, polyInset)),
+          d20Mat,
+        );
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+        return g;
+      };
+      d12 = makePoly(getD12Topology(0.5 * scale20));
+      d10 = makePoly(getD10Topology(0.48 * scale20));
+      d8 = makePoly(getD8Topology(0.48 * scale20));
+      d4 = makePoly(getD4Topology(0.44 * scale20));
     }
 
     if (spec.archetype === "living-flame") {
@@ -4903,7 +5291,11 @@ export function buildDice3DAssembly(
   return {
     spec,
     d20,
+    ...(d12 ? { d12 } : {}),
+    ...(d10 ? { d10 } : {}),
+    ...(d8 ? { d8 } : {}),
     ...(d6 ? { d6 } : {}),
+    ...(d4 ? { d4 } : {}),
     ...(coin ? { coin } : {}),
     heroD20Quat: SHARED_D20_HERO_QUAT.clone(),
     animate(t, d20WorldQuat, d6WorldQuat) {
@@ -4925,6 +5317,8 @@ export type MountCosmeticDice3DOptions = {
   autoRotate?: boolean;
   height?: number;
   coinSide?: "heads" | "tails";
+  /** Render the circular floor plinth beneath the dice. Default true. */
+  showPedestal?: boolean;
 };
 
 export type CosmeticDice3DHandle = {
@@ -4933,49 +5327,6 @@ export type CosmeticDice3DHandle = {
   flipCoin(): void;
   dispose(): void;
 };
-
-function createDiceStudioEnvironment(
-  renderer: THREE.WebGLRenderer,
-): THREE.WebGLRenderTarget {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x090c14);
-
-  const addPanel = (
-    w: number,
-    h: number,
-    color: number,
-    intensity: number,
-    pos: [number, number, number],
-  ): void => {
-    const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(color).multiplyScalar(intensity),
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    mesh.position.set(pos[0], pos[1], pos[2]);
-    mesh.lookAt(0, 0, 0);
-    envScene.add(mesh);
-  };
-
-  // Warm key softbox, cool moonlight rim, overhead atelier strip, specular kickers
-  addPanel(10, 8, 0xfff0d8, 2.8, [7, 8, 9]);
-  addPanel(9, 7, 0x9ac8ff, 2.2, [-8, 5, -7]);
-  addPanel(14, 3.2, 0xffffff, 2.4, [0, 11, 2]);
-  addPanel(2.4, 10, 0xffe0b0, 2.6, [11, 2, -2]);
-  addPanel(2.4, 10, 0x9ed4ff, 2.2, [-11, 2, 2]);
-  addPanel(12, 12, 0x26201a, 0.9, [0, -9, 0]);
-
-  const target = pmrem.fromScene(envScene, 0.035);
-  envScene.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.geometry.dispose();
-      (obj.material as THREE.Material).dispose();
-    }
-  });
-  pmrem.dispose();
-  return target;
-}
 
 function createPlinthMesh(
   glowHex: string,
@@ -5042,35 +5393,43 @@ export function mountCosmeticDice3D(
   let coinFlipProgress = coinTargetSide;
   let disposed = false;
 
-  const width = Math.max(160, container.clientWidth || 320);
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    powerPreference: "high-performance",
-  });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(width, height);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  let curWidth = Math.max(160, container.clientWidth || 320);
+  let curHeight = Math.max(160, container.clientHeight || height);
+  const displayCanvas = document.createElement("canvas");
+  displayCanvas.style.display = "block";
+  displayCanvas.style.width = "100%";
+  displayCanvas.style.height = "100%";
+  displayCanvas.style.touchAction = "none";
 
   container.innerHTML = "";
-  container.appendChild(renderer.domElement);
+  container.appendChild(displayCanvas);
 
   const scene = new THREE.Scene();
-  const envTarget = createDiceStudioEnvironment(renderer);
-  scene.environment = envTarget.texture;
+  const sharedEnv = sharedWebGLStudio.getEnvironment("dice");
+  if (sharedEnv) scene.environment = sharedEnv;
 
-  const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 50);
-  camera.position.set(0, 0.72, 4.95);
+  const camera = new THREE.PerspectiveCamera(
+    34,
+    curWidth / curHeight,
+    0.1,
+    50,
+  );
+  const fullBleed = options.showPedestal === false;
+  const computeDiceCameraZ = (aspect: number): number => {
+    if (!fullBleed) return 6.2;
+    const halfTanV = Math.tan(THREE.MathUtils.degToRad(34 / 2));
+    const effAspect = Math.min(Math.max(aspect, 0.55), 1.15);
+    return Math.max(7.6, 2.35 / (halfTanV * effAspect) + 1.25);
+  };
+  camera.position.set(0, 1.45, computeDiceCameraZ(curWidth / curHeight));
 
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const controls = new OrbitControls(camera, displayCanvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
-  controls.minDistance = 2.8;
-  controls.maxDistance = 8.0;
-  controls.target.set(0, -0.08, 0);
+  controls.minDistance = 3.2;
+  controls.maxDistance = 18.0;
+  controls.target.set(0, fullBleed ? -0.26 : -0.08, 0);
   controls.update();
 
   // Studio 3-point lighting matching the workbench
@@ -5087,33 +5446,56 @@ export function mountCosmeticDice3D(
   scene.add(underLight);
 
   const sceneTrack = createResourceTracker();
-  const plinth = createPlinthMesh(spec.glowHex, sceneTrack);
-  plinth.position.set(0, -0.96, 0);
-  scene.add(plinth);
+  if (options.showPedestal !== false) {
+    const plinth = createPlinthMesh(spec.glowHex, sceneTrack);
+    plinth.position.set(0, -1.08, 0);
+    scene.add(plinth);
+  }
 
   const built = buildDice3DAssembly(spec, {
     includeD6: true,
     includeCoin: true,
-    d20Radius: 0.86,
-    d6HalfSize: 0.39,
-    coinRadius: 0.42,
+    includePolyhedralSet: true,
+    d20Radius: 0.74,
+    d6HalfSize: 0.33,
+    coinRadius: 0.38,
     includeLights: true,
   });
 
   const d20Pivot = new THREE.Group();
-  d20Pivot.position.set(-0.04, 0.16, -0.06);
+  d20Pivot.position.set(0, 0.28, -0.16);
   d20Pivot.add(built.d20);
   scene.add(d20Pivot);
 
+  const d12Pivot = new THREE.Group();
+  d12Pivot.position.set(-1.26, 0.24, -0.36);
+  if (built.d12) d12Pivot.add(built.d12);
+  scene.add(d12Pivot);
+
+  const d10Pivot = new THREE.Group();
+  d10Pivot.position.set(1.24, 0.22, -0.36);
+  if (built.d10) d10Pivot.add(built.d10);
+  scene.add(d10Pivot);
+
+  const d8Pivot = new THREE.Group();
+  d8Pivot.position.set(-1.18, -0.44, 0.44);
+  if (built.d8) d8Pivot.add(built.d8);
+  scene.add(d8Pivot);
+
   const d6Pivot = new THREE.Group();
-  d6Pivot.position.set(0.92, -0.34, 0.3);
+  d6Pivot.position.set(1.16, -0.42, 0.44);
   if (built.d6) d6Pivot.add(built.d6);
   scene.add(d6Pivot);
 
+  const d4Pivot = new THREE.Group();
+  d4Pivot.position.set(-0.44, -0.64, 0.98);
+  if (built.d4) d4Pivot.add(built.d4);
+  scene.add(d4Pivot);
+
   const coinPivot = new THREE.Group();
-  coinPivot.position.set(-0.94, -0.44, 0.44);
+  coinPivot.position.set(0.48, -0.64, 0.94);
   if (built.coin) {
-    built.coin.rotation.set(1.22, 0.24, -0.05);
+    built.coin.rotation.set(1.22, -0.22, 0.05);
     coinPivot.add(built.coin);
   }
   scene.add(coinPivot);
@@ -5127,27 +5509,53 @@ export function mountCosmeticDice3D(
 
   const T_HERO = (18 / 90) * Math.PI * 2;
   let phase = T_HERO;
-  let frameId = 0;
-  const clock = new THREE.Clock();
 
   const applyFrame = (t: number): void => {
     const delta = t - T_HERO;
     qYaw.setFromAxisAngle(axisY, delta);
-    qPitch.setFromAxisAngle(axisX, Math.sin(delta) * 0.24);
-    qRoll.setFromAxisAngle(axisZ, Math.sin(delta * 2.0) * 0.08);
+    qPitch.setFromAxisAngle(axisX, Math.sin(delta) * 0.22);
+    qRoll.setFromAxisAngle(axisZ, Math.sin(delta * 2.0) * 0.07);
     d20Pivot.quaternion
       .copy(qYaw)
       .multiply(qPitch)
       .multiply(qRoll)
       .multiply(built.heroD20Quat);
-    d20Pivot.position.y = 0.16 + Math.sin(t) * 0.042;
+    d20Pivot.position.y = 0.28 + Math.sin(t) * 0.038;
+
+    d12Pivot.rotation.set(
+      0.34 + Math.sin(delta * 0.8 + 0.5) * 0.24,
+      0.48 + delta * 0.72,
+      -0.14 + Math.cos(delta * 0.9) * 0.1,
+    );
+    d12Pivot.position.y = 0.24 + Math.sin(t + 1.4) * 0.03;
+
+    d10Pivot.rotation.set(
+      0.28 + Math.cos(delta * 0.85) * 0.22,
+      -0.42 - delta * 0.78,
+      0.16 + Math.sin(delta * 0.75) * 0.1,
+    );
+    d10Pivot.position.y = 0.22 + Math.cos(t + 0.8) * 0.03;
+
+    d8Pivot.rotation.set(
+      0.32 + Math.sin(delta * 0.9 + 1.1) * 0.26,
+      0.62 + delta * 0.85,
+      -0.2 + Math.cos(delta * 0.8) * 0.12,
+    );
+    d8Pivot.position.y = -0.44 + Math.sin(t + 2.2) * 0.028;
 
     d6Pivot.rotation.set(
-      0.42 + Math.sin(delta) * 0.35,
-      -0.55 - delta,
+      0.42 + Math.sin(delta) * 0.32,
+      -0.55 - delta * 0.9,
       0.18 + Math.cos(delta) * 0.14,
     );
-    d6Pivot.position.y = -0.34 + Math.cos(t) * 0.032;
+    d6Pivot.position.y = -0.42 + Math.cos(t) * 0.028;
+
+    d4Pivot.rotation.set(
+      0.22 + Math.cos(delta * 0.7) * 0.18,
+      0.38 + delta * 0.68,
+      -0.12 + Math.sin(delta * 0.8) * 0.1,
+    );
+    d4Pivot.position.y = -0.64 + Math.sin(t + 0.6) * 0.024;
 
     const clamped = Math.max(0, Math.min(1, coinFlipProgress));
     const eased = clamped * clamped * (3 - 2 * clamped);
@@ -5156,7 +5564,7 @@ export function mountCosmeticDice3D(
       const fp = built.coin.userData.flipPivot as THREE.Group | undefined;
       if (fp) fp.rotation.z = eased * Math.PI;
     }
-    coinPivot.position.y = -0.44 + Math.sin(t + 1.1) * 0.026 + liftY;
+    coinPivot.position.y = -0.64 + Math.sin(t + 1.1) * 0.024 + liftY;
     coinPivot.rotation.y = Math.sin(delta) * 0.16;
 
     built.animate(t, d20Pivot.quaternion, d6Pivot.quaternion);
@@ -5164,32 +5572,45 @@ export function mountCosmeticDice3D(
 
   applyFrame(phase);
 
-  const loop = (): void => {
-    if (disposed) return;
-    frameId = requestAnimationFrame(loop);
-    const dt = Math.min(clock.getDelta(), 0.05);
+  const unregisterLive = sharedWebGLStudio.registerLive({
+    id: `dice-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
+    isActive: () => !disposed,
+    render: (_renderer, _nowMs, dtSec) => {
+      if (disposed) return;
+      const dt = Math.min(dtSec, 0.05);
 
-    if (autoRotate) {
-      phase = (phase + dt * ((Math.PI * 2) / 9.0)) % (Math.PI * 2);
-    }
+      if (autoRotate) {
+        phase = (phase + dt * ((Math.PI * 2) / 9.0)) % (Math.PI * 2);
+      }
 
-    if (Math.abs(coinFlipProgress - coinTargetSide) > 0.0005) {
-      const diff = coinTargetSide - coinFlipProgress;
-      coinFlipProgress += Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.2);
-    }
+      if (Math.abs(coinFlipProgress - coinTargetSide) > 0.0005) {
+        const diff = coinTargetSide - coinFlipProgress;
+        coinFlipProgress +=
+          Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.2);
+      }
 
-    applyFrame(phase);
-    controls.update();
-    renderer.render(scene, camera);
-  };
-  loop();
+      applyFrame(phase);
+      controls.update();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      sharedWebGLStudio.renderAndBlit(
+        scene,
+        camera,
+        displayCanvas,
+        curWidth,
+        curHeight,
+        dpr,
+        1.12,
+      );
+    },
+  });
 
   const onResize = (): void => {
     if (disposed) return;
-    const nextW = Math.max(160, container.clientWidth || 320);
-    camera.aspect = nextW / height;
+    curWidth = Math.max(160, container.clientWidth || 320);
+    curHeight = Math.max(160, container.clientHeight || height);
+    camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(nextW, height);
+    sharedWebGLStudio.wake();
   };
   const ro = new ResizeObserver(onResize);
   ro.observe(container);
@@ -5207,18 +5628,199 @@ export function mountCosmeticDice3D(
     dispose() {
       if (disposed) return;
       disposed = true;
-      cancelAnimationFrame(frameId);
+      unregisterLive();
       ro.disconnect();
       controls.dispose();
       built.dispose();
       sceneTrack.disposeAll();
-      envTarget.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
+      if (displayCanvas.parentNode === container) {
+        container.removeChild(displayCanvas);
       }
     },
   };
+}
+
+/**
+ * Build a unified `@spellwake/stage-3d` Subject adapter for a 7-piece cosmetic
+ * dice tile (cached still at rest, wakes up with live tilt & shader glints on hover).
+ */
+export function createCosmeticDiceTileSubject(
+  spec: CosmeticDice3DSpec,
+): Model3DSubject {
+  const built = buildDice3DAssembly(spec, {
+    includeD6: true,
+    includeCoin: true,
+    includePolyhedralSet: true,
+    d20Radius: 0.74,
+    d6HalfSize: 0.33,
+    coinRadius: 0.38,
+    includeLights: true,
+  });
+
+  const root = new THREE.Group();
+
+  const d20Pivot = new THREE.Group();
+  d20Pivot.position.set(0, 0.28, -0.16);
+  d20Pivot.quaternion.copy(built.heroD20Quat);
+  d20Pivot.add(built.d20);
+  root.add(d20Pivot);
+
+  const d12Pivot = new THREE.Group();
+  d12Pivot.position.set(-1.26, 0.24, -0.36);
+  d12Pivot.rotation.set(0.34, 0.48, -0.14);
+  if (built.d12) d12Pivot.add(built.d12);
+  root.add(d12Pivot);
+
+  const d10Pivot = new THREE.Group();
+  d10Pivot.position.set(1.24, 0.24, -0.34);
+  d10Pivot.rotation.set(0.26, -0.52, 0.14);
+  if (built.d10) d10Pivot.add(built.d10);
+  root.add(d10Pivot);
+
+  const d8Pivot = new THREE.Group();
+  d8Pivot.position.set(-1.18, -0.58, 0.2);
+  d8Pivot.rotation.set(0.28, 0.44, -0.18);
+  if (built.d8) d8Pivot.add(built.d8);
+  root.add(d8Pivot);
+
+  const d6Pivot = new THREE.Group();
+  d6Pivot.position.set(1.16, -0.44, 0.24);
+  d6Pivot.rotation.set(0.22, -0.35, 0.14);
+  if (built.d6) d6Pivot.add(built.d6);
+  root.add(d6Pivot);
+
+  const d4Pivot = new THREE.Group();
+  d4Pivot.position.set(-0.42, -0.66, 0.56);
+  d4Pivot.rotation.set(0.22, 0.38, -0.12);
+  if (built.d4) d4Pivot.add(built.d4);
+  root.add(d4Pivot);
+
+  const coinPivot = new THREE.Group();
+  coinPivot.position.set(0.46, -0.66, 0.62);
+  if (built.coin) {
+    built.coin.rotation.set(1.22, -0.22, 0.05);
+    coinPivot.add(built.coin);
+  }
+  root.add(coinPivot);
+
+  return {
+    object: root,
+    exposure: 1.15,
+    configureCamera: (camera, w, h) => {
+      camera.fov = 34;
+      camera.aspect = w / Math.max(h, 1);
+      camera.updateProjectionMatrix();
+      camera.position.set(0, 1.35, 6.75);
+      camera.lookAt(0, -0.14, 0);
+    },
+    update: (elapsedSec) => {
+      built.animate(elapsedSec, d20Pivot.quaternion, d6Pivot.quaternion);
+    },
+    dispose: () => {
+      built.dispose();
+    },
+  };
+}
+
+/**
+ * Render an actual 3D studio snapshot of the dice set (all 7 pieces, no
+ * plinth) using the single shared WebGL studio so gallery tiles show the
+ * real 3D models without allocating per-tile WebGL contexts.
+ */
+export function renderCosmeticDiceTile3D(
+  spec: CosmeticDice3DSpec,
+  width = 240,
+  height = 240,
+): string | null {
+  try {
+    const renderer = sharedWebGLStudio.getRenderer();
+    if (!renderer) return null;
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.toneMappingExposure = 1.15;
+
+    const scene = new THREE.Scene();
+    const env = sharedWebGLStudio.getEnvironment("dice");
+    if (env) scene.environment = env;
+
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 50);
+    camera.position.set(0, 1.35, 6.75);
+    camera.lookAt(0, -0.14, 0);
+
+    const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.1);
+    keyLight.position.set(4.5, 6.0, 5.2);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x8ec4ff, 1.4);
+    rimLight.position.set(-5.0, 3.6, -4.5);
+    scene.add(rimLight);
+
+    const underLight = new THREE.DirectionalLight(0xd4b36a, 0.45);
+    underLight.position.set(0, -4.5, 2.5);
+    scene.add(underLight);
+
+    const built = buildDice3DAssembly(spec, {
+      includeD6: true,
+      includeCoin: true,
+      includePolyhedralSet: true,
+      d20Radius: 0.74,
+      d6HalfSize: 0.33,
+      coinRadius: 0.38,
+      includeLights: true,
+    });
+
+    const d20Pivot = new THREE.Group();
+    d20Pivot.position.set(0, 0.28, -0.16);
+    d20Pivot.quaternion.copy(built.heroD20Quat);
+    d20Pivot.add(built.d20);
+    scene.add(d20Pivot);
+
+    const d12Pivot = new THREE.Group();
+    d12Pivot.position.set(-1.26, 0.24, -0.36);
+    d12Pivot.rotation.set(0.34, 0.48, -0.14);
+    if (built.d12) d12Pivot.add(built.d12);
+    scene.add(d12Pivot);
+
+    const d10Pivot = new THREE.Group();
+    d10Pivot.position.set(1.24, 0.22, -0.36);
+    d10Pivot.rotation.set(0.28, -0.42, 0.16);
+    if (built.d10) d10Pivot.add(built.d10);
+    scene.add(d10Pivot);
+
+    const d8Pivot = new THREE.Group();
+    d8Pivot.position.set(-1.18, -0.44, 0.44);
+    d8Pivot.rotation.set(0.32, 0.62, -0.2);
+    if (built.d8) d8Pivot.add(built.d8);
+    scene.add(d8Pivot);
+
+    const d6Pivot = new THREE.Group();
+    d6Pivot.position.set(1.16, -0.42, 0.44);
+    d6Pivot.rotation.set(0.42, -0.55, 0.18);
+    if (built.d6) d6Pivot.add(built.d6);
+    scene.add(d6Pivot);
+
+    const d4Pivot = new THREE.Group();
+    d4Pivot.position.set(-0.44, -0.64, 0.98);
+    d4Pivot.rotation.set(0.22, 0.38, -0.12);
+    if (built.d4) d4Pivot.add(built.d4);
+    scene.add(d4Pivot);
+
+    const coinPivot = new THREE.Group();
+    coinPivot.position.set(0.48, -0.64, 0.94);
+    if (built.coin) {
+      built.coin.rotation.set(1.22, -0.22, 0.05);
+      coinPivot.add(built.coin);
+    }
+    scene.add(coinPivot);
+
+    built.animate((18 / 90) * Math.PI * 2, d20Pivot.quaternion, d6Pivot.quaternion);
+    renderer.render(scene, camera);
+    const dataUrl = renderer.domElement.toDataURL("image/png");
+    built.dispose();
+    return dataUrl;
+  } catch {
+    return null;
+  }
 }
 
 // =============================================================================

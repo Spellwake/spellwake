@@ -42,6 +42,7 @@
         "@spellwake/game-scene": "workspace:*",
         "@spellwake/rank-emblem": "workspace:*",
         "@spellwake/sealed-products": "workspace:*",
+        "@spellwake/stage-3d": "workspace:*",
         "@spellwake/ui": "workspace:*",
         "@supabase/supabase-js": "2.118.0",
         "@tanstack/react-query": "5.105.1",
@@ -74,6 +75,7 @@
     "benchmarks/browser-rendering": {
       "name": "spellwake-renderer-benchmark",
       "dependencies": {
+        "@spellwake/stage-3d": "workspace:*",
         "three": "0.186.0",
         "zod": "4.6.7",
       },
@@ -99,6 +101,7 @@
       "name": "@spellwake/booster-pack",
       "version": "0.1.0",
       "dependencies": {
+        "@spellwake/stage-3d": "workspace:*",
         "three": "0.186.0",
       },
       "devDependencies": {
@@ -109,6 +112,7 @@
       "name": "@spellwake/deck-box",
       "version": "0.1.0",
       "dependencies": {
+        "@spellwake/stage-3d": "workspace:*",
         "three": "0.186.0",
         "zod": "4.6.7",
       },
@@ -124,6 +128,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@spellwake/application-contracts": "workspace:*",
+        "@spellwake/stage-3d": "workspace:*",
         "spellwake-renderer-benchmark": "workspace:*",
         "three": "0.186.0",
         "zod": "4.6.7",
@@ -137,6 +142,7 @@
       "name": "@spellwake/rank-emblem",
       "version": "0.1.0",
       "dependencies": {
+        "@spellwake/stage-3d": "workspace:*",
         "three": "0.186.0",
       },
       "devDependencies": {
@@ -151,10 +157,26 @@
       "version": "0.1.0",
       "dependencies": {
         "@spellwake/booster-pack": "workspace:*",
+        "@spellwake/stage-3d": "workspace:*",
         "three": "0.186.0",
       },
       "devDependencies": {
         "@types/three": "^0.187.0",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+      },
+    },
+    "packages/stage-3d": {
+      "name": "@spellwake/stage-3d",
+      "version": "0.1.0",
+      "dependencies": {
+        "three": "0.186.0",
+      },
+      "devDependencies": {
+        "@types/react": "^19.0.0",
+        "@types/three": "^0.187.0",
+        "typescript": "^5.9.3",
       },
       "peerDependencies": {
         "react": "^19.0.0",
@@ -446,6 +468,8 @@
     "@spellwake/rank-emblem": ["@spellwake/rank-emblem@workspace:packages/rank-emblem"],
 
     "@spellwake/sealed-products": ["@spellwake/sealed-products@workspace:packages/sealed-products"],
+
+    "@spellwake/stage-3d": ["@spellwake/stage-3d@workspace:packages/stage-3d"],
 
     "@spellwake/ui": ["@spellwake/ui@workspace:packages/ui"],
 

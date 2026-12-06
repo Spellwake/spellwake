@@ -5,6 +5,7 @@
  * - Playmats & playmat effects (3D beveled neoprene tabletop slab with live canvas texture)
  */
 import * as THREE from "three";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import {
   CARD_CORNER_RADIUS,
   CARD_HEIGHT,
@@ -43,6 +44,7 @@ export type CosmeticEffect3DSpec =
       readonly seed: number;
       readonly cardFaceUrl: string;
       readonly magicBackUrl: string;
+      readonly sleeveColorHex?: number | undefined;
     }
   | {
       readonly mode: "playmat";
@@ -245,29 +247,32 @@ export function mountCosmeticEffect3D(
 ): CosmeticEffect3DHandle {
   const { container, spec } = options;
   const height = options.height ?? 292;
-  const initialWidth = Math.max(container.clientWidth || 300, 120);
+  let curWidth = Math.max(container.clientWidth || 300, 120);
+  let curHeight = Math.max(container.clientHeight || height, 120);
 
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-    powerPreference: "high-performance",
-  });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(initialWidth, height);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-  renderer.domElement.style.display = "block";
-  renderer.domElement.style.width = "100%";
-  renderer.domElement.style.height = "100%";
-  renderer.domElement.style.touchAction = "none";
-  container.replaceChildren(renderer.domElement);
+  const sharedRenderer = sharedWebGLStudio.getRenderer();
+  const displayCanvas = document.createElement("canvas");
+  displayCanvas.style.display = "block";
+  displayCanvas.style.width = "100%";
+  displayCanvas.style.height = "100%";
+  displayCanvas.style.touchAction = "none";
+  displayCanvas.style.cursor = "grab";
+  container.replaceChildren(displayCanvas);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(34, initialWidth / height, 0.1, 40);
+  const camera = new THREE.PerspectiveCamera(
+    34,
+    curWidth / curHeight,
+    0.1,
+    40,
+  );
   const isPlaymat = spec.mode === "playmat";
-  camera.position.set(0, isPlaymat ? 1.1 : 0.18, isPlaymat ? 7.3 : 6.75);
-  camera.lookAt(0, 0, 0);
+  const baseCamZ = isPlaymat ? 12.0 : 8.8;
+  const baseCamY = isPlaymat ? 1.55 : 0.16;
+  let targetCamZ = baseCamZ;
+  let camZ = baseCamZ;
+  camera.position.set(0, baseCamY, baseCamZ);
+  camera.lookAt(0, isPlaymat ? 0.14 : -0.24, 0);
 
   // Studio 3-point lighting matching CosmeticSleeve3D's warm-gold key + cool fill.
   const hemi = new THREE.HemisphereLight(0xf6efe0, 0x1a2232, 0.92);
@@ -289,7 +294,10 @@ export function mountCosmeticEffect3D(
   scene.add(pivot);
 
   const disposers: Array<() => void> = [];
-  const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+  const maxAnisotropy = Math.min(
+    sharedRenderer?.capabilities.getMaxAnisotropy() ?? 4,
+    8,
+  );
 
   if (spec.mode === "card_wear") {
     const tierSpec = cardWearTierSpec(spec.tier);
@@ -488,8 +496,9 @@ export function mountCosmeticEffect3D(
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    const sleeveColor = spec.sleeveColorHex ?? 0x16181e;
     const backSleeveMat = new THREE.MeshPhysicalMaterial({
-      color: 0x1e2c42,
+      color: sleeveColor,
       roughness: 0.5,
       metalness: 0.06,
       clearcoat: 0.14,
@@ -497,7 +506,7 @@ export function mountCosmeticEffect3D(
       side: THREE.DoubleSide,
     });
     const seamMat = new THREE.MeshPhysicalMaterial({
-      color: 0x26354d,
+      color: new THREE.Color(sleeveColor).offsetHSL(0, 0, 0.04),
       roughness: 0.45,
       metalness: 0.04,
       transparent: true,
@@ -598,7 +607,12 @@ export function mountCosmeticEffect3D(
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   const baseRotX = isPlaymat ? 0.62 : 0.06;
-  const baseRotY = isPlaymat ? -0.18 : -0.28;
+  const baseRotY =
+    spec.mode === "sleeve_wear"
+      ? Math.PI - 0.28
+      : isPlaymat
+        ? -0.18
+        : -0.28;
   let rotX = baseRotX;
   let rotY = baseRotY;
   let targetRotX = baseRotX;
@@ -614,8 +628,8 @@ export function mountCosmeticEffect3D(
     userDragged = true;
     lastX = event.clientX;
     lastY = event.clientY;
-    renderer.domElement.setPointerCapture(event.pointerId);
-    renderer.domElement.style.cursor = "grabbing";
+    displayCanvas.setPointerCapture(event.pointerId);
+    displayCanvas.style.cursor = "grabbing";
   };
   const onPointerMove = (event: PointerEvent): void => {
     if (!dragging) return;
@@ -631,64 +645,312 @@ export function mountCosmeticEffect3D(
   };
   const endDrag = (): void => {
     dragging = false;
-    renderer.domElement.style.cursor = "grab";
+    displayCanvas.style.cursor = "grab";
   };
-  renderer.domElement.addEventListener("pointerdown", onPointerDown);
-  renderer.domElement.addEventListener("pointermove", onPointerMove);
-  renderer.domElement.addEventListener("pointerup", endDrag);
-  renderer.domElement.addEventListener("pointercancel", endDrag);
+  const onWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    const minZ = isPlaymat ? 4.2 : 3.6;
+    const maxZ = isPlaymat ? 18.0 : 16.0;
+    targetCamZ = Math.max(
+      minZ,
+      Math.min(maxZ, targetCamZ + event.deltaY * 0.008),
+    );
+  };
+  displayCanvas.addEventListener("pointerdown", onPointerDown);
+  displayCanvas.addEventListener("pointermove", onPointerMove);
+  displayCanvas.addEventListener("pointerup", endDrag);
+  displayCanvas.addEventListener("pointercancel", endDrag);
+  displayCanvas.addEventListener("wheel", onWheel, { passive: false });
 
   const resizeObserver = new ResizeObserver((entries) => {
     const entry = entries[0];
     if (!entry) return;
-    const w = Math.max(Math.round(entry.contentRect.width), 120);
-    const h = Math.max(Math.round(entry.contentRect.height) || height, 100);
-    camera.aspect = w / h;
+    curWidth = Math.max(Math.round(entry.contentRect.width), 120);
+    curHeight = Math.max(Math.round(entry.contentRect.height) || height, 100);
+    camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
+    sharedWebGLStudio.wake();
   });
   resizeObserver.observe(container);
 
-  let raf = 0;
   let disposed = false;
   const startTime = performance.now();
 
-  const tick = (now: number): void => {
-    if (disposed) return;
-    raf = window.requestAnimationFrame(tick);
-    const elapsed = (now - startTime) * 0.001;
-    if (!dragging && !reducedMotion) {
-      if (isPlaymat) {
-        if (!userDragged) {
-          targetRotY = baseRotY + Math.sin(elapsed * 0.55) * 0.22;
-          targetRotX = baseRotX + Math.sin(elapsed * 0.4) * 0.05;
-        }
-      } else {
-        targetRotY += 0.0045;
-        if (!userDragged) {
-          targetRotX = baseRotX + Math.sin(elapsed * 0.65) * 0.045;
+  const unregisterLive = sharedWebGLStudio.registerLive({
+    id: `effect-stage:${spec.mode}:${Math.random().toString(36).slice(2)}`,
+    isActive: () => !disposed,
+    render: (_renderer, now) => {
+      if (disposed) return;
+      const elapsed = (now - startTime) * 0.001;
+      if (!dragging && !reducedMotion) {
+        if (isPlaymat) {
+          if (!userDragged) {
+            targetRotY = baseRotY + Math.sin(elapsed * 0.55) * 0.22;
+            targetRotX = baseRotX + Math.sin(elapsed * 0.4) * 0.05;
+          }
+        } else {
+          targetRotY += 0.0045;
+          if (!userDragged) {
+            targetRotX = baseRotX + Math.sin(elapsed * 0.65) * 0.045;
+          }
         }
       }
-    }
-    rotX += (targetRotX - rotX) * 0.12;
-    rotY += (targetRotY - rotY) * 0.12;
-    pivot.rotation.set(rotX, rotY, 0);
-    renderer.render(scene, camera);
-  };
-  raf = window.requestAnimationFrame(tick);
+      rotX += (targetRotX - rotX) * 0.12;
+      rotY += (targetRotY - rotY) * 0.12;
+      camZ += (targetCamZ - camZ) * 0.14;
+      camera.position.z = camZ;
+      pivot.rotation.set(rotX, rotY, 0);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      sharedWebGLStudio.renderAndBlit(
+        scene,
+        camera,
+        displayCanvas,
+        curWidth,
+        curHeight,
+        dpr,
+        1.08,
+      );
+    },
+  });
 
   return {
     dispose: () => {
       disposed = true;
-      window.cancelAnimationFrame(raf);
+      unregisterLive();
       resizeObserver.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
-      renderer.domElement.removeEventListener("pointermove", onPointerMove);
-      renderer.domElement.removeEventListener("pointerup", endDrag);
-      renderer.domElement.removeEventListener("pointercancel", endDrag);
+      displayCanvas.removeEventListener("pointerdown", onPointerDown);
+      displayCanvas.removeEventListener("pointermove", onPointerMove);
+      displayCanvas.removeEventListener("pointerup", endDrag);
+      displayCanvas.removeEventListener("pointercancel", endDrag);
+      displayCanvas.removeEventListener("wheel", onWheel);
       for (const fn of disposers) fn();
-      renderer.dispose();
-      renderer.domElement.remove();
+      displayCanvas.remove();
     },
   };
+}
+
+const cachedCardImages = new Map<string, Promise<HTMLImageElement | null>>();
+
+function loadCachedImage(url: string): Promise<HTMLImageElement | null> {
+  const existing = cachedCardImages.get(url);
+  if (existing) return existing;
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  cachedCardImages.set(url, promise);
+  return promise;
+}
+
+/**
+ * Render an actual 3D studio snapshot of a card_wear or sleeve_wear effect
+ * using the single shared WebGL studio so grid tiles match the left 3D
+ * showcase exactly without allocating per-tile WebGL contexts.
+ */
+export async function renderCosmeticEffectTile3D(
+  spec: Extract<CosmeticEffect3DSpec, { mode: "card_wear" | "sleeve_wear" }>,
+  width = 200,
+  height = 280,
+): Promise<string | null> {
+  try {
+    const renderer = sharedWebGLStudio.getRenderer();
+    if (!renderer) return null;
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.toneMappingExposure = 1.08;
+
+    const faceImg = await loadCachedImage(spec.cardFaceUrl);
+    const faceTex = faceImg
+      ? (() => {
+          const t = new THREE.Texture(faceImg);
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.needsUpdate = true;
+          return t;
+        })()
+      : makeFallbackCardTexture("face");
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
+    camera.position.set(0, 0.08, 6.2);
+    camera.lookAt(0, 0, 0);
+
+    // Match mountCosmeticEffect3D's exact 3-point studio lighting so grid tiles
+    // look identical to the left 3D showcase.
+    scene.add(new THREE.HemisphereLight(0xf6efe0, 0x1a2232, 0.92));
+    const keyLight = new THREE.DirectionalLight(0xfff4df, 1.55);
+    keyLight.position.set(3.2, 4.8, 5.2);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x88b4e8, 0.65);
+    fillLight.position.set(-4.2, 1.6, 3.4);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0xf0c97e, 0.72);
+    rimLight.position.set(0.4, 2.8, -5.0);
+    scene.add(rimLight);
+
+    const pivot = new THREE.Group();
+    pivot.rotation.set(0.06, -0.24, 0);
+    scene.add(pivot);
+
+    const disposers: Array<() => void> = [() => faceTex.dispose()];
+
+    if (spec.mode === "card_wear") {
+      const tierSpec = cardWearTierSpec(spec.tier);
+      const profile = createCardWearProfile(spec.seed);
+      const frontWear = createCardWearTextures(profile, false, 256, 360);
+      disposers.push(frontWear.dispose);
+
+      const frontMat = new THREE.MeshPhysicalMaterial({
+        map: faceTex,
+        roughness: 0.34,
+        metalness: 0.02,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.26,
+      });
+      const stockMat = new THREE.MeshStandardMaterial({
+        color: tierSpec.wear > 0.35 ? 0xc8bfa8 : 0x201d19,
+        roughness: 0.85,
+        metalness: 0.02,
+      });
+      if (tierSpec.wear > 0.001 || tierSpec.bend > 0.001) {
+        patchCardFaceMaterial(
+          frontMat,
+          {
+            wearAmount: { value: tierSpec.wear },
+            bendAmount: { value: tierSpec.bend },
+            wearMask: { value: frontWear.maskTex },
+          },
+          frontWear.normalTex,
+          tierSpec.wear,
+          tierSpec.bend,
+        );
+      }
+      const stockGeo = createCardStockGeometry();
+      const frontGeo = buildSubdividedCardFace(
+        CARD_WIDTH,
+        CARD_HEIGHT,
+        CARD_CORNER_RADIUS,
+        tierSpec.bend,
+        spec.seed,
+        0.0085,
+        false,
+      );
+      pivot.add(
+        new THREE.Mesh(stockGeo, stockMat),
+        new THREE.Mesh(frontGeo, frontMat),
+      );
+      disposers.push(() => {
+        stockGeo.dispose();
+        frontGeo.dispose();
+        frontMat.dispose();
+        stockMat.dispose();
+      });
+    } else {
+      const tierSpec = sleeveWearTierSpec(spec.tier);
+      const profile = createSleeveWearProfile(spec.seed);
+      const frontWear = createSleeveWearTextures(profile, false, 256, 360);
+      const backWear = createSleeveWearTextures(profile, true, 256, 360);
+      const wornGeos = createWornSleeveGeometries(
+        profile,
+        tierSpec.cornerBend,
+        tierSpec.lipWave,
+        false,
+        40,
+        54,
+      );
+      disposers.push(frontWear.dispose, backWear.dispose, wornGeos.dispose);
+
+      const cardShape = createCardSilhouette();
+      const cardFrontGeo = createMappedFaceGeometry(
+        cardShape,
+        CARD_WIDTH,
+        CARD_HEIGHT,
+        12,
+      );
+      cardFrontGeo.translate(0, 0, 0.002);
+      const cardFrontMat = new THREE.MeshStandardMaterial({
+        map: faceTex,
+        roughness: 0.45,
+        metalness: 0.02,
+      });
+      pivot.add(new THREE.Mesh(cardFrontGeo, cardFrontMat));
+      // Show the sleeve back first, matching the Sleeves tab and the left preview.
+      pivot.rotation.y = Math.PI - 0.24;
+      pivot.rotation.x = 0.06;
+
+      const uniforms = {
+        bend: { value: tierSpec.cornerBend },
+        grime: { value: tierSpec.grimeHaze },
+        maskFront: { value: frontWear.maskTex },
+        maskBack: { value: backWear.maskTex },
+      };
+      const frontFilmMat = new THREE.MeshPhysicalMaterial({
+        color: 0xf4f7fb,
+        transparent: true,
+        opacity: tierSpec.grimeHaze > 0.01 ? 0.18 : 0.09,
+        roughness: 0.1,
+        metalness: 0.02,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const sleeveColor = spec.sleeveColorHex ?? 0x16181e;
+      const backSleeveMat = new THREE.MeshPhysicalMaterial({
+        color: sleeveColor,
+        roughness: 0.5,
+        metalness: 0.06,
+        clearcoat: 0.14,
+        clearcoatRoughness: 0.45,
+        side: THREE.DoubleSide,
+      });
+      const seamMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(sleeveColor).offsetHSL(0, 0, 0.04),
+        roughness: 0.45,
+        metalness: 0.04,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+      });
+      if (tierSpec.cornerBend > 0.001 || tierSpec.grimeHaze > 0.001) {
+        patchSleeveFrontMaterial(
+          frontFilmMat,
+          uniforms,
+          frontWear.normalTex,
+          tierSpec.cornerBend,
+          tierSpec.grimeHaze,
+        );
+        patchSleeveBackMaterial(
+          backSleeveMat,
+          uniforms,
+          backWear.normalTex,
+          tierSpec.cornerBend,
+          tierSpec.grimeHaze,
+        );
+      }
+      const frontFilmMesh = new THREE.Mesh(wornGeos.frontFilm, frontFilmMat);
+      frontFilmMesh.renderOrder = 2;
+      pivot.add(
+        new THREE.Mesh(wornGeos.backFace, backSleeveMat),
+        new THREE.Mesh(wornGeos.seam, seamMat),
+        frontFilmMesh,
+      );
+      disposers.push(() => {
+        cardFrontGeo.dispose();
+        cardFrontMat.dispose();
+        frontFilmMat.dispose();
+        backSleeveMat.dispose();
+        seamMat.dispose();
+      });
+    }
+
+    renderer.render(scene, camera);
+    const dataUrl = renderer.domElement.toDataURL("image/png");
+    for (const fn of disposers) fn();
+    return dataUrl;
+  } catch {
+    return null;
+  }
 }

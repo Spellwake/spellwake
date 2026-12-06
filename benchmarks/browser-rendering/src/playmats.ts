@@ -644,7 +644,7 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
   makeArtEntry(
     41,
     "under-the-wave-off-kanagawa",
-    "Under the Wave off Kanagawa (The Great Wave)",
+    "Under the Wave off Kanagawa",
     "Katsushika Hokusai",
     "1830/33",
     "Art Institute of Chicago",
@@ -765,7 +765,7 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
   makeArtEntry(
     52,
     "poppy-field-giverny",
-    "Poppy Field (Giverny)",
+    "Poppy Field",
     "Claude Monet",
     "1890-91",
     "Art Institute of Chicago",
@@ -895,7 +895,7 @@ export const FEATURED_STORE_PLAYMATS: readonly PlaymatSpec[] = [
     canonicalId: makeUuid(59),
     previewId: "preview-playmat-store-playmat-moonlit-atelier-playmat",
     assetRef: "playmat:store:moonlit-atelier-playmat",
-    name: "Moonlit Atelier Playmat",
+    name: "Moonlit Atelier",
     group: "store",
     subtitle:
       "Stitched nocturnal indigo neoprene playmat with ivory observatory compass arcs",
@@ -917,7 +917,7 @@ export const FEATURED_STORE_PLAYMATS: readonly PlaymatSpec[] = [
     canonicalId: makeUuid(60),
     previewId: "preview-playmat-store-playmat-obsidian-gold-filigree-mat",
     assetRef: "playmat:store:obsidian-gold-filigree-mat",
-    name: "Obsidian Gold Filigree Playmat",
+    name: "Obsidian Gold Filigree",
     group: "store",
     subtitle:
       "Velvet-obsidian neoprene playmat with burnished gold sanctuary arch filigree and gold overlock",

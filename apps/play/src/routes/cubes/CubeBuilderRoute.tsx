@@ -9,6 +9,7 @@ import type {
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { builderCardFromMetadata } from "../../data/card-metadata-adapter";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import {
   CubeBuilderPage,
@@ -367,6 +368,75 @@ export function CubeBuilderRoute(): ReactElement {
               ? res.message
               : "Couldn’t save this cube revision.",
         };
+      }
+      const faceEntry = draft.faceDefinitionId
+        ? draft.entries.find((e) => e.definitionId === draft.faceDefinitionId)
+        : null;
+      const faceArtUrl = faceEntry?.card?.faceUrl
+        ? (toArtCropUrl(faceEntry.card.faceUrl) ?? faceEntry.card.faceUrl)
+        : null;
+      if (faceArtUrl) {
+        const preload = new Image();
+        preload.src = faceArtUrl;
+      }
+      // Optimistically update the cube shelf cache and pre-seed the face-art map so
+      // returning to the shelf renders the new face artwork immediately with zero flash.
+      const nextFaceDefIds = new Set<string>();
+      queryClient.setQueriesData(
+        { queryKey: ["cubes"] },
+        (
+          existing:
+            | Array<{
+                id: string;
+                name: string;
+                description: string | null;
+                faceDefinitionId: string | null;
+                [key: string]: unknown;
+              }>
+            | undefined,
+        ) => {
+          if (!Array.isArray(existing)) return existing;
+          const updated = existing.map((cube) =>
+            cube.id === targetCubeId
+              ? {
+                  ...cube,
+                  name: draft.name,
+                  description: draft.description,
+                  faceDefinitionId: draft.faceDefinitionId,
+                }
+              : cube,
+          );
+          for (const cube of updated) {
+            if (cube.faceDefinitionId) nextFaceDefIds.add(cube.faceDefinitionId);
+          }
+          return updated;
+        },
+      );
+      if (draft.faceDefinitionId && faceArtUrl) {
+        const mergedArt = new Map<string, string>();
+        for (const [, data] of queryClient.getQueriesData<
+          ReadonlyMap<string, string>
+        >({ queryKey: ["cube-face-art"] })) {
+          if (data instanceof Map) {
+            for (const [k, v] of data) mergedArt.set(k, v);
+          }
+        }
+        mergedArt.set(draft.faceDefinitionId, faceArtUrl);
+        queryClient.setQueriesData(
+          { queryKey: ["cube-face-art"] },
+          (existing: ReadonlyMap<string, string> | undefined) => {
+            const next = new Map(existing ?? []);
+            next.set(draft.faceDefinitionId!, faceArtUrl);
+            return next;
+          },
+        );
+        if (nextFaceDefIds.size > 0) {
+          const sortedIds = [...nextFaceDefIds].sort().join(",");
+          queryClient.setQueryData(
+            ["cube-face-art", owner.accountId, owner.sessionId, sortedIds],
+            mergedArt,
+          );
+        }
       }
       await queryClient.invalidateQueries({ queryKey: ["cubes"] });
       await queryClient.invalidateQueries({

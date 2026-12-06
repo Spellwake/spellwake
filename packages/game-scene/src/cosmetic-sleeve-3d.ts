@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import {
   CARD_HEIGHT,
   CARD_THICKNESS_SCALE,
@@ -375,6 +375,10 @@ export type MountCosmeticSleeve3DOptions = {
   cameraPreset: Sleeve3DCameraPreset;
   autoRotate: boolean;
   height: number;
+  /** Render the circular studio plinth beneath the sleeve. Default true. */
+  showPedestal?: boolean;
+  /** Gently tilt the 3D sleeve toward the pointer on hover so foil & PBR lighting react to cursor motion. */
+  hoverTilt?: boolean;
 };
 
 export type CosmeticSleeve3DHandle = {
@@ -1072,24 +1076,24 @@ export function mountCosmeticSleeve3D(
   let cameraGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   let disposed = false;
 
-  const width = Math.max(120, container.clientWidth || 320);
-  let renderer: THREE.WebGLRenderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  } catch {
+  let curWidth = Math.max(120, container.clientWidth || 320);
+  let curHeight = Math.max(120, container.clientHeight || height);
+  if (!sharedWebGLStudio.getRenderer()) {
     // Graceful 2D canvas fallback for non-WebGL unit test environments.
     const fallback = document.createElement("canvas");
-    const aspectW = Math.max(120, Math.round(height * (5 / 7)));
+    const aspectW = Math.max(120, Math.round(curHeight * (5 / 7)));
     fallback.width = aspectW;
-    fallback.height = height;
+    fallback.height = curHeight;
     fallback.style.width = `${aspectW}px`;
-    fallback.style.height = `${height}px`;
+    fallback.style.height = `${curHeight}px`;
     fallback.style.display = "block";
     fallback.style.margin = "0 auto";
     container.replaceChildren(fallback);
     const ctx = fallback.getContext("2d");
     const cancelPaint = ctx
-      ? paintCosmeticSleeve2D(ctx, aspectW, height, spec, { magicBackUrl })
+      ? paintCosmeticSleeve2D(ctx, aspectW, curHeight, spec, {
+          magicBackUrl,
+        })
       : () => {};
     return {
       setCameraPreset() {},
@@ -1099,31 +1103,40 @@ export function mountCosmeticSleeve3D(
       },
     };
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(width, height);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  container.replaceChildren(renderer.domElement);
+  const displayCanvas = document.createElement("canvas");
+  displayCanvas.style.display = "block";
+  displayCanvas.style.width = "100%";
+  displayCanvas.style.height = "100%";
+  displayCanvas.style.touchAction = "none";
+  container.replaceChildren(displayCanvas);
 
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envTarget.texture;
+  const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
+  if (sharedEnv) scene.environment = sharedEnv;
   scene.environmentIntensity = 0.95;
-  pmrem.dispose();
 
-  const initialPose = cameraPoseForPreset(options.cameraPreset, width / height);
-  const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
+  const initialPose = cameraPoseForPreset(
+    options.cameraPreset,
+    curWidth / curHeight,
+  );
+  if (options.showPedestal === false) {
+    initialPose.pos.multiplyScalar(1.36);
+    initialPose.target.y -= 0.28;
+    initialPose.pos.y -= 0.14;
+  }
+  const camera = new THREE.PerspectiveCamera(
+    34,
+    curWidth / curHeight,
+    0.1,
+    40,
+  );
   camera.position.copy(initialPose.pos);
 
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const controls = new OrbitControls(camera, displayCanvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 2.4;
-  controls.maxDistance = 9.5;
+  controls.maxDistance = 18.0;
   controls.target.copy(initialPose.target);
   controls.update();
 
@@ -1178,22 +1191,54 @@ export function mountCosmeticSleeve3D(
     return m;
   };
 
-  const plinth = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(3.2, 3.4, 0.1, 48)),
-    trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x05070c,
-        roughness: 0.92,
-        metalness: 0.04,
-      }),
-    ),
-  );
-  plinth.position.y = -2.14;
-  plinth.receiveShadow = true;
-  scene.add(plinth);
+  if (options.showPedestal !== false) {
+    const plinth = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(3.2, 3.4, 0.1, 48)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x05070c,
+          roughness: 0.92,
+          metalness: 0.04,
+        }),
+      ),
+    );
+    plinth.position.y = -2.14;
+    plinth.receiveShadow = true;
+    scene.add(plinth);
+  }
 
   const root = new THREE.Group();
   scene.add(root);
+
+  let targetHoverX = 0;
+  let targetHoverY = 0;
+  let isDragging = false;
+  const onPointerDown = (): void => {
+    isDragging = true;
+  };
+  const onPointerUp = (): void => {
+    isDragging = false;
+  };
+  const onPointerMove = (event: PointerEvent): void => {
+    if (!options.hoverTilt || isDragging) return;
+    const rect = displayCanvas.getBoundingClientRect();
+    const nx = (event.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+    const ny = (event.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+    // Camera faces the back (-Z) when cameraPreset === "back", so invert X sign for intuitive follow.
+    targetHoverY = -nx * 0.42;
+    targetHoverX = -ny * 0.28;
+  };
+  const onPointerLeave = (): void => {
+    targetHoverX = 0;
+    targetHoverY = 0;
+    isDragging = false;
+  };
+  if (options.hoverTilt) {
+    displayCanvas.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+    displayCanvas.addEventListener("pointermove", onPointerMove);
+    displayCanvas.addEventListener("pointerleave", onPointerLeave);
+  }
 
   const loader = new THREE.TextureLoader();
   loader.setCrossOrigin("anonymous");
@@ -1668,8 +1713,6 @@ export function mountCosmeticSleeve3D(
     root.add(sleeveBackMesh);
   }
 
-  let frameId = 0;
-  const clock = new THREE.Clock();
   const tmpL1 = new THREE.Vector3();
   const tmpL2 = new THREE.Vector3();
   const tmpL3 = new THREE.Vector3();
@@ -1678,67 +1721,83 @@ export function mountCosmeticSleeve3D(
   const worldToViewMat = new THREE.Matrix3();
   const cardWorldMat = new THREE.Matrix3();
 
-  const animate = (): void => {
-    if (disposed) return;
-    frameId = requestAnimationFrame(animate);
-    const dt = Math.min(clock.getDelta(), 0.05);
+  const unregisterLive = sharedWebGLStudio.registerLive({
+    id: `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
+    isActive: () => !disposed,
+    render: (_renderer, _nowMs, dtSec) => {
+      if (disposed) return;
+      const dt = Math.min(dtSec, 0.05);
 
-    if (cameraGoal) {
-      camera.position.lerp(cameraGoal.pos, Math.min(1, dt * 7));
-      controls.target.lerp(cameraGoal.target, Math.min(1, dt * 7));
-      if (
-        camera.position.distanceTo(cameraGoal.pos) < 0.02 &&
-        controls.target.distanceTo(cameraGoal.target) < 0.02
-      ) {
-        cameraGoal = null;
+      if (cameraGoal) {
+        camera.position.lerp(cameraGoal.pos, Math.min(1, dt * 7));
+        controls.target.lerp(cameraGoal.target, Math.min(1, dt * 7));
+        if (
+          camera.position.distanceTo(cameraGoal.pos) < 0.02 &&
+          controls.target.distanceTo(cameraGoal.target) < 0.02
+        ) {
+          cameraGoal = null;
+        }
       }
-    }
 
-    if (autoRotate) {
-      root.rotation.y += dt * 0.48;
-    }
+      if (autoRotate) {
+        root.rotation.y += dt * 0.48;
+      } else if (options.hoverTilt) {
+        const follow = Math.min(1, dt * 8);
+        root.rotation.x += (targetHoverX - root.rotation.x) * follow;
+        root.rotation.y += (targetHoverY - root.rotation.y) * follow;
+      }
 
-    controls.update();
-    camera.updateMatrixWorld();
-    root.updateMatrixWorld();
+      controls.update();
+      camera.updateMatrixWorld();
+      root.updateMatrixWorld();
 
-    dynUniforms.uTime.value = (performance.now() - mountStartMs) * 0.001;
+      dynUniforms.uTime.value = (performance.now() - mountStartMs) * 0.001;
 
-    // Transform fixed world studio lights + card local tangent axes into current camera view space every frame!
-    worldToViewMat.setFromMatrix4(camera.matrixWorldInverse);
-    dynUniforms.uViewL1.value
-      .copy(tmpL1.copy(worldLightPos1).normalize())
-      .applyMatrix3(worldToViewMat)
-      .normalize();
-    dynUniforms.uViewL2.value
-      .copy(tmpL2.copy(worldLightPos2).normalize())
-      .applyMatrix3(worldToViewMat)
-      .normalize();
-    dynUniforms.uViewL3.value
-      .copy(tmpL3.copy(worldLightPos3).normalize())
-      .applyMatrix3(worldToViewMat)
-      .normalize();
+      // Transform fixed world studio lights + card local tangent axes into current camera view space every frame!
+      worldToViewMat.setFromMatrix4(camera.matrixWorldInverse);
+      dynUniforms.uViewL1.value
+        .copy(tmpL1.copy(worldLightPos1).normalize())
+        .applyMatrix3(worldToViewMat)
+        .normalize();
+      dynUniforms.uViewL2.value
+        .copy(tmpL2.copy(worldLightPos2).normalize())
+        .applyMatrix3(worldToViewMat)
+        .normalize();
+      dynUniforms.uViewL3.value
+        .copy(tmpL3.copy(worldLightPos3).normalize())
+        .applyMatrix3(worldToViewMat)
+        .normalize();
 
-    cardWorldMat.setFromMatrix4(root.matrixWorld);
-    dynUniforms.uViewT.value
-      .copy(tmpT.set(1, 0, 0).applyMatrix3(cardWorldMat))
-      .applyMatrix3(worldToViewMat)
-      .normalize();
-    dynUniforms.uViewB.value
-      .copy(tmpB.set(0, 1, 0).applyMatrix3(cardWorldMat))
-      .applyMatrix3(worldToViewMat)
-      .normalize();
+      cardWorldMat.setFromMatrix4(root.matrixWorld);
+      dynUniforms.uViewT.value
+        .copy(tmpT.set(1, 0, 0).applyMatrix3(cardWorldMat))
+        .applyMatrix3(worldToViewMat)
+        .normalize();
+      dynUniforms.uViewB.value
+        .copy(tmpB.set(0, 1, 0).applyMatrix3(cardWorldMat))
+        .applyMatrix3(worldToViewMat)
+        .normalize();
 
-    renderer.render(scene, camera);
-  };
-  animate();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      sharedWebGLStudio.renderAndBlit(
+        scene,
+        camera,
+        displayCanvas,
+        curWidth,
+        curHeight,
+        dpr,
+        1.14,
+      );
+    },
+  });
 
   const onResize = (): void => {
     if (disposed) return;
-    const nextW = Math.max(120, container.clientWidth || 320);
-    camera.aspect = nextW / height;
+    curWidth = Math.max(120, container.clientWidth || 320);
+    curHeight = Math.max(120, container.clientHeight || height);
+    camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(nextW, height);
+    sharedWebGLStudio.wake();
   };
   const ro = new ResizeObserver(onResize);
   ro.observe(container);
@@ -1746,22 +1805,29 @@ export function mountCosmeticSleeve3D(
   return {
     setCameraPreset(preset: Sleeve3DCameraPreset) {
       cameraGoal = cameraPoseForPreset(preset, camera.aspect);
+      sharedWebGLStudio.wake();
     },
     setAutoRotate(enabled: boolean) {
       autoRotate = enabled;
+      sharedWebGLStudio.wake();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      cancelAnimationFrame(frameId);
+      unregisterLive();
       ro.disconnect();
+      if (options.hoverTilt) {
+        displayCanvas.removeEventListener("pointerdown", onPointerDown);
+        window.removeEventListener("pointerup", onPointerUp);
+        displayCanvas.removeEventListener("pointermove", onPointerMove);
+        displayCanvas.removeEventListener("pointerleave", onPointerLeave);
+      }
       controls.removeEventListener("start", stopTween);
       controls.dispose();
       for (const t of disposableTextures) t.dispose();
       for (const g of disposableGeometries) g.dispose();
       for (const m of disposableMaterials) m.dispose();
-      envTarget.dispose();
-      renderer.dispose();
+      displayCanvas.remove();
     },
   };
 }

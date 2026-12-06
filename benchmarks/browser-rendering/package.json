@@ -11,6 +11,7 @@
     "visual:assets": "uv run --with pillow python generate_visual_assets.py && bun generate-visual-models.ts"
   },
   "dependencies": {
+    "@spellwake/stage-3d": "workspace:*",
     "three": "0.186.0",
     "zod": "4.6.7"
   },

@@ -17,6 +17,7 @@
     "@spellwake/game-scene": "workspace:*",
     "@spellwake/rank-emblem": "workspace:*",
     "@spellwake/sealed-products": "workspace:*",
+    "@spellwake/stage-3d": "workspace:*",
     "@spellwake/ui": "workspace:*",
     "@supabase/supabase-js": "2.118.0",
     "@tanstack/react-query": "5.105.1",
