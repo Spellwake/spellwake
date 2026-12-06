@@ -193,6 +193,9 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
     printing: chars.collectorNumber
       ? { set: meta.setCode.toUpperCase(), number: chars.collectorNumber }
       : null,
+    finish: meta.finish ?? null,
+    rarity: meta.rarity ?? null,
+    colorIdentity: chars.colorIdentity,
   };
 }
 
@@ -233,9 +236,19 @@ export function formatDisplayNameFromSlug(slug: string): string {
     .join(" ");
 }
 
+const FORMAT_NAME_ALIASES: Record<string, readonly string[]> = {
+  "duel commander": ["duel", "duelcommander"],
+  "old school 93/94": ["oldschool", "old-school-93-94"],
+  "old school": ["oldschool"],
+  "penny dreadful": ["penny", "pennydreadful"],
+  "pauper commander": ["paupercommander", "pauper-commander"],
+  "pre-fire modern": ["pre-fire-modern", "prefiremodern"],
+  "canadian highlander": ["canadian-highlander", "canadianhighlander", "vintage"],
+};
+
 /**
- * Looks up legality for a format name across raw lowercase, hyphenated, and
- * compact alphanumeric format keys (e.g. "Pauper Commander" -> "paupercommander").
+ * Looks up legality for a format name across raw lowercase, hyphenated,
+ * compact alphanumeric, and known Scryfall slug aliases (e.g. "Duel Commander" -> "duel").
  */
 export function lookupFormatLegality(
   legality: Readonly<Record<string, string>> | null | undefined,
@@ -245,9 +258,19 @@ export function lookupFormatLegality(
   const lower = formatName.trim().toLowerCase();
   const hyphen = lower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const compact = lower.replace(/[^a-z0-9]+/g, "");
-  const record =
+  let record =
     legality[lower] ?? legality[hyphen] ?? legality[compact] ?? undefined;
-  if (record === undefined) return "unknown";
+  if (record === undefined) {
+    for (const alias of FORMAT_NAME_ALIASES[lower] ?? []) {
+      if (legality[alias] !== undefined) {
+        record = legality[alias];
+        break;
+      }
+    }
+  }
+  if (record === undefined) {
+    return Object.keys(legality).length > 0 ? "not-legal" : "unknown";
+  }
   return record === "legal" || record === "restricted" ? "legal" : "not-legal";
 }
 

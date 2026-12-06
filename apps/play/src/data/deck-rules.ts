@@ -28,6 +28,7 @@ const FORMAT_SCRYFALL_KEY: Readonly<Record<string, string>> = {
   "pauper commander": "paupercommander",
   "penny dreadful": "penny",
   pioneer: "pioneer",
+  predh: "predh",
   premodern: "premodern",
   standard: "standard",
   "standard brawl": "standardbrawl",
@@ -39,6 +40,7 @@ const SINGLETON_FORMATS = new Set([
   "commander",
   "duel commander",
   "pauper commander",
+  "predh",
   "oathbreaker",
   "brawl",
   "standard brawl",
@@ -50,6 +52,7 @@ const COMMANDER_FORMATS = new Set([
   "commander",
   "duel commander",
   "pauper commander",
+  "predh",
   "oathbreaker",
   "brawl",
   "standard brawl",
@@ -80,6 +83,17 @@ const WORD_NUMBERS: Readonly<Record<string, number>> = {
  * without full oracle text.
  */
 const KNOWN_CARD_COPY_LIMITS: Readonly<Record<string, number>> = {
+  plains: Infinity,
+  island: Infinity,
+  swamp: Infinity,
+  mountain: Infinity,
+  forest: Infinity,
+  wastes: Infinity,
+  "snow-covered plains": Infinity,
+  "snow-covered island": Infinity,
+  "snow-covered swamp": Infinity,
+  "snow-covered mountain": Infinity,
+  "snow-covered forest": Infinity,
   "relentless rats": Infinity,
   "shadowborn apostle": Infinity,
   "rat colony": Infinity,
@@ -215,7 +229,7 @@ export function canBeCompanion(
 
 /** Whether a card can serve as a Commander (or Background partner) in this format. */
 export function canBeCommander(
-  card: Pick<BuilderCard, "type" | "rules"> | undefined,
+  card: Pick<BuilderCard, "type" | "rules" | "rarity"> | undefined,
   formatName: string,
 ): boolean {
   if (!card) return false;
@@ -228,13 +242,17 @@ export function canBeCommander(
   const isPlaneswalker = /\bPlaneswalker\b/.test(superAndTypes);
   const isBackground = /\bBackground\b/.test(subTypes);
 
+  if (rules.allowsUncommonCommander) {
+    // Pauper Commander (PDH): any uncommon creature (or uncommon Background partner) may be your commander.
+    if (!isCreature && !isBackground) return false;
+    return !card.rarity || card.rarity.trim().toLowerCase() === "uncommon";
+  }
   if (isLegendary && isCreature) return true;
   if (rules.allowsPlaneswalkerCommander && isLegendary && isPlaneswalker) {
     return true;
   }
   if (/\bcan be your commander\b/i.test(card.rules)) return true;
   if (isLegendary && isBackground) return true;
-  if (rules.allowsUncommonCommander && isCreature) return true;
   return false;
 }
 
@@ -315,7 +333,7 @@ export function canPairAsCommanders(
  * and whether assigning it is currently allowed or blocked.
  */
 export function evaluateRoleAssignment(
-  card: Pick<BuilderCard, "name" | "type" | "rules"> | undefined,
+  card: Pick<BuilderCard, "name" | "type" | "rules" | "rarity"> | undefined,
   formatName: string,
   entries: readonly DeckLine[],
   lookup: (name: string) => BuilderCard | undefined,
@@ -382,4 +400,321 @@ export function evaluateRoleAssignment(
     label: "Set as Commander",
     block: "Maximum of 2 commanders reached.",
   };
+}
+
+export type DeckLegalityReport = {
+  readonly isLegal: boolean;
+  readonly issues: readonly string[];
+};
+
+const EXACT_100_FORMATS = new Set([
+  "commander",
+  "duel commander",
+  "pauper commander",
+  "predh",
+  "brawl",
+]);
+
+const EXACT_60_COMMANDER_FORMATS = new Set(["standard brawl", "oathbreaker"]);
+
+const MIN_100_FORMATS = new Set(["canadian highlander", "gladiator"]);
+
+const BASIC_SUBTYPE_COLOR: Readonly<Record<string, string>> = {
+  plains: "W",
+  island: "U",
+  swamp: "B",
+  mountain: "R",
+  forest: "G",
+};
+
+function colorIdentityOf(
+  card: Pick<BuilderCard, "colors" | "rules" | "type" | "colorIdentity"> | undefined,
+): Set<string> {
+  const out = new Set<string>();
+  if (!card) return out;
+  if (card.colorIdentity && card.colorIdentity.length > 0) {
+    for (const c of card.colorIdentity) {
+      if (c === "W" || c === "U" || c === "B" || c === "R" || c === "G") {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+  for (const c of card.colors) {
+    if (c === "W" || c === "U" || c === "B" || c === "R" || c === "G") {
+      out.add(c);
+    }
+  }
+  // Basic land subtypes confer color identity (CR 903.5d), e.g. Island, Breeding Pool, Triomes.
+  const subTypes = (card.type.split(/[—-]/)[1] ?? "").toLowerCase().split(/\s+/);
+  for (const sub of subTypes) {
+    const mapped = BASIC_SUBTYPE_COLOR[sub];
+    if (mapped) out.add(mapped);
+  }
+  // Scan mana pips in rules text while ignoring reminder text in parentheses (e.g. Extort).
+  const stripped = card.rules.replace(/\([^)]*\)/g, "");
+  for (const match of stripped.matchAll(/\{([^}]+)\}/g)) {
+    for (const part of (match[1] ?? "").toUpperCase().split("/")) {
+      if (part === "W" || part === "U" || part === "B" || part === "R" || part === "G") {
+        out.add(part);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Evaluates whole-deck legality for the active format across deck size,
+ * commander presence, banned/not-legal cards, copy limits, commander color
+ * identity, sideboard size, and Canadian Highlander points.
+ */
+export function evaluateDeckLegality({
+  entries,
+  formatName,
+  lookup,
+  legalityOf,
+  canlanderPoints,
+}: {
+  entries: readonly DeckLine[];
+  formatName: string;
+  lookup: (name: string) => BuilderCard | undefined;
+  legalityOf?: ((name: string) => "legal" | "not-legal" | "unknown") | undefined;
+  canlanderPoints?: { total: number; budget: number } | null | undefined;
+}): DeckLegalityReport {
+  const issues: string[] = [];
+  const key = formatName.trim().toLowerCase();
+  const rules = formatRulesFor(formatName);
+
+  const activeEntries = entries.filter((e) => e.section !== "considering");
+  const commanders = activeEntries.filter((e) => e.section === "commander");
+  const mainEntries = activeEntries.filter((e) => e.section === "main");
+  const sideboardEntries = activeEntries.filter((e) => e.section === "sideboard");
+
+  const sumCopies = (list: readonly DeckLine[]): number =>
+    Number(list.reduce((acc, e) => acc + copiesOf(e), 0n));
+
+  const commanderCount = sumCopies(commanders);
+  const mainCount = sumCopies(mainEntries);
+  const sideboardCount = sumCopies(sideboardEntries);
+  const deckSize = mainCount + commanderCount;
+
+  // 1. Commander presence / disallowed commander section
+  if (rules.allowsCommander && commanderCount === 0) {
+    issues.push("Add a commander.");
+  } else if (!rules.allowsCommander && commanderCount > 0) {
+    issues.push(`${formatName} does not use a commander.`);
+  }
+
+  // 2. Deck & sideboard size
+  if (EXACT_100_FORMATS.has(key)) {
+    if (deckSize !== 100) {
+      issues.push(
+        `${formatName} decks need exactly 100 cards (${deckSize}/100).`,
+      );
+    }
+    if (sideboardCount > 0) {
+      issues.push(`${formatName} does not use a sideboard.`);
+    }
+  } else if (EXACT_60_COMMANDER_FORMATS.has(key)) {
+    if (deckSize !== 60) {
+      issues.push(
+        `${formatName} decks need exactly 60 cards (${deckSize}/60).`,
+      );
+    }
+    if (sideboardCount > 0) {
+      issues.push(`${formatName} does not use a sideboard.`);
+    }
+  } else if (MIN_100_FORMATS.has(key)) {
+    if (mainCount < 100) {
+      issues.push(
+        `${formatName} decks need at least 100 cards (${mainCount}/100).`,
+      );
+    }
+    if (sideboardCount > 0) {
+      issues.push(`${formatName} does not use a sideboard.`);
+    }
+  } else {
+    if (mainCount < 60) {
+      issues.push(`Main deck needs at least 60 cards (${mainCount}/60).`);
+    }
+    if (sideboardCount > 15) {
+      issues.push(`Sideboard can have at most 15 cards (${sideboardCount}/15).`);
+    }
+  }
+
+  // 3. Banned / not-legal cards & copy limits (deduped by card name)
+  const illegalNames: string[] = [];
+  const overCopyNames: string[] = [];
+  const offColorNames: string[] = [];
+  const seenNames = new Set<string>();
+
+  const commanderColors = new Set<string>();
+  if (rules.allowsCommander && commanders.length > 0) {
+    for (const cmd of commanders) {
+      const card = lookup(cmd.name);
+      for (const c of colorIdentityOf(card)) commanderColors.add(c);
+    }
+  }
+  const canCheckColorIdentity =
+    rules.allowsCommander &&
+    commanders.length > 0 &&
+    commanders.every((cmd) => Boolean(lookup(cmd.name)));
+
+  for (const entry of activeEntries) {
+    const norm = entry.name.trim().replaceAll("’", "'").toLowerCase();
+    if (seenNames.has(norm)) continue;
+    seenNames.add(norm);
+
+    const card = lookup(entry.name);
+    const isIllegal = legalityOf
+      ? legalityOf(entry.name) === "not-legal"
+      : !isCardLegalInFormat(card, formatName);
+    if (isIllegal) {
+      illegalNames.push(entry.name);
+    }
+
+    const limit = copyLimitForCard(card, formatName, entry.name);
+    if (Number.isFinite(limit)) {
+      const count = activeDeckCopiesOf(activeEntries, entry.name);
+      if (count > BigInt(limit)) {
+        overCopyNames.push(entry.name);
+      }
+    }
+
+    if (canCheckColorIdentity && entry.section !== "commander" && card) {
+      const cardColors = colorIdentityOf(card);
+      for (const c of cardColors) {
+        if (!commanderColors.has(c)) {
+          offColorNames.push(entry.name);
+          break;
+        }
+      }
+    }
+  }
+
+  if (illegalNames.length === 1) {
+    issues.push(`${illegalNames[0]} isn’t legal in ${formatName}.`);
+  } else if (illegalNames.length > 1) {
+    const preview = illegalNames.slice(0, 4).join(", ");
+    const extra = illegalNames.length - 4;
+    issues.push(
+      extra > 0
+        ? `Not legal in ${formatName}: ${preview}, and ${extra} more.`
+        : `Not legal in ${formatName}: ${preview}.`,
+    );
+  }
+
+  if (overCopyNames.length === 1) {
+    issues.push(`Too many copies of ${overCopyNames[0]}.`);
+  } else if (overCopyNames.length > 1) {
+    issues.push(`${overCopyNames.length} cards exceed the copy limit.`);
+  }
+
+  if (offColorNames.length === 1) {
+    issues.push(`${offColorNames[0]} is outside your commander’s color identity.`);
+  } else if (offColorNames.length > 1) {
+    issues.push(
+      `${offColorNames.length} cards are outside your commander’s color identity.`,
+    );
+  }
+
+  // 4. Canadian Highlander points budget
+  if (canlanderPoints && canlanderPoints.total > canlanderPoints.budget) {
+    issues.push(
+      `Canadian Highlander points exceed ${canlanderPoints.budget} (${canlanderPoints.total}/${canlanderPoints.budget}).`,
+    );
+  }
+
+  return { isLegal: issues.length === 0, issues };
+}
+
+const CONSTRUCTED_INFER_ORDER = [
+  "standard",
+  "pioneer",
+  "modern",
+  "pauper",
+  "legacy",
+  "vintage",
+] as const;
+
+/**
+ * Infers the most likely format for an imported decklist based on its structure
+ * (commander section, 100-card singleton vs 60-card constructed) and card
+ * legality cascade (Standard -> Pioneer -> Modern -> Pauper -> Legacy -> Vintage).
+ */
+export function inferDeckFormat<F extends { id: string; name: string }>({
+  entries,
+  formats,
+  lookup,
+}: {
+  entries: readonly {
+    name?: string;
+    definitionId?: string;
+    section: string;
+    quantity: string;
+  }[];
+  formats: readonly F[];
+  lookup: (entry: { name?: string; definitionId?: string }) => BuilderCard | undefined;
+}): F | null {
+  if (entries.length === 0 || formats.length === 0) return null;
+  const byKey = new Map(
+    formats.map((f) => [f.name.trim().toLowerCase(), f] as const),
+  );
+
+  const active = entries.filter((e) => e.section !== "considering");
+  const hasCommander = active.some((e) => e.section === "commander");
+  if (hasCommander) {
+    return byKey.get("commander") ?? null;
+  }
+
+  // Aggregate copies per card across sections/printings so split printings or main+sideboard
+  // don't bypass singleton / copy-limit inference.
+  const totalsByKey = new Map<string, { qty: number; card: BuilderCard | undefined }>();
+  let totalActive = 0;
+  for (const e of active) {
+    const qty = Number.parseInt(e.quantity, 10) || 0;
+    totalActive += qty;
+    const card = lookup(e);
+    const idKey =
+      e.definitionId ??
+      (card?.name ?? e.name ?? "").trim().replaceAll("’", "'").toLowerCase();
+    const prev = totalsByKey.get(idKey);
+    totalsByKey.set(idKey, {
+      qty: (prev?.qty ?? 0) + qty,
+      card: prev?.card ?? card,
+    });
+  }
+
+  let nonBasicMaxQty = 0;
+  for (const { qty, card } of totalsByKey.values()) {
+    const normName = card?.name.trim().replaceAll("’", "'").toLowerCase() ?? "";
+    const mainType = (card?.type ?? "").split(" — ")[0] ?? "";
+    const isBasic =
+      normName in KNOWN_CARD_COPY_LIMITS ||
+      (/\bBasic\b/.test(mainType) && /\bLand\b/.test(mainType));
+    if (!isBasic && qty > nonBasicMaxQty) nonBasicMaxQty = qty;
+  }
+
+  if (totalActive >= 95 && nonBasicMaxQty <= 1) {
+    return byKey.get("canadian highlander") ?? byKey.get("commander") ?? null;
+  }
+
+  const knownCards = [...totalsByKey.values()].filter(
+    (item): item is { qty: number; card: BuilderCard } =>
+      Boolean(item.card?.legality),
+  );
+  if (knownCards.length === 0) return null;
+
+  for (const formatKey of CONSTRUCTED_INFER_ORDER) {
+    const format = byKey.get(formatKey);
+    if (!format) continue;
+    const allLegal = knownCards.every(({ qty, card }) => {
+      if (!isCardLegalInFormat(card, format.name)) return false;
+      const limit = copyLimitForCard(card, format.name, card.name);
+      return qty <= limit;
+    });
+    if (allLegal) return format;
+  }
+
+  return byKey.get("vintage") ?? null;
 }

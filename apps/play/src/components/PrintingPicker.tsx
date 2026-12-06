@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { isUnlimitedBasicLandPrinting } from "@spellwake/application-contracts";
 import { SelectMenu } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import { scryfallImage } from "../data/scryfall-images";
 import { useWholeInventory } from "../collection/connected-inventory";
-import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import {
+  formatPrintingTreatment,
+  visibleFinishLabel,
+} from "../cosmetics/card-foils";
 import { SetBadge } from "./SetBadge";
 
 export type PrintingChoice = {
@@ -85,7 +89,7 @@ export function PrintingPicker({
   const choices = useMemo<PrintingChoice[]>(() => {
     const raw = query.data ?? [];
     if (raw.length === 0) return [];
-    const mapped = raw.map((printing): PrintingChoice => {
+    const mapped = raw.map((printing): PrintingChoice & { isUnlimitedBasic: boolean } => {
       const isRawNonfoil =
         printing.finish.trim().toLowerCase() === "nonfoil" ||
         printing.finish.trim().toLowerCase() === "non-foil";
@@ -93,8 +97,14 @@ export function PrintingPicker({
         !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
           ? printing.promoTypes
           : null;
+      const setCode = printing.set.code?.toUpperCase() ?? null;
       const owned =
         mode === "collection" ? (ownedByPrinting.get(printing.id) ?? 0) : null;
+      const isUnlimitedBasic = isUnlimitedBasicLandPrinting({
+        setCode,
+        collectorNumber: printing.collectorNumber,
+        finish: printing.finish,
+      });
       return {
         printingId: printing.id,
         faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
@@ -105,21 +115,30 @@ export function PrintingPicker({
           borderColor: printing.borderColor ?? null,
         }),
         promoTypes,
-        setCode: printing.set.code?.toUpperCase() ?? null,
+        setCode,
         setName: printing.set.name?.trim() || null,
         collectorNumber: printing.collectorNumber,
         ownedCopies: owned,
+        isUnlimitedBasic,
       };
     });
 
+    const finishRank = (finish: string): number =>
+      finish.trim().toLowerCase() === "nonfoil" ? 0 : 1;
+
     if (mode === "collection") {
-      const ownedOnly = mapped.filter((c) => (c.ownedCopies ?? 0) > 0);
-      const list = ownedOnly.length > 0 ? ownedOnly : mapped;
-      return [...list].sort(
+      // Collection Play strictly allows printings the player owns (plus the
+      // canonical unlimited nonfoil basic land printings). Never fall back to
+      // unowned printings.
+      const available = mapped.filter(
+        (c) => (c.ownedCopies ?? 0) > 0 || c.isUnlimitedBasic,
+      );
+      return [...available].sort(
         (a, b) =>
           (b.ownedCopies ?? 0) - (a.ownedCopies ?? 0) ||
           (a.setName ?? a.setCode ?? "").localeCompare(b.setName ?? b.setCode ?? "") ||
           (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "") ||
+          finishRank(a.finish) - finishRank(b.finish) ||
           a.finish.localeCompare(b.finish),
       );
     }
@@ -128,6 +147,7 @@ export function PrintingPicker({
       (a, b) =>
         (a.setName ?? a.setCode ?? "").localeCompare(b.setName ?? b.setCode ?? "") ||
         (a.collectorNumber ?? "").localeCompare(b.collectorNumber ?? "") ||
+        finishRank(a.finish) - finishRank(b.finish) ||
         a.finish.localeCompare(b.finish),
     );
   }, [query.data, mode, ownedByPrinting]);
@@ -138,8 +158,13 @@ export function PrintingPicker({
         ? choices.find((c) => c.printingId === selectedPrintingId)
         : null) ??
       (currentFaceUrl
-        ? choices.find((c) => c.faceUrl === currentFaceUrl)
+        ? (choices.find(
+            (c) =>
+              c.faceUrl === currentFaceUrl &&
+              c.finish.trim().toLowerCase() === "nonfoil",
+          ) ?? choices.find((c) => c.faceUrl === currentFaceUrl))
         : null) ??
+      choices.find((c) => c.finish.trim().toLowerCase() === "nonfoil") ??
       choices[0] ??
       null,
     [choices, selectedPrintingId, currentFaceUrl],
@@ -152,11 +177,15 @@ export function PrintingPicker({
     onResolveActiveRef.current?.(active, choices);
   }, [active, choices]);
 
-  if (!definitionId || choices.length === 0 || !active) return null;
+  // Hide the dropdown whenever there is at most one available printing:
+  // onResolveActive still fires above so the inspector resolves finish/art,
+  // while avoiding a redundant single-option selector in both Collection and Open Play.
+  if (!definitionId || choices.length <= 1 || !active) return null;
 
   const formatOptionLabel = (choice: PrintingChoice): string => {
     const setPart = choice.setName ?? choice.setCode ?? "Printing";
-    const base = `${setPart} · ${choice.finish}`;
+    const finishText = visibleFinishLabel(choice.finish);
+    const base = finishText ? `${setPart} · ${finishText}` : setPart;
     return mode === "collection" &&
       choice.ownedCopies !== null &&
       choice.ownedCopies > 0
@@ -186,7 +215,6 @@ export function PrintingPicker({
           const picked = choices.find((c) => c.printingId === nextId);
           if (picked) onSelect(picked, choices);
         }}
-        disabled={choices.length <= 1}
       />
     </div>
   );

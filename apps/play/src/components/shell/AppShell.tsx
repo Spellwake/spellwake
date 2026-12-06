@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
-import { FeedbackMessages, OverlayPresentation } from "@spellwake/ui";
+import { OverlayPresentation, toast } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { MotionConfig } from "motion/react";
 import { backdropArt } from "../../lib/backdrop-art";
@@ -25,7 +25,12 @@ import {
   useOpenAccountSettings,
   useOpenCosmetics,
   useOpenPolicy,
+  useOpenReportBug,
 } from "../../account/AccountOverlays";
+import {
+  installBugDiagnostics,
+  recordBugRoute,
+} from "../../lib/bug-diagnostics";
 import { AppHeader } from "./AppHeader";
 import { ActiveSessionBar } from "./ActiveSessionBar";
 import {
@@ -62,8 +67,15 @@ export function AppShell(): ReactElement {
   const isRestricted = useIsAccountRestricted();
   const frame = isEntering || isRestricted ? "focus" : routeFrame;
   const openAccountSettings = useOpenAccountSettings();
-  const { openCosmetics, openDefaults } = useOpenCosmetics();
+  const { openCosmetics } = useOpenCosmetics();
   const openPolicy = useOpenPolicy();
+  const openReportBug = useOpenReportBug();
+  useEffect(() => {
+    installBugDiagnostics();
+  }, []);
+  useEffect(() => {
+    recordBugRoute(`${location.pathname}${location.search}`);
+  }, [location.pathname, location.search]);
   const accountButton = useRef<HTMLButtonElement>(null);
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
@@ -110,12 +122,6 @@ export function AppShell(): ReactElement {
     hasChrome && !isCompact && (destination?.sections.length ?? 0) > 0;
   const hasDock = hasChrome && isCompact;
   const account = useHeaderAccount();
-  const [hasSignOutFailed, setHasSignOutFailed] = useState(false);
-  useEffect(() => {
-    if (!hasSignOutFailed) return;
-    const timer = window.setTimeout(() => setHasSignOutFailed(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [hasSignOutFailed]);
   // An accepted sign-out needs nothing more here: the account gate sees the
   // session end and shows sign-in.
   const signOut = account.signOut;
@@ -123,7 +129,7 @@ export function AppShell(): ReactElement {
     ? (): void =>
         void signOut().then((isSignedOut) => {
           if (isSignedOut) void navigate("/sign-in", { replace: true });
-          else setHasSignOutFailed(true);
+          else toast.error("Couldn’t sign out.", { id: "sign-out-failed" });
         })
     : null;
   const randomBackdrop = useRandomNonbasicBackdrop(backdropArt === null);
@@ -144,8 +150,8 @@ export function AppShell(): ReactElement {
                 accountRef={accountButton}
                 onViewProfile={openAccountSettings}
                 onOpenCosmetics={openCosmetics}
-                onOpenDefaults={openDefaults}
                 onOpenPolicy={openPolicy}
+                onOpenReportBug={openReportBug}
                 onToggleMessages={() =>
                   void setMessages(messages ? null : "open")
                 }
@@ -232,21 +238,6 @@ export function AppShell(): ReactElement {
           {!isEntering && (
             <MessagesOverlay trigger={messagesButton} updates={updates} />
           )}
-          <FeedbackMessages
-            label="Account messages"
-            presentation="toast"
-            items={
-              hasSignOutFailed
-                ? [
-                    {
-                      id: "sign-out-failed",
-                      text: "Couldn’t sign out.",
-                      onDismiss: () => setHasSignOutFailed(false),
-                    },
-                  ]
-                : []
-            }
-          />
         </div>
       </OverlayPresentation>
     </MotionConfig>

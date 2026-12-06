@@ -10,6 +10,7 @@ import {
   groupSection,
   incrementLineWithSpillover,
   moveAll,
+  reconcileCollectionDeckLines,
   roleFor,
   sectionCount,
   setCopies,
@@ -841,5 +842,69 @@ describe("printing auto-split, auto-condense, and spillover", () => {
     expect(res.entries).toEqual([
       cardRow("gen-1", "Lightning Bolt", "1", "p-owned-foil"),
     ]);
+  });
+
+  test("22. reconcileCollectionDeckLines removes unowned cards, trims sideboard first, and preserves unlimited basics & considering", () => {
+    const entries: DeckLine[] = [
+      cardRow("c1", "Lightning Bolt", "2", "p-bolt", "main"),
+      cardRow("c2", "Lightning Bolt", "2", "p-bolt", "sideboard"),
+      cardRow("c3", "Gone Card", "3", "p-gone", "main"),
+      cardRow("c4", "Forest", "10", "p-forest", "main"),
+      cardRow("c5", "Wishlist Card", "2", "p-wish", "considering"),
+    ];
+    const owned = new Map<string, number>([["p-bolt", 3]]);
+    const res = reconcileCollectionDeckLines(
+      entries,
+      owned,
+      (line) => line.name === "Forest",
+    );
+    expect(res.removedCopies).toBe(4); // 1 Bolt trimmed from sideboard + 3 Gone Card removed
+    expect(res.lines).toEqual([
+      cardRow("c1", "Lightning Bolt", "2", "p-bolt", "main"),
+      cardRow("c2", "Lightning Bolt", "1", "p-bolt", "sideboard"),
+      cardRow("c4", "Forest", "10", "p-forest", "main"),
+      cardRow("c5", "Wishlist Card", "2", "p-wish", "considering"),
+    ]);
+  });
+
+  test("23. reconcileCollectionDeckLines preserves commander before main before sideboard", () => {
+    const entries: DeckLine[] = [
+      cardRow("s1", "Atraxa", "1", "p-atraxa", "sideboard"),
+      cardRow("m1", "Atraxa", "2", "p-atraxa", "main"),
+      cardRow("cmd", "Atraxa", "1", "p-atraxa", "commander"),
+    ];
+    const res = reconcileCollectionDeckLines(
+      entries,
+      new Map([["p-atraxa", 2]]),
+      () => false,
+    );
+    expect(res.removedCopies).toBe(2);
+    expect(res.lines).toEqual([
+      cardRow("m1", "Atraxa", "1", "p-atraxa", "main"),
+      cardRow("cmd", "Atraxa", "1", "p-atraxa", "commander"),
+    ]);
+  });
+
+  test("24. reconcileCollectionDeckLines removes null-printing and unowned collectible basics, and is a no-op when fully owned", () => {
+    const entries: DeckLine[] = [
+      row("n1", "Unresolved Card", "2", "main"),
+      cardRow("f1", "Forest", "3", "p-alpha-forest", "main"),
+      cardRow("b1", "Shock", "2", "p-shock", "main"),
+    ];
+    const res = reconcileCollectionDeckLines(
+      entries,
+      new Map([["p-shock", 2]]),
+      () => false,
+    );
+    expect(res.removedCopies).toBe(5);
+    expect(res.lines).toEqual([cardRow("b1", "Shock", "2", "p-shock", "main")]);
+
+    const noop = reconcileCollectionDeckLines(
+      res.lines,
+      new Map([["p-shock", 4]]),
+      () => false,
+    );
+    expect(noop.removedCopies).toBe(0);
+    expect(noop.lines).toEqual(res.lines);
   });
 });

@@ -75,10 +75,18 @@ export async function importEntries(
   };
   const resolved = await lookUp(lines);
   if (!resolved) return { status: "unavailable" };
-  // A named printing that is not found falls back to the card alone.
+  // A named printing or finish hint that is not found falls back to the card alone.
   const unprinted = resolved
-    .filter((line) => line.state === "missing" && line.line.printingHint)
-    .map((line) => ({ ...line.line, printingHint: null }));
+    .filter(
+      (line) =>
+        line.state === "missing" &&
+        (line.line.printingHint || line.line.finishHint),
+    )
+    .map((line) => ({
+      ...line.line,
+      printingHint: null,
+      finishHint: null,
+    }));
   const fallback = unprinted.length ? await lookUp(unprinted) : [];
   if (!fallback) return { status: "unavailable" };
   const found = [...resolved, ...fallback].flatMap((line) =>

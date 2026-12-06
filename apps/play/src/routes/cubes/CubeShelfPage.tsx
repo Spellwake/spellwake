@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
-import { ActionButton, EmptyState, SelectMenu, toast } from "@spellwake/ui";
+import { ActionButton, EmptyState, SelectMenu } from "@spellwake/ui";
 import { CubeBox, preloadCubeBoxModel } from "@spellwake/deck-box";
 import type { CubeMode, CubeSummary } from "@spellwake/application-contracts";
 import {
@@ -124,7 +124,6 @@ export function CubeShelfPage({
     });
     if (outcome.ok) {
       setIsImportOpen(false);
-      toast.success("Cube imported.");
       void navigate(`/cubes/${outcome.cubeId}`);
       return { ok: true };
     }
@@ -169,6 +168,12 @@ export function CubeShelfPage({
           index={index}
           title={cube.name}
           subtitle={cubeSubtitle(cube)}
+          issues={
+            cube.cardCount < 180
+              ? [`Cubes need at least 180 cards (${cube.cardCount}/180).`]
+              : null
+          }
+          onOpenIssues={() => void navigate(`/cubes/${cube.id}`)}
           actionLabel="Host"
           actionAriaLabel={`Host ${cube.name}`}
           onAction={() =>

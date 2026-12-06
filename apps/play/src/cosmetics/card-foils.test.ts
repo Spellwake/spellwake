@@ -4,6 +4,7 @@ import {
   FOIL_ONLY_FINISHES,
   layoutRotationStep,
   parseCardTreatment,
+  visibleFinishLabel,
 } from "./card-foils";
 
 /** All 39 foil/treatment promoTypes from live MTGJSON v5.3.0 EnumValues.json. */
@@ -120,5 +121,18 @@ describe("18-shader card foil treatment mapper", () => {
     expect(layoutRotationStep("planar")).toBe(90);
     expect(layoutRotationStep("normal", "Battle - Siege")).toBe(90);
     expect(layoutRotationStep("normal", "Instant")).toBeNull();
+  });
+
+  test("visibleFinishLabel hides plain Nonfoil and preserves foils and treatments", () => {
+    expect(visibleFinishLabel("Nonfoil")).toBeNull();
+    expect(visibleFinishLabel("non-foil")).toBeNull();
+    expect(visibleFinishLabel("")).toBeNull();
+    expect(visibleFinishLabel(null)).toBeNull();
+    expect(visibleFinishLabel("Foil")).toBe("Foil");
+    expect(visibleFinishLabel("Traditional Foil")).toBe("Traditional Foil");
+    expect(visibleFinishLabel("Extended Art · Nonfoil")).toBe("Extended Art");
+    expect(visibleFinishLabel("Extended Art · Surge Foil")).toBe(
+      "Extended Art · Surge Foil",
+    );
   });
 });

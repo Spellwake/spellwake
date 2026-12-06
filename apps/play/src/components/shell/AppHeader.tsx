@@ -100,8 +100,8 @@ export function AppHeader({
   accountRef,
   onViewProfile,
   onOpenCosmetics,
-  onOpenDefaults,
   onOpenPolicy,
+  onOpenReportBug,
   onToggleMessages,
   isMessagesOpen,
   newUpdates = 0,
@@ -123,8 +123,8 @@ export function AppHeader({
   /** Opens Account settings at Profile. */
   onViewProfile: () => void;
   onOpenCosmetics: () => void;
-  onOpenDefaults: () => void;
   onOpenPolicy: () => void;
+  onOpenReportBug: () => void;
   /** Opens or closes Messages under its button. */
   onToggleMessages: () => void;
   isMessagesOpen: boolean;
@@ -206,8 +206,8 @@ export function AppHeader({
           onToggleMessages={onToggleMessages}
           onViewProfile={onViewProfile}
           onOpenCosmetics={onOpenCosmetics}
-          onOpenDefaults={onOpenDefaults}
           onOpenPolicy={onOpenPolicy}
+          onOpenReportBug={onOpenReportBug}
           onSignOut={onSignOut}
           onFallbackNavigate={(command) => void navigate(command)}
         />

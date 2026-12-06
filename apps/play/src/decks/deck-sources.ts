@@ -44,6 +44,8 @@ export type ShelfDeck = {
   name: string;
   format: FormatChoice;
   appearance: BoxAppearance;
+  /** Non-empty when the deck has format legality issues (banned cards, wrong size, etc.). */
+  issues?: readonly string[];
 };
 
 export type DeckShelfSource =

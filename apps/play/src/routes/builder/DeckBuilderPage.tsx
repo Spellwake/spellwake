@@ -25,7 +25,6 @@ import {
   ConfirmationDialog,
   Dialog,
   EmptyState,
-  FeedbackMessages,
   QuantityControl,
   SelectMenu,
   SplitStageBackdrop,
@@ -33,7 +32,9 @@ import {
   Tooltip,
   toast,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { WorkbenchEmptyCard } from "../../components/stage";
+import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
 import { ColorSelector } from "../../components/ColorSelector";
 import { FormatSelector } from "../../components/FormatSelector";
 import {
@@ -68,6 +69,10 @@ import {
   type DeckDraft,
   type SourceGap,
 } from "../../decks/deck-sources";
+import {
+  isUnlimitedBasicLandPrinting,
+  unlimitedBasicLandForName,
+} from "@spellwake/application-contracts";
 import { useWholeInventory } from "../../collection/connected-inventory";
 import {
   addCopy,
@@ -81,6 +86,7 @@ import {
   groupSection,
   incrementLineWithSpillover,
   moveAll,
+  reconcileCollectionDeckLines,
   sectionCount,
   setCopies,
   setLineCopiesWithSpillover,
@@ -91,8 +97,11 @@ import {
   type PrintingCapacity,
   type DeckRole,
 } from "../../data/deck-draft";
+import { useSetAtom } from "jotai";
+import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import {
   copyLimitBlockReason,
+  evaluateDeckLegality,
   evaluateRoleAssignment,
 } from "../../data/deck-rules";
 import * as s from "./builder.css";
@@ -261,6 +270,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   };
   const [pane, setPane] = useState<Pane>("deck");
   const [notice, setNotice] = useState<string | null>(null);
+  useToastFeedback([
+    ...(source.hasCardsFailed
+      ? [{ id: "catalogue", text: "Couldn’t load cards." }]
+      : []),
+    ...(notice === null
+      ? []
+      : [{ id: notice, text: notice, onDismiss: () => setNotice(null) }]),
+  ]);
   const [dialog, setDialog] = useState<
     "export" | "delete" | "appearance" | null
   >(null);
@@ -300,6 +317,46 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }
     return map;
   }, [deck.mode, collectionInventory.pages]);
+
+  // Automatically remove or trim cards the player no longer owns in Collection Play.
+  useEffect(() => {
+    if (
+      deck.mode !== "collection" ||
+      collectionInventory.isPending ||
+      collectionInventory.isAppending ||
+      collectionInventory.isExhausted
+    ) {
+      return;
+    }
+    const { lines: nextLines, removedCopies } = reconcileCollectionDeckLines(
+      draft.lines,
+      ownedByPrinting,
+      (line) => {
+        if (unlimitedBasicLandForName(line.name) === null) return false;
+        const printing = source.printingOf(line);
+        if (!printing) return true;
+        return isUnlimitedBasicLandPrinting({
+          setCode: printing.set,
+          collectorNumber: printing.number,
+          finish: "nonfoil",
+        });
+      },
+    );
+    if (removedCopies > 0) {
+      setDraft((current) => ({ ...current, lines: nextLines }));
+      toast(
+        `Removed ${removedCopies} unowned ${removedCopies === 1 ? "card" : "cards"} from this deck.`,
+      );
+    }
+  }, [
+    deck.mode,
+    collectionInventory.isPending,
+    collectionInventory.isAppending,
+    collectionInventory.isExhausted,
+    ownedByPrinting,
+    draft.lines,
+    source,
+  ]);
 
   const getAvailablePrintings = (
     definitionId: string | null | undefined,
@@ -389,6 +446,43 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       meta: getCommanderBracketMeta(assessment.assessedBracket),
     };
   }, [format.name, draft.lines]);
+
+  const legalityReport = useMemo(
+    () =>
+      evaluateDeckLegality({
+        entries: draft.lines,
+        formatName: format.name,
+        lookup: (name) => source.facts(name),
+        legalityOf: source.legality
+          ? (name) => source.legality!(name, format)
+          : undefined,
+        canlanderPoints: canlander
+          ? { total: canlander.totalPoints, budget: canlander.maxPoints }
+          : null,
+      }),
+    [draft.lines, format, source, canlander],
+  );
+
+  const setIssuesCache = useSetAtom(deckIssuesCacheAtom);
+  useEffect(() => {
+    if (deck.id === "new" || isDirty) return;
+    setIssuesCache((prev) => {
+      const nextIssues = [...legalityReport.issues];
+      const existing = prev[deck.id];
+      if (
+        existing &&
+        existing.formatId === format.id &&
+        existing.issues.length === nextIssues.length &&
+        existing.issues.every((item, idx) => item === nextIssues[idx])
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [deck.id]: { formatId: format.id, issues: nextIssues },
+      };
+    });
+  }, [deck.id, isDirty, format.id, legalityReport.issues, setIssuesCache]);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       isDirty &&
@@ -1042,6 +1136,19 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             {canlander.totalPoints} / {canlander.maxPoints} pts
           </Tooltip>
         )}
+        {!legalityReport.isLegal && (
+          <Tooltip
+            text={legalityReport.issues.map((i) => `• ${i}`).join("\n")}
+            body={<IssueTooltipList items={legalityReport.issues} />}
+            placement="bottom"
+            aria-label={`${legalityReport.issues.length} deck ${legalityReport.issues.length === 1 ? "issue" : "issues"}`}
+            className={s.pointsPill}
+            data-over="true"
+          >
+            <span>Issues</span>
+            <span className={s.issueCount}>{legalityReport.issues.length}</span>
+          </Tooltip>
+        )}
         {commanderBracket && (() => {
           const verified = !isDirty ? source.serverBracketBadge ?? null : null;
           const level = verified
@@ -1079,6 +1186,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           <span className={s.formatBox}>
             <FormatSelector
               formats={source.formats}
+              scope="constructed"
               value={format.id}
               onValueChange={(formatId) =>
                 // Cards stay. Entries that are no longer legal are marked, not removed.
@@ -1207,21 +1315,32 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               )}
             />
             {selectedEntry && faceCardBadge(selectedEntry.name)}
+            {(() => {
+              const previewName =
+                selectedEntry?.name ??
+                (selection?.origin === "search" ? selection.name : null);
+              if (
+                !previewName ||
+                source.legality?.(previewName, format) !== "not-legal"
+              ) {
+                return null;
+              }
+              return (
+                <Tooltip
+                  className={s.inspectorIssueBadge}
+                  placement="top"
+                  text={`Not legal in ${format.name}.`}
+                  aria-label={`${previewName} is not legal in ${format.name}`}
+                >
+                  !
+                </Tooltip>
+              );
+            })()}
             <div className={s.inspector}>
               {!selection || (selection.origin === "deck" && !selectedEntry) ? (
                 <WorkbenchEmptyCard />
               ) : (
-                <motion.div
-                  key={
-                    selection.origin === "deck"
-                      ? `deck:${selection.entryId}`
-                      : `search:${selection.name}`
-                  }
-                  className={s.inspectorCardMotion}
-                  initial={{ opacity: 0.35, y: 4, scale: 0.992 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.11, ease: [0.22, 1, 0.36, 1] }}
-                >
+                <div className={s.inspectorCardMotion}>
                     {selectedCard ? (
                       (() => {
                         const selectionKey =
@@ -1242,9 +1361,19 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                           <CardPreviewStage
                             url={cardUrl}
                             name={selectedCard.name}
-                            finish={matchedPrinting?.finish ?? "Nonfoil"}
-                            promoTypes={matchedPrinting?.promoTypes ?? null}
-                            hideFinishTag={!matchedPrinting}
+                            finish={
+                              matchedPrinting?.finish ??
+                              selectedCard.finish ??
+                              "Nonfoil"
+                            }
+                            promoTypes={
+                              matchedPrinting?.promoTypes ??
+                              selectedCard.promoTypes ??
+                              null
+                            }
+                            hideFinishTag={
+                              !matchedPrinting && !selectedCard.finish
+                            }
                             size="builder"
                           />
                         );
@@ -1374,9 +1503,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                 </ActionButton>
                               ))}
                             </div>
-                            {roleAction(selectedCard, {
-                              entryId: selectedEntry.id,
-                            })}
                           </div>
                         </>
                       )
@@ -1431,24 +1557,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               </ActionButton>
                             );
                           })}
-                          {(() => {
-                            const searchKey = `search:${selection.name}`;
-                            const chosenPrinting =
-                              activePrinting?.key === searchKey
-                                ? activePrinting.choice
-                                : null;
-                            const roleCardRef =
-                              selection.card && chosenPrinting
-                                ? {
-                                    definitionId: selection.card.definitionId,
-                                    printingId: chosenPrinting.printingId,
-                                  }
-                                : selection.card;
-                            return roleAction(selectedCard, {
-                              name: selection.name,
-                              ...(roleCardRef ? { card: roleCardRef } : {}),
-                            });
-                          })()}
                         </div>
                       )
                     )}
@@ -1539,7 +1647,39 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                         />
                       );
                     })()}
-                </motion.div>
+                    {selectedEntry && !isRole(selectedEntry.section) ? (
+                      (() => {
+                        const roleBtn = roleAction(selectedCard, {
+                          entryId: selectedEntry.id,
+                        });
+                        return roleBtn ? (
+                          <div className={s.moves}>{roleBtn}</div>
+                        ) : null;
+                      })()
+                    ) : !selectedEntry && selection.origin === "search" ? (
+                      (() => {
+                        const searchKey = `search:${selection.name}`;
+                        const chosenPrinting =
+                          activePrinting?.key === searchKey
+                            ? activePrinting.choice
+                            : null;
+                        const roleCardRef =
+                          selection.card && chosenPrinting
+                            ? {
+                                definitionId: selection.card.definitionId,
+                                printingId: chosenPrinting.printingId,
+                              }
+                            : selection.card;
+                        const roleBtn = roleAction(selectedCard, {
+                          name: selection.name,
+                          ...(roleCardRef ? { card: roleCardRef } : {}),
+                        });
+                        return roleBtn ? (
+                          <div className={s.moves}>{roleBtn}</div>
+                        ) : null;
+                      })()
+                    ) : null}
+                </div>
               )}
             </div>
           </section>
@@ -1817,53 +1957,67 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                                           </span>
                                         )}
                                         {!isRole(entry.section) && (
-                                          <span className={s.stackQuickControls}>
-                                            <button
-                                              type="button"
-                                              className={s.stackQuickBtn}
-                                              aria-label={
-                                                copiesOf(entry) === 1n
-                                                  ? `Remove ${entry.name}`
-                                                  : `Decrease ${entry.name}`
-                                              }
-                                              onClick={(event) => {
-                                                event.stopPropagation();
-                                                setQuantityDraft(null);
-                                                const removingLast =
-                                                  copiesOf(entry) === 1n;
-                                                editEntries((entries) =>
-                                                  setCopies(
-                                                    entries,
-                                                    entry.id,
-                                                    copiesOf(entry) - 1n,
-                                                  ),
-                                                );
-                                                if (removingLast && isSelected) {
-                                                  selectAfterRemoving(entry.id);
+                                          <>
+                                            <span
+                                              className={s.stackQtyBadge}
+                                              aria-hidden="true"
+                                            >
+                                              ×{entry.quantity}
+                                            </span>
+                                            <span className={s.stackQuickControls}>
+                                              <button
+                                                type="button"
+                                                className={s.stackQuickBtn}
+                                                aria-label={
+                                                  copiesOf(entry) === 1n
+                                                    ? `Remove ${entry.name}`
+                                                    : `Decrease ${entry.name}`
                                                 }
-                                              }}
-                                            >
-                                              {copiesOf(entry) === 1n ? (
-                                                <Trash2 aria-hidden="true" />
-                                              ) : (
-                                                <Minus aria-hidden="true" />
-                                              )}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              className={s.stackQuickBtn}
-                                              aria-label={`Increase ${entry.name}`}
-                                              disabled={
-                                                addBlock(entry.name) !== null
-                                              }
-                                              onClick={(event) => {
-                                                event.stopPropagation();
-                                                increaseEntry(entry);
-                                              }}
-                                            >
-                                              <Plus aria-hidden="true" />
-                                            </button>
-                                          </span>
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  setQuantityDraft(null);
+                                                  const removingLast =
+                                                    copiesOf(entry) === 1n;
+                                                  editEntries((entries) =>
+                                                    setCopies(
+                                                      entries,
+                                                      entry.id,
+                                                      copiesOf(entry) - 1n,
+                                                    ),
+                                                  );
+                                                  if (removingLast && isSelected) {
+                                                    selectAfterRemoving(entry.id);
+                                                  }
+                                                }}
+                                              >
+                                                {copiesOf(entry) === 1n ? (
+                                                  <Trash2 aria-hidden="true" />
+                                                ) : (
+                                                  <Minus aria-hidden="true" />
+                                                )}
+                                              </button>
+                                              <span
+                                                className={s.stackQuickCount}
+                                                aria-hidden="true"
+                                              >
+                                                {entry.quantity}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                className={s.stackQuickBtn}
+                                                aria-label={`Increase ${entry.name}`}
+                                                disabled={
+                                                  addBlock(entry.name) !== null
+                                                }
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  increaseEntry(entry);
+                                                }}
+                                              >
+                                                <Plus aria-hidden="true" />
+                                              </button>
+                                            </span>
+                                          </>
                                         )}
                                         {mark && (
                                           <span className={s.stackInvalid}>
@@ -2364,18 +2518,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             void navigate(shelfPath, { replace: true });
           })
         }
-      />
-      <FeedbackMessages
-        label="Deck builder messages"
-        presentation="toast"
-        items={[
-          ...(source.hasCardsFailed
-            ? [{ id: "catalogue", text: "Couldn’t load cards." }]
-            : []),
-          ...(notice === null
-            ? []
-            : [{ id: notice, text: notice, onDismiss: () => setNotice(null) }]),
-        ]}
       />
     </section>
   );

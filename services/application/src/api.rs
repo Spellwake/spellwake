@@ -30,6 +30,7 @@ mod admission_receipt_routes;
 mod ante_routes;
 mod automation_routes;
 mod ballot_routes;
+mod bug_report_routes;
 mod catalogue_routes;
 mod chat_notification_routes;
 mod command_routes;
@@ -1059,6 +1060,11 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/predictions/markets/{market}/bet",
             post(ui_surface_routes::prediction_bet),
+        )
+        .route(
+            "/v1/bug-reports",
+            post(bug_report_routes::create_bug_report)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
         .route("/v1/rooms/{room}/game", get(ui_surface_routes::room_game))
         .route(

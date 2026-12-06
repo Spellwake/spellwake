@@ -8,6 +8,7 @@ import {
   ALL_FORMATS_LABEL,
   FormatSelector,
 } from "../../components/FormatSelector";
+import { filterFormatsByScope } from "../../data/formats";
 import {
   ObjectShelfLayout,
   ShelfTile,
@@ -82,7 +83,7 @@ export function DeckShelfPage({
   }, []);
 
   const shelf = source.status === "ready" ? source : null;
-  const formats = shelf?.formats ?? [];
+  const formats = filterFormatsByScope(shelf?.formats ?? [], "constructed");
   const format = formats.find((choice) => choice.name === formatName) ?? null;
   const needle = query.trim().toLowerCase();
   const visible = (shelf?.decks ?? []).filter(
@@ -129,8 +130,6 @@ export function DeckShelfPage({
         `Imported ${importedCount} of ${totalCount} cards (${missingCount} missing)`,
         { duration: 15000, closeButton: true },
       );
-    } else {
-      toast.success("Imported deck", { duration: 2500 });
     }
     void navigate(`/decks/${deckId}`);
     return succeeded(undefined);
@@ -161,6 +160,7 @@ export function DeckShelfPage({
       filterControl={
         <FormatSelector
           formats={formats}
+          scope="constructed"
           valueMode="name"
           includeAll
           value={format?.name ?? ALL_FORMATS}
@@ -186,6 +186,8 @@ export function DeckShelfPage({
           index={index}
           title={deck.name}
           subtitle={deck.format.name}
+          issues={deck.issues ?? null}
+          onOpenIssues={() => void navigate(`/decks/${deck.id}`)}
           actionLabel="Play"
           actionAriaLabel={`Play ${deck.name}`}
           onAction={() =>

@@ -6,17 +6,20 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useBlocker, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowUpDown,
+  Check,
+  ChevronDown,
   Copy,
-  Download,
+  ImageJelly,
+  LayerGroup,
   LayoutList,
   Minus,
   MoreVertical,
   Plus,
   RectangleVertical,
-  Settings,
   SlidersHorizontal,
   Tag,
   Trash2,
@@ -26,43 +29,62 @@ import {
 import {
   ActionButton,
   ActionMenu,
+  ConfirmationDialog,
   Dialog,
   EmptyState,
+  QuantityControl,
   SelectMenu,
-  SettingSwitch,
   SplitStageBackdrop,
   TextField,
   Tooltip,
   toast,
 } from "@spellwake/ui";
-import type { CubeMode, CubeRules } from "@spellwake/application-contracts";
-import { CardSearchPane } from "../../components/CardSearchPane";
+import {
+  unlimitedBasicLandForName,
+  type CubeMode,
+  type CubeRules,
+} from "@spellwake/application-contracts";
+import { useWholeInventory } from "../../collection/connected-inventory";
+import { CardCostPips, CardSearchPane } from "../../components/CardSearchPane";
 import { WorkbenchEmptyCard } from "../../components/stage";
+import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
 import {
   PrintingPicker,
   type PrintingChoice,
 } from "../../components/PrintingPicker";
-import { SortSelector } from "../../components/SortSelector";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
-import { manaSymbolUrl } from "../../data/builder-catalogue";
+import { useShellLayout } from "../../lib/display-scale";
+import { saveTextFile, textFileName } from "../../lib/save-text-file";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
-import { ImportCubeDialog } from "./ImportCubeDialog";
 import * as s from "../builder/builder.css";
 
 const MIN_PLAYABLE_CARDS = 180;
+const CONSIDERING_TAG = "__considering";
 
-type GroupBy = "type" | "color" | "mana" | "tag";
+const isConsideringEntry = (entry: CubeEntry): boolean =>
+  entry.tags.includes(CONSIDERING_TAG);
+
+type CubeSection = "main" | "considering";
+type GroupBy = "type" | "name" | "color" | "mana" | "tag";
+type SortBy = "name" | "mana";
 type ViewMode = "list" | "cards";
+type BuilderPane = "deck" | "search" | "inspector";
 
 const GROUP_OPTIONS: readonly { value: GroupBy; label: string }[] = [
   { value: "type", label: "Type" },
+  { value: "name", label: "Name" },
   { value: "color", label: "Color" },
   { value: "mana", label: "Mana value" },
   { value: "tag", label: "Tag" },
+];
+
+const SORT_OPTIONS: readonly { value: SortBy; label: string }[] = [
+  { value: "name", label: "Name" },
+  { value: "mana", label: "Mana value" },
 ];
 
 export type CubeCard = {
@@ -74,6 +96,8 @@ export type CubeCard = {
   colors: readonly string[];
   cost: readonly string[];
   faceUrl: string | null;
+  finish?: string | null;
+  promoTypes?: readonly string[] | null;
 };
 
 export type CubeEntry = {
@@ -164,6 +188,7 @@ function colorBucketOf(colors: readonly string[]): string {
 function groupEntries(
   entries: readonly CubeEntry[],
   groupBy: GroupBy,
+  sortBy: SortBy,
 ): { label: string; entries: CubeEntry[] }[] {
   const buckets = new Map<string, CubeEntry[]>();
   const push = (label: string, entry: CubeEntry) => {
@@ -174,38 +199,86 @@ function groupEntries(
   for (const entry of entries) {
     if (groupBy === "type") {
       push(primaryTypeOf(entry.card?.type ?? ""), entry);
+    } else if (groupBy === "name") {
+      push("All cards", entry);
     } else if (groupBy === "color") {
       push(colorBucketOf(entry.card?.colors ?? []), entry);
     } else if (groupBy === "mana") {
       const mv = entry.card?.manaValue ?? 0;
       push(mv >= 6 ? "6+" : String(mv), entry);
     } else {
-      const tag = entry.tags[0] ?? "Untagged";
+      const visibleTags = entry.tags.filter((t) => t !== CONSIDERING_TAG);
+      const tag = visibleTags[0] ?? "Untagged";
       push(tag, entry);
     }
   }
   return [...buckets.entries()]
     .map(([label, list]) => ({
       label,
-      entries: [...list].sort((a, b) => a.name.localeCompare(b.name)),
+      entries: [...list].sort((a, b) =>
+        sortBy === "mana"
+          ? (a.card?.manaValue ?? 0) - (b.card?.manaValue ?? 0) ||
+            a.name.localeCompare(b.name)
+          : a.name.localeCompare(b.name),
+      ),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function ManaPips({ cost }: { cost: readonly string[] }): ReactElement | null {
-  if (cost.length === 0) return null;
+function NumericRuleField({
+  label,
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (next: number) => void;
+}): ReactElement {
+  const [draft, setDraft] = useState(String(value));
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusedRef.current) setDraft(String(value));
+  }, [value]);
+
+  const commit = (raw: string): void => {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (Number.isNaN(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const clamped = Math.max(min, Math.min(max, parsed));
+    setDraft(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
   return (
-    <span className={s.cost} aria-hidden="true">
-      {cost.map((symbol, index) => (
-        <img
-          key={`${symbol}-${index}`}
-          src={manaSymbolUrl(symbol)}
-          alt=""
-          width={14}
-          height={14}
-        />
-      ))}
-    </span>
+    <div
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        commit(draft);
+      }}
+    >
+      <TextField
+        label={label}
+        type="number"
+        treatment="compact-form"
+        value={draft}
+        onValueChange={(next) => {
+          setDraft(next);
+          const parsed = Number.parseInt(next.trim(), 10);
+          if (!Number.isNaN(parsed) && parsed >= min && parsed <= max) {
+            if (parsed !== value) onCommit(parsed);
+          }
+        }}
+      />
+    </div>
   );
 }
 
@@ -224,7 +297,7 @@ export function CubeBuilderPage({
   if (source.status === "loading") {
     return (
       <section className={s.page} aria-label="Cube builder">
-        <div className={s.quiet} style={{ flex: 1 }}>
+        <div className={s.quiet}>
           <EmblemLoader label="Loading cube" />
         </div>
       </section>
@@ -283,10 +356,83 @@ function ReadyCubeBuilder({
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  const collectionInventory = useWholeInventory(cube.mode === "collection");
+  const ownedByPrinting = useMemo(() => {
+    const map = new Map<string, number>();
+    if (cube.mode !== "collection") return map;
+    for (const page of collectionInventory.pages) {
+      for (const item of page) {
+        if (item.asset.kind !== "card") continue;
+        const avail = Number(item.available);
+        if (!Number.isSafeInteger(avail) || avail <= 0) continue;
+        map.set(
+          item.asset.printingId,
+          (map.get(item.asset.printingId) ?? 0) + avail,
+        );
+      }
+    }
+    return map;
+  }, [cube.mode, collectionInventory.pages]);
+
+  // Automatically remove or trim cards the player no longer owns in Collection Cubes.
+  useEffect(() => {
+    if (
+      cube.mode !== "collection" ||
+      collectionInventory.isPending ||
+      collectionInventory.isAppending ||
+      collectionInventory.isExhausted
+    ) {
+      return;
+    }
+    const remaining = new Map(ownedByPrinting);
+    let removedCopies = 0;
+    const nextEntries: CubeEntry[] = [];
+    for (const entry of entries) {
+      if (unlimitedBasicLandForName(entry.name) !== null) {
+        nextEntries.push(entry);
+        continue;
+      }
+      const printingId = entry.printingId ?? null;
+      if (!printingId) {
+        removedCopies += entry.quantity;
+        continue;
+      }
+      const avail = remaining.get(printingId) ?? 0;
+      const keep = Math.min(entry.quantity, avail);
+      remaining.set(printingId, avail - keep);
+      if (keep < entry.quantity) {
+        removedCopies += entry.quantity - keep;
+      }
+      if (keep > 0) {
+        nextEntries.push(
+          keep === entry.quantity ? entry : { ...entry, quantity: keep },
+        );
+      }
+    }
+    if (removedCopies > 0) {
+      setEntries(nextEntries);
+      setIsDirty(true);
+      toast(
+        `Removed ${removedCopies} unowned ${removedCopies === 1 ? "card" : "cards"} from this cube.`,
+      );
+    }
+  }, [
+    cube.mode,
+    collectionInventory.isPending,
+    collectionInventory.isAppending,
+    collectionInventory.isExhausted,
+    ownedByPrinting,
+    entries,
+  ]);
+
   const [view, setView] = useState<ViewMode>("list");
   const [groupBy, setGroupBy] = useState<GroupBy>("type");
+  const [sortBy, setSortBy] = useState<SortBy>("name");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const [tagFilter, setTagFilter] = useState<string>("all");
-  const [pane, setPane] = useState<"deck" | "search">("deck");
+  const [section, setSection] = useState<CubeSection>("main");
+  const [pane, setPane] = useState<BuilderPane>("deck");
+  const isCompact = useShellLayout() === "compact";
   const [selectedId, setSelectedId] = useState<string | null>(
     cube.entries[0]?.id ?? null,
   );
@@ -294,24 +440,27 @@ function ReadyCubeBuilder({
     null,
   );
   const [tagInput, setTagInput] = useState("");
+  const [copiedExport, setCopiedExport] = useState(false);
 
   const [dialog, setDialog] = useState<
-    null | "rules" | "import" | "export" | "leave" | "archive"
+    null | "rules" | "export" | "leave" | "archive"
   >(null);
   const [isArchiving, setIsArchiving] = useState(false);
+
+  const blocker = useBlocker(isDirty);
 
   const deckScrollRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (window.matchMedia("(pointer: coarse)").matches) return;
+    if (isCompact) return;
     searchWrapRef.current
       ?.querySelector<HTMLInputElement>("input")
       ?.focus({ preventScroll: true });
-  }, []);
+  }, [isCompact]);
   const searchListRef = useRef<HTMLDivElement>(null);
 
-  useScrollTopOnChange(deckScrollRef, `${groupBy}|${tagFilter}`);
+  useScrollTopOnChange(deckScrollRef, `${section}|${groupBy}|${sortBy}|${tagFilter}`);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -347,29 +496,46 @@ function ReadyCubeBuilder({
     return () => window.removeEventListener("keydown", onSlash);
   }, []);
 
-  const totalCards = useMemo(
-    () => entries.reduce((sum, entry) => sum + entry.quantity, 0),
+  const mainEntries = useMemo(
+    () => entries.filter((entry) => !isConsideringEntry(entry)),
     [entries],
   );
-  const isPlayable = totalCards >= MIN_PLAYABLE_CARDS;
+  const consideringEntries = useMemo(
+    () => entries.filter((entry) => isConsideringEntry(entry)),
+    [entries],
+  );
+  const mainCards = useMemo(
+    () => mainEntries.reduce((sum, entry) => sum + entry.quantity, 0),
+    [mainEntries],
+  );
+  const consideringCards = useMemo(
+    () => consideringEntries.reduce((sum, entry) => sum + entry.quantity, 0),
+    [consideringEntries],
+  );
+  const isPlayable = mainCards >= MIN_PLAYABLE_CARDS;
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
     for (const entry of entries) {
-      for (const tag of entry.tags) set.add(tag);
+      for (const tag of entry.tags) {
+        if (tag !== CONSIDERING_TAG) set.add(tag);
+      }
     }
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [entries]);
 
   const deferredTagFilter = useDeferredValue(tagFilter);
+  const sectionEntries = section === "main" ? mainEntries : consideringEntries;
   const filteredEntries = useMemo(() => {
-    if (deferredTagFilter === "all") return entries;
-    return entries.filter((entry) => entry.tags.includes(deferredTagFilter));
-  }, [entries, deferredTagFilter]);
+    if (deferredTagFilter === "all") return sectionEntries;
+    return sectionEntries.filter((entry) =>
+      entry.tags.includes(deferredTagFilter),
+    );
+  }, [sectionEntries, deferredTagFilter]);
 
   const groups = useMemo(
-    () => groupEntries(filteredEntries, groupBy),
-    [filteredEntries, groupBy],
+    () => groupEntries(filteredEntries, groupBy, sortBy),
+    [filteredEntries, groupBy, sortBy],
   );
 
   const selectedEntry = useMemo(
@@ -377,13 +543,16 @@ function ReadyCubeBuilder({
     [entries, selectedId],
   );
   const [activePrinting, setActivePrinting] = useState<{
-    entryId: string;
+    key: string;
     choice: PrintingChoice;
   } | null>(null);
+  const activeSelectionKey = previewSearchCard
+    ? `search:${previewSearchCard.definitionId}`
+    : selectedEntry
+      ? `entry:${selectedEntry.id}`
+      : null;
   const resolvedPrinting =
-    !previewSearchCard &&
-    selectedEntry &&
-    activePrinting?.entryId === selectedEntry.id
+    activeSelectionKey && activePrinting?.key === activeSelectionKey
       ? activePrinting.choice
       : null;
 
@@ -392,8 +561,24 @@ function ReadyCubeBuilder({
 
   const markDirty = (): void => setIsDirty(true);
 
-  const addCardToCube = (card: CubeCard): void => {
-    const definitionId = card.definitionId;
+  const addCardToCube = (
+    card: CubeCard,
+    targetSection: CubeSection = section,
+  ): void => {
+    const chosenPrinting =
+      activePrinting?.key === `search:${card.definitionId}`
+        ? activePrinting.choice
+        : null;
+    const effectiveCard: CubeCard = chosenPrinting
+      ? {
+          ...card,
+          printingId: chosenPrinting.printingId,
+          faceUrl: chosenPrinting.faceUrl ?? card.faceUrl,
+          finish: chosenPrinting.finish ?? card.finish ?? null,
+          promoTypes: chosenPrinting.promoTypes ?? card.promoTypes ?? null,
+        }
+      : card;
+    const definitionId = effectiveCard.definitionId;
     setPreviewSearchCard(null);
     setEntries((current) => {
       const existing = current.find(
@@ -403,18 +588,23 @@ function ReadyCubeBuilder({
         setSelectedId(existing.id);
         return current.map((entry) =>
           entry.id === existing.id
-            ? { ...entry, quantity: Math.min(99, entry.quantity + 1), card }
+            ? {
+                ...entry,
+                quantity: Math.min(99, entry.quantity + 1),
+                printingId: effectiveCard.printingId ?? entry.printingId,
+                card: effectiveCard,
+              }
             : entry,
         );
       }
       const created: CubeEntry = {
         id: definitionId,
         definitionId,
-        printingId: card.printingId,
-        name: card.name,
+        printingId: effectiveCard.printingId,
+        name: effectiveCard.name,
         quantity: 1,
-        tags: [],
-        card,
+        tags: targetSection === "considering" ? [CONSIDERING_TAG] : [],
+        card: effectiveCard,
       };
       setSelectedId(created.id);
       return [...current, created];
@@ -422,12 +612,10 @@ function ReadyCubeBuilder({
     markDirty();
   };
 
-  const adjustQuantity = (entryId: string, delta: number): void => {
+  const setQuantity = (entryId: string, nextQty: number): void => {
     setEntries((current) => {
       const idx = current.findIndex((e) => e.id === entryId);
       if (idx < 0) return current;
-      const target = current[idx]!;
-      const nextQty = target.quantity + delta;
       if (nextQty <= 0) {
         const nextList = current.filter((e) => e.id !== entryId);
         if (selectedId === entryId) {
@@ -441,6 +629,12 @@ function ReadyCubeBuilder({
       );
     });
     markDirty();
+  };
+
+  const adjustQuantity = (entryId: string, delta: number): void => {
+    const target = entries.find((e) => e.id === entryId);
+    if (!target) return;
+    setQuantity(entryId, target.quantity + delta);
   };
 
   const addTagToSelected = (rawTag: string): void => {
@@ -603,28 +797,13 @@ function ReadyCubeBuilder({
     }
   }
 
-  async function handleImport(
-    text: string,
-  ): Promise<{ ok: true } | { ok: false; message: string }> {
-    const res = await source.importText(text.trim());
-    if (res.ok) {
-      setEntries(res.entries);
-      setSelectedId(res.entries[0]?.id ?? null);
-      setIsDirty(true);
-      setDialog(null);
-      toast.success(`Imported ${res.entries.length} cards.`);
-      return { ok: true };
-    }
-    return res;
-  }
-
   async function handleArchive(): Promise<void> {
     if (isArchiving) return;
     setIsArchiving(true);
     try {
       const res = await source.archive();
       if (res.ok) {
-        toast.success("Cube archived.");
+        toast.success("Cube deleted.");
         void navigate(shelfPath, { replace: true });
       } else {
         toast.error(res.message);
@@ -634,18 +813,28 @@ function ReadyCubeBuilder({
     }
   }
 
-  const exportText = useMemo(
-    () =>
-      entries
-        .map((entry) => {
-          const prefix = entry.quantity > 1 ? `${entry.quantity} ` : "";
-          const suffix =
-            entry.tags.length > 0 ? ` [${entry.tags.join(", ")}]` : "";
-          return `${prefix}${entry.name}${suffix}`;
-        })
-        .join("\n"),
-    [entries],
-  );
+  const exportText = useMemo(() => {
+    const formatEntry = (entry: CubeEntry): string => {
+      const prefix = entry.quantity > 1 ? `${entry.quantity} ` : "";
+      const visibleTags = entry.tags.filter((t) => t !== CONSIDERING_TAG);
+      const suffix =
+        visibleTags.length > 0 ? ` [${visibleTags.join(", ")}]` : "";
+      return `${prefix}${entry.name}${suffix}`;
+    };
+    const mainLines = mainEntries.map(formatEntry);
+    const consideringLines = consideringEntries.map(formatEntry);
+    if (consideringLines.length === 0) return mainLines.join("\n");
+    if (mainLines.length === 0) {
+      return ["Considering", ...consideringLines].join("\n");
+    }
+    return [
+      "Main",
+      ...mainLines,
+      "",
+      "Considering",
+      ...consideringLines,
+    ].join("\n");
+  }, [mainEntries, consideringEntries]);
 
   const leave = (): void => {
     // Never keep an empty cube around when navigating back to the shelf (mirrors DeckBuilderPage).
@@ -669,18 +858,25 @@ function ReadyCubeBuilder({
           markDirty();
         }}
       >
-        <Tooltip
-          text={
-            isPlayable
-              ? `${totalCards} cards · ready to host`
-              : `${totalCards} / ${MIN_PLAYABLE_CARDS} cards needed to host`
-          }
-          placement="bottom"
-          className={s.pointsPill}
-          data-over={isPlayable ? "false" : "true"}
-        >
-          <span>{totalCards} cards</span>
-        </Tooltip>
+        {!isPlayable && (
+          <Tooltip
+            text={`• Cubes need at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards}/${MIN_PLAYABLE_CARDS}).`}
+            body={
+              <IssueTooltipList
+                items={[
+                  `Cubes need at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards}/${MIN_PLAYABLE_CARDS}).`,
+                ]}
+              />
+            }
+            placement="bottom"
+            aria-label={`1 cube issue: needs at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards} of ${MIN_PLAYABLE_CARDS})`}
+            className={s.pointsPill}
+            data-over="true"
+          >
+            <span>Issues</span>
+            <span className={s.issueCount}>1</span>
+          </Tooltip>
+        )}
 
         <span className={s.wideOnly}>
           <ActionButton
@@ -706,22 +902,24 @@ function ReadyCubeBuilder({
         <ActionMenu
           label="Cube actions"
           commands={[
-            { id: "rules", label: "Draft rules", leading: <Settings /> },
-            {
-              id: "import",
-              label: "Import list",
-              leading: <Upload />,
-              dividerBefore: true,
-            },
+            ...(isCompact
+              ? [
+                  {
+                    id: "rules",
+                    label: "Draft rules",
+                    leading: <SlidersHorizontal />,
+                  },
+                ]
+              : []),
             {
               id: "export",
-              label: "Export list",
-              leading: <Download />,
+              label: "Export",
+              leading: <Upload />,
               disabled: entries.length === 0,
             },
             {
               id: "archive",
-              label: "Archive cube",
+              label: "Delete",
               leading: <Trash2 />,
               danger: true,
               disabled: cube.id === "new",
@@ -730,15 +928,16 @@ function ReadyCubeBuilder({
           ]}
           onCommand={(id) => {
             if (id === "rules") setDialog("rules");
-            else if (id === "import") setDialog("import");
-            else if (id === "export") setDialog("export");
-            else if (id === "archive") setDialog("archive");
+            else if (id === "export") {
+              setCopiedExport(false);
+              setDialog("export");
+            } else if (id === "archive") setDialog("archive");
           }}
           trigger={
             <ActionButton
               treatment="compact-form"
               className={s.iconOnly}
-              aria-label="More cube actions"
+              aria-label="Cube actions"
               icon={<MoreVertical />}
             />
           }
@@ -746,87 +945,111 @@ function ReadyCubeBuilder({
       </TaskHeader>
 
       <div className={s.workbench}>
-        <div className={s.paneSwitch} role="tablist" aria-label="Builder panes">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={pane === "deck"}
-            className={s.paneChoice}
-            onClick={() => setPane("deck")}
-          >
-            Cube ({totalCards})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={pane === "search"}
-            className={s.paneChoice}
-            onClick={() => setPane("search")}
-          >
-            Add cards
-          </button>
-        </div>
-
         <div className={s.panes} data-pane={pane}>
           {/* Left pane: Card Inspector + Tags */}
-          <aside
+          <section
             className={`${s.pane} ${s.inspectorPane}`}
             aria-label="Card details"
           >
             <SplitStageBackdrop
-              artUrl={toArtCropUrl(inspectedCard?.faceUrl ?? null)}
+              artUrl={toArtCropUrl(
+                resolvedPrinting?.faceUrl || inspectedCard?.faceUrl || null,
+              )}
             />
+            {selectedEntry && !previewSearchCard && (
+              <Tooltip
+                text={
+                  faceDefinitionId === selectedEntry.definitionId
+                    ? "Cube showcase card"
+                    : "Set as cube showcase card"
+                }
+                placement="right"
+                className={s.faceBadge}
+                data-active={
+                  faceDefinitionId === selectedEntry.definitionId
+                    ? "true"
+                    : undefined
+                }
+                aria-label={
+                  faceDefinitionId === selectedEntry.definitionId
+                    ? `${selectedEntry.name} is the cube showcase card`
+                    : `Set ${selectedEntry.name} as cube showcase card`
+                }
+                aria-pressed={faceDefinitionId === selectedEntry.definitionId}
+                onClick={() => {
+                  if (faceDefinitionId === selectedEntry.definitionId) return;
+                  setFaceDefinitionId(selectedEntry.definitionId);
+                  markDirty();
+                }}
+              >
+                {faceDefinitionId === selectedEntry.definitionId ? (
+                  <Check aria-hidden="true" />
+                ) : (
+                  <ImageJelly aria-hidden="true" />
+                )}
+              </Tooltip>
+            )}
             <div className={s.inspector}>
               {inspectedCard ? (
                 <div className={s.inspectorCardMotion}>
-                  <div className={s.faceWrap} style={{ marginTop: "-14px" }}>
-                    <CardPreviewStage
-                      url={
-                        resolvedPrinting?.faceUrl ||
-                        inspectedCard.faceUrl ||
-                        null
-                      }
-                      name={inspectedCard.name}
-                      finish={resolvedPrinting?.finish || "Nonfoil"}
-                      promoTypes={resolvedPrinting?.promoTypes ?? null}
-                      hideFinishTag={!resolvedPrinting}
-                      size="builder"
-                    />
-                  </div>
-                  {selectedEntry && !previewSearchCard && (
+                  <CardPreviewStage
+                    url={
+                      resolvedPrinting?.faceUrl ||
+                      inspectedCard.faceUrl ||
+                      null
+                    }
+                    name={inspectedCard.name}
+                    finish={
+                      resolvedPrinting?.finish ||
+                      inspectedCard.finish ||
+                      "Nonfoil"
+                    }
+                    promoTypes={
+                      resolvedPrinting?.promoTypes ??
+                      inspectedCard.promoTypes ??
+                      null
+                    }
+                    hideFinishTag={!resolvedPrinting && !inspectedCard.finish}
+                    size="builder"
+                  />
+                  {selectedEntry && !previewSearchCard ? (
                     <>
+                      <QuantityControl
+                        label={`${selectedEntry.name} copies`}
+                        treatment="joined"
+                        value={String(selectedEntry.quantity)}
+                        canDecrease
+                        canIncrease={selectedEntry.quantity < 99}
+                        removeOnDecrease={selectedEntry.quantity === 1}
+                        onDecrease={() => adjustQuantity(selectedEntry.id, -1)}
+                        onIncrease={() => adjustQuantity(selectedEntry.id, 1)}
+                      />
                       <div className={s.moves}>
-                        <div className={s.movePair}>
-                          <ActionButton
-                            treatment="compact-form"
-                            icon={<Minus />}
-                            onClick={() => adjustQuantity(selectedEntry.id, -1)}
-                          >
-                            Remove
-                          </ActionButton>
-                          <ActionButton
-                            treatment="compact-form"
-                            icon={<Plus />}
-                            onClick={() => adjustQuantity(selectedEntry.id, 1)}
-                          >
-                            Add copy
-                          </ActionButton>
-                        </div>
                         <ActionButton
                           treatment="compact-form"
-                          className={s.faceCard}
-                          disabled={
-                            faceDefinitionId === selectedEntry.definitionId
-                          }
                           onClick={() => {
-                            setFaceDefinitionId(selectedEntry.definitionId);
+                            const currentlyConsidering =
+                              isConsideringEntry(selectedEntry);
+                            setEntries((prev) =>
+                              prev.map((entry) =>
+                                entry.id === selectedEntry.id
+                                  ? {
+                                      ...entry,
+                                      tags: currentlyConsidering
+                                        ? entry.tags.filter(
+                                            (t) => t !== CONSIDERING_TAG,
+                                          )
+                                        : [...entry.tags, CONSIDERING_TAG],
+                                    }
+                                  : entry,
+                              ),
+                            );
                             markDirty();
-                            toast.success("Showcase card updated.");
                           }}
                         >
-                          {faceDefinitionId === selectedEntry.definitionId
-                            ? "Showcase card"
-                            : "Set as showcase card"}
+                          {isConsideringEntry(selectedEntry)
+                            ? "Move to Main"
+                            : "Move to Considering"}
                         </ActionButton>
                       </div>
                       <PrintingPicker
@@ -837,13 +1060,13 @@ function ReadyCubeBuilder({
                         onResolveActive={(choice) => {
                           setActivePrinting(
                             choice
-                              ? { entryId: selectedEntry.id, choice }
+                              ? { key: `entry:${selectedEntry.id}`, choice }
                               : null,
                           );
                         }}
                         onSelect={(choice) => {
                           setActivePrinting({
-                            entryId: selectedEntry.id,
+                            key: `entry:${selectedEntry.id}`,
                             choice,
                           });
                           setEntries((current) =>
@@ -860,6 +1083,14 @@ function ReadyCubeBuilder({
                                             faceUrl:
                                               choice.faceUrl ??
                                               entry.card.faceUrl,
+                                            finish:
+                                              choice.finish ??
+                                              entry.card.finish ??
+                                              null,
+                                            promoTypes:
+                                              choice.promoTypes ??
+                                              entry.card.promoTypes ??
+                                              null,
                                           },
                                         }
                                       : {}),
@@ -872,96 +1103,210 @@ function ReadyCubeBuilder({
                       />
 
                       {/* Per-card Cube tags */}
-                      <div
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "8px",
-                          marginTop: "14px",
-                          width: "100%",
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: "6px",
-                          }}
-                        >
-                          {selectedEntry.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "5px",
-                                padding: "3px 9px",
-                                borderRadius: "999px",
-                                border: "1px solid rgba(215, 183, 124, 0.36)",
-                                background: "rgba(65, 48, 29, 0.38)",
-                                fontSize: "12px",
-                                color: "#f0dfc0",
-                              }}
-                            >
-                              {tag}
-                              <button
-                                type="button"
-                                aria-label={`Remove ${tag} tag`}
-                                onClick={() => removeTagFromSelected(tag)}
-                                style={{
-                                  appearance: "none",
-                                  border: 0,
-                                  background: "transparent",
-                                  color: "inherit",
-                                  cursor: "pointer",
-                                  padding: 0,
-                                  display: "inline-flex",
-                                }}
-                              >
-                                <X size={12} aria-hidden="true" />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
+                      <div className={s.tagSection}>
+                        {selectedEntry.tags.some(
+                          (tag) => tag !== CONSIDERING_TAG,
+                        ) && (
+                          <div className={s.tagList}>
+                            {selectedEntry.tags
+                              .filter((tag) => tag !== CONSIDERING_TAG)
+                              .map((tag) => (
+                                <span key={tag} className={s.tagPill}>
+                                  {tag}
+                                  <button
+                                    type="button"
+                                    className={s.tagRemove}
+                                    aria-label={`Remove ${tag} tag`}
+                                    onClick={() => removeTagFromSelected(tag)}
+                                  >
+                                    <X size={12} aria-hidden="true" />
+                                  </button>
+                                </span>
+                              ))}
+                          </div>
+                        )}
                         <form
+                          className={s.tagForm}
                           onSubmit={(event) => {
                             event.preventDefault();
                             addTagToSelected(tagInput);
                           }}
                         >
-                          <TextField
-                            label="Add tag"
-                            placeholder="Add tag (e.g. fixing, aggro)…"
-                            hideLabel
-                            treatment="compact-form"
-                            value={tagInput}
-                            onValueChange={setTagInput}
-                          />
+                          <div className={s.tagInputWrap}>
+                            <TextField
+                              label="Add tag"
+                              placeholder="Add tag (e.g. fixing, aggro)…"
+                              hideLabel
+                              treatment="compact-form"
+                              value={tagInput}
+                              onValueChange={setTagInput}
+                            />
+                          </div>
                         </form>
                       </div>
                     </>
+                  ) : (
+                    previewSearchCard && (
+                      <>
+                        <div className={s.moves}>
+                          <div className={s.movePair}>
+                            <ActionButton
+                              treatment="compact-form"
+                              onClick={() =>
+                                addCardToCube(previewSearchCard, "main")
+                              }
+                            >
+                              Add to Main
+                            </ActionButton>
+                            <ActionButton
+                              treatment="compact-form"
+                              onClick={() =>
+                                addCardToCube(previewSearchCard, "considering")
+                              }
+                            >
+                              Add to Considering
+                            </ActionButton>
+                          </div>
+                        </div>
+                        <PrintingPicker
+                          definitionId={previewSearchCard.definitionId}
+                          selectedPrintingId={
+                            resolvedPrinting?.printingId ??
+                            previewSearchCard.printingId
+                          }
+                          currentFaceUrl={previewSearchCard.faceUrl}
+                          mode={cube.mode === "open" ? "open" : "collection"}
+                          onResolveActive={(choice) => {
+                            setActivePrinting(
+                              choice
+                                ? {
+                                    key: `search:${previewSearchCard.definitionId}`,
+                                    choice,
+                                  }
+                                : null,
+                            );
+                          }}
+                          onSelect={(choice) => {
+                            setActivePrinting({
+                              key: `search:${previewSearchCard.definitionId}`,
+                              choice,
+                            });
+                          }}
+                        />
+                      </>
+                    )
                   )}
                 </div>
               ) : (
                 <WorkbenchEmptyCard />
               )}
             </div>
-          </aside>
+          </section>
 
           {/* Center pane: Cube List / Cards View */}
           <section
             className={`${s.pane} ${s.deckPane}`}
             aria-label="Cube contents"
-            data-active={pane === "deck" || undefined}
           >
             <div className={s.deckHead}>
-              <div className={s.sectionTabs}>
-                <span className={s.sectionTab} aria-selected="true">
-                  Cube
-                  <span className={s.sectionCount}>{totalCards}</span>
-                </span>
+              <div
+                className={s.sectionTabs}
+                role="tablist"
+                aria-label="Cube sections"
+                onKeyDown={(event) => {
+                  const order: readonly CubeSection[] = ["main", "considering"];
+                  const idx = order.indexOf(section);
+                  let nextIdx = -1;
+                  if (event.key === "ArrowRight")
+                    nextIdx = (idx + 1) % order.length;
+                  else if (event.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + order.length) % order.length;
+                  else if (event.key === "Home") nextIdx = 0;
+                  else if (event.key === "End") nextIdx = order.length - 1;
+                  if (nextIdx < 0) return;
+                  event.preventDefault();
+                  const nextSec = order[nextIdx]!;
+                  setSection(nextSec);
+                  const tabs =
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      '[role="tab"]',
+                    );
+                  tabs[nextIdx]?.focus();
+                }}
+              >
+                {(
+                  [
+                    ["main", "Main", mainCards],
+                    ["considering", "Considering", consideringCards],
+                  ] as const
+                ).map(([sec, label, count]) => {
+                  const isActive = section === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      tabIndex={isActive ? 0 : -1}
+                      className={s.sectionTab}
+                      onClick={() => setSection(sec)}
+                    >
+                      <span>{label}</span>
+                      <span className={s.sectionCount}>{count}</span>
+                      {isActive && (
+                        <motion.span
+                          layoutId="cube-section-indicator"
+                          className={s.sectionIndicator}
+                          transition={{
+                            type: "spring",
+                            stiffness: 520,
+                            damping: 38,
+                          }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
               <div className={s.deckControls}>
+                <div
+                  className={s.viewToggle}
+                  role="group"
+                  aria-label="View mode"
+                >
+                  {(
+                    [
+                      ["list", "List", LayoutList],
+                      ["cards", "Cards", RectangleVertical],
+                    ] as const
+                  ).map(([modeValue, label, Icon]) => (
+                    <button
+                      key={modeValue}
+                      type="button"
+                      aria-pressed={view === modeValue}
+                      className={s.viewChoice}
+                      onClick={() => setView(modeValue)}
+                    >
+                      {view === modeValue && (
+                        <motion.span
+                          layoutId="cube-view-pill"
+                          className={s.viewChoicePill}
+                          transition={{
+                            type: "spring",
+                            stiffness: 480,
+                            damping: 36,
+                          }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className={s.viewChoiceInner}>
+                        <Icon aria-hidden="true" />
+                        <span className={s.viewLabel}>{label}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
                 {allTags.length > 0 && (
                   <div className={s.sortBox}>
                     <SelectMenu
@@ -977,45 +1322,28 @@ function ReadyCubeBuilder({
                   </div>
                 )}
                 <div className={s.sortBox}>
-                  <SortSelector
-                    label="Group by"
+                  <SelectMenu
+                    label="Group"
+                    leadingIcon={<LayerGroup />}
                     value={groupBy}
-                    options={GROUP_OPTIONS}
-                    onValueChange={setGroupBy}
+                    options={GROUP_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                    onValueChange={(next) => setGroupBy(next as GroupBy)}
                   />
                 </div>
-                <div
-                  className={s.viewToggle}
-                  role="radiogroup"
-                  aria-label="View mode"
-                >
-                  {(
-                    [
-                      ["list", "List", LayoutList],
-                      ["cards", "Cards", RectangleVertical],
-                    ] as const
-                  ).map(([modeValue, label, Icon]) => (
-                    <button
-                      key={modeValue}
-                      type="button"
-                      role="radio"
-                      aria-checked={view === modeValue}
-                      className={s.viewChoice}
-                      onClick={() => setView(modeValue)}
-                    >
-                      {view === modeValue && (
-                        <motion.span
-                          layoutId="cube-view-pill"
-                          className={s.viewChoicePill}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className={s.viewChoiceInner}>
-                        <Icon size={15} aria-hidden="true" />
-                        <span className={s.viewLabel}>{label}</span>
-                      </span>
-                    </button>
-                  ))}
+                <div className={s.sortBox}>
+                  <SelectMenu
+                    label="Sort"
+                    leadingIcon={<ArrowUpDown />}
+                    value={sortBy}
+                    options={SORT_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                    onValueChange={(next) => setSortBy(next as SortBy)}
+                  />
                 </div>
               </div>
             </div>
@@ -1027,165 +1355,283 @@ function ReadyCubeBuilder({
               aria-label="Cube cards"
               tabIndex={0}
             >
-              {groups.length === 0 ? (
-                <div className={s.quiet}>
-                  <EmptyState
-                    title={
-                      entries.length === 0
-                        ? "This cube is empty"
-                        : "No cards match that tag"
-                    }
-                    {...(entries.length > 0
-                      ? {
-                          action: (
-                            <ActionButton
-                              treatment="compact-form"
-                              onClick={() => setTagFilter("all")}
-                            >
-                              Show all cards
-                            </ActionButton>
-                          ),
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={section}
+                  className={s.deckStage}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {groups.length === 0 ? (
+                    <div className={s.quiet}>
+                      <EmptyState
+                        title={
+                          sectionEntries.length === 0
+                            ? section === "considering"
+                              ? "No cards in Considering"
+                              : "This cube is empty"
+                            : "No cards match that tag"
                         }
-                      : {})}
-                  />
-                </div>
-              ) : view === "list" ? (
-                <div className={s.deckStage}>
-                  {groups.map((group) => (
-                    <section key={group.label} className={s.group}>
-                      <h3 className={s.groupHead}>
-                        <span>{group.label}</span>
-                        <span className={s.groupCount}>
-                          {group.entries.reduce((n, e) => n + e.quantity, 0)}
-                        </span>
-                      </h3>
-                      {group.entries.map((entry) => {
-                        const isSelected =
-                          !previewSearchCard && selectedId === entry.id;
-                        return (
-                          <div
-                            key={entry.id}
-                            data-entry-id={entry.id}
-                            className={s.listRow}
-                            data-selected={isSelected || undefined}
+                        {...(sectionEntries.length > 0 && tagFilter !== "all"
+                          ? {
+                              action: (
+                                <ActionButton
+                                  treatment="compact-form"
+                                  onClick={() => setTagFilter("all")}
+                                >
+                                  Show all cards
+                                </ActionButton>
+                              ),
+                            }
+                          : {})}
+                      />
+                    </div>
+                  ) : view === "list" ? (
+                    groups.map((group) => {
+                      const isOpen = !collapsed.includes(group.label);
+                      return (
+                        <section key={group.label} className={s.group}>
+                          <button
+                            type="button"
+                            className={s.groupHead}
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setCollapsed((current) =>
+                                current.includes(group.label)
+                                  ? current.filter((l) => l !== group.label)
+                                  : [...current, group.label],
+                              )
+                            }
                           >
-                            <div className={s.inlineStepper}>
-                              <button
-                                type="button"
-                                className={s.inlineStepperBtn}
-                                aria-label={`Remove one ${entry.name}`}
-                                onClick={() => adjustQuantity(entry.id, -1)}
-                              >
-                                <Minus size={12} aria-hidden="true" />
-                              </button>
-                              <span className={s.inlineStepperCount}>
-                                {entry.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                className={s.inlineStepperBtn}
-                                aria-label={`Add one ${entry.name}`}
-                                onClick={() => adjustQuantity(entry.id, 1)}
-                              >
-                                <Plus size={12} aria-hidden="true" />
-                              </button>
-                            </div>
-                            <button
-                              type="button"
-                              className={s.rowSelect}
-                              aria-pressed={isSelected}
-                              onClick={() => {
-                                setPreviewSearchCard(null);
-                                setSelectedId(entry.id);
-                              }}
-                            >
-                              {entry.card?.faceUrl && (
-                                <img
-                                  className={s.thumb}
-                                  src={toArtCropUrl(entry.card.faceUrl) ?? entry.card.faceUrl}
-                                  alt=""
-                                />
+                            <ChevronDown aria-hidden="true" />
+                            <span>{group.label}</span>
+                            <span className={s.groupCount}>
+                              {group.entries.reduce(
+                                (n, e) => n + e.quantity,
+                                0,
                               )}
-                              <span className={s.cardName}>{entry.name}</span>
-                              {entry.tags.length > 0 && (
-                                <span className={s.cardType}>
-                                  {entry.tags.join(" · ")}
-                                </span>
-                              )}
-                              <span className={s.rowEnd}>
-                                <ManaPips cost={entry.card?.cost ?? []} />
-                              </span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </section>
-                  ))}
-                </div>
-              ) : (
-                <div className={s.tiles}>
-                  {groups.map((group) => (
-                    <section key={group.label} className={s.tileGroup}>
-                      <h3 className={s.groupHead}>
-                        <span>{group.label}</span>
-                        <span className={s.groupCount}>
-                          {group.entries.reduce((n, e) => n + e.quantity, 0)}
-                        </span>
-                      </h3>
-                      <div className={s.cardStack}>
-                        {group.entries.map((entry) => {
-                          const isSelected =
-                            !previewSearchCard && selectedId === entry.id;
-                          return (
-                            <div
-                              key={entry.id}
-                              data-entry-id={entry.id}
-                              className={s.stackCard}
-                              data-selected={isSelected || undefined}
-                            >
-                              <button
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() => {
-                                  setPreviewSearchCard(null);
-                                  setSelectedId(entry.id);
-                                }}
-                                style={{
-                                  appearance: "none",
-                                  border: 0,
-                                  padding: 0,
-                                  background: "none",
-                                  width: "100%",
-                                  cursor: "pointer",
-                                }}
-                              >
-                                {entry.card?.faceUrl ? (
-                                  <img
-                                    className={s.stackCardImg}
-                                    src={entry.card.faceUrl}
-                                    alt={entry.name}
-                                    loading="lazy"
+                            </span>
+                          </button>
+                          {isOpen &&
+                            group.entries.map((entry) => {
+                              const isSelected =
+                                !previewSearchCard && selectedId === entry.id;
+                              const visibleTags = entry.tags.filter(
+                                (t) => t !== CONSIDERING_TAG,
+                              );
+                              const subLabel =
+                                visibleTags.length > 0
+                                  ? visibleTags.join(" · ")
+                                  : (entry.card?.type ?? "");
+                              return (
+                                <div
+                                  key={entry.id}
+                                  data-entry-id={entry.id}
+                                  className={s.listRow}
+                                  data-selected={isSelected || undefined}
+                                >
+                                  <button
+                                    type="button"
+                                    className={s.rowSelect}
+                                    aria-label={`Inspect ${entry.name}`}
+                                    aria-pressed={isSelected}
+                                    onClick={() => {
+                                      setPreviewSearchCard(null);
+                                      setSelectedId(entry.id);
+                                    }}
                                   />
-                                ) : (
-                                  <span className={s.stackCardFallback}>
+                                  <div
+                                    className={s.inlineStepper}
+                                    data-inline-stepper=""
+                                  >
+                                    <button
+                                      type="button"
+                                      className={s.inlineStepperBtn}
+                                      aria-label={
+                                        entry.quantity === 1
+                                          ? `Remove ${entry.name}`
+                                          : `Remove one ${entry.name}`
+                                      }
+                                      onClick={() =>
+                                        adjustQuantity(entry.id, -1)
+                                      }
+                                    >
+                                      {entry.quantity === 1 ? (
+                                        <Trash2 aria-hidden="true" />
+                                      ) : (
+                                        <Minus aria-hidden="true" />
+                                      )}
+                                    </button>
+                                    <span className={s.inlineStepperCount}>
+                                      {entry.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className={s.inlineStepperBtn}
+                                      aria-label={`Add one ${entry.name}`}
+                                      onClick={() =>
+                                        adjustQuantity(entry.id, 1)
+                                      }
+                                    >
+                                      <Plus aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                  {entry.card?.faceUrl ? (
+                                    <img
+                                      className={s.thumb}
+                                      src={
+                                        toArtCropUrl(entry.card.faceUrl) ??
+                                        entry.card.faceUrl
+                                      }
+                                      alt=""
+                                      loading="eager"
+                                      decoding="async"
+                                    />
+                                  ) : (
+                                    <span
+                                      className={s.thumb}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className={s.cardName}>
                                     {entry.name}
                                   </span>
+                                  <span className={s.cardType}>
+                                    {subLabel}
+                                  </span>
+                                  <span className={s.rowEnd}>
+                                    <CardCostPips cost={entry.card?.cost} />
+                                  </span>
+                                </div>
+                              );
+                            })}
+                        </section>
+                      );
+                    })
+                  ) : (
+                    <div className={s.tiles}>
+                      {groups.map((group) => {
+                        const isOpen = !collapsed.includes(group.label);
+                        return (
+                          <section key={group.label} className={s.tileGroup}>
+                            <button
+                              type="button"
+                              className={s.groupHead}
+                              aria-expanded={isOpen}
+                              onClick={() =>
+                                setCollapsed((current) =>
+                                  current.includes(group.label)
+                                    ? current.filter((l) => l !== group.label)
+                                    : [...current, group.label],
+                                )
+                              }
+                            >
+                              <ChevronDown aria-hidden="true" />
+                              <span>{group.label}</span>
+                              <span className={s.groupCount}>
+                                {group.entries.reduce(
+                                  (n, e) => n + e.quantity,
+                                  0,
                                 )}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  ))}
-                </div>
-              )}
+                              </span>
+                            </button>
+                            {isOpen && (
+                              <div className={s.cardStack}>
+                                {group.entries.map((entry) => {
+                                  const isSelected =
+                                    !previewSearchCard &&
+                                    selectedId === entry.id;
+                                  return (
+                                    <div
+                                      key={entry.id}
+                                      data-entry-id={entry.id}
+                                      className={s.stackCard}
+                                      data-selected={isSelected || undefined}
+                                    >
+                                      <button
+                                        type="button"
+                                        className={s.rowSelect}
+                                        aria-label={`Inspect ${entry.name}`}
+                                        aria-pressed={isSelected}
+                                        onClick={() => {
+                                          setPreviewSearchCard(null);
+                                          setSelectedId(entry.id);
+                                        }}
+                                      />
+                                      {entry.card?.faceUrl ? (
+                                        <img
+                                          className={s.stackCardImg}
+                                          src={entry.card.faceUrl}
+                                          alt={entry.name}
+                                          loading="eager"
+                                          decoding="async"
+                                        />
+                                      ) : (
+                                        <span className={s.stackCardFallback}>
+                                          {entry.name}
+                                        </span>
+                                      )}
+                                      <span
+                                        className={s.stackQtyBadge}
+                                        aria-hidden="true"
+                                      >
+                                        ×{entry.quantity}
+                                      </span>
+                                      <div className={s.stackQuickControls}>
+                                        <button
+                                          type="button"
+                                          className={s.stackQuickBtn}
+                                          aria-label={
+                                            entry.quantity === 1
+                                              ? `Remove ${entry.name}`
+                                              : `Remove one ${entry.name}`
+                                          }
+                                          onClick={() =>
+                                            adjustQuantity(entry.id, -1)
+                                          }
+                                        >
+                                          {entry.quantity === 1 ? (
+                                            <Trash2 aria-hidden="true" />
+                                          ) : (
+                                            <Minus aria-hidden="true" />
+                                          )}
+                                        </button>
+                                        <span
+                                          className={s.stackQuickCount}
+                                          aria-hidden="true"
+                                        >
+                                          {entry.quantity}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className={s.stackQuickBtn}
+                                          aria-label={`Add one ${entry.name}`}
+                                          onClick={() =>
+                                            adjustQuantity(entry.id, 1)
+                                          }
+                                        >
+                                          <Plus aria-hidden="true" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </section>
+                        );
+                      })}
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
           </section>
 
           {/* Right pane: Shared Card Search */}
           <CardSearchPane
-            active={pane === "search"}
             query={search.query}
             onQueryChange={search.setQuery}
             color={search.color}
@@ -1197,20 +1643,41 @@ function ReadyCubeBuilder({
               ...card,
               id: card.definitionId,
             }))}
+            selectedId={previewSearchCard?.definitionId ?? null}
             searchWrapRef={searchWrapRef}
             searchListRef={searchListRef}
             addLabel={(card) => `Add ${card.name} to cube`}
-            onPreview={setPreviewSearchCard}
-            onAdd={addCardToCube}
+            onSelect={setPreviewSearchCard}
+            onAdd={(card) => addCardToCube(card)}
           />
         </div>
       </div>
 
-      {/* Draft Rules Modal (mirrors Deck Builder's Appearance modal placement) */}
+      {/* Narrow-viewport bottom pane switcher (matches DeckBuilderPage) */}
+      <nav className={s.paneSwitch} aria-label="Builder panels">
+        {(
+          [
+            { id: "deck", label: "Cube" },
+            { id: "search", label: "Search" },
+            { id: "inspector", label: "Card" },
+          ] as const
+        ).map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            className={s.paneChoice}
+            aria-pressed={choice.id === pane}
+            onClick={() => setPane(choice.id)}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* Draft Rules Modal */}
       <Dialog
         open={dialog === "rules"}
         title="Draft rules"
-        subtitle="Default pack structure and deckbuilding rules for this cube."
         onClose={() => setDialog(null)}
         actions={
           <ActionButton
@@ -1222,162 +1689,177 @@ function ReadyCubeBuilder({
           </ActionButton>
         }
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          <SelectMenu
-            label="Draft method"
-            value={rules.draftMethod}
-            options={[
-              { value: "booster_draft", label: "Booster Draft" },
-              { value: "sealed", label: "Sealed" },
-            ]}
-            onValueChange={(value) => {
-              setRules((prev) => ({
-                ...prev,
-                draftMethod:
-                  value === "sealed" ? "sealed" : "booster_draft",
-              }));
-              markDirty();
-            }}
-          />
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "12px",
-            }}
-          >
-            <TextField
+        <div className={s.rulesStack}>
+          <div className={s.rulesSection}>
+            <span className={s.rulesLabel}>Cube format</span>
+            <div
+              role="group"
+              aria-label="Cube format"
+              className={s.rulesSegment}
+            >
+              {(
+                [
+                  [false, "Standard"],
+                  [true, "Commander"],
+                ] as const
+              ).map(([isCmd, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={rules.isCommanderCube === isCmd}
+                  className={s.rulesSegmentBtn}
+                  onClick={() => {
+                    setRules((prev) => ({
+                      ...prev,
+                      isCommanderCube: isCmd,
+                      packSize: isCmd ? 20 : 15,
+                      picksPerPass: isCmd ? 2 : 1,
+                      minDeckSize: isCmd ? 60 : 40,
+                      startingLife: isCmd ? 40 : 20,
+                    }));
+                    markDirty();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={s.rulesSection}>
+            <span className={s.rulesLabel}>Draft method</span>
+            <div
+              role="group"
+              aria-label="Draft method"
+              className={s.rulesSegment}
+            >
+              {(
+                [
+                  ["booster_draft", "Booster Draft"],
+                  ["sealed", "Sealed"],
+                ] as const
+              ).map(([method, label]) => (
+                <button
+                  key={method}
+                  type="button"
+                  aria-pressed={rules.draftMethod === method}
+                  className={s.rulesSegmentBtn}
+                  onClick={() => {
+                    setRules((prev) => ({
+                      ...prev,
+                      draftMethod: method,
+                    }));
+                    markDirty();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={s.rulesNumberGrid}>
+            <NumericRuleField
               label="Packs per player"
-              type="number"
-              treatment="compact-form"
-              value={String(rules.packCount)}
-              onValueChange={(v) => {
-                const n = Number.parseInt(v, 10);
-                if (!Number.isNaN(n)) {
-                  setRules((prev) => ({
-                    ...prev,
-                    packCount: Math.max(1, Math.min(12, n)),
-                  }));
-                  markDirty();
-                }
+              value={rules.packCount}
+              min={1}
+              max={12}
+              onCommit={(packCount) => {
+                setRules((prev) => ({ ...prev, packCount }));
+                markDirty();
               }}
             />
-            <TextField
+            <NumericRuleField
               label="Cards per pack"
-              type="number"
-              treatment="compact-form"
-              value={String(rules.packSize)}
-              onValueChange={(v) => {
-                const n = Number.parseInt(v, 10);
-                if (!Number.isNaN(n)) {
-                  setRules((prev) => ({
-                    ...prev,
-                    packSize: Math.max(5, Math.min(30, n)),
-                  }));
-                  markDirty();
-                }
+              value={rules.packSize}
+              min={5}
+              max={30}
+              onCommit={(packSize) => {
+                setRules((prev) => ({ ...prev, packSize }));
+                markDirty();
               }}
             />
-            <TextField
-              label="Picks per pass"
-              type="number"
-              treatment="compact-form"
-              value={String(rules.picksPerPass)}
-              onValueChange={(v) => {
-                const n = Number.parseInt(v, 10);
-                if (!Number.isNaN(n)) {
-                  setRules((prev) => ({
-                    ...prev,
-                    picksPerPass: Math.max(1, Math.min(4, n)),
-                  }));
-                  markDirty();
-                }
-              }}
-            />
-            <TextField
-              label="Burns per pass"
-              type="number"
-              treatment="compact-form"
-              value={String(rules.burnsPerPass)}
-              onValueChange={(v) => {
-                const n = Number.parseInt(v, 10);
-                if (!Number.isNaN(n)) {
-                  setRules((prev) => ({
-                    ...prev,
-                    burnsPerPass: Math.max(0, Math.min(4, n)),
-                  }));
-                  markDirty();
-                }
-              }}
-            />
-            <TextField
+            {rules.draftMethod === "booster_draft" && (
+              <>
+                <NumericRuleField
+                  label="Picks per pass"
+                  value={rules.picksPerPass}
+                  min={1}
+                  max={4}
+                  onCommit={(picksPerPass) => {
+                    setRules((prev) => ({ ...prev, picksPerPass }));
+                    markDirty();
+                  }}
+                />
+                <NumericRuleField
+                  label="Burns per pass"
+                  value={rules.burnsPerPass}
+                  min={0}
+                  max={4}
+                  onCommit={(burnsPerPass) => {
+                    setRules((prev) => ({ ...prev, burnsPerPass }));
+                    markDirty();
+                  }}
+                />
+              </>
+            )}
+            <NumericRuleField
               label="Minimum deck size"
-              type="number"
-              treatment="compact-form"
-              value={String(rules.minDeckSize)}
-              onValueChange={(v) => {
-                const n = Number.parseInt(v, 10);
-                if (!Number.isNaN(n)) {
-                  setRules((prev) => ({
-                    ...prev,
-                    minDeckSize: Math.max(30, Math.min(100, n)),
-                  }));
-                  markDirty();
-                }
+              value={rules.minDeckSize}
+              min={30}
+              max={100}
+              onCommit={(minDeckSize) => {
+                setRules((prev) => ({ ...prev, minDeckSize }));
+                markDirty();
               }}
             />
-            <TextField
+            <NumericRuleField
               label="Starting life"
-              type="number"
-              treatment="compact-form"
-              value={String(rules.startingLife)}
-              onValueChange={(v) => {
-                const n = Number.parseInt(v, 10);
-                if (!Number.isNaN(n)) {
-                  setRules((prev) => ({
-                    ...prev,
-                    startingLife: Math.max(10, Math.min(60, n)),
-                  }));
-                  markDirty();
-                }
+              value={rules.startingLife}
+              min={10}
+              max={60}
+              onCommit={(startingLife) => {
+                setRules((prev) => ({ ...prev, startingLife }));
+                markDirty();
               }}
             />
           </div>
-          <SettingSwitch
-            label="Commander Cube (20-card packs, 2 picks per pass)"
-            checked={rules.isCommanderCube}
-            onCheckedChange={(checked) => {
-              setRules((prev) => ({
-                ...prev,
-                isCommanderCube: checked,
-                packSize: checked ? 20 : 15,
-                picksPerPass: checked ? 2 : 1,
-                minDeckSize: checked ? 60 : 40,
-                startingLife: checked ? 40 : 20,
-              }));
-              markDirty();
-            }}
-          />
-          <SettingSwitch
-            label="Unlimited basic lands (disable for Desert Cubes)"
-            checked={rules.unlimitedBasicLands}
-            onCheckedChange={(checked) => {
-              setRules((prev) => ({ ...prev, unlimitedBasicLands: checked }));
-              markDirty();
-            }}
-          />
+
+          <div className={s.rulesSection}>
+            <span className={s.rulesLabel}>Basic lands</span>
+            <div
+              role="group"
+              aria-label="Basic lands"
+              className={s.rulesSegment}
+            >
+              {(
+                [
+                  [true, "Unlimited"],
+                  [false, "Drafted only"],
+                ] as const
+              ).map(([unlimited, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={rules.unlimitedBasicLands === unlimited}
+                  className={s.rulesSegmentBtn}
+                  onClick={() => {
+                    setRules((prev) => ({
+                      ...prev,
+                      unlimitedBasicLands: unlimited,
+                    }));
+                    markDirty();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </Dialog>
 
-      {/* Import List Modal (shared ImportCubeDialog matching ImportDeckDialog) */}
-      {dialog === "import" && (
-        <ImportCubeDialog
-          onImport={handleImport}
-          onClose={() => setDialog(null)}
-        />
-      )}
-
-      {/* Export List Modal */}
+      {/* Export List Modal (matches DeckBuilderPage) */}
       <Dialog
         open={dialog === "export"}
         title="Export cube"
@@ -1386,65 +1868,92 @@ function ReadyCubeBuilder({
           <ActionButton
             emphasis="primary"
             treatment="compact-form"
-            icon={<Copy />}
+            disabled={!exportText}
             onClick={() => {
-              void navigator.clipboard.writeText(exportText);
-              toast.success("Cube list copied.");
+              void saveTextFile(
+                textFileName(name, "cube"),
+                exportText,
+              ).then((outcome) => {
+                if (outcome === "saved") toast.success("Cube list saved.");
+                if (outcome === "failed")
+                  toast.error("Couldn't save the file.");
+              });
             }}
           >
-            Copy list
+            Download .txt
           </ActionButton>
         }
       >
         <div className={s.exportBox}>
-          <pre className={s.exportText}>{exportText || "No cards yet."}</pre>
+          <button
+            type="button"
+            className={s.exportCopy}
+            aria-label={copiedExport ? "Copied cube list" : "Copy cube list"}
+            data-copied={copiedExport ? "true" : undefined}
+            disabled={!exportText}
+            onClick={() => {
+              void navigator.clipboard.writeText(exportText);
+              setCopiedExport(true);
+              window.setTimeout(() => setCopiedExport(false), 1800);
+            }}
+          >
+            {copiedExport ? (
+              <Check aria-hidden="true" />
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
+          </button>
+          <textarea
+            readOnly
+            className={s.exportText}
+            aria-label="Cube list"
+            value={exportText || "No cards yet."}
+            onFocus={(event) => event.currentTarget.select()}
+          />
         </div>
       </Dialog>
 
       {/* Unsaved Changes Confirmation */}
       <UnsavedChangesDialog
-        open={dialog === "leave"}
+        open={dialog === "leave" || blocker.state === "blocked"}
         itemName={name.trim() || "Untitled"}
         isSaving={isSaving}
-        onClose={() => setDialog(null)}
-        onDiscard={() => void navigate(shelfPath)}
+        onClose={() => {
+          setDialog(null);
+          if (blocker.state === "blocked") blocker.reset();
+        }}
+        onDiscard={() => {
+          setIsDirty(false);
+          if (blocker.state === "blocked") blocker.proceed();
+          else void navigate(shelfPath);
+        }}
         onSave={() =>
-          void handleSave().then((isSaved) =>
-            isSaved ? void navigate(shelfPath) : setDialog(null),
-          )
+          void handleSave().then((isSaved) => {
+            if (!isSaved) {
+              setDialog(null);
+              if (blocker.state === "blocked") blocker.reset();
+              return;
+            }
+            if (blocker.state === "blocked") blocker.proceed();
+            else void navigate(shelfPath);
+          })
         }
       />
 
-      {/* Archive Confirmation */}
-      <Dialog
+      {/* Delete Confirmation (matches DeckBuilderPage) */}
+      <ConfirmationDialog
         open={dialog === "archive"}
-        title="Archive cube"
-        subtitle={`Remove "${name}" from your cubes?`}
-        onClose={() => {
+        appearance="lobby"
+        tone="danger"
+        title="Delete cube?"
+        description={`Delete ${name}? This cannot be undone.`}
+        cancelLabel="Cancel"
+        confirmLabel="Delete"
+        onCancel={() => {
           if (!isArchiving) setDialog(null);
         }}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              disabled={isArchiving}
-              onClick={() => setDialog(null)}
-            >
-              Cancel
-            </ActionButton>
-            <ActionButton
-              emphasis="primary"
-              treatment="compact-form"
-              pending={isArchiving}
-              onClick={() => void handleArchive()}
-            >
-              Archive
-            </ActionButton>
-          </>
-        }
-      >
-        <AnimatePresence />
-      </Dialog>
+        onConfirm={() => void handleArchive()}
+      />
     </section>
   );
 }

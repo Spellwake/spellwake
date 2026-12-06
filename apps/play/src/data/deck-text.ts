@@ -12,24 +12,72 @@ export const DECK_TEXT_SECTIONS = [
   "companion",
   "considering",
 ] as const;
+
+export const DECK_FINISH_HINTS = ["foil", "etched"] as const;
+export type DeckFinishHint = (typeof DECK_FINISH_HINTS)[number];
+
 const sections: Record<string, (typeof DECK_TEXT_SECTIONS)[number]> = {
   deck: "main",
   main: "main",
   mainboard: "main",
   "main deck": "main",
   sideboard: "sideboard",
+  side: "sideboard",
   commander: "commander",
+  commanders: "commander",
   companion: "companion",
   considering: "considering",
   maybeboard: "considering",
+  maybe: "considering",
 };
+
+/** Common card-type category sub-headers exported by Moxfield, Archidekt, Deckstats, EDHREC. */
+const MAIN_CATEGORY_HEADINGS = new Set([
+  "creature",
+  "creatures",
+  "instant",
+  "instants",
+  "sorcery",
+  "sorceries",
+  "artifact",
+  "artifacts",
+  "mana artifacts",
+  "enchantment",
+  "enchantments",
+  "planeswalker",
+  "planeswalkers",
+  "battle",
+  "battles",
+  "land",
+  "lands",
+  "basic",
+  "basics",
+  "basic lands",
+  "utility lands",
+  "spell",
+  "spells",
+  "noncreature",
+  "noncreature spells",
+  "tribal",
+  "kindred",
+  "other",
+]);
+
+const IGNORED_SECTIONS = new Set(["token", "tokens", "emblem", "emblems"]);
+
+const printingHintSchema = z.strictObject({
+  setCode: namedPrintingQuerySchema.shape.setCode.unwrap(),
+  collectorNumber: namedPrintingQuerySchema.shape.collectorNumber.optional(),
+});
+
 const lineSchema = z.strictObject({
   line: z.number().int().positive(),
   name: cardSummarySchema.shape.name,
   quantity: deckEntrySchema.shape.quantity,
   section: z.enum(DECK_TEXT_SECTIONS),
   sourceText: z.string().max(2000),
-  printingHint: namedPrintingQuerySchema.omit({ name: true }).nullable(),
+  printingHint: printingHintSchema.nullable(),
+  finishHint: z.enum(DECK_FINISH_HINTS).nullable().optional(),
 });
 export type DeckTextLine = z.infer<typeof lineSchema>;
 export type DeckTextError = { line: number; message: string };
@@ -42,11 +90,20 @@ export function readDeckIntake(text: string) {
   const errors: DeckTextError[] = [];
   let section: (typeof DECK_TEXT_SECTIONS)[number] = "main";
   let skipAboutBlock = false;
+  let skipIgnoredSection = false;
+  let seenMainCard = false;
+  let seenExplicitSection = false;
+  let pendingBlankLine = false;
+
   for (const [index, rawSourceText] of text.split(/\r?\n/).entries()) {
-    const sourceText = index === 0 ? rawSourceText.replace(/^\uFEFF/, "") : rawSourceText;
+    const sourceText =
+      index === 0 ? rawSourceText.replace(/^\uFEFF/, "") : rawSourceText;
     const trimmed = sourceText.trim();
     if (!trimmed) {
       skipAboutBlock = false;
+      if (section === "main" && seenMainCard && !seenExplicitSection) {
+        pendingBlankLine = true;
+      }
       continue;
     }
     // Ignore MTG Arena metadata headers ("About", "Name ...", "Author ...") cleanly.
@@ -60,12 +117,13 @@ export function readDeckIntake(text: string) {
     skipAboutBlock = false;
 
     // Normalize comment-style and counted section headings
-    // ("// Sideboard", "// Commander", "SIDEBOARD:", "Sideboard (15)", "Mainboard (60)").
+    // ("// Sideboard", "// Commander", "SIDEBOARD:", "Sideboard (15)", "15 Sideboard", "Creatures (14)").
     const headerCandidate = trimmed
       .replace(/^\/\/\s*/, "")
       .replace(/^#\s*/, "")
       .replace(/:$/, "")
       .replace(/\s*\(\d+\)\s*$/, "")
+      .replace(/^\d+\s+(?=[A-Za-z])/, "")
       .trim()
       .toLowerCase();
     const next = Object.hasOwn(sections, headerCandidate)
@@ -73,23 +131,54 @@ export function readDeckIntake(text: string) {
       : undefined;
     if (next) {
       section = next;
+      skipIgnoredSection = false;
+      seenExplicitSection = true;
+      pendingBlankLine = false;
+      continue;
+    }
+    if (IGNORED_SECTIONS.has(headerCandidate)) {
+      skipIgnoredSection = true;
+      seenExplicitSection = true;
+      pendingBlankLine = false;
+      continue;
+    }
+    if (MAIN_CATEGORY_HEADINGS.has(headerCandidate)) {
+      skipIgnoredSection = false;
+      section = "main";
+      seenExplicitSection = true;
+      pendingBlankLine = false;
       continue;
     }
     // Ignore standalone comment lines ("// Ramp", "# Notes").
     if (trimmed.startsWith("//") || trimmed.startsWith("#")) {
       continue;
     }
-
-    // Support MTGO "SB: 2 Flusterstorm" inline sideboard prefix.
-    let lineSection = section;
-    let body = trimmed;
-    const sbPrefix = /^SB:\s*(.+)$/i.exec(body);
-    if (sbPrefix) {
-      lineSection = "sideboard";
-      body = (sbPrefix[1] ?? "").trim();
+    if (skipIgnoredSection) {
+      continue;
     }
 
-    const match = /^(\d+)(?:x)?\s+(.+)$/i.exec(body);
+    // Standard MTGO / MTGGoldfish convention: a blank line after main-deck cards
+    // with no explicit section heading starts the sideboard.
+    if (pendingBlankLine && section === "main") {
+      section = "sideboard";
+      pendingBlankLine = false;
+    }
+
+    // Support inline section prefixes: MTGO "SB: 2 Flusterstorm", "CMDR:", "CMD:", "COMP:".
+    let lineSection = section;
+    let body = trimmed;
+    const inlinePrefix = /^(SB|CMDR|CMD|COMP):\s*(.+)$/i.exec(body);
+    if (inlinePrefix) {
+      const prefix = (inlinePrefix[1] ?? "").toUpperCase();
+      if (prefix === "SB") lineSection = "sideboard";
+      else if (prefix === "COMP") lineSection = "companion";
+      else lineSection = "commander";
+      body = (inlinePrefix[2] ?? "").trim();
+    }
+
+    // Support "4 Lightning Bolt", "4x Lightning Bolt", "4 x Lightning Bolt" without eating
+    // leading "X" from card names like "1 Xantcha, Sleeper Agent".
+    const match = /^(\d+)(?:[xX]\s+|\s+[xX]\s+|\s+)(.+)$/.exec(body);
     if (!match) {
       errors.push({
         line: index + 1,
@@ -99,14 +188,24 @@ export function readDeckIntake(text: string) {
       continue;
     }
     let suppliedName = (match[2] ?? "").trim();
+    let finishHint: DeckFinishHint | null = null;
+    let trailingSetCode: string | null = null;
+    let trailingCollector: string | null = null;
 
-    // Strip optional leading MTGO/TappedOut bracketed set prefix ("4 [MH2] Ragavan, Nimble Pilferer").
-    suppliedName = suppliedName.replace(/^\[[A-Za-z0-9]{2,8}\]\s+/, "").trim();
+    // Strip optional leading MTGO/TappedOut/Apprentice bracketed set prefix ("4 [MH2] Ragavan").
+    const leadingBracketSet = /^\[([A-Za-z0-9]{2,8})\]\s+(.+)$/.exec(
+      suppliedName,
+    );
+    if (leadingBracketSet) {
+      trailingSetCode = leadingBracketSet[1] ?? null;
+      suppliedName = (leadingBracketSet[2] ?? "").trim();
+    }
 
     // Strip trailing Archidekt color/tag annotations (^Have,#37d67a^), foil/etched/commander
-    // markers (*F*, *E*, *Foil*, *Etched*, *CMDR*, *f-etch*), inline TappedOut #tags (#Ramp,
-    // #!Commander), and inline category tags ([Commander{top}], [Sideboard], [Maybeboard], [Ramp])
-    // in any trailing order.
+    // markers (*F*, *E*, *Foil*, *Etched*, *CMDR*, *f-etch*, (F), (E), (Foil), (Etched),
+    // (Foil Etched), (Commander), (Sideboard)), inline #tags (#Ramp, #!Commander),
+    // bracket tags ([Commander{top}], [MH3], [2ED]), and MTGGoldfish angle tags (<borderless>,
+    // <foil etched>, <UUID>) in any trailing order.
     let stripped = true;
     while (stripped) {
       stripped = false;
@@ -123,11 +222,29 @@ export function readDeckIntake(text: string) {
         stripped = true;
         continue;
       }
-      const nextFoil = suppliedName
-        .replace(/\s+\*(?:F|E|Foil|Etched|f-etch)\*$/i, "")
-        .trim();
-      if (nextFoil !== suppliedName) {
-        suppliedName = nextFoil;
+      const parenSection =
+        /\s+\((commander|companion|sideboard|considering|maybeboard)\)$/i.exec(
+          suppliedName,
+        );
+      if (parenSection) {
+        const tag = (parenSection[1] ?? "").toLowerCase();
+        if (tag === "commander") lineSection = "commander";
+        else if (tag === "companion") lineSection = "companion";
+        else if (tag === "sideboard") lineSection = "sideboard";
+        else lineSection = "considering";
+        suppliedName = suppliedName.slice(0, parenSection.index).trim();
+        stripped = true;
+        continue;
+      }
+      const foilMarker =
+        /\s+(?:\*(F|E|Foil|Etched|f-etch)\*|\((F|E|Foil|Etched|Foil Etched)\))$/i.exec(
+          suppliedName,
+        );
+      if (foilMarker) {
+        const token = (foilMarker[1] ?? foilMarker[2] ?? "").toLowerCase();
+        finishHint =
+          token === "e" || token.includes("etch") ? "etched" : "foil";
+        suppliedName = suppliedName.slice(0, foilMarker.index).trim();
         stripped = true;
         continue;
       }
@@ -143,9 +260,22 @@ export function readDeckIntake(text: string) {
         stripped = true;
         continue;
       }
+      // Match trailing "[SET] 123" (bracket set + collector number).
+      const bracketSetNum =
+        /\s*\[([A-Za-z0-9]{2,8})\]\s+([A-Za-z0-9★☆-]{1,16})$/.exec(
+          suppliedName,
+        );
+      if (bracketSetNum) {
+        trailingSetCode = trailingSetCode ?? (bracketSetNum[1] ?? null);
+        trailingCollector = trailingCollector ?? (bracketSetNum[2] ?? null);
+        suppliedName = suppliedName.slice(0, bracketSetNum.index).trim();
+        stripped = true;
+        continue;
+      }
       const bracketTag = /\s*\[([^\]]+)\]\s*$/.exec(suppliedName);
       if (bracketTag) {
-        const tags = (bracketTag[1] ?? "")
+        const rawTag = (bracketTag[1] ?? "").trim();
+        const tags = rawTag
           .split(",")
           .map((tag) => tag.replace(/\{[^}]*\}/g, "").trim().toLowerCase());
         if (tags.includes("commander")) lineSection = "commander";
@@ -153,7 +283,24 @@ export function readDeckIntake(text: string) {
         else if (tags.includes("sideboard")) lineSection = "sideboard";
         else if (tags.includes("maybeboard") || tags.includes("considering"))
           lineSection = "considering";
+        else if (/^[A-Za-z0-9]{2,6}$/.test(rawTag) && !trailingSetCode) {
+          trailingSetCode = rawTag;
+        }
         suppliedName = suppliedName.slice(0, bracketTag.index).trim();
+        stripped = true;
+        continue;
+      }
+      // Strip MTGGoldfish angle-bracket variant/UUID tags ("<borderless>", "<showcase>",
+      // "<foil etched>", "<Encyclopedia>", "<019de536-00a1-...>").
+      const angleTag = /\s*<([^>]+)>\s*$/.exec(suppliedName);
+      if (angleTag) {
+        const rawAngle = (angleTag[1] ?? "").toLowerCase();
+        if (rawAngle.includes("etched")) {
+          finishHint = "etched";
+        } else if (rawAngle.includes("foil")) {
+          finishHint = finishHint ?? "foil";
+        }
+        suppliedName = suppliedName.slice(0, angleTag.index).trim();
         stripped = true;
       }
     }
@@ -166,11 +313,24 @@ export function readDeckIntake(text: string) {
       !hintWithNumber
         ? /^(.*\S)\s+\(([A-Za-z0-9]{1,16})\)$/u.exec(suppliedName)
         : null;
-    const cardName =
+    const rawCardName =
       hintWithNumber?.[1] ?? hintSetOnly?.[1] ?? suppliedName;
-    const printingHint = hintWithNumber
-      ? { setCode: hintWithNumber[2]!, collectorNumber: hintWithNumber[3]! }
-      : null;
+    // Normalize typographic apostrophes and single-slash split cards ("Fire / Ice" -> "Fire // Ice").
+    const cardName = rawCardName
+      .replaceAll("\u2019", "'")
+      .replaceAll("\u2018", "'")
+      .replace(/\s+\/\s+/g, " // ")
+      .trim();
+
+    const setCode =
+      hintWithNumber?.[2] ?? hintSetOnly?.[2] ?? trailingSetCode ?? null;
+    const collectorNumber = hintWithNumber?.[3] ?? trailingCollector ?? null;
+    const printingHint =
+      setCode && collectorNumber
+        ? { setCode, collectorNumber }
+        : setCode
+          ? { setCode }
+          : null;
 
     const parsed = lineSchema.safeParse({
       line: index + 1,
@@ -179,13 +339,17 @@ export function readDeckIntake(text: string) {
       section: lineSection,
       name: cardName,
       printingHint,
+      ...(finishHint ? { finishHint } : {}),
     });
     if (!parsed.success)
       errors.push({
         line: index + 1,
         message: "Invalid card line, quantity or printing hint.",
       });
-    else lines.push(parsed.data);
+    else {
+      lines.push(parsed.data);
+      if (parsed.data.section === "main") seenMainCard = true;
+    }
   }
   if (lines.length > 1000)
     throw new RangeError("Use at most 1,000 card lines.");

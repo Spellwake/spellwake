@@ -830,6 +830,115 @@ export function exportDeckText(
 }
 
 /**
+ * Reconciles active deck sections (`commander`, `main`, `sideboard`) against
+ * the player's currently owned printing quantities in Collection Play.
+ *
+ * Cards the player no longer owns (or exceeds their owned copy count for) are
+ * trimmed or removed (preserving commander, then main, then sideboard).
+ * Canonical unlimited basic lands and `considering` entries are preserved.
+ */
+export function reconcileCollectionDeckLines(
+  entries: readonly DeckLine[],
+  ownedByPrinting: ReadonlyMap<string, number>,
+  isUnlimitedBasic: (line: DeckLine) => boolean,
+  heldByPrinting?: ReadonlyMap<string, number>,
+): {
+  lines: DeckLine[];
+  removedCopies: number;
+  removedHeldCopies: number;
+  removedUnownedCopies: number;
+} {
+  const sectionPriority = (section: DeckLine["section"]): number => {
+    if (section === "commander") return 0;
+    if (section === "main") return 1;
+    if (section === "sideboard") return 2;
+    return 3;
+  };
+
+  // Compute kept quantity per entry id in section priority order so mainboard
+  // and commander keep copies before sideboard when partially owned.
+  const remaining = new Map<string, bigint>();
+  for (const [printingId, count] of ownedByPrinting) {
+    if (Number.isSafeInteger(count) && count > 0) {
+      remaining.set(printingId, BigInt(count));
+    }
+  }
+  const remainingHeld = new Map<string, bigint>();
+  if (heldByPrinting) {
+    for (const [printingId, count] of heldByPrinting) {
+      if (Number.isSafeInteger(count) && count > 0) {
+        remainingHeld.set(printingId, BigInt(count));
+      }
+    }
+  }
+
+  const keptById = new Map<string, bigint>();
+  let removedCopies = 0;
+  let removedHeldCopies = 0;
+  let removedUnownedCopies = 0;
+
+  const activeOrdered = entries
+    .filter((entry) => entry.section !== "considering")
+    .sort((a, b) => sectionPriority(a.section) - sectionPriority(b.section));
+
+  for (const entry of activeOrdered) {
+    const qty = copiesOf(entry);
+    if (isUnlimitedBasic(entry)) {
+      keptById.set(entry.id, qty);
+      continue;
+    }
+    const printingId = entry.card?.printingId ?? null;
+    if (!printingId) {
+      keptById.set(entry.id, 0n);
+      removedCopies += Number(qty);
+      removedUnownedCopies += Number(qty);
+      continue;
+    }
+    const avail = remaining.get(printingId) ?? 0n;
+    const keep = qty <= avail ? qty : avail;
+    keptById.set(entry.id, keep);
+    remaining.set(printingId, avail - keep);
+    if (keep < qty) {
+      const missing = qty - keep;
+      const heldAvail = remainingHeld.get(printingId) ?? 0n;
+      const fromHeld = missing <= heldAvail ? missing : heldAvail;
+      remainingHeld.set(printingId, heldAvail - fromHeld);
+      removedCopies += Number(missing);
+      removedHeldCopies += Number(fromHeld);
+      removedUnownedCopies += Number(missing - fromHeld);
+    }
+  }
+
+  if (removedCopies === 0) {
+    return {
+      lines: [...entries],
+      removedCopies: 0,
+      removedHeldCopies: 0,
+      removedUnownedCopies: 0,
+    };
+  }
+
+  const nextLines: DeckLine[] = [];
+  for (const entry of entries) {
+    if (entry.section === "considering") {
+      nextLines.push(entry);
+      continue;
+    }
+    const keep = keptById.get(entry.id) ?? 0n;
+    if (keep <= 0n) continue;
+    nextLines.push(
+      keep === copiesOf(entry) ? entry : { ...entry, quantity: String(keep) },
+    );
+  }
+  return {
+    lines: nextLines,
+    removedCopies,
+    removedHeldCopies,
+    removedUnownedCopies,
+  };
+}
+
+/**
  * The single-card role a card may take in a format, read from what is printed
  * on it: a companion ability, or a legendary creature in Commander. Anything
  * else, including a card with no record, has no role to offer.

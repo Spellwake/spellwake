@@ -8,6 +8,7 @@ import {
 } from "react";
 import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
+import { loadFoilCardStage } from "@spellwake/booster-pack";
 import {
   parseCardTreatment,
   type CardBorderColor,
@@ -22,6 +23,19 @@ const FoilCardCanvas = lazy(() =>
 
 /** Total tries at loading one face, the first included. */
 const ART_ATTEMPTS = 3;
+
+/** Synchronous mirror of rendered WebGL2 foil stills so right-hand previews show foil on frame 0. */
+const FOIL_STILL_CACHE = new Map<string, string>();
+const MAX_FOIL_STILL_CACHE = 120;
+
+function rememberFoilStill(key: string, dataUrl: string): void {
+  if (FOIL_STILL_CACHE.has(key)) FOIL_STILL_CACHE.delete(key);
+  FOIL_STILL_CACHE.set(key, dataUrl);
+  if (FOIL_STILL_CACHE.size > MAX_FOIL_STILL_CACHE) {
+    const oldest = FOIL_STILL_CACHE.keys().next().value;
+    if (oldest !== undefined) FOIL_STILL_CACHE.delete(oldest);
+  }
+}
 
 export type ArtState = "none" | "loading" | "loaded" | "failed";
 
@@ -73,6 +87,11 @@ export function CardFace({
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ArtState>(url ? "loading" : "none");
   const [stageReady, setStageReady] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [hoverContainer, setHoverContainer] = useState<HTMLElement | null>(null);
+  const [stillUrl, setStillUrl] = useState<string | null>(null);
+  const faceRef = useRef<HTMLSpanElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const retryTimerRef = useRef<number | null>(null);
   const treatment = parseCardTreatment(finish, promoTypes, serialNumber);
   const foilId = treatment.finish;
@@ -83,18 +102,35 @@ export function CardFace({
   // Mount the interactive 3D WebGL2 stage for ALL cards when interactiveFoil is enabled
   // (foil finishes AND nonfoil cardstock/holo-stamp).
   const wantsInteractiveStage = interactiveFoil;
+  const wantsHoverFoilStage = !interactiveFoil && isFoil && isHovered;
+  const mountLiveStage = wantsInteractiveStage || wantsHoverFoilStage;
 
-  const prevUrlRef = useRef<string | null>(url);
+  const stageReadyRef = useRef(false);
+  stageReadyRef.current = stageReady;
+
+  const prevUrlRef = useRef(url);
+
   useEffect(() => {
+    const urlChanged = prevUrlRef.current !== url;
+    prevUrlRef.current = url;
+    if (!urlChanged) {
+      if (!wantsInteractiveStage) setStageReady(false);
+      return;
+    }
     if (retryTimerRef.current !== null) {
       window.clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
-    const urlChanged = prevUrlRef.current !== url;
-    prevUrlRef.current = url;
-    if (urlChanged) {
-      setAttempt(0);
-      setState(url ? "loading" : "none");
+    setAttempt(0);
+    if (!url) {
+      setState("none");
+      setStageReady(false);
+    } else if (wantsInteractiveStage && stageReadyRef.current) {
+      // Keep the live WebGL2 FoilCardCanvas mounted so texture updates swap
+      // in-place with zero flash or remount flicker.
+      setState("loaded");
+    } else {
+      setState("loading");
       setStageReady(false);
     }
     return () => {
@@ -103,18 +139,115 @@ export function CardFace({
         retryTimerRef.current = null;
       }
     };
-  }, [url]);
+  }, [url, wantsInteractiveStage]);
   useEffect(() => {
     onStateChange?.(state);
   }, [state, onStateChange]);
+  useEffect(() => {
+    const img = imgRef.current;
+    if (
+      state === "loading" &&
+      img &&
+      img.complete &&
+      img.naturalWidth > 0
+    ) {
+      setState("loaded");
+    }
+  }, [state, url, attempt]);
   const isLocalBlobOrData =
     url !== null && (url.startsWith("blob:") || url.startsWith("data:"));
   const source =
     url && attempt > 0 && !isLocalBlobOrData
       ? `${url}${url.includes("?") ? "&" : "?"}try=${attempt}`
       : url;
+
+  const stillKey =
+    source && isFoil
+      ? `${source}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}|${resolvedSerial ?? ""}|${borderColor ?? ""}|${squareCorners ? "1" : "0"}`
+      : null;
+  const cachedStill = stillKey ? (FOIL_STILL_CACHE.get(stillKey) ?? null) : null;
+  const activeStill =
+    stillUrl && stillKey && FOIL_STILL_CACHE.get(stillKey) === stillUrl
+      ? stillUrl
+      : cachedStill;
+
+  useEffect(() => {
+    if (!source || !isFoil || !stillKey) {
+      setStillUrl(null);
+      return;
+    }
+    const existing = FOIL_STILL_CACHE.get(stillKey);
+    if (existing) {
+      setStillUrl(existing);
+      return;
+    }
+    if (state !== "loaded" || wantsInteractiveStage) {
+      setStillUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void loadFoilCardStage()
+      .then((mod) =>
+        mod.renderFoilCardStill({
+          url: source,
+          finish: foilId,
+          ...(resolvedNeon ? { neonColor: resolvedNeon } : {}),
+          ...(resolvedPattern ? { patternKind: resolvedPattern } : {}),
+          ...(resolvedSerial ? { serialNumber: resolvedSerial } : {}),
+          ...(borderColor ? { borderColor } : {}),
+          ...(squareCorners ? { squareCorners } : {}),
+        }),
+      )
+      .then((rendered) => {
+        if (rendered) rememberFoilStill(stillKey, rendered);
+        if (!cancelled) setStillUrl(rendered);
+      })
+      .catch(() => {
+        if (!cancelled) setStillUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    source,
+    stillKey,
+    isFoil,
+    state,
+    wantsInteractiveStage,
+    foilId,
+    resolvedNeon,
+    resolvedPattern,
+    resolvedSerial,
+    borderColor,
+    squareCorners,
+  ]);
+  useEffect(() => {
+    if (wantsInteractiveStage || !isFoil) {
+      setHoverContainer(null);
+      setIsHovered(false);
+      return;
+    }
+    const face = faceRef.current;
+    if (!face) return;
+    const container =
+      face.closest<HTMLElement>("button, a, [data-card-tile]") ?? face;
+    setHoverContainer(container);
+    const onEnter = () => setIsHovered(true);
+    const onLeave = () => {
+      setIsHovered(false);
+      setStageReady(false);
+    };
+    container.addEventListener("pointerenter", onEnter);
+    container.addEventListener("pointerleave", onLeave);
+    return () => {
+      container.removeEventListener("pointerenter", onEnter);
+      container.removeEventListener("pointerleave", onLeave);
+    };
+  }, [wantsInteractiveStage, isFoil]);
+
   return (
     <span
+      ref={faceRef}
       className={s.face}
       data-card-face=""
       data-foil={foilId}
@@ -126,9 +259,9 @@ export function CardFace({
     >
       {source && state !== "failed" && (
         <img
-          key={source}
+          ref={imgRef}
           className={s.faceImage}
-          style={stageReady && wantsInteractiveStage ? { opacity: 0 } : undefined}
+          style={stageReady && mountLiveStage ? { opacity: 0 } : undefined}
           src={source}
           alt={name}
           crossOrigin={isLocalBlobOrData ? undefined : "anonymous"}
@@ -151,36 +284,35 @@ export function CardFace({
           }}
         />
       )}
-      {source && isFoil && state === "loaded" && !wantsInteractiveStage && (
-        <span className={s.foilOverlay} data-foil={foilId} aria-hidden="true" />
+      {activeStill && !(mountLiveStage && stageReady) && (
+        <img
+          className={s.foilStillImage}
+          src={activeStill}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+        />
       )}
-      {source && state === "loaded" && wantsInteractiveStage && (
-        <>
-          {isFoil && !stageReady && (
-            <span
-              className={s.foilOverlay}
-              data-foil={foilId}
-              aria-hidden="true"
-            />
-          )}
-          <Suspense fallback={null}>
-            <FoilCardCanvas
-              url={source}
-              finish={foilId}
-              {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
-              {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
-              {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
-              {...(borderColor ? { borderColor } : {})}
-              {...(squareCorners ? { squareCorners } : {})}
-              onReady={() => setStageReady(true)}
-            />
-          </Suspense>
-        </>
+      {source && state === "loaded" && mountLiveStage && (
+        <Suspense fallback={null}>
+          <FoilCardCanvas
+            url={source}
+            finish={foilId}
+            {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
+            {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
+            {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
+            {...(borderColor ? { borderColor } : {})}
+            {...(squareCorners ? { squareCorners } : {})}
+            {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
+            onReady={() => setStageReady(true)}
+          />
+        </Suspense>
       )}
       {source &&
         resolvedSerial &&
         state === "loaded" &&
-        !wantsInteractiveStage && (
+        !wantsInteractiveStage &&
+        !stillUrl && (
           <span className={s.serialBadge} aria-hidden="true">
             {resolvedSerial}
           </span>

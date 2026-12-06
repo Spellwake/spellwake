@@ -1,11 +1,11 @@
 import type { ReactElement, Ref, RefObject } from "react";
 import {
+  CircleAlert,
   CircleUserRound,
   Handshake,
   LogOut,
   MessageSquare,
   Palette,
-  Settings,
 } from "@spellwake/ui/icons";
 import { ActionMenu, NotificationDot, type MenuCommand } from "@spellwake/ui";
 import type { OwnIdentity } from "../../account/account-sources";
@@ -13,8 +13,8 @@ import { Portrait } from "../../account/Portrait";
 
 const VIEW_PROFILE = "view-profile";
 const COSMETICS = "cosmetics";
-const DEFAULTS = "default-settings";
 const POLICY = "policy-commitment";
+const REPORT_BUG = "report-bug";
 const SIGN_OUT = "sign-out";
 const LEAVE_TABLE = "leave-table";
 
@@ -49,17 +49,15 @@ export function buildAccountCommands({
       ...(commandNotifications?.[COSMETICS] ? { hasNotification: true } : {}),
     },
     {
-      id: DEFAULTS,
-      label: "Default settings",
-      leading: <Settings />,
-      ...(commandNotifications?.[DEFAULTS] ? { hasNotification: true } : {}),
+      id: POLICY,
+      label: "Policy & Terms",
+      leading: <Handshake />,
+      ...(commandNotifications?.[POLICY] ? { hasNotification: true } : {}),
     },
     {
-      id: POLICY,
-      label: "Policy & Commitment",
-      leading: <Handshake />,
-      dividerBefore: true,
-      ...(commandNotifications?.[POLICY] ? { hasNotification: true } : {}),
+      id: REPORT_BUG,
+      label: "Report bug",
+      leading: <CircleAlert />,
     },
     ...(canLeaveTable
       ? [
@@ -67,7 +65,6 @@ export function buildAccountCommands({
             id: LEAVE_TABLE,
             label: "Leave table",
             leading: <LogOut />,
-            dividerBefore: true,
           },
         ]
       : []),
@@ -77,7 +74,6 @@ export function buildAccountCommands({
             id: SIGN_OUT,
             label: "Sign out",
             leading: <LogOut />,
-            ...(!canLeaveTable ? { dividerBefore: true } : {}),
           },
         ]
       : []),
@@ -105,8 +101,9 @@ export interface GlobalUtilityClusterProps {
   onToggleMessages: () => void;
   onViewProfile: () => void;
   onOpenCosmetics: () => void;
-  onOpenDefaults: () => void;
+  onOpenDefaults?: (() => void) | undefined;
   onOpenPolicy: () => void;
+  onOpenReportBug?: (() => void) | undefined;
   onSignOut?: (() => void) | null;
   onLeaveTable?: (() => void) | null;
   onFallbackNavigate?: (command: string) => void;
@@ -136,8 +133,8 @@ export function GlobalUtilityCluster({
   onToggleMessages,
   onViewProfile,
   onOpenCosmetics,
-  onOpenDefaults,
   onOpenPolicy,
+  onOpenReportBug,
   onSignOut = null,
   onLeaveTable = null,
   onFallbackNavigate,
@@ -209,8 +206,8 @@ export function GlobalUtilityCluster({
           else if (command === LEAVE_TABLE) onLeaveTable?.();
           else if (command === VIEW_PROFILE) onViewProfile();
           else if (command === COSMETICS) onOpenCosmetics();
-          else if (command === DEFAULTS) onOpenDefaults();
           else if (command === POLICY) onOpenPolicy();
+          else if (command === REPORT_BUG) onOpenReportBug?.();
           else onFallbackNavigate?.(command);
         }}
         trigger={

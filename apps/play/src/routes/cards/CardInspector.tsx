@@ -4,16 +4,120 @@ import { ActionButton } from "@spellwake/ui";
 import { InspectorArtStage, stageStyles } from "../../components/stage";
 import {
   copiesLabel,
-  otherPrintingLabel,
   printingLabel,
   type OwnedCard,
   type OwnedPrinting,
 } from "../../collection/card-sources";
-import { layoutRotationStep } from "../../cosmetics/card-foils";
+import {
+  layoutRotationStep,
+  visibleFinishLabel,
+} from "../../cosmetics/card-foils";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import type { ArtState } from "./CardFace";
 import { CardPreviewStage } from "./CardPreviewStage";
 import * as s from "./cards.css";
+
+export interface CardPrintingRowItem {
+  readonly id: string;
+  readonly primaryLabel: string;
+  readonly secondaryLabel: string;
+  readonly thumbUrl: string | null;
+  readonly copies?: number | undefined;
+}
+
+/**
+ * Shared Printings radio list used identically by Collection Cards and Custom
+ * Cards inspectors so spacing, typography, thumbnails, and keyboard navigation
+ * are 100% consistent.
+ */
+export function CardPrintingsList({
+  headingId,
+  items,
+  selectedId,
+  onSelect,
+}: {
+  headingId: string;
+  items: readonly CardPrintingRowItem[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}): ReactElement {
+  return (
+    <>
+      <h3 className={s.printingsHeading} id={headingId}>
+        Printings
+      </h3>
+      <div
+        className={s.rows}
+        role="radiogroup"
+        aria-labelledby={headingId}
+        onKeyDown={(event) => {
+          const step =
+            event.key === "ArrowDown" || event.key === "ArrowRight"
+              ? 1
+              : event.key === "ArrowUp" || event.key === "ArrowLeft"
+                ? -1
+                : 0;
+          if (!step || items.length < 2) return;
+          event.preventDefault();
+          const index = items.findIndex((item) => item.id === selectedId);
+          const next = items[(index + step + items.length) % items.length];
+          if (!next) return;
+          onSelect(next.id);
+          const target = event.currentTarget.querySelector<HTMLElement>(
+            `[data-printing="${CSS.escape(next.id)}"]`,
+          );
+          target?.focus();
+        }}
+      >
+        {items.map((item) => {
+          const isChosen = item.id === selectedId;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={isChosen}
+              tabIndex={isChosen ? 0 : -1}
+              data-printing={item.id}
+              className={s.row}
+              onClick={() => onSelect(item.id)}
+            >
+              {isChosen ? (
+                <Check className={s.tick} aria-hidden="true" />
+              ) : (
+                <span />
+              )}
+              {item.thumbUrl ? (
+                <img
+                  className={s.thumb}
+                  src={item.thumbUrl}
+                  alt=""
+                  decoding="async"
+                />
+              ) : (
+                <span className={s.thumbBlank} />
+              )}
+              <span className={s.rowText}>
+                <span>{item.primaryLabel}</span>
+                {item.secondaryLabel && <span>{item.secondaryLabel}</span>}
+              </span>
+              {item.copies !== undefined ? (
+                <span
+                  className={s.rowCopies}
+                  aria-label={copiesLabel(item.copies)}
+                >
+                  ×{item.copies}
+                </span>
+              ) : (
+                <span />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
 
 /**
  * The chosen card, read-only: its face large, its name and total copies, and
@@ -100,93 +204,34 @@ export function CardInspector({
           </span>
         </div>
       )}
-      {(() => {
-        const otherNote = otherPrintingLabel(card, printing.id);
-        return otherNote ? (
-          <p className={s.otherPrintingsNote}>{otherNote}</p>
-        ) : null;
-      })()}
-      <h3 className={s.printingsHeading} id={`printings-${card.id}`}>
-        Owned printings
-      </h3>
-      <div
-        className={s.rows}
-        role="radiogroup"
-        aria-labelledby={`printings-${card.id}`}
-        onKeyDown={(event) => {
-          // Arrow keys move between printings, as in any radio group.
-          const step =
-            event.key === "ArrowDown" || event.key === "ArrowRight"
-              ? 1
-              : event.key === "ArrowUp" || event.key === "ArrowLeft"
-                ? -1
-                : 0;
-          if (!step) return;
-          event.preventDefault();
-          const index = card.printings.findIndex((p) => p.id === printing.id);
-          const next =
-            card.printings[
-              (index + step + card.printings.length) % card.printings.length
-            ];
-          if (!next) return;
-          onChoosePrinting(next);
-          const target = event.currentTarget.querySelector<HTMLElement>(
-            `[data-printing="${CSS.escape(next.id)}"]`,
-          );
-          target?.focus();
-        }}
-      >
-        {card.printings.map((owned) => {
-          const isChosen = owned.id === printing.id;
-          const finishMeta = [
-            owned.finish,
+      <CardPrintingsList
+        headingId={`printings-${card.id}`}
+        selectedId={printing.id}
+        items={card.printings.map((owned) => ({
+          id: owned.id,
+          primaryLabel: printingLabel(owned),
+          secondaryLabel: [
+            visibleFinishLabel(owned.finish),
             owned.serialNumber ? `#${owned.serialNumber}` : null,
             owned.squareCorners ? "Square Corners" : null,
-            owned.borderColor && owned.borderColor !== "black"
+            owned.borderColor &&
+            owned.borderColor !== "black" &&
+            owned.borderColor !== "borderless"
               ? `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`
               : null,
           ]
             .filter(Boolean)
-            .join(" · ");
-          return (
-            <button
-              key={owned.id}
-              type="button"
-              role="radio"
-              aria-checked={isChosen}
-              tabIndex={isChosen ? 0 : -1}
-              data-printing={owned.id}
-              className={s.row}
-              onClick={() => onChoosePrinting(owned)}
-            >
-              {isChosen ? (
-                <Check className={s.tick} aria-hidden="true" />
-              ) : (
-                <span />
-              )}
-              {owned.faceUrl ? (
-                <img
-                  className={s.thumb}
-                  src={toArtCropUrl(owned.faceUrl) ?? owned.faceUrl}
-                  alt=""
-                />
-              ) : (
-                <span className={s.thumbBlank} />
-              )}
-              <span className={s.rowText}>
-                <span>{printingLabel(owned)}</span>
-                <span>{finishMeta}</span>
-              </span>
-              <span
-                className={s.rowCopies}
-                aria-label={copiesLabel(owned.copies)}
-              >
-                ×{owned.copies}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+            .join(" · "),
+          thumbUrl: owned.faceUrl
+            ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
+            : null,
+          copies: owned.copies,
+        }))}
+        onSelect={(id) => {
+          const found = card.printings.find((p) => p.id === id);
+          if (found) onChoosePrinting(found);
+        }}
+      />
     </div>
   );
 }

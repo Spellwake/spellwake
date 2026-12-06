@@ -8,7 +8,10 @@ import {
   type DeckDetail,
 } from "@spellwake/application-contracts";
 import type { ManaColor } from "@spellwake/deck-box";
-import { accountLastFormatAtoms } from "../atoms/deck-shelf";
+import {
+  accountLastFormatAtoms,
+  deckIssuesCacheAtom,
+} from "../atoms/deck-shelf";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../data/account";
 import { cardKey, type BuilderCard } from "../data/builder-catalogue";
@@ -24,7 +27,7 @@ import {
 } from "../data/custom-art-cache";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { isCommanderFormatLabel } from "../data/commander-brackets";
-import { isCardLegalInFormat } from "../data/deck-rules";
+import { inferDeckFormat, isCardLegalInFormat } from "../data/deck-rules";
 import { useDeckImportCommand } from "../data/deck-import-command";
 import { importEntries } from "../data/deck-import-flow";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
@@ -163,6 +166,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   const importCommand = useDeckImportCommand();
   const { state, services } = useAccount();
   const [lastFormatId, rememberFormat] = useAtom(accountLastFormatAtoms[mode]);
+  const [issuesCache] = useAtom(deckIssuesCacheAtom);
   // Search and the format filter work on the whole shelf, so the whole shelf is read.
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = library;
   useEffect(() => {
@@ -177,21 +181,30 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
   );
   const decks = useMemo(
     () =>
-      modeDecks.map((deck) => ({
-        id: deck.id,
-        name: deck.name,
-        format: { id: deck.format.id, name: deck.format.name },
-        // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
-        // so the shelf renders immediately without an N+1+M client waterfall.
-        appearance: {
-          colors: (deck.colorIdentity ?? []) as readonly ManaColor[],
-          faceArt:
-            deck.faceCard?.kind === "official"
-              ? toArtCropUrl(deck.faceCard.artUrl)
-              : null,
-        },
-      })),
-    [modeDecks],
+      modeDecks.map((deck) => {
+        const cached = issuesCache[deck.id];
+        const issues = !deck.currentRevisionId
+          ? ["Empty deck."]
+          : cached && cached.formatId === deck.format.id
+            ? cached.issues
+            : [];
+        return {
+          id: deck.id,
+          name: deck.name,
+          format: { id: deck.format.id, name: deck.format.name },
+          // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
+          // so the shelf renders immediately without an N+1+M client waterfall.
+          appearance: {
+            colors: (deck.colorIdentity ?? []) as readonly ManaColor[],
+            faceArt:
+              deck.faceCard?.kind === "official"
+                ? toArtCropUrl(deck.faceCard.artUrl)
+                : null,
+          },
+          ...(issues.length > 0 ? { issues } : {}),
+        };
+      }),
+    [modeDecks, issuesCache],
   );
   if (accountGap) return { status: accountGap };
   if (library.isError) return { status: "unavailable" };
@@ -247,10 +260,46 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         );
         if (found.status !== "found") return failed(IMPORT_FAILED);
         const deckName = name?.trim().slice(0, 120) || "Untitled";
+        // Auto-detect the best matching format from the imported cards when possible.
+        let resolvedFormatId = formatId;
+        try {
+          const uniqueDefs = [
+            ...new Set(found.entries.map((entry) => entry.definitionId)),
+          ].slice(0, 100);
+          if (uniqueDefs.length > 0) {
+            const metaRes = await services.api.cardMetadata(bearer, {
+              definitionIds: uniqueDefs,
+            });
+            if (metaRes.status === "success") {
+              const byDef = new Map<string, BuilderCard>();
+              for (const meta of metaRes.data.definitions) {
+                byDef.set(meta.definitionId, builderCardFromMetadata(meta));
+              }
+              const inferred = inferDeckFormat({
+                entries: found.entries,
+                formats,
+                lookup: (entry) =>
+                  entry.definitionId
+                    ? byDef.get(entry.definitionId)
+                    : undefined,
+              });
+              if (inferred) {
+                resolvedFormatId = inferred.id;
+              }
+            }
+          }
+        } catch {
+          // Non-critical: fall back to the caller-provided formatId.
+        }
         let journal = await importCommand.run.mutateAsync({
           type: "submit",
           expected,
-          draft: { name: deckName, mode, formatId, entries: found.entries },
+          draft: {
+            name: deckName,
+            mode,
+            formatId: resolvedFormatId,
+            entries: found.entries,
+          },
         });
         for (
           let attempt = 1;

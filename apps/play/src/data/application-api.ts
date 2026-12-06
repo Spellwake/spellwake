@@ -4181,6 +4181,32 @@ export class ApplicationApi {
     );
   }
 
+  /** Submit a player bug report with diagnostics and optional image attachments. */
+  submitBugReport(
+    bearer: string,
+    input: {
+      category: "visual" | "gameplay" | "cards" | "market" | "other";
+      description: string;
+      route?: string | null;
+      diagnostics: unknown;
+      attachments: readonly {
+        name: string;
+        mimeType: string;
+        dataUrl: string;
+        autoCaptured?: boolean;
+      }[];
+    },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/bug-reports",
+      bearer,
+      bugReportResponseSchema,
+      input,
+      signal,
+    );
+  }
+
   /** Join a player-hosted event lobby (with optional pack subsidization, team, or invite code). */
   joinEventLobby(
     bearer: string,
@@ -4320,6 +4346,10 @@ export class ApplicationApi {
     );
   }
 }
+
+export const bugReportResponseSchema = z.object({
+  bugReportId: z.string().nullable().optional(),
+});
 
 /** Refinement must stay total even when an earlier nested URL refinement reported an issue. */
 function patreonAuthorizationState(value: string, expected: string): boolean {

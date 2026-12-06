@@ -1,20 +1,22 @@
 import { useEffect, useState, type ReactElement, type RefObject } from "react";
 import { MagicCard, Plus } from "@spellwake/ui/icons";
-import { EmptyState, SelectMenu, TextField } from "@spellwake/ui";
+import { EmptyState, SelectMenu, TextField, Tooltip } from "@spellwake/ui";
 import { ColorSelector } from "./ColorSelector";
-import { EmblemLoader } from "./shell/EmblemLoader";
+import { manaSymbolUrl } from "../data/builder-catalogue";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { useScrollTopOnChange } from "../lib/use-scroll-top-on-change";
 import * as s from "../routes/builder/builder.css";
 
 export const CARD_SEARCH_TYPES = [
-  "All types",
+  "All",
   "Creature",
-  "Instant",
-  "Sorcery",
   "Artifact",
   "Enchantment",
+  "Instant",
+  "Sorcery",
   "Planeswalker",
+  "Battle",
+  "Kindred",
   "Land",
 ] as const;
 
@@ -23,15 +25,35 @@ export type CardSearchItem = {
   name: string;
   type: string;
   faceUrl: string | null;
+  cost?: readonly string[];
 };
+
+export function CardCostPips({
+  cost,
+}: {
+  cost: readonly string[] | undefined;
+}): ReactElement {
+  if (!cost || cost.length === 0) return <span className={s.cost} />;
+  return (
+    <span
+      className={s.cost}
+      role="img"
+      aria-label={`Mana cost ${cost.map((symbol) => `{${symbol}}`).join("")}`}
+    >
+      {cost.map((symbol, index) => (
+        <img key={index} src={manaSymbolUrl(symbol)} alt="" />
+      ))}
+    </span>
+  );
+}
 
 /**
  * Shared right-hand card search pane for Deck Builder and Cube Builder:
  * search input with "/" shortcut hint, ColorSelector, Type selector,
- * scroll-to-top on query/filter changes, and keyboard Arrow/Enter adding.
+ * shimmer loading skeletons, mana pips, click/keyboard row selection,
+ * scroll-to-top on filter changes, and Arrow/Enter/Escape keyboard nav.
  */
 export function CardSearchPane<T extends CardSearchItem>({
-  active,
   query,
   onQueryChange,
   color,
@@ -40,13 +62,15 @@ export function CardSearchPane<T extends CardSearchItem>({
   onTypeChange,
   state,
   results,
+  selectedId,
   searchWrapRef,
   searchListRef,
   addLabel,
-  onPreview,
+  addBlock,
+  onSelect,
   onAdd,
+  onClear,
 }: {
-  active: boolean;
   query: string;
   onQueryChange: (value: string) => void;
   color: string;
@@ -55,11 +79,14 @@ export function CardSearchPane<T extends CardSearchItem>({
   onTypeChange: (value: string) => void;
   state: "idle" | "loading" | "ready" | "failed";
   results: readonly T[];
+  selectedId?: string | null;
   searchWrapRef: RefObject<HTMLDivElement | null>;
   searchListRef: RefObject<HTMLDivElement | null>;
   addLabel: (card: T) => string;
-  onPreview: (card: T) => void;
+  addBlock?: (card: T) => string | null;
+  onSelect: (card: T) => void;
   onAdd: (card: T) => void;
+  onClear?: () => void;
 }): ReactElement {
   const [highlightedIdx, setHighlightedIdx] = useState(0);
 
@@ -69,12 +96,29 @@ export function CardSearchPane<T extends CardSearchItem>({
     setHighlightedIdx(0);
   }, [query, results.length]);
 
+  const scrollResultIntoView = (idx: number): void => {
+    const el = searchListRef.current?.querySelector<HTMLElement>(
+      `[data-search-idx="${idx}"]`,
+    );
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
   return (
-    <aside
+    <section
       className={`${s.pane} ${s.searchPane}`}
       aria-label="Add cards"
-      data-active={active || undefined}
       onKeyDown={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('[role="combobox"], [role="listbox"]')) return;
+
+        if (event.key === "Escape") {
+          if (query.length > 0) {
+            event.preventDefault();
+            onQueryChange("");
+            onClear?.();
+          }
+          return;
+        }
         if (results.length === 0) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
@@ -82,13 +126,20 @@ export function CardSearchPane<T extends CardSearchItem>({
           const nextIdx =
             (highlightedIdx + delta + results.length) % results.length;
           setHighlightedIdx(nextIdx);
+          scrollResultIntoView(nextIdx);
           const nextCard = results[nextIdx];
-          if (nextCard) onPreview(nextCard);
+          if (nextCard) onSelect(nextCard);
         } else if (event.key === "Enter") {
+          if (event.nativeEvent.isComposing) return;
+          if (target?.closest("button")) return;
           const chosen = results[highlightedIdx];
-          if (chosen) {
+          if (chosen && !addBlock?.(chosen)) {
             event.preventDefault();
             onAdd(chosen);
+            const input = searchWrapRef.current?.querySelector<HTMLInputElement>(
+              'input[type="search"]',
+            );
+            input?.select();
           }
         }
       }}
@@ -141,48 +192,80 @@ export function CardSearchPane<T extends CardSearchItem>({
             <EmptyState illustration="search" title="Search by card name" />
           </div>
         ) : state === "loading" ? (
-          <div className={s.quiet}>
-            <EmblemLoader label="Searching cards" size="sm" />
-          </div>
+          Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className={s.resultSkeleton} aria-hidden="true" />
+          ))
         ) : results.length === 0 ? (
           <div className={s.quiet}>
-            <EmptyState title="No cards found" />
+            <EmptyState title="No matching cards" />
           </div>
         ) : (
-          results.map((card, index) => (
-            <div
-              key={`${card.id}-${index}`}
-              className={s.result}
-              data-highlighted={index === highlightedIdx || undefined}
-              onMouseEnter={() => {
-                setHighlightedIdx(index);
-                onPreview(card);
-              }}
-            >
-              {card.faceUrl && (
-                <img
-                  className={s.resultArt}
-                  src={toArtCropUrl(card.faceUrl) ?? card.faceUrl}
-                  alt=""
-                  loading="lazy"
-                />
-              )}
-              <div className={s.resultMeta}>
-                <span className={s.resultName}>{card.name}</span>
-                <span className={s.resultType}>{card.type}</span>
-              </div>
-              <button
-                type="button"
-                className={s.add}
-                aria-label={addLabel(card)}
-                onClick={() => onAdd(card)}
+          results.map((card, index) => {
+            const block = addBlock?.(card) ?? null;
+            const isSelected = selectedId != null && selectedId === card.id;
+            return (
+              <div
+                key={`${card.id}-${index}`}
+                data-search-idx={index}
+                className={s.result}
+                data-selected={isSelected || undefined}
+                data-highlighted={index === highlightedIdx || undefined}
+                onMouseEnter={() => {
+                  setHighlightedIdx(index);
+                  onSelect(card);
+                }}
               >
-                <Plus size={15} aria-hidden="true" />
-              </button>
-            </div>
-          ))
+                <button
+                  type="button"
+                  className={s.rowSelect}
+                  aria-label={`Inspect ${card.name}`}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setHighlightedIdx(index);
+                    onSelect(card);
+                  }}
+                />
+                {card.faceUrl ? (
+                  <img
+                    className={s.resultArt}
+                    src={toArtCropUrl(card.faceUrl) ?? card.faceUrl}
+                    alt=""
+                    loading={index < 8 ? "eager" : "lazy"}
+                    fetchPriority={index < 8 ? "high" : undefined}
+                    decoding="async"
+                  />
+                ) : (
+                  <span className={s.resultArt} aria-hidden="true" />
+                )}
+                <div className={s.resultMeta}>
+                  <span className={s.resultName}>{card.name}</span>
+                  <span className={s.resultType}>{card.type}</span>
+                </div>
+                <CardCostPips cost={card.cost} />
+                {block ? (
+                  <Tooltip
+                    text={block}
+                    aria-disabled="true"
+                    className={s.add}
+                    aria-label={block}
+                  >
+                    <Plus aria-hidden="true" />
+                  </Tooltip>
+                ) : (
+                  <button
+                    type="button"
+                    className={s.add}
+                    aria-label={addLabel(card)}
+                    onClick={() => onAdd(card)}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
-    </aside>
+    </section>
   );
 }

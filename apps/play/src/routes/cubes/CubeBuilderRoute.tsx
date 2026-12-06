@@ -180,7 +180,7 @@ export function CubeBuilderRoute(): ReactElement {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchColor, setSearchColor] = useState("all");
-  const [searchType, setSearchType] = useState("All types");
+  const [searchType, setSearchType] = useState("All");
   const debouncedQuery = useDebouncedValue(searchQuery.trim(), 220);
 
   const richSearch = useQuery({
@@ -226,7 +226,7 @@ export function CubeBuilderRoute(): ReactElement {
         }
       }
       if (
-        searchType !== "All types" &&
+        searchType !== "All" &&
         !card.type.toLowerCase().includes(searchType.toLowerCase())
       ) {
         return false;

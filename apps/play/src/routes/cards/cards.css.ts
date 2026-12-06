@@ -334,6 +334,18 @@ export const faceImage = style({
   objectFit: "cover",
 });
 
+/** WebGL2 foil still rendered through the shared 18-treatment GLSL shader. */
+export const foilStillImage = style({
+  position: "absolute",
+  inset: 0,
+  display: "block",
+  width: "100%",
+  height: "100%",
+  borderRadius: "inherit",
+  objectFit: "cover",
+  pointerEvents: "none",
+});
+
 const foilSweep = keyframes({
   "0%": { backgroundPosition: "0% 50%" },
   "50%": { backgroundPosition: "100% 50%" },

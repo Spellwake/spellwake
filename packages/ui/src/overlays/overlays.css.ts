@@ -177,5 +177,7 @@ export const tipBody = style([
     boxShadow:
       "inset 0 1px 0 rgba(250, 238, 214, 0.16), 0 12px 30px rgba(0, 0, 0, 0.54)",
     overflowWrap: "anywhere",
+    whiteSpace: "pre-line",
+    textAlign: "left",
   },
 ]);
