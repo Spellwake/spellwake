@@ -459,7 +459,18 @@ export function classifyMtgjsonProductLine(
   ) {
     return "booster_box";
   }
-  if (cat === "booster_pack") {
+  if (
+    cat === "booster_pack" ||
+    (cat === "" &&
+      !title.includes("prerelease") &&
+      !title.includes("bundle") &&
+      !title.includes("fat pack") &&
+      !title.includes("box") &&
+      (title.includes("booster") ||
+        title.includes("tournament pack") ||
+        title.includes("promo pack") ||
+        title.includes("showdown")))
+  ) {
     if (sub.includes("collector") || title.includes("collector")) return "collector_booster";
     if (sub.includes("play") || title.includes("play booster")) return "play_booster";
     if (sub.includes("set") || title.includes("set booster")) return "set_booster";

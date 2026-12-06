@@ -75,7 +75,6 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
     WHEN chosen.kind = 'official' THEN jsonb_build_object(
       'kind', 'official',
       'definitionId', chosen.definition_id,
-      'printingId', chosen.printing_id,
       'artUrl', app.card_art_url(chosen.definition_id, chosen.printing_id)
     )
     ELSE jsonb_build_object(
@@ -86,6 +85,11 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
   END
   FROM chosen
 $$;
+
+REVOKE ALL ON FUNCTION app.deck_face_card_json(uuid, uuid, uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION app.deck_face_card_json(uuid, uuid, uuid, uuid)
+  TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 3. Update read_my_deck and read_my_deck_library to pass d.face_printing_id
@@ -376,6 +380,8 @@ BEGIN
     'defaultDraftMethod', c.default_draft_method,
     'defaultPackCount', c.default_pack_count,
     'defaultPackSize', c.default_pack_size,
+    'collationMode', c.collation_mode,
+    'collationSlots', c.collation_slots,
     'appearance', jsonb_build_object(
       'backId', c.back_id,
       'sleeveId', c.sleeve_id,
@@ -574,9 +580,6 @@ BEGIN
       END IF;
       v_slot_sum := v_slot_sum + v_slot_cnt;
     END LOOP;
-    IF v_slot_sum <> v_pack_size THEN
-      RETURN jsonb_build_object('status', 'fail', 'data', jsonb_build_object('collationSlots', 'slot counts must sum to packSize'));
-    END IF;
   END IF;
 
   v_rules_snapshot := jsonb_build_object(
@@ -733,7 +736,7 @@ BEGIN
       'revisionNumber', next_rev_num,
       'cardCount', v_card_count,
       'hasCustomCards', v_has_custom,
-      'playable', v_card_count >= 180
+      'playable', v_card_count >= 180 AND (v_collation_mode <> 'tagged_slots' OR v_slot_sum = v_pack_size)
     )
   );
 END $$;

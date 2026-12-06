@@ -41,7 +41,30 @@ from pathlib import Path
 from typing import Any
 
 TIER1_PILLARS = {"mh3", "cmm", "inr", "j25"}
-EXCLUDED_BOOSTER_CODES = {"plst", "big"}
+EXCLUDED_BOOSTER_CODES = {
+    "plst",  # The List (insert-only inside parent packs)
+    "big",   # The Big Score (insert-only inside OTJ Play Boosters)
+    "h1r",   # Modern Horizons 1 Timeshifts (insert-only subcode)
+    "h2r",   # Modern Horizons 2 Timeshifts (insert-only subcode)
+    "fbb",   # Foreign Black Border (non-English duplicate printing)
+    "4bb",   # Fourth Edition Foreign Black Border
+    "bchr",  # Chronicles Foreign Black Border
+    "ren",   # Renaissance (foreign reprint)
+    "rin",   # Rinascimento (foreign reprint)
+    "sld",   # Secret Lair Drop (990+ individual drops; exceeds 1 MiB single-RPC shop payload)
+}
+SPECIALTY_RETAIL_SET_TYPES = {
+    "funny",
+    "starter",
+    "duel_deck",
+    "box",
+    "from_the_vault",
+    "planechase",
+    "archenemy",
+    "spellbook",
+    "premium_deck",
+    "arsenal",
+}
 STANDARD_CUTOFF = date(2024, 8, 1)  # Bloomburrow (BLB) onward
 MODERN_CUTOFF = date(2003, 7, 28)   # 8th Edition onward
 VINTAGE_EARLY_CUTOFF = date(1995, 1, 1)  # 1993-1994 ultra-scarce print runs
@@ -514,7 +537,22 @@ def seed_quarterly_ballot(container: str, dry_run: bool = False) -> None:
         if len(parts) < 6:
             continue
         set_id, _code, _name, set_type, released_at, recipe_id = parts[:6]
-        if set_type in ("masters", "draft_innovation", "commander", "funny", "jumpstart"):
+        if set_type in (
+            "masters",
+            "draft_innovation",
+            "commander",
+            "funny",
+            "jumpstart",
+            "starter",
+            "duel_deck",
+            "box",
+            "from_the_vault",
+            "planechase",
+            "archenemy",
+            "spellbook",
+            "premium_deck",
+            "arsenal",
+        ):
             slot_kind = "supplemental"
         elif released_at and released_at <= cutoff_deep:
             slot_kind = "deep_cut"
@@ -604,7 +642,7 @@ def main() -> None:
         indexed_count = write_sealed_index_json(mtgjson_sets, index_path)
         print(f"Wrote {indexed_count:,} retail sealed products -> {index_path}")
 
-    # 1. Load all released eligible booster sets + commander sets from local Postgres
+    # 1. Load all released eligible booster, commander, and retail specialty sets from local Postgres
     rows_raw = run_psql(
         args.container,
         """
@@ -612,7 +650,12 @@ def main() -> None:
         FROM app.card_set s
         WHERE s.released_at IS NOT NULL
           AND s.released_at <= CURRENT_DATE
-          AND s.set_type IN ('expansion', 'core', 'masters', 'draft_innovation', 'commander')
+          AND s.set_type IN (
+            'expansion', 'core', 'masters', 'draft_innovation', 'commander',
+            'funny', 'starter', 'duel_deck', 'box', 'from_the_vault',
+            'planechase', 'archenemy', 'spellbook', 'premium_deck', 'arsenal'
+          )
+          AND NOT app.is_excluded_non_product_set(s.code, s.name)
           AND EXISTS (SELECT 1 FROM app.printing p WHERE p.set_id = s.id)
         ORDER BY s.released_at DESC, lower(s.code) ASC;
         """,
@@ -620,10 +663,13 @@ def main() -> None:
 
     booster_sets: list[CardSet] = []
     commander_sets: list[CardSet] = []
+    specialty_sets: list[CardSet] = []
     for line in rows_raw.splitlines():
         if not line.strip():
             continue
         sid, code, name, stype, rdate = line.split("|")
+        if code in EXCLUDED_BOOSTER_CODES:
+            continue
         cs = CardSet(
             id=sid,
             code=code,
@@ -633,7 +679,12 @@ def main() -> None:
         )
         if stype == "commander":
             commander_sets.append(cs)
-        elif code not in EXCLUDED_BOOSTER_CODES:
+        elif stype in SPECIALTY_RETAIL_SET_TYPES:
+            # Only stock retail specialty sets that actually have sealed products in MTGJSON
+            # (filters out non-retail funny promos / digital-only starter codes).
+            if (mtgjson_by_code.get(code) or {}).get("sealedProduct"):
+                specialty_sets.append(cs)
+        else:
             booster_sets.append(cs)
 
     # 2. Partition booster sets into Tier 1 / Tier 2 / Tier 3
@@ -654,9 +705,10 @@ def main() -> None:
 
     total_budget = 120 * args.forecast
     t1_budget = int(round(total_budget * 0.55))
-    t2_budget = int(round(total_budget * 0.30))
+    t2_budget = int(round(total_budget * 0.28))
     t3_budget = int(round(total_budget * 0.08))
-    t4_budget = total_budget - t1_budget - t2_budget - t3_budget
+    t4_budget = int(round(total_budget * 0.05))
+    t5_budget = total_budget - t1_budget - t2_budget - t3_budget - t4_budget
 
     t1_weights = [relative_ratio_bps(s) / 10000.0 for s in tier1]
     t2_weights = [relative_ratio_bps(s) / 10000.0 for s in tier2]
@@ -670,18 +722,20 @@ def main() -> None:
     t2_alloc = allocate_tier_quantities(tier2, t2_weights, t2_budget, min_qty=25)
     t3_alloc = allocate_tier_quantities(tier3, t3_weights, t3_budget, min_qty=25)
     per_cmd_pool = max(45, int(round(t4_budget / max(1, len(commander_sets)))))
+    per_spec_pool = max(30, int(round(t5_budget / max(1, len(specialty_sets)))))
 
     print(f"Initial Launch Supply Plan (forecast={args.forecast} MAU, target={total_budget:,} pack-equiv):")
     print(f"  Tier 1 (Standard & Flagships): {len(tier1):3d} sets | {sum(t1_alloc.values()):7,} pack-equiv (3 monthly waves)")
     print(f"  Tier 2 (Modern/Pioneer):       {len(tier2):3d} sets | {sum(t2_alloc.values()):7,} pack-equiv (100% Day 1)")
     print(f"  Tier 3 (Classic/Vintage):      {len(tier3):3d} sets | {sum(t3_alloc.values()):7,} pack-equiv (100% Day 1)")
     print(f"  Tier 4 (Commander Precons):    {len(commander_sets):3d} sets | {per_cmd_pool * len(commander_sets):7,} pack-equiv (100% Day 1)")
+    print(f"  Tier 5 (Specialty & Un-Sets):  {len(specialty_sets):3d} sets | {per_spec_pool * len(specialty_sets):7,} pack-equiv (100% Day 1)")
 
     if args.dry_run:
         return
 
     # 3. Seed ALL authentic retail sealed products (from MTGJSON v5) + shared per-set pools
-    #    for EVERY stocked set (all 213 sets: Tier 1 + Tier 2 + Tier 3 + Tier 4)!
+    #    for EVERY stocked set (Tier 1 + Tier 2 + Tier 3 + Tier 4 + Tier 5)!
     sql_chunks: list[str] = ["BEGIN;"]
     seen_skus: set[str] = set()
     sealed_sku_count = 0
@@ -699,6 +753,8 @@ def main() -> None:
         all_set_entries.append((s, q, q, relative_ratio_bps(s)))
     for s in commander_sets:
         all_set_entries.append((s, per_cmd_pool, per_cmd_pool, 6500))
+    for s in specialty_sets:
+        all_set_entries.append((s, per_spec_pool, per_spec_pool, 5000))
 
     for s, pool_qty, unlocked_qty, ratio_bps in all_set_entries:
         mtg_set = mtgjson_by_code.get(s.code)
@@ -787,6 +843,7 @@ def main() -> None:
             pack_cnt_sql = "NULL" if p["pack_count"] is None else str(p["pack_count"])
             card_cnt_sql = "NULL" if p["card_count"] is None else str(p["card_count"])
             is_cont_sql = "true" if p["is_container"] else "false"
+            legality_scope = "casual_un_set" if s.set_type == "funny" else "tournament_legal"
             sql_chunks.append(
                 f"""
                 INSERT INTO app.sealed_product (
@@ -797,7 +854,7 @@ def main() -> None:
                   {sql_str(p['sku_key'])}, {sql_str(s.id)}::uuid, {sql_str(s.code.upper())},
                   {sql_str(p['name'])}, {sql_str(p['product_line'])}, {sql_str(p['physical_model_kind'])},
                   {p['msrp_usd_cents']}, {p['base_price_coins']}, {p['pack_equivalent_units']},
-                  {sql_str(recipe_json)}::jsonb, true, 'tournament_legal',
+                  {sql_str(recipe_json)}::jsonb, true, {sql_str(legality_scope)},
                   {pack_cnt_sql}, {card_cnt_sql}, {is_cont_sql}
                 ) ON CONFLICT (sku_key) DO NOTHING;
                 """
