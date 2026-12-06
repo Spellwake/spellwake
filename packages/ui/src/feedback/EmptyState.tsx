@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { Tag, Trophy } from "../icons";
+import { Tag, Trophy, UserRound } from "../icons";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./feedback.css";
@@ -8,6 +8,7 @@ import * as s from "./feedback.css";
 export type EmptyStateIllustration =
   | "loupe"
   | "search"
+  | "players"
   | "conversation"
   | "ranked"
   | "updates"
@@ -157,6 +158,14 @@ const POINTER_CONFIGS: Record<
     maxRot: 3.5,
     varPrefix: "search",
   },
+  players: {
+    restX: REST_X,
+    restY: REST_Y,
+    maxX: MAX_X,
+    maxY: MAX_Y,
+    maxRot: 8,
+    varPrefix: "players",
+  },
   conversation: {
     restX: 18,
     restY: 16,
@@ -247,6 +256,26 @@ export function EmptyState({
                 <span className={s.searchPillBar} />
                 <span className={s.searchPillBarShort} />
               </span>
+            </div>
+          </div>
+        ) : illustration === "players" ? (
+          <div
+            className={s.playersStage}
+            aria-hidden="true"
+            onPointerMove={pointer.onPointerMove}
+            onPointerLeave={pointer.onPointerLeave}
+          >
+            <span className={s.playersCardBack} />
+            <span className={s.playersCardFront}>
+              <span className={s.playersAvatar}>
+                <UserRound size={18} className={s.playersAvatarIcon} />
+              </span>
+              <span className={s.loupeCardLine} />
+              <span className={s.loupeCardLineShort} />
+            </span>
+            <div ref={pointer.ref} className={s.playersGlass}>
+              <div className={s.loupeLens} />
+              <span className={s.loupeHandle} />
             </div>
           </div>
         ) : illustration === "conversation" ? (

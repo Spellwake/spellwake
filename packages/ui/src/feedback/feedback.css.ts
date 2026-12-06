@@ -374,13 +374,13 @@ export const convBubbleFront = style({
   justifyContent: "center",
   gap: "8px",
   borderRadius: "14px 14px 4px 14px",
-  border: "1px solid rgba(232, 196, 122, 0.44)",
+  border: "1px solid rgba(232, 196, 122, 0.38)",
   background:
-    "linear-gradient(165deg, rgba(64, 50, 32, 0.68) 0%, rgba(20, 22, 30, 0.82) 100%)",
-  backdropFilter: "blur(6px) brightness(1.18) saturate(1.16)",
-  WebkitBackdropFilter: "blur(6px) brightness(1.18) saturate(1.16)",
+    "linear-gradient(160deg, rgba(46, 38, 28, 0.78) 0%, rgba(16, 18, 26, 0.92) 100%)",
+  backdropFilter: "blur(8px) brightness(1.12)",
+  WebkitBackdropFilter: "blur(8px) brightness(1.12)",
   boxShadow:
-    "inset 0 1px 0 rgba(255, 248, 228, 0.28), 0 12px 26px rgba(0, 0, 0, 0.56)",
+    "inset 0 1px 0 rgba(255, 244, 218, 0.24), 0 14px 28px rgba(0, 0, 0, 0.54)",
   transform:
     "translate3d(var(--conv-x, 18px), var(--conv-y, 16px), 0) rotate(var(--conv-rot, 0deg))",
   willChange: "transform",
@@ -390,15 +390,100 @@ export const convDot = style({
   width: "6px",
   height: "6px",
   borderRadius: "50%",
-  background: "rgba(242, 222, 176, 0.84)",
-  boxShadow: "0 0 8px rgba(232, 196, 122, 0.45)",
+  background: "linear-gradient(180deg, #f8e7be 0%, #d7b269 100%)",
+  boxShadow: "0 0 8px rgba(232, 196, 122, 0.42)",
 });
 
 export const convDotMuted = style({
   width: "6px",
   height: "6px",
   borderRadius: "50%",
-  background: "rgba(246, 233, 211, 0.42)",
+  background: "rgba(232, 196, 122, 0.48)",
+});
+
+/* Players search empty-state illustration: player card + floating optical loupe */
+
+export const playersStage = style({
+  position: "relative",
+  width: "144px",
+  height: "124px",
+  padding: "14px 20px",
+  margin: "-14px -20px 6px",
+  boxSizing: "content-box",
+  display: "grid",
+  placeItems: "center",
+  pointerEvents: "auto",
+  userSelect: "none",
+  WebkitUserSelect: "none",
+});
+
+export const playersCardBack = style({
+  position: "absolute",
+  width: "70px",
+  height: "90px",
+  borderRadius: "10px",
+  border: "1px solid rgba(246, 233, 211, 0.14)",
+  background:
+    "linear-gradient(160deg, rgba(30, 36, 48, 0.72) 0%, rgba(14, 18, 26, 0.88) 100%)",
+  boxShadow: "0 10px 26px rgba(0, 0, 0, 0.44)",
+  transform: "translate(14px, 4px) rotate(8deg)",
+  transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    [`${playersStage}:hover &`]: {
+      transform: "translate(20px, 3px) rotate(12deg)",
+    },
+  },
+});
+
+export const playersCardFront = style({
+  position: "relative",
+  width: "74px",
+  height: "94px",
+  borderRadius: "10px",
+  padding: "10px 8px 9px",
+  boxSizing: "border-box",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "6px",
+  border: "1px solid rgba(246, 233, 211, 0.24)",
+  background:
+    "linear-gradient(165deg, rgba(36, 43, 58, 0.88) 0%, rgba(16, 20, 29, 0.95) 100%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 248, 232, 0.18), 0 14px 32px rgba(0, 0, 0, 0.52)",
+  transform: "translate(-10px, -2px) rotate(-5deg)",
+  transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    [`${playersStage}:hover &`]: {
+      transform: "translate(-14px, -5px) rotate(-8deg)",
+    },
+  },
+});
+
+export const playersAvatar = style({
+  width: "36px",
+  height: "36px",
+  borderRadius: "50%",
+  display: "grid",
+  placeItems: "center",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background:
+    "radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.1), rgba(16, 20, 29, 0.72) 72%)",
+  marginBottom: "2px",
+});
+
+export const playersAvatarIcon = style({
+  color: "rgba(255, 255, 255, 0.34)",
+});
+
+export const playersGlass = style({
+  position: "absolute",
+  zIndex: 2,
+  width: "50px",
+  height: "50px",
+  transform:
+    "translate3d(var(--players-x, 20px), var(--players-y, 12px), 0) rotate(var(--players-rot, 0deg))",
+  willChange: "transform",
 });
 
 /* Ranked empty-state illustration: obsidian match ledger + floating gold crest */

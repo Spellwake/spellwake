@@ -11,7 +11,9 @@ export type UpdatesSource =
       unread: number;
       /** Marks what is shown as seen, once the thread is open. */
       markSeen: () => void;
-      /** Opens what an update is about; null where it leads nowhere. */
+      /** Clears all currently visible updates. */
+      clearAll: () => void;
+      /** Opens what an update is about (and clears it); null where it leads nowhere. */
       open: ((update: Update) => void) | null;
       /** Set when an update could not be opened; it leaves by itself. */
       notice: string | null;

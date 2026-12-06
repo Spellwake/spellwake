@@ -1,19 +1,18 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   type ReactElement,
   type RefObject,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { parseAsString, useQueryState } from "nuqs";
+import { parseAsString, useQueryStates } from "nuqs";
 import { Dialog } from "@spellwake/ui";
+import { useAccount } from "../auth/AccountProvider";
 import {
   preloadImageUrl,
   usePrefetchPublicPlayerIdentities,
 } from "../account/player-portrait";
-import { useAccount } from "../auth/AccountProvider";
 import { useSocialPeople, useSocialStatus } from "../data/social";
 import { useDeviceClass } from "../lib/display-scale";
 import {
@@ -28,7 +27,22 @@ import { tradePath } from "../trade/trade-sources";
 
 /** `?messages=` carries what Messages shows: a person, Requests, Find People, or the first friend. */
 export function useMessagesParam() {
-  return useQueryState("messages", parseAsString);
+  const [params, setParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
+  const setMessages = useCallback(
+    (
+      next: string | null,
+      options?: Parameters<typeof setParams>[1],
+    ) =>
+      setParams(
+        next !== null ? { messages: next, player: null } : { messages: null },
+        options,
+      ),
+    [setParams],
+  );
+  return [params.messages, setMessages] as const;
 }
 const viewOf = (value: string, source: MessagingSource): MessagesView => {
   if (value === "updates") return { kind: "updates" };
@@ -52,27 +66,39 @@ function Host({
   trigger: RefObject<HTMLElement | null>;
 }): ReactElement {
   const [, setValue] = useMessagesParam();
+  const [, setOverlayParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const isPhone = useDeviceClass() === "phone";
   const view = viewOf(value, source);
   const panel = useRef<HTMLDivElement>(null);
   // "open" becomes the first friend once the friends are known, so their thread loads.
-  const opened = value === "open" && source.status === "ready" ? view : null;
+  const openedTarget =
+    value === "open" && source.status === "ready"
+      ? view.kind === "person"
+        ? view.id
+        : view.kind
+      : null;
   useEffect(() => {
-    if (opened)
-      void setValue(opened.kind === "person" ? opened.id : opened.kind, {
+    if (openedTarget)
+      void setValue(openedTarget, {
         history: "replace",
       });
-  }, [opened, setValue]);
+  }, [openedTarget, setValue]);
   const close = useCallback(() => {
     void setValue(null);
     trigger.current?.focus();
   }, [setValue, trigger]);
-  // A press outside the panel closes it, as the approved panel does.
+  // A press outside the panel closes it, unless a modal dialog (like Public Profile) is open above it.
   useEffect(() => {
     if (isPhone) return;
     const onPress = (event: PointerEvent) => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
       const target = event.target as Element | null;
       if (
         target &&
@@ -108,6 +134,9 @@ function Host({
             ? `/open-play/lobby?room=${encodeURIComponent(roomId)}`
             : "/open-play/lobby",
         )
+      }
+      onOpenProfile={(personId) =>
+        void setOverlayParams({ player: personId })
       }
       presentation={isPhone ? "sheet" : "panel"}
     />
@@ -169,32 +198,18 @@ export function useMessagingUnreadCount(updates: UpdatesSource): number {
   const updatesUnread = updates.status === "ready" ? updates.unread : 0;
   const unreadDms = Number(status.data?.unreadMessages ?? 0);
   const seenPeople = new Set<string>();
-  const prefetchIds: string[] = [];
   let incomingRequests = 0;
   for (const page of threads.data?.pages ?? []) {
     for (const person of page.items) {
       if (seenPeople.has(person.id)) continue;
       seenPeople.add(person.id);
-      prefetchIds.push(person.id);
       if (person.relationship === "incoming_request") {
         incomingRequests += 1;
       }
     }
   }
-  const updateActorIds = useMemo(() => {
-    if (updates.status !== "ready") return [];
-    const ids: string[] = [];
-    for (const item of updates.items) {
-      if (item.actor?.id) ids.push(item.actor.id);
-    }
-    return ids;
-  }, [updates]);
-  const allPrefetchIds = useMemo(
-    () => [...prefetchIds, ...updateActorIds],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [prefetchIds.join(","), updateActorIds],
-  );
-  usePrefetchPublicPlayerIdentities(allPrefetchIds, isConnectedReady);
+  const preloadIds = Array.from(seenPeople).sort();
+  usePrefetchPublicPlayerIdentities(preloadIds);
   useEffect(() => {
     if (!isConnectedReady) return;
     preloadImageUrl(`${import.meta.env.BASE_URL}coin.svg`);

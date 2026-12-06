@@ -1,308 +1,851 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerRight,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
-/**
- * Messages, as approved (messaging-approved-v1, MSG-S01 and MSG-D01 to D13):
- * a panel under the header's Messages button, friends on a rail at its
- * left, the open person's thread, Requests or Find People on its right.
- * Lengths are in the pixel scale of the approved references.
- */
-const champagne = "#e7cf9f";
-const edge = "#cdb48a66";
-const rule = "#a698774c";
+const glassSurface = t.glass.elevated;
+const sidebarSurface = t.glass.recessed;
+const glassEdge = t.glass.border;
+const glassEdgeHover = "rgba(255, 255, 255, 0.22)";
+const ivory = t.ink.ivory;
+const ivoryHover = t.ink.ivoryHover;
+const ivoryInk = t.ink.inverse;
+const ivoryEdge = "rgba(239, 233, 216, 0.36)";
+const ivoryEdgeStrong = "rgba(239, 233, 216, 0.62)";
+const mutedInk = t.ink.muted;
+const quietInk = t.ink.quiet;
+const brassText = t.ink.gold;
 const arrive = cssEase(m.ease.arrive);
+
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
 } as const;
+
 const rise = keyframes({
-  from: { opacity: 0, transform: "translateY(-10px) scale(.985)" },
+  from: { opacity: 0, transform: "translateY(-4px)" },
+  to: { opacity: 1, transform: "translateY(0)" },
 });
 
-/** The panel under the header button on wide screens. */
+/** Anchored obsidian-glass Messages & Notifications panel (Concept B). */
 export const panel = style({
   position: "fixed",
   zIndex: 40,
   top: "76px",
   right: "24px",
-  width: "532px",
-  height: "548px",
-  maxHeight: "calc(100vh - 100px)",
+  width: "min(820px, calc(100vw - 32px))",
+  height: "min(740px, calc(100vh - 104px))",
   display: "grid",
-  gridTemplateColumns: "80px minmax(0,1fr)",
-  border: `1px solid ${edge}`,
-  borderRadius: "14px",
-  background: "linear-gradient(180deg,#121519f7,#0d1014fa)",
-  boxShadow: "0 30px 80px #000c",
+  gridTemplateColumns: "268px minmax(0, 1fr)",
+  border: `1px solid ${glassEdge}`,
+  borderRadius: t.radius.xl,
+  backgroundColor: glassSurface,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
   overflow: "hidden",
-  transformOrigin: "88% 0",
   "@media": {
-    [standardMotion]: { animation: `${rise} ${m.duration.scene}s ${arrive}` },
+    [standardMotion]: { animation: `${rise} 160ms ${arrive}` },
   },
-});
-/** Inside the phone drawer the same layout fills the sheet. */
-export const sheet = style({
-  display: "grid",
-  gridTemplateColumns: "72px minmax(0,1fr)",
-  height: "min(78vh, 760px)",
-  margin: "-8px -16px -16px",
 });
 
-export const rail = style({
+/** Inside the phone bottom sheet, render one full-width column at a time. */
+export const sheet = style({
   display: "flex",
   flexDirection: "column",
-  alignItems: "center",
-  gap: "12px",
-  padding: "18px 0 18px",
-  borderRight: `1px solid ${rule}`,
+  height: "min(78vh, 720px)",
+  margin: "-8px -16px -16px",
   minHeight: 0,
+  overflow: "hidden",
 });
-export const friends = style({
-  flex: 1,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "14px",
-  width: "100%",
-  padding: "4px 0",
-  overflowY: "auto",
-  scrollbarWidth: "none",
-});
-export const railButton = style({
-  appearance: "none",
-  position: "relative",
-  display: "grid",
-  placeItems: "center",
-  width: "60px",
-  height: "60px",
-  flexShrink: 0,
-  padding: 0,
-  border: "2px solid transparent",
-  borderRadius: "50%",
-  background: "none",
-  color: shellTokens.ink,
-  cursor: "pointer",
-  selectors: {
-    "&:focus-visible": focus,
-    '&[aria-current="true"]': {
-      borderColor: champagne,
-      boxShadow: `0 0 18px #e7cf9f55`,
-    },
-  },
-  "@media": {
-    [touch]: {
-      minWidth: `max(60px, ${TOUCH_TARGET})`,
-      minHeight: `max(60px, ${TOUCH_TARGET})`,
-    },
-  },
-});
-export const railDivider = style({
-  width: "36px",
-  height: "1px",
-  background: rule,
-  flexShrink: 0,
-});
-export const roundIcon = style([
-  railButton,
+
+/* Left Named Sidebar ------------------------------------------------------ */
+
+export const sidebar = style([
+  dividerRight,
   {
-    width: "46px",
-    height: "46px",
-    border: `1px solid ${champagne}99`,
-    selectors: {
-      '&[aria-current="true"]': {
-        borderColor: champagne,
-        background: "#e7cf9f1f",
-      },
-    },
-    "@media": {
-      [touch]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET },
-    },
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    minHeight: 0,
+    padding: "12px 10px 10px",
+    gap: "6px",
+    backgroundColor: sidebarSurface,
   },
 ]);
-globalStyle(`${roundIcon} svg`, { width: "24px", height: "24px" });
-export const badge = style({
-  position: "absolute",
-  top: "-6px",
-  right: "-6px",
-  minWidth: "22px",
-  height: "22px",
-  padding: "0 5px",
-  borderRadius: "11px",
-  background: "linear-gradient(180deg,#f0c873,#c9963f)",
-  color: "#1b1307",
-  font: `600 15px/22px ${shellTokens.serif}`,
-  textAlign: "center",
-});
-export const unreadDot = style({
-  position: "absolute",
-  top: "2px",
-  right: "2px",
-  width: "12px",
-  height: "12px",
-  borderRadius: "50%",
-  background: "#f0c873",
-  boxShadow: "0 0 0 2px #0d1014",
+
+export const sidebarSheet = style({
+  display: "flex",
+  flexDirection: "column",
+  flex: 1,
+  minWidth: 0,
+  minHeight: 0,
+  padding: "8px 12px 12px",
+  gap: "6px",
 });
 
+export const sidebarCut = style({
+  height: "1px",
+  width: "100%",
+  flexShrink: 0,
+  margin: "2px 0",
+  background:
+    "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.11) 16%, rgba(255, 255, 255, 0.11) 84%, transparent)",
+});
+
+export const sideScroll = style({
+  flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  scrollbarGutter: "stable",
+  display: "flex",
+  flexDirection: "column",
+  gap: "3px",
+  padding: "2px 0",
+  scrollbarWidth: "thin",
+  scrollbarColor: "rgba(255, 255, 255, 0.18) transparent",
+});
+
+export const sideSectionLabel = style({
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: quietInk,
+  padding: "6px 10px 4px",
+  userSelect: "none",
+});
+
+export const sideItem = style({
+  appearance: "none",
+  position: "relative",
+  width: "100%",
+  minHeight: "60px",
+  display: "flex",
+  alignItems: "center",
+  gap: "11px",
+  padding: "9px 10px",
+  borderRadius: t.radius.lg,
+  border: "1px solid transparent",
+  background: "transparent",
+  color: shellTokens.ink,
+  cursor: "pointer",
+  textAlign: "left",
+  selectors: {
+    "&:hover": { background: "rgba(255, 255, 255, 0.05)" },
+    "&:focus-visible": focus,
+    '&[aria-current="true"]': {
+      background: "rgba(255, 255, 255, 0.08)",
+      borderColor: ivoryEdge,
+    },
+  },
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+    [standardMotion]: {
+      transition: `background-color ${m.duration.feedback}s ${arrive}, border-color ${m.duration.feedback}s ${arrive}`,
+    },
+  },
+});
+
+export const sideBell = style({
+  width: "36px",
+  height: "36px",
+  borderRadius: "50%",
+  flexShrink: 0,
+  display: "grid",
+  placeItems: "center",
+  border: "1px solid rgba(215, 183, 124, 0.36)",
+  background: "rgba(65, 48, 29, 0.42)",
+  color: brassText,
+});
+globalStyle(`${sideBell} svg`, { width: "16px", height: "16px" });
+
+export const sideMeta = style({
+  minWidth: 0,
+  flex: 1,
+});
+
+export const sideName = style({
+  display: "block",
+  font: `500 ${t.type.lg}/1.22 ${shellTokens.serif}`,
+  color: ivory,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+export const sideSub = style({
+  display: "block",
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: mutedInk,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  marginTop: "2px",
+  selectors: {
+    '&[data-unread="true"]': {
+      color: t.ink.primary,
+      fontWeight: 500,
+    },
+  },
+});
+
+export const sideEmpty = style({
+  margin: "12px 10px",
+  font: `400 ${t.type.sm}/1.4 ${t.font.face}`,
+  color: quietInk,
+});
+
+export const sideFoot = style([
+  dividerTop,
+  {
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: "6px",
+    paddingTop: "10px",
+    flexShrink: 0,
+  },
+]);
+
+export const sideFootBtn = style({
+  appearance: "none",
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  height: "40px",
+  padding: "0 12px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${glassEdge}`,
+  background: "rgba(255, 255, 255, 0.04)",
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&:hover": {
+      borderColor: glassEdgeHover,
+      background: "rgba(255, 255, 255, 0.075)",
+      color: ivory,
+    },
+    "&:focus-visible": focus,
+    '&[aria-current="true"]': {
+      borderColor: ivoryEdgeStrong,
+      background: "rgba(239, 233, 216, 0.11)",
+      color: ivory,
+    },
+  },
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+    [standardMotion]: {
+      transition: `border-color ${m.duration.feedback}s ${arrive}, background-color ${m.duration.feedback}s ${arrive}, color ${m.duration.feedback}s ${arrive}`,
+    },
+  },
+});
+globalStyle(`${sideFootBtn} svg`, { width: "16px", height: "16px", flexShrink: 0 });
+
+export const footDot = style({
+  top: "-3px",
+  right: "-3px",
+});
+
+/* Right Main Pane --------------------------------------------------------- */
+
 export const main = style({
+  flex: 1,
   minWidth: 0,
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
 });
-export const head = style({
-  display: "flex",
-  alignItems: "flex-start",
-  gap: "8px",
-  padding: "18px 14px 12px 26px",
-  borderBottom: `1px solid ${rule}`,
+
+export const head = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    height: "64px",
+    padding: "0 14px 0 18px",
+    flexShrink: 0,
+  },
+]);
+
+export const clearButton = style({
+  appearance: "none",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: t.radius.pill,
+  padding: "7px 14px",
+  background: "rgba(255, 255, 255, 0.04)",
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&:hover": {
+      borderColor: glassEdgeHover,
+      background: "rgba(255, 255, 255, 0.08)",
+      color: ivory,
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    [standardMotion]: {
+      transition: `background-color ${m.duration.feedback}s ${arrive}, border-color ${m.duration.feedback}s ${arrive}, color ${m.duration.feedback}s ${arrive}`,
+    },
+  },
 });
-export const headText = style({ flex: 1, minWidth: 0 });
-/** Space under the phone drawer's floating close button. */
-export const closeRoom = style({ width: "52px", flexShrink: 0 });
+
+export const headProfileBtn = style({
+  appearance: "none",
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  flex: 1,
+  minWidth: 0,
+  padding: "2px 4px 2px 0",
+  border: 0,
+  borderRadius: t.radius.md,
+  background: "transparent",
+  color: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
+  selectors: {
+    "&:hover": { background: "rgba(255, 255, 255, 0.04)" },
+    "&:focus-visible": focus,
+  },
+});
+
+export const headText = style({
+  flex: 1,
+  minWidth: 0,
+});
+
+export const closeRoom = style({
+  width: "40px",
+  flexShrink: 0,
+});
+
 export const title = style({
   margin: 0,
-  font: `27px/1.15 ${shellTokens.serif}`,
-  fontWeight: 400,
-  color: shellTokens.ink,
+  font: `500 ${t.type.xl}/1.15 ${shellTokens.serif}`,
+  color: ivory,
   overflowWrap: "anywhere",
 });
+
 export const relation = style({
   display: "flex",
   alignItems: "center",
-  gap: "8px",
+  gap: "5px",
   margin: "2px 0 0",
-  font: `20px/1.2 ${shellTokens.serif}`,
-  color: champagne,
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: mutedInk,
 });
+
 export const iconButton = style({
   appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "40px",
-  height: "40px",
+  width: "34px",
+  height: "34px",
   flexShrink: 0,
   border: 0,
-  borderRadius: "8px",
-  background: "none",
-  color: shellTokens.ink,
+  borderRadius: t.radius.md,
+  background: "transparent",
+  color: t.ink.muted,
   cursor: "pointer",
   selectors: {
-    "&:hover": { background: "#ffffff12" },
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.08)",
+      color: ivory,
+    },
     "&:focus-visible": focus,
+    "&:disabled": { opacity: 0.4, cursor: "default" },
   },
-  "@media": { [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET } },
+  "@media": {
+    [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET },
+  },
 });
-globalStyle(`${iconButton} svg`, { width: "24px", height: "24px" });
+globalStyle(`${iconButton} svg`, { width: "18px", height: "18px" });
+
+/* Thread Body & Bubbles --------------------------------------------------- */
 
 export const body = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: "10px 16px 8px 18px",
+  scrollbarGutter: "stable",
+  padding: "14px 16px 10px",
+  display: "flex",
+  flexDirection: "column",
   scrollbarWidth: "thin",
-  scrollbarColor: "#71674f transparent",
+  scrollbarColor: "rgba(255, 255, 255, 0.18) transparent",
 });
+
 export const day = style({
   display: "flex",
   alignItems: "center",
-  gap: "16px",
-  margin: "8px 0 14px",
-  font: `17px/1 ${shellTokens.serif}`,
-  color: "#b7ad9c",
+  gap: "12px",
+  margin: "12px 0 10px",
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  letterSpacing: "0.02em",
+  color: quietInk,
   selectors: {
+    "&:first-child": { marginTop: "2px" },
     "&::before, &::after": {
       content: '""',
       flex: 1,
       height: "1px",
-      background: rule,
+      background:
+        "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent)",
     },
   },
 });
+
 export const message = style({
   display: "grid",
-  gridTemplateColumns: "44px minmax(0,1fr) auto",
-  alignItems: "start",
-  gap: "0 10px",
-  margin: "0 0 12px",
+  gridTemplateColumns: "30px minmax(0, 1fr)",
+  alignItems: "end",
+  gap: "0 8px",
+  margin: "0 0 10px",
+  selectors: {
+    '&[data-grouped="true"]': { marginBottom: "3px" },
+  },
 });
-export const mine = style({ gridTemplateColumns: "minmax(0,1fr) auto" });
+
+export const mine = style({
+  gridTemplateColumns: "minmax(0, 1fr)",
+});
+
+export const avatarSpacer = style({
+  width: "30px",
+  height: "1px",
+});
+
+export const portraitPlaceholder = style({
+  display: "inline-block",
+  borderRadius: "50%",
+  flexShrink: 0,
+  border: "1px solid rgba(255, 255, 255, 0.1)",
+  background: "rgba(255, 255, 255, 0.05)",
+});
+
 export const bubble = style({
   justifySelf: "start",
-  maxWidth: "100%",
-  padding: "9px 16px",
-  borderRadius: "12px",
-  background: "#ffffff14",
-  color: shellTokens.ink,
-  font: `19px/1.35 ${shellTokens.serif}`,
+  maxWidth: "82%",
+  padding: "10px 15px",
+  borderRadius: "16px 16px 16px 6px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(255, 255, 255, 0.065)",
+  color: ivory,
+  font: `400 ${t.type.md}/1.42 ${t.font.face}`,
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
   selectors: {
+    '&[data-pos="first"]': { borderRadius: "16px 16px 16px 6px" },
+    '&[data-pos="middle"]': { borderRadius: "6px 16px 16px 6px" },
+    '&[data-pos="last"]': { borderRadius: "6px 16px 16px 16px" },
     [`${mine} &`]: {
       justifySelf: "end",
-      background: "linear-gradient(180deg,#8a7656,#6d5c43)",
-      color: "#fbf3e3",
+      borderRadius: "16px 16px 6px 16px",
+      background: "linear-gradient(180deg, #2b6be6 0%, #1e54c4 100%)",
+      borderColor: "rgba(147, 197, 253, 0.3)",
+      boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.14)",
+      color: t.ink.primary,
+    },
+    [`${mine} &[data-pos="first"]`]: { borderRadius: "16px 16px 6px 16px" },
+    [`${mine} &[data-pos="middle"]`]: { borderRadius: "16px 6px 6px 16px" },
+    [`${mine} &[data-pos="last"]`]: { borderRadius: "16px 6px 16px 16px" },
+  },
+});
+
+/* Inline Invite & Request Cards ------------------------------------------- */
+
+export const card = style({
+  margin: "0 0 10px 38px",
+  padding: "12px 14px",
+  border: `1px solid ${glassEdge}`,
+  borderRadius: t.radius.lg,
+  background: "rgba(255, 255, 255, 0.04)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  flexWrap: "wrap",
+});
+
+export const requestCard = style([card, { marginLeft: 0 }]);
+
+export const cardInfo = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  minWidth: 0,
+  flex: "1 1 160px",
+});
+
+export const cardIcon = style({
+  width: "34px",
+  height: "34px",
+  borderRadius: "50%",
+  flexShrink: 0,
+  display: "grid",
+  placeItems: "center",
+  border: "1px solid rgba(215, 183, 124, 0.32)",
+  background: "rgba(65, 48, 29, 0.28)",
+  color: brassText,
+});
+globalStyle(`${cardIcon} svg`, { width: "16px", height: "16px" });
+
+export const cardTitle = style({
+  display: "block",
+  font: `500 ${t.type.lg}/1.22 ${shellTokens.serif}`,
+  color: ivory,
+});
+
+export const cardDetail = style({
+  display: "block",
+  marginTop: "2px",
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: mutedInk,
+});
+
+export const cardActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flexShrink: 0,
+  marginLeft: "auto",
+});
+
+export const pillPrimary = style({
+  appearance: "none",
+  border: 0,
+  borderRadius: t.radius.pill,
+  padding: "9px 16px",
+  background: ivory,
+  color: ivoryInk,
+  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&:hover:not(:disabled)": { background: ivoryHover },
+    "&:focus-visible": focus,
+    "&:disabled": { opacity: 0.45, cursor: "default" },
+  },
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+  },
+});
+
+export const pillGhost = style({
+  appearance: "none",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  borderRadius: t.radius.pill,
+  padding: "8px 15px",
+  background: "rgba(255, 255, 255, 0.04)",
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: glassEdgeHover,
+      background: "rgba(255, 255, 255, 0.08)",
+      color: ivory,
+    },
+    "&:focus-visible": focus,
+    "&:disabled": { opacity: 0.45, cursor: "default" },
+  },
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+  },
+});
+
+export const cardOutcome = style({
+  margin: 0,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  color: mutedInk,
+});
+
+/* Composer & Status Bars -------------------------------------------------- */
+
+export const composerWrap = style({
+  padding: "8px 14px 14px",
+  flexShrink: 0,
+});
+
+export const composer = style({
+  display: "flex",
+  alignItems: "flex-end",
+  gap: "8px",
+  padding: "5px 6px 5px 15px",
+  border: "1px solid rgba(255, 255, 255, 0.13)",
+  borderRadius: t.radius.pill,
+  background: "rgba(255, 255, 255, 0.05)",
+  selectors: {
+    "&:focus-within": {
+      borderColor: ivoryEdgeStrong,
+      background: "rgba(255, 255, 255, 0.07)",
     },
   },
 });
-export const time = style({
-  paddingTop: "10px",
-  font: `16px/1 ${shellTokens.serif}`,
-  color: "#b7ad9c",
-  whiteSpace: "nowrap",
+
+export const textarea = style({
+  flex: 1,
+  minWidth: 0,
+  maxHeight: "120px",
+  minHeight: "36px",
+  padding: "7px 0",
+  border: 0,
+  background: "transparent",
+  color: ivory,
+  font: `400 ${t.type.md}/1.4 ${t.font.face}`,
+  resize: "none",
+  outline: "none",
+  selectors: {
+    "&::placeholder": { color: quietInk },
+    "&:disabled": { opacity: 0.5 },
+  },
 });
-export const card = style({
-  margin: "0 0 14px 54px",
-  padding: "12px 14px 14px 16px",
-  border: `1px solid #ffffff1f`,
-  borderRadius: "12px",
-  background: "#ffffff08",
+
+export const sendButton = style({
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "34px",
+  height: "34px",
+  flexShrink: 0,
+  border: 0,
+  borderRadius: "50%",
+  background: ivory,
+  color: ivoryInk,
+  cursor: "pointer",
+  transform: "scale(1)",
+  opacity: 1,
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: ivoryHover,
+    },
+    "&:active:not(:disabled)": {
+      transform: "scale(0.93)",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      background: "rgba(255, 255, 255, 0.08)",
+      color: quietInk,
+      transform: "scale(0.86)",
+      opacity: 0.65,
+      cursor: "default",
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      transition:
+        "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, color 160ms ease, opacity 160ms ease",
+    },
+  },
 });
-export const cardHead = style({
+globalStyle(`${sendButton} svg`, {
+  width: "16px",
+  height: "16px",
+});
+
+export const statusBar = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  margin: "0 14px 12px",
+  padding: "10px 14px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${glassEdge}`,
+  background: "rgba(255, 255, 255, 0.04)",
+  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: mutedInk,
+});
+
+export const statusText = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "7px",
+});
+
+/* Lists (Updates, Requests, Find People) ---------------------------------- */
+
+export const list = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  margin: 0,
+  padding: "12px 14px 14px",
+  listStyle: "none",
+  overflowY: "auto",
+  scrollbarGutter: "stable",
+  minHeight: 0,
+  flex: 1,
+  scrollbarWidth: "thin",
+  scrollbarColor: "rgba(255, 255, 255, 0.18) transparent",
+});
+
+export const row = style({
+  appearance: "none",
   display: "flex",
   alignItems: "center",
   gap: "12px",
-  font: `21px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
+  width: "100%",
+  padding: "10px 12px",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: t.radius.lg,
+  background: "rgba(255, 255, 255, 0.035)",
+  color: ivory,
+  textAlign: "left",
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      borderColor: glassEdgeHover,
+      background: "rgba(255, 255, 255, 0.06)",
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+    [standardMotion]: {
+      transition: `background-color ${m.duration.feedback}s ${arrive}, border-color ${m.duration.feedback}s ${arrive}`,
+    },
+  },
 });
-globalStyle(`${cardHead} svg`, {
-  width: "26px",
-  height: "26px",
-  color: champagne,
+
+export const rowStill = style({
+  cursor: "default",
+  selectors: {
+    "&:hover": {
+      borderColor: "rgba(255, 255, 255, 0.08)",
+      background: "rgba(255, 255, 255, 0.035)",
+    },
+  },
 });
-export const cardDetail = style({
-  marginLeft: "auto",
-  font: `16px/1 ${shellTokens.serif}`,
-  color: champagne,
-});
-export const cardActions = style({
+
+export const requestRow = style([
+  row,
+  {
+    cursor: "default",
+    justifyContent: "space-between",
+  },
+]);
+
+export const requestIdentity = style({
+  appearance: "none",
+  border: 0,
+  padding: 0,
+  background: "transparent",
+  color: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
   display: "flex",
-  justifyContent: "flex-end",
-  gap: "10px",
-  marginTop: "10px",
+  alignItems: "center",
+  gap: "12px",
+  minWidth: 0,
+  flex: 1,
+  borderRadius: t.radius.md,
+  selectors: {
+    "&:focus-visible": focus,
+  },
 });
-globalStyle(`${cardActions} > button`, { minWidth: "108px" });
-export const cardOutcome = style({
-  marginTop: "8px",
-  font: `italic 18px/1.2 ${shellTokens.serif}`,
-  color: "#cfc4b1",
-  textAlign: "right",
+
+export const rowBody = style({
+  minWidth: 0,
+  flex: 1,
 });
-export const requestCard = style([card, { marginLeft: 0 }]);
+
+export const rowName = style({
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "4px",
+  font: `500 ${t.type.lg}/1.25 ${shellTokens.serif}`,
+  color: ivory,
+  overflowWrap: "anywhere",
+});
+
+export const inlineCoin = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  fontVariantNumeric: "tabular-nums",
+  color: brassText,
+  whiteSpace: "nowrap",
+});
+
+export const inlineCoinIcon = style({
+  width: "16px",
+  height: "16px",
+  display: "block",
+  flexShrink: 0,
+});
+
+export const rowLine = style({
+  display: "block",
+  marginTop: "2px",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: mutedInk,
+});
+
+export const rowTrail = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  marginLeft: "auto",
+  color: quietInk,
+  flexShrink: 0,
+});
+globalStyle(`${rowTrail} svg`, { width: "16px", height: "16px" });
+
+export const updateIcon = style({
+  display: "grid",
+  placeItems: "center",
+  width: "38px",
+  height: "38px",
+  flexShrink: 0,
+  borderRadius: "50%",
+  border: "1px solid rgba(215, 183, 124, 0.28)",
+  background: "rgba(65, 48, 29, 0.24)",
+  color: brassText,
+  selectors: {
+    '&[data-new="true"]': {
+      borderColor: "rgba(243, 203, 119, 0.56)",
+      background: "rgba(65, 48, 29, 0.44)",
+      color: t.ink.goldBright,
+    },
+  },
+});
+globalStyle(`${updateIcon} svg`, { width: "17px", height: "17px" });
+
+export const search = style({
+  padding: "12px 14px 2px",
+  flexShrink: 0,
+});
+
 export const empty = style({
+  flex: 1,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  flex: "1 1 auto",
-  minHeight: "220px",
-  height: "100%",
-  padding: "20px",
-  boxSizing: "border-box",
+  gap: "12px",
+  margin: 0,
+  padding: "20px 18px",
+  font: `400 ${t.type.md}/1.4 ${t.font.face}`,
+  color: mutedInk,
   textAlign: "center",
   selectors: {
     "&::before": {
@@ -315,144 +858,38 @@ export const empty = style({
     },
   },
 });
-export const status = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  margin: "0 16px 6px 18px",
-  font: `18px/1.25 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-globalStyle(`${status} > button`, { flexShrink: 0, whiteSpace: "nowrap" });
-export const blocked = style([
-  status,
-  {
-    justifyContent: "center",
-    padding: "8px 12px",
-    borderRadius: "8px",
-    background: "#ffffff10",
-  },
-]);
-globalStyle(`${blocked} svg`, { width: "18px", height: "18px" });
 
-export const composer = style({
-  display: "flex",
-  alignItems: "flex-end",
-  gap: "8px",
-  margin: "0 16px 16px 18px",
-  padding: "6px 8px 6px 16px",
-  border: `1px solid #ffffff26`,
-  borderRadius: "10px",
-  background: "#ffffff0a",
-  selectors: { "&:focus-within": { borderColor: champagne } },
-});
-export const textarea = style({
-  flex: 1,
-  minWidth: 0,
-  maxHeight: "140px",
-  minHeight: "34px",
-  padding: "6px 0",
-  border: 0,
-  background: "transparent",
-  color: shellTokens.ink,
-  font: `19px/1.35 ${shellTokens.serif}`,
-  resize: "none",
-  outline: "none",
-  selectors: {
-    "&::placeholder": { color: "#b7ad9c" },
-    "&:disabled": { opacity: 0.55 },
-  },
-});
-
-/** Requests and Find People rows: picture, name and a line, opening the thread. */
-export const list = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "10px",
-  margin: 0,
-  padding: "14px 16px",
-  listStyle: "none",
-  overflowY: "auto",
-  minHeight: 0,
-  flex: 1,
-});
-export const row = style({
-  appearance: "none",
-  display: "grid",
-  gridTemplateColumns: "64px minmax(0,1fr) auto",
-  alignItems: "center",
-  gap: "0 14px",
-  width: "100%",
-  padding: "8px 14px 8px 12px",
-  border: "1px solid #ffffff17",
-  borderRadius: "10px",
-  background: "#ffffff07",
-  color: shellTokens.ink,
-  textAlign: "left",
-  cursor: "pointer",
-  selectors: {
-    "&:hover": { background: "#ffffff0f" },
-    "&:focus-visible": focus,
-  },
-});
-export const rowName = style({
-  font: `22px/1.2 ${shellTokens.serif}`,
-  overflowWrap: "anywhere",
-});
-export const rowLine = style({
-  display: "block",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  font: `italic 18px/1.3 ${shellTokens.serif}`,
-  color: "#e8dcc6",
-});
-export const rowTrail = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  color: shellTokens.ink,
-});
-globalStyle(`${rowTrail} svg`, { width: "20px", height: "20px" });
-/** A row that only reads: an update the app cannot open. */
-export const rowStill = style({ cursor: "default" });
-/** An update's mark, where a person's picture sits in other rows. */
-export const updateIcon = style({
+export const imprintIcon = style({
+  width: "108px",
+  height: "108px",
+  borderRadius: "50%",
   display: "grid",
   placeItems: "center",
-  width: "56px",
-  height: "56px",
-  borderRadius: "50%",
-  border: "1px solid #e7cf9f66",
-  color: "#e8dcc6",
-  selectors: {
-    '&[data-new="true"]': { borderColor: "#f0c873", color: "#f0c873" },
-  },
+  border: "1px solid rgba(255, 255, 255, 0.03)",
+  background: "rgba(0, 0, 0, 0.12)",
+  boxShadow:
+    "inset 0 2px 8px rgba(0, 0, 0, 0.34), 0 1px 0 rgba(255, 255, 255, 0.025)",
+  color: "rgba(239, 233, 216, 0.065)",
 });
-globalStyle(`${updateIcon} svg`, { width: "26px", height: "26px" });
-export const dot = style({
-  width: "10px",
-  height: "10px",
-  borderRadius: "50%",
-  background: "#f0c873",
-});
-export const search = style({ padding: "14px 16px 0" });
+globalStyle(`${imprintIcon} svg`, { width: "48px", height: "48px" });
+
 export const quiet = style({
   margin: 0,
-  padding: "18px 16px",
-  font: `italic 20px/1.3 ${shellTokens.serif}`,
-  color: "#cfc4b1",
+  padding: "16px",
+  font: `400 ${t.type.md}/1.4 ${t.font.face}`,
+  color: mutedInk,
   textAlign: "center",
 });
+
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 export const spinner = style({
   display: "inline-block",
-  width: "24px",
-  height: "24px",
+  width: "20px",
+  height: "20px",
   borderRadius: "50%",
-  border: "3px solid #ffffff2b",
-  borderTopColor: "#efe2c9",
-  "@media": { [standardMotion]: { animation: `${spin} 1s linear infinite` } },
+  border: "2.5px solid rgba(255, 255, 255, 0.16)",
+  borderTopColor: ivory,
+  "@media": {
+    [standardMotion]: { animation: `${spin} 0.9s linear infinite` },
+  },
 });
-export const notice = style({ padding: "0 16px 12px" });
