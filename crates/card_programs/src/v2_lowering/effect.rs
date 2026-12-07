@@ -55,7 +55,8 @@ use crate::v2_lowering::{
     atoms, condition, cost,
     ctx::{BodyAcc, LowerCtx},
     error::{LowerResult, LoweringError},
-    filter, mutation, replacement, static_ability, token, trigger, value, zone_op,
+    filter, mutation, replacement, static_ability, token, trigger, value, wave5_honor_system,
+    zone_op,
 };
 
 thread_local! {
@@ -14105,7 +14106,7 @@ fn lower_one_effect(
         | v2::Effect::RemoveBodyPart { .. }
         | v2::Effect::SignCard { .. }
         | v2::Effect::RevealDrawsUntilCard { .. } => {
-            Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))
+            wave5_honor_system::lower_wave5_effect(eff, acc, ctx)
         }
         v2::Effect::ConjureNamedSet { set, zone } => lower_conjure_named_set(*set, zone, acc, ctx),
         v2::Effect::ChooseQuotedOption {

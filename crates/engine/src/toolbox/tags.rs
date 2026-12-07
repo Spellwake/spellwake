@@ -214,6 +214,7 @@ pub enum StateTrackOp {
     SetInt(Box<ValueExpr>),
     AddInt(Box<ValueExpr>),
     SetBool(bool),
+    ToggleBool,
     SetSeat(Box<PlayerSelector>),
     SetLabel(String),
     SetObjects(Box<ObjectQuery>),
@@ -238,6 +239,7 @@ impl StateTrackStore {
     pub fn int_or_zero(&self, key: &StateTrackKey) -> RulesInteger {
         match self.tracks.get(key) {
             Some(StateTrackValue::Int(v)) => v.clone(),
+            Some(StateTrackValue::Bool(true)) => RulesInteger::from(1),
             _ => RulesInteger::from(0),
         }
     }

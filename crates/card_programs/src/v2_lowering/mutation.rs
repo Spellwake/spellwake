@@ -5334,16 +5334,71 @@ fn lower_player_mutation_inner(
             ctx.last_moved_binding = Some(drawn_bind);
             Ok(())
         }
+        v2::PlayerMutation::IncreaseSpeed(amount) => {
+            require_instant_duration(duration, "v2:increase-speed-duration")?;
+            let v2::ValueExpr::Const(n) = amount else {
+                return Err(LoweringError::Unsupported("v2:player-mutation:wave3"));
+            };
+            if *n <= 0 || *n > 4 {
+                return Err(LoweringError::Unsupported("v2:player-mutation:wave3"));
+            }
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            for _ in 0..*n {
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    ps.clone(),
+                    EnginePlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed),
+                ))));
+            }
+            Ok(())
+        }
+        v2::PlayerMutation::ChooseFilteredCardName { filter } => {
+            require_instant_duration(duration, "v2:choose-filtered-card-name-duration")?;
+            let is_bare_any = **filter == v2::ObjectFilter::default();
+            let mut nonland_default = v2::ObjectFilter::default();
+            nonland_default.forbidden_types.0 |= ast::CardTypeMask::LAND.0;
+            let is_bare_nonland = **filter == nonland_default;
+            if !is_bare_any && !is_bare_nonland {
+                return Err(LoweringError::Unsupported("v2:player-mutation:wave3"));
+            }
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::card_name(is_bare_nonland),
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
+        v2::PlayerMutation::LoseFinger => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::text(
+                    "Choose a finger you lose until this permanent leaves the battlefield",
+                ),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
         v2::PlayerMutation::PlaneswalkTo { .. }
         | v2::PlayerMutation::TriggerChaosOn { .. }
-        | v2::PlayerMutation::IncreaseSpeed(_)
-        | v2::PlayerMutation::ChooseFilteredCardName { .. }
         | v2::PlayerMutation::ChooseRandomCardName { .. }
         | v2::PlayerMutation::ChooseAdditionalMode
         | v2::PlayerMutation::AddTapSymbols(_)
         | v2::PlayerMutation::StealPhaseNextTurn { .. }
-        | v2::PlayerMutation::TurnedToStone
-        | v2::PlayerMutation::LoseFinger => {
+        | v2::PlayerMutation::TurnedToStone => {
             Err(LoweringError::Unsupported("v2:player-mutation:wave3"))
         }
     }

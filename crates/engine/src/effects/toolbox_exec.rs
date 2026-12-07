@@ -1565,7 +1565,30 @@ impl EffectWindow {
                     }
                     StateTrackOp::SetBool(flag) => {
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.set_object_state_track_int(
+                                    id,
+                                    name.clone(),
+                                    RulesInteger::from(if flag { 1 } else { 0 }),
+                                );
+                            }
                             self.state_tracks.set(k, StateTrackValue::Bool(flag));
+                        }
+                    }
+                    StateTrackOp::ToggleBool => {
+                        for k in resolved_keys {
+                            let next = !matches!(
+                                self.state_tracks.get(&k),
+                                Some(StateTrackValue::Bool(true))
+                            );
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.set_object_state_track_int(
+                                    id,
+                                    name.clone(),
+                                    RulesInteger::from(if next { 1 } else { 0 }),
+                                );
+                            }
+                            self.state_tracks.set(k, StateTrackValue::Bool(next));
                         }
                     }
                     StateTrackOp::SetSeat(sel) => {

@@ -9034,7 +9034,9 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::Subtype { .. }
                         | crate::toolbox::PromptDomain::CardName { .. }
                         | crate::toolbox::PromptDomain::Letter { .. }
-                        | crate::toolbox::PromptDomain::PrintedCounterKind => {}
+                        | crate::toolbox::PromptDomain::PrintedCounterKind
+                        | crate::toolbox::PromptDomain::YesNo { .. }
+                        | crate::toolbox::PromptDomain::Text { .. } => {}
                     }
                     for branch in &spec.option_branches {
                         if branch.target != BodyTarget::None {

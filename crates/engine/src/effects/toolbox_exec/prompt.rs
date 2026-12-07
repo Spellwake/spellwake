@@ -907,6 +907,15 @@ impl EffectWindow {
                     min_per_pile: *min_per_pile,
                 }
             }
+            PromptDomain::YesNo { prompt } => ResolvedPromptDomain::Options {
+                labels: vec![format!("Yes — {prompt}"), format!("No — {prompt}")],
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+            },
+            PromptDomain::Text { prompt } => ResolvedPromptDomain::Text {
+                prompt: prompt.clone(),
+            },
             PromptDomain::ManaPayment { .. } | PromptDomain::SnowManaPayment { .. } => {
                 return Err(EffectError::InconsistentProgram);
             }
@@ -1236,6 +1245,17 @@ impl EffectWindow {
                             cur.env.unbind(spec.bind_to);
                         }
                     }
+                } else if matches!(spec.domain, PromptDomain::YesNo { .. }) {
+                    let accepted = indices.first().copied() == Some(0);
+                    chosen_count = indices.len();
+                    option_indices = indices;
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_count =
+                            Some(RulesInteger::from_usize(chosen_count));
+                        cur.results.last_action_succeeded = accepted;
+                        cur.results.chosen_option_index = option_indices.first().copied();
+                        cur.env.bind(spec.bind_to, ExecValue::Bool(accepted));
+                    }
                 } else {
                     let (is_secret, exclude_used, orig_labels) = match &spec.domain {
                         PromptDomain::Options {
@@ -1446,6 +1466,14 @@ impl EffectWindow {
                 chosen_count = recipients.len();
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.env.bind(spec.bind_to, ExecValue::Objects(recipients));
+                }
+            }
+            PromptChoiceReply::Text(text) => {
+                chosen_count = 1;
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_count = Some(RulesInteger::from(1));
+                    cur.results.last_action_succeeded = true;
+                    cur.env.bind(spec.bind_to, ExecValue::Text(text));
                 }
             }
         }

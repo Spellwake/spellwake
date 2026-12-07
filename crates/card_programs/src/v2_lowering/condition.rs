@@ -2153,6 +2153,133 @@ pub(crate) fn lower_condition_expr(
             };
             Ok(EngineConditionExpr::BoundBool(*slot))
         }
+        v2::ConditionExpr::CoolnessAtLeast { player, percent } => {
+            let ps = match player {
+                v2::PlayerRef::You => spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ),
+                v2::PlayerRef::ActivePlayer => {
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::ActivePlayer,
+                    )
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:wave3-player-choice-condition",
+                    ));
+                }
+            };
+            Ok(EngineConditionExpr::compare(
+                EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(ps)),
+                        name: "coolness".to_owned(),
+                    },
+                )),
+                Comparison::GreaterOrEqual,
+                EngineValueExpr::literal(spellwake_contracts::RulesInteger::from(i64::from(
+                    *percent,
+                ))),
+            ))
+        }
+        v2::ConditionExpr::ObjectSwitchState { subject, on } => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject => ObjectQuery::Source,
+                _ => {
+                    let Some(q) = try_lower_subject_to_query_for_cond(subject, ctx) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:cond:wave3-player-choice-condition",
+                        ));
+                    };
+                    q
+                }
+            };
+            Ok(EngineConditionExpr::compare(
+                EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                        name: "switch_on".to_owned(),
+                    },
+                )),
+                Comparison::Equal,
+                EngineValueExpr::literal(if *on { 1 } else { 0 }),
+            ))
+        }
+        v2::ConditionExpr::BystanderAnswered { expected } => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx
+                .bindings
+                .last_bystander_binding
+                .or(ctx.bindings.last_tabletop_yes_no_binding)
+            else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            };
+            let base = EngineConditionExpr::BoundBool(slot);
+            Ok(if *expected {
+                base
+            } else {
+                EngineConditionExpr::Not(Box::new(base))
+            })
+        }
+        v2::ConditionExpr::StackedDiceAtLeast { min_dice, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx.bindings.last_tabletop_number_binding else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            };
+            Ok(EngineConditionExpr::compare(
+                EngineValueExpr::BoundInt(slot),
+                Comparison::GreaterOrEqual,
+                EngineValueExpr::literal(spellwake_contracts::RulesInteger::from(i64::from(
+                    *min_dice,
+                ))),
+            ))
+        }
+        v2::ConditionExpr::ClearedJumpedObjects => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx.bindings.last_tabletop_number_binding else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            };
+            Ok(EngineConditionExpr::compare(
+                EngineValueExpr::BoundInt(slot),
+                Comparison::Greater,
+                EngineValueExpr::literal(0),
+            ))
+        }
+        v2::ConditionExpr::OpponentGuessedWrong => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx.bindings.last_tabletop_yes_no_binding else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            };
+            Ok(EngineConditionExpr::Not(Box::new(
+                EngineConditionExpr::BoundBool(slot),
+            )))
+        }
+        v2::ConditionExpr::DroppedCardsCompletelyCover { .. }
+        | v2::ConditionExpr::ThrownCardTouches { .. }
+        | v2::ConditionExpr::GuessedCorrectly { .. }
+        | v2::ConditionExpr::SpelledWordCorrectly { .. }
+        | v2::ConditionExpr::BystanderGuessInCardName
+        | v2::ConditionExpr::SangSongWhileSearchingAndShuffling { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let Some(slot) = ctx
+                .bindings
+                .last_tabletop_yes_no_binding
+                .or(ctx.bindings.last_bystander_binding)
+            else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:wave3-player-choice-condition",
+                ));
+            };
+            Ok(EngineConditionExpr::BoundBool(slot))
+        }
         v2::ConditionExpr::TopCardMatches { zone, filter }
             if filter
                 .predicates
@@ -5624,16 +5751,68 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::ObjectCreatureTypeOnBuddyList
         | v2::ConditionExpr::ItemInArt { .. }
         | v2::ConditionExpr::NotedLetterNotAlreadyNoted
-        | v2::ConditionExpr::DieRollResultNotStoredOnSource
-        | v2::ConditionExpr::ObjectSwitchState { .. }
-        | v2::ConditionExpr::ChosenFaceDownCardIsSelf
+        | v2::ConditionExpr::DieRollResultNotStoredOnSource => Err(LoweringError::Unsupported(
+            "v2:cond:wave3-player-choice-condition",
+        )),
+        v2::ConditionExpr::CoolnessAtLeast { player, percent } => {
+            let ps = match player {
+                v2::PlayerRef::You => spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ),
+                v2::PlayerRef::ActivePlayer => {
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::ActivePlayer,
+                    )
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:wave3-player-choice-condition",
+                    ));
+                }
+            };
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(ps)),
+                        name: "coolness".to_owned(),
+                    },
+                )),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(spellwake_contracts::RulesInteger::from(
+                    i64::from(*percent),
+                )),
+            })
+        }
+        v2::ConditionExpr::ObjectSwitchState { subject, on } => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject => ObjectQuery::Source,
+                _ => {
+                    let Some(q) = try_lower_subject_to_query_for_cond(subject, ctx) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:cond:wave3-player-choice-condition",
+                        ));
+                    };
+                    q
+                }
+            };
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                        name: "switch_on".to_owned(),
+                    },
+                )),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(if *on { 1 } else { 0 }),
+            })
+        }
+        v2::ConditionExpr::ChosenFaceDownCardIsSelf
         | v2::ConditionExpr::AllChecklistItemsMarked { .. }
         | v2::ConditionExpr::RolledAnyOf(_)
         | v2::ConditionExpr::RolledAnyOtherTotal
         | v2::ConditionExpr::RolledNotedTotal
         | v2::ConditionExpr::NamedCardsCorrectly
         | v2::ConditionExpr::CurrentSeason(_)
-        | v2::ConditionExpr::CoolnessAtLeast { .. }
         | v2::ConditionExpr::SinglePlayerWonMostGamesToday
         | v2::ConditionExpr::PlayerWearingHat { .. }
         | v2::ConditionExpr::ObjectHasHat { .. }
