@@ -27,13 +27,14 @@ const gitlabHost = (
   .replace(/\/+$/, "");
 
 const assetPackage = await releaseAssetPackage();
-const revision = assetPackage.revision;
-if (!token || !revision || !/^[a-f0-9]{40}$/.test(revision)) {
+const rawRevision = assetPackage.revision;
+if (!token || !rawRevision || !/^[a-f0-9]{40}$/.test(rawRevision)) {
   console.error(
     "Set SPELLWAKE_ASSETS_TOKEN and pin the manually exported runtime package commit in apps/play/release-assets.json.",
   );
   process.exit(1);
 }
+const revision: string = rawRevision;
 const root = resolve(import.meta.dir, "../../..");
 const staging = await mkdtemp(join(root, ".release-assets-"));
 const files = [

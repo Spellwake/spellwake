@@ -5446,49 +5446,6 @@ export type CosmeticDice3DHandle = {
   dispose(): void;
 };
 
-function createDiceStudioEnvironment(
-  renderer: THREE.WebGLRenderer,
-): THREE.WebGLRenderTarget {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x090c14);
-
-  const addPanel = (
-    w: number,
-    h: number,
-    color: number,
-    intensity: number,
-    pos: [number, number, number],
-  ): void => {
-    const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(color).multiplyScalar(intensity),
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    mesh.position.set(pos[0], pos[1], pos[2]);
-    mesh.lookAt(0, 0, 0);
-    envScene.add(mesh);
-  };
-
-  // Warm key softbox, cool moonlight rim, overhead atelier strip, specular kickers
-  addPanel(10, 8, 0xfff0d8, 2.8, [7, 8, 9]);
-  addPanel(9, 7, 0x9ac8ff, 2.2, [-8, 5, -7]);
-  addPanel(14, 3.2, 0xffffff, 2.4, [0, 11, 2]);
-  addPanel(2.4, 10, 0xffe0b0, 2.6, [11, 2, -2]);
-  addPanel(2.4, 10, 0x9ed4ff, 2.2, [-11, 2, 2]);
-  addPanel(12, 12, 0x26201a, 0.9, [0, -9, 0]);
-
-  const target = pmrem.fromScene(envScene, 0.035);
-  envScene.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.geometry.dispose();
-      (obj.material as THREE.Material).dispose();
-    }
-  });
-  pmrem.dispose();
-  return target;
-}
-
 function createPlinthMesh(
   glowHex: string,
   track: ResourceTracker,
