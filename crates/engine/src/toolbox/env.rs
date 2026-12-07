@@ -98,6 +98,7 @@ pub enum ExecValue {
     Piles(Vec<Vec<ObjectId>>),
     OptionIndex(u8),
     Targets(Vec<TargetRef>),
+    Text(String),
 }
 
 /// Deterministic resolution binding frame mapping [`BindingId`] slots to typed values
@@ -315,6 +316,15 @@ impl ExecEnv {
     pub fn option_index(&self, id: BindingId) -> Option<u8> {
         match self.slots.get(&id) {
             Some(ExecValue::OptionIndex(idx)) => Some(*idx),
+            _ => None,
+        }
+    }
+
+    /// Read bound freeform text from `id`.
+    #[must_use]
+    pub fn text(&self, id: BindingId) -> Option<&str> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Text(s)) => Some(s.as_str()),
             _ => None,
         }
     }

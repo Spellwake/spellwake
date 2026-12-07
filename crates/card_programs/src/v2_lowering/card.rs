@@ -2868,6 +2868,7 @@ fn lower_face_v2_inner(
 
     let mut program = build_base_program(card, face, opts, vocab)?;
     let mut ctx = LowerCtx::new(vocab, &card.name, &face.name);
+    ctx.allow_tabletop_honor_system = !card.required_by_base_formats;
     ctx.source_has_player_choice = compiled.abilities.iter().any(|ab| {
         matches!(
             ab,
@@ -5856,6 +5857,82 @@ pub(crate) fn patch_missing_add_mana_player_target(
     }
 }
 
+fn is_bare_anaphora_group(flt: &v2::ObjectFilter) -> bool {
+    if flt
+        .predicates
+        .contains(&v2::FilterPredicate::AmongPriorCards)
+    {
+        return true;
+    }
+    let mut stripped = flt.clone();
+    stripped.zones.clear();
+    let bare_card = v2::ObjectFilter {
+        any_card: true,
+        ..Default::default()
+    };
+    let bare_perm = v2::ObjectFilter {
+        any_permanent: true,
+        ..Default::default()
+    };
+    stripped == bare_card || stripped == bare_perm
+}
+
+fn substitute_target_only_anaphora(
+    eff: &v2::Effect,
+    target_filter: &v2::ObjectFilter,
+) -> (v2::Effect, bool) {
+    let mut out = eff.clone();
+    let mut substituted = false;
+    match &mut out {
+        v2::Effect::ZoneOp { subject, from, .. } => {
+            let prior_zones = match subject {
+                v2::SubjectRef::Anaphora(_) => Some(Vec::new()),
+                v2::SubjectRef::All(flt) | v2::SubjectRef::Group(flt)
+                    if is_bare_anaphora_group(flt) =>
+                {
+                    Some(flt.zones.clone())
+                }
+                _ => None,
+            };
+            if let Some(sub_zones) = prior_zones {
+                let mut flt = target_filter.clone();
+                if flt.zones.is_empty() {
+                    if !sub_zones.is_empty() {
+                        flt.zones = sub_zones;
+                    } else if !from.is_empty() {
+                        flt.zones = from.clone();
+                    }
+                }
+                *subject = v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1),
+                    filter: Box::new(flt),
+                    another: false,
+                };
+                substituted = true;
+            }
+        }
+        v2::Effect::MutateObject { subject, .. } => {
+            let is_prior = match subject {
+                v2::SubjectRef::Anaphora(_) => true,
+                v2::SubjectRef::All(flt) | v2::SubjectRef::Group(flt) => flt
+                    .predicates
+                    .contains(&v2::FilterPredicate::AmongPriorCards),
+                _ => false,
+            };
+            if is_prior {
+                *subject = v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1),
+                    filter: Box::new(target_filter.clone()),
+                    another: false,
+                };
+                substituted = true;
+            }
+        }
+        _ => {}
+    }
+    (out, substituted)
+}
+
 fn lower_spell_effects_v2(
     effects: &[v2::Effect],
     is_tiered: bool,
@@ -5994,6 +6071,76 @@ fn lower_spell_effects_v2(
             modes.len(),
             ctx,
         )?;
+        let all_target_only = modes
+            .iter()
+            .all(|m| matches!(m.body.as_slice(), [v2::Effect::TargetOnly(_)]));
+        let shared_for_target_only =
+            if all_target_only && (prefix_effs.is_empty() ^ suffix_effs.is_empty()) {
+                Some(if !prefix_effs.is_empty() {
+                    prefix_effs
+                } else {
+                    suffix_effs
+                })
+            } else {
+                None
+            };
+        if let Some(shared) = shared_for_target_only {
+            let mut lowered_modes = Vec::with_capacity(modes.len());
+            let mut all_modes_fully_substituted = true;
+            for m in modes {
+                let [v2::Effect::TargetOnly(target_flt)] = m.body.as_slice() else {
+                    unreachable!("checked above");
+                };
+                let mut substituted = Vec::with_capacity(shared.len());
+                for eff in shared {
+                    let (sub, did_sub) = substitute_target_only_anaphora(eff, target_flt);
+                    if !did_sub {
+                        all_modes_fully_substituted = false;
+                        break;
+                    }
+                    substituted.push(sub);
+                }
+                if !all_modes_fully_substituted {
+                    break;
+                }
+                let hoisted_mode_body = hoist_delayed_trigger_target_subject(&substituted);
+                let mut mb = lower_effect_body(&hoisted_mode_body, ctx)?;
+                patch_missing_add_mana_player_target(&substituted, &mut mb);
+                if mb.instructions.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:spell:modal-empty-mode"));
+                }
+                lowered_modes.push(mb);
+            }
+            if !all_modes_fully_substituted {
+                return Err(LoweringError::Unsupported(
+                    "v2:spell:modal-target-only-unfolded",
+                ));
+            }
+            let first = lowered_modes.remove(0);
+            return Ok((
+                first,
+                Some(SpellModes {
+                    minimum: modal_spec.min,
+                    maximum: modal_spec.max,
+                    conditional_maximum: modal_spec.conditional_maximum,
+                    allow_repeat: modal_spec.allow_repeat,
+                    distinct_targets: false,
+                    uniqueness: modal_spec.uniqueness,
+                    mode_costs: Vec::new(),
+                    escalate_mana: None,
+                    escalate_extra_costs: Vec::new(),
+                    pawprint_budget: None,
+                    mode_pawprint_costs: Vec::new(),
+                    prefix: None,
+                    suffix: None,
+                    additional: lowered_modes,
+                    dynamic_count: modal_spec.dynamic_count,
+                    random: false,
+                    up_to_x: false,
+                    kicked_count: modal_spec.kicked_count,
+                }),
+            ));
+        }
         let prefix = if prefix_effs.is_empty() {
             None
         } else {

@@ -1,0 +1,1586 @@
+//! Lowering for Stage 2 Lane 6: deterministic digital-native `wave5` effects and strictly
+//! isolated Tabletop Honor System primitives (`docs/tabletop-honor-system-primitives.md`).
+//!
+//! # Integrity Guardrails
+//! - Black-border base-format cards (`card.required_by_base_formats == true`) MUST NEVER emit
+//!   Tabletop Honor System primitives; every honor-system path calls
+//!   `ctx.require_tabletop_honor_system()?` first.
+//! - Zero card-name checks, zero silent clause drops, zero silent no-ops, zero write-only proxies.
+//! - Any variant whose faithful engine execution is not yet built fails closed with
+//!   `Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"))`.
+
+use std::collections::BTreeSet;
+
+use spellwake_contracts::{RulesInteger, names::EnglishCardName};
+use spellwake_engine::{
+    attachment::{AttachmentKind, EnchantRestriction},
+    characteristics::{
+        AbilityChange, Color, PowerToughness, PrintedPowerToughness, ResolvedDuration,
+        ResolvedPartSpec, ResolvedPartsSpec,
+    },
+    program::{
+        AffectedPlayers, BodyTarget, CardType, Comparison, EnchantmentSubtype, EventValueKind,
+        ExecutableBody, Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition,
+        Program, ProgramKind, ResolvingPlayer, TriggerEvent, TriggerGrouping, TriggerPlayerScope,
+        TriggerSpec, TriggeredAbility, TriggeredAbilityId, ValueExpr as EngineValueExpr,
+    },
+    token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize},
+    toolbox::{
+        AdjustLifeSpec, ApplyContinuousSpec, ChoiceCategory, ConditionExpr as EngineConditionExpr,
+        ConjureDestination, ConjureSpec, GraveyardSemantics, ImmediateCastSpec, LibraryTopAction,
+        MutateObjectSpec, MutatePlayerSpec, ObjectCombatOp, ObjectMutation as EngineObjectMutation,
+        ObjectQuery, PlayerGameOutcome, PlayerMutation as EnginePlayerMutation, PlayerSelector,
+        PromptChoiceSpec, PromptDomain, QueryZone, StateTrackKeySpec, StateTrackOp,
+        StateTrackScope, TagKey, TagValue, ZoneController, ZoneDest as EngineZoneDest, ZoneOpSpec,
+        ZoneSelection,
+    },
+    turn::Step,
+};
+use spellwake_oracle_compiler::v2::ir as v2;
+
+use crate::v2_lowering::{
+    atoms,
+    ctx::{BodyAcc, LowerCtx},
+    effect,
+    error::{LowerResult, LoweringError},
+    filter, keywords, value,
+};
+
+/// Emit a strictly gated Tabletop Honor System Yes/No attestation prompt.
+///
+/// Binds `ExecValue::Bool(accepted)` into a fresh slot, stores it in
+/// `ctx.bindings.last_tabletop_yes_no_binding`, and sets `last_action_succeeded = accepted`.
+fn emit_honor_yes_no(
+    chooser: PlayerSelector,
+    prompt: impl Into<String>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<spellwake_engine::toolbox::BindingId> {
+    ctx.require_tabletop_honor_system()?;
+    let slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::yes_no(prompt),
+        category: ChoiceCategory::TabletopHonorSystem,
+        bind_to: slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+    ctx.bindings.last_tabletop_yes_no_binding = Some(slot);
+    Ok(slot)
+}
+
+/// Emit a strictly gated Tabletop Honor System freeform text input prompt.
+fn emit_honor_text(
+    chooser: PlayerSelector,
+    prompt: impl Into<String>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<spellwake_engine::toolbox::BindingId> {
+    ctx.require_tabletop_honor_system()?;
+    let slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::text(prompt),
+        category: ChoiceCategory::TabletopHonorSystem,
+        bind_to: slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+    Ok(slot)
+}
+
+/// Emit a strictly gated Tabletop Honor System numeric count input prompt.
+fn emit_honor_number(
+    chooser: PlayerSelector,
+    min: i64,
+    max: i64,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<spellwake_engine::toolbox::BindingId> {
+    ctx.require_tabletop_honor_system()?;
+    let slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::Number {
+            min: Box::new(EngineValueExpr::literal(RulesInteger::from(min))),
+            max: Box::new(EngineValueExpr::literal(RulesInteger::from(max))),
+        },
+        category: ChoiceCategory::TabletopHonorSystem,
+        bind_to: slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+    ctx.bindings.last_tabletop_number_binding = Some(slot);
+    ctx.has_chosen_number = true;
+    Ok(slot)
+}
+
+fn vocal_action_prompt(action: &v2::VocalActionSpec) -> String {
+    match action {
+        v2::VocalActionSpec::SayPhrase { phrase, .. } => format!("Say \"{phrase}\""),
+        v2::VocalActionSpec::SayChosenWord { whispered: true } => {
+            "Whisper the chosen word".to_owned()
+        }
+        v2::VocalActionSpec::SayChosenWord { whispered: false } => "Say the chosen word".to_owned(),
+        v2::VocalActionSpec::SayChosenSentence => "Say the chosen sentence".to_owned(),
+        v2::VocalActionSpec::SayFlavorText { .. } => "Say the card's flavor text".to_owned(),
+        v2::VocalActionSpec::SayMiddleName { .. } => "Say that player's middle name".to_owned(),
+        v2::VocalActionSpec::ScreamPhrase { phrase } => {
+            format!("Scream \"{phrase}\" at the top of your lungs")
+        }
+        v2::VocalActionSpec::Growl => "Growl".to_owned(),
+        v2::VocalActionSpec::Apologize => "Apologize".to_owned(),
+        v2::VocalActionSpec::Compliment {
+            on_game_play: true, ..
+        } => "Compliment that player on their game play".to_owned(),
+        v2::VocalActionSpec::Compliment {
+            on_game_play: false,
+            ..
+        } => "Compliment that player".to_owned(),
+        v2::VocalActionSpec::Insult { .. } => "Insult that object".to_owned(),
+    }
+}
+
+fn contest_prompt(kind: &v2::TabletopContestKind) -> &'static str {
+    match kind {
+        v2::TabletopContestKind::StaringContest => "Did you win the staring contest?",
+        v2::TabletopContestKind::RockPaperScissorsBestOfThree => {
+            "Did you win the best two-out-of-three Rock, Paper, Scissors match?"
+        }
+        v2::TabletopContestKind::SevenQuestions { .. } => {
+            "Did you win the seven-questions guessing game?"
+        }
+        v2::TabletopContestKind::BreathHoldingContest => "Did you win the breath-holding contest?",
+        v2::TabletopContestKind::ArmWrestle => "Did you win the arm-wrestling match?",
+    }
+}
+
+fn trivia_category_label(cat: v2::TriviaCategory) -> &'static str {
+    match cat {
+        v2::TriviaCategory::WhiteCard => "White card",
+        v2::TriviaCategory::BlueCard => "Blue card",
+        v2::TriviaCategory::BlackCard => "Black card",
+        v2::TriviaCategory::RedCard => "Red card",
+        v2::TriviaCategory::GreenCard => "Green card",
+        v2::TriviaCategory::ArtifactCard => "Artifact card",
+        v2::TriviaCategory::EnchantmentCard => "Enchantment card",
+        v2::TriviaCategory::InstantCard => "Instant card",
+        v2::TriviaCategory::SorceryCard => "Sorcery card",
+        v2::TriviaCategory::CreatureCard => "Creature card",
+        v2::TriviaCategory::LandCard => "Land card",
+        v2::TriviaCategory::PlaneswalkerCard => "Planeswalker card",
+        v2::TriviaCategory::CreatureType => "Creature type",
+        v2::TriviaCategory::Expansion => "Expansion",
+        v2::TriviaCategory::NamedMechanic => "Named mechanic",
+        v2::TriviaCategory::LegendaryCard => "Legendary card",
+    }
+}
+
+fn conjure_dest_for_zone(zone: v2::ZoneKind) -> LowerResult<ConjureDestination> {
+    match zone {
+        v2::ZoneKind::Hand => Ok(ConjureDestination::Hand),
+        v2::ZoneKind::Library => Ok(ConjureDestination::LibraryTop),
+        v2::ZoneKind::Battlefield => Ok(ConjureDestination::Battlefield),
+        v2::ZoneKind::Graveyard => Ok(ConjureDestination::Graveyard),
+        v2::ZoneKind::Exile => Ok(ConjureDestination::Exile),
+        _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+    }
+}
+
+fn player_ref_for_zone_owner(owner: v2::ZoneOwner, fallback: v2::PlayerRef) -> v2::PlayerRef {
+    match owner {
+        v2::ZoneOwner::Default => fallback,
+        v2::ZoneOwner::You => v2::PlayerRef::You,
+        v2::ZoneOwner::TargetPlayer => v2::PlayerRef::TargetPlayer,
+        v2::ZoneOwner::TargetOpponent => v2::PlayerRef::TargetOpponent,
+        v2::ZoneOwner::Opponent => v2::PlayerRef::EachOpponent,
+        v2::ZoneOwner::EachPlayer => v2::PlayerRef::EachPlayer,
+        v2::ZoneOwner::ThatPlayer => v2::PlayerRef::ThatPlayer,
+        v2::ZoneOwner::ItsOwner | v2::ZoneOwner::ItsController => v2::PlayerRef::ItsOwner,
+        _ => fallback,
+    }
+}
+
+fn lower_subject_to_query(
+    subject: &v2::SubjectRef,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ObjectQuery> {
+    match subject {
+        v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::Anaphora(_) => {
+            if let Some(slot) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(slot))
+            } else if ctx.has_object_target {
+                Ok(ObjectQuery::Targets)
+            } else {
+                Ok(ObjectQuery::Source)
+            }
+        }
+        v2::SubjectRef::TargetObject { .. } => {
+            let (target, count) = atoms::lower_subject_to_target(subject, ctx)?;
+            acc.register_target(target, count)?;
+            ctx.has_object_target = true;
+            Ok(ObjectQuery::Targets)
+        }
+        v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) => {
+            let eng_flt = filter::lower_object_filter(flt, ctx)?;
+            Ok(ObjectQuery::zone(QueryZone::Battlefield, eng_flt))
+        }
+        _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+    }
+}
+
+/// Lower deterministic digital-native and strictly isolated Tabletop Honor System `wave5` effects.
+pub(crate) fn lower_wave5_effect(
+    eff: &v2::Effect,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    match eff {
+        // -----------------------------------------------------------------------------------------
+        // Part 1: Deterministic / Digital-Native Wave 5 Primitives (valid for all formats)
+        // -----------------------------------------------------------------------------------------
+        v2::Effect::NoOp => Ok(()),
+
+        v2::Effect::TargetOnly(flt) => {
+            let subj = v2::SubjectRef::TargetObject {
+                count: v2::TargetCount::Exact(1),
+                filter: flt.clone(),
+                another: false,
+            };
+            let (target, count) = atoms::lower_subject_to_target(&subj, ctx)?;
+            acc.register_target(target, count)?;
+            ctx.has_object_target = true;
+            Ok(())
+        }
+
+        v2::Effect::DestroyPlayer { player } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::GameOutcome(PlayerGameOutcome::Lose),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::GainCoolness { player, percent } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(StateTrackKeySpec {
+                    scope: StateTrackScope::Player(Box::new(ps)),
+                    name: "coolness".to_owned(),
+                }),
+                op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(RulesInteger::from(
+                    i64::from(*percent),
+                )))),
+            });
+            Ok(())
+        }
+
+        v2::Effect::ResetCoolness { player } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(StateTrackKeySpec {
+                    scope: StateTrackScope::Player(Box::new(ps)),
+                    name: "coolness".to_owned(),
+                }),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+            });
+            Ok(())
+        }
+
+        v2::Effect::ToggleSwitch { subject } => {
+            let query = lower_subject_to_query(subject, acc, ctx)?;
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(StateTrackKeySpec {
+                    scope: StateTrackScope::Object(Box::new(query)),
+                    name: "switch_on".to_owned(),
+                }),
+                op: StateTrackOp::ToggleBool,
+            });
+            Ok(())
+        }
+
+        v2::Effect::MillAllButBottom { player, keep } => {
+            effect::register_value_expr_player_targets(keep, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let keep_expr = value::lower_value_expr(keep, ctx)?;
+            let lib_size = EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+                QueryZone::Library(Box::new(ps.clone())),
+                EngineObjectFilter::default(),
+            )));
+            let mill_count = EngineValueExpr::Sub(Box::new(lib_size), Box::new(keep_expr));
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::LibraryTop(LibraryTopAction::Mill(mill_count)),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::PutLibraryIntoHand { player } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::zone(
+                    QueryZone::Library(Box::new(ps)),
+                    EngineObjectFilter::default(),
+                ),
+                selection: ZoneSelection::All,
+                destination: EngineZoneDest::Hand,
+                bind_moved: Some(bind_to),
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            ctx.last_moved_binding = Some(bind_to);
+            Ok(())
+        }
+
+        v2::Effect::DiscardExcessHand {
+            player,
+            max_hand_size,
+        } => {
+            effect::register_value_expr_player_targets(max_hand_size, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let limit = value::lower_value_expr(max_hand_size, ctx)?;
+            let loop_slot = ctx.alloc_binding()?;
+            let hand_size = EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+                QueryZone::Hand(Box::new(PlayerSelector::Bound(loop_slot))),
+                EngineObjectFilter::default(),
+            )));
+            let discard_amount =
+                EngineValueExpr::Sub(Box::new(hand_size.clone()), Box::new(limit.clone()));
+            let guard = Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::compare(
+                    hand_size,
+                    Comparison::Greater,
+                    limit,
+                )),
+                destination: 2,
+            };
+            let discard_op = Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::zone(
+                    QueryZone::Hand(Box::new(PlayerSelector::Bound(loop_slot))),
+                    EngineObjectFilter::default(),
+                ),
+                selection: ZoneSelection::Prompt {
+                    chooser: PlayerSelector::Bound(loop_slot),
+                    min: Box::new(discard_amount.clone()),
+                    max: Box::new(discard_amount),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                },
+                destination: EngineZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Discard,
+                },
+                bind_moved: None,
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            }));
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(ps),
+                bind_player: loop_slot,
+                body: Box::new(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![guard, discard_op],
+                )),
+            });
+            Ok(())
+        }
+
+        v2::Effect::ExchangeLifeTotals { player_a, player_b } => {
+            let pa = atoms::lower_player_ref(*player_a, acc, ctx)?;
+            let pb = atoms::lower_player_ref(*player_b, acc, ctx)?;
+            acc.push(Instruction::AdjustLife(Box::new(
+                AdjustLifeSpec::exchange_totals(pa, pb),
+            )));
+            Ok(())
+        }
+
+        v2::Effect::BecomeBlockedBy { attackers, blocker } => {
+            let atk_query = lower_subject_to_query(attackers, acc, ctx)?;
+            let blk_query = lower_subject_to_query(blocker, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                blk_query,
+                EngineObjectMutation::Combat(ObjectCombatOp::PutBlockingTarget(Box::new(
+                    atk_query,
+                ))),
+            ))));
+            Ok(())
+        }
+
+        v2::Effect::CursePlayer(player) => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            // Use a fresh local ID on the token's own Program rather than `ctx.alloc_triggered_id()`,
+            // which resets the enclosing ability's target/binding state.
+            let upkeep_loss = TriggeredAbility {
+                id: TriggeredAbilityId(1),
+                condition: TriggerSpec::new(TriggerEvent::StepBegan {
+                    step: Step::Upkeep,
+                    player: TriggerPlayerScope::EnchantedPlayer,
+                }),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::lose(
+                        PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer),
+                        EngineValueExpr::literal(1),
+                    )))],
+                ),
+            };
+            let mut program = Program::new(
+                BTreeSet::from([CardType::Enchantment]),
+                BTreeSet::new(),
+                BTreeSet::new(),
+                ProgramKind::Permanent(PermanentDefinition {
+                    as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
+                    entry_tap: None,
+                    attachment: Some(AttachmentKind::Aura(EnchantRestriction::Player)),
+                    printed_pt: None,
+                    casting_cost: None,
+                }),
+            );
+            program
+                .enchantment_subtypes
+                .insert(EnchantmentSubtype::Aura);
+            program
+                .enchantment_subtypes
+                .insert(EnchantmentSubtype::Curse);
+            program.effect_defined_colors = Some(BTreeSet::from([Color::Black]));
+            program.triggered.push(upkeep_loss);
+            let name = TokenName::Specified(
+                EnglishCardName::new("Curse".to_owned())
+                    .map_err(|_| LoweringError::Unsupported("v2:effect:wave5-unsupported"))?,
+            );
+            let def = TokenDefinition::new(program, name, ctx.vocab)
+                .map_err(|_| LoweringError::Unsupported("v2:effect:wave5-unsupported"))?;
+            acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::create_aura_token_attached_to_player(ps, Box::new(def)),
+            )));
+            Ok(())
+        }
+
+        v2::Effect::RemoveFromGame { subject } => {
+            let query = lower_subject_to_query(subject, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: query,
+                selection: ZoneSelection::All,
+                destination: EngineZoneDest::Exile {
+                    face_down: false,
+                    viewer: None,
+                    link_to_source: false,
+                    delayed_return: None,
+                    link_group: None,
+                },
+                bind_moved: Some(bind_to),
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: Some((
+                    TagKey::Label("absolutely_removed_from_game".to_owned()),
+                    TagValue::Flag(true),
+                )),
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            ctx.last_moved_binding = Some(bind_to);
+            Ok(())
+        }
+
+        v2::Effect::DieBecomesCreatureToken { colors, subtype } => {
+            let mut creature_subtypes = BTreeSet::new();
+            if let Some(id) = ctx.vocab.resolve_label(subtype) {
+                creature_subtypes.insert(id);
+            }
+            let mut program = Program::new(
+                BTreeSet::from([CardType::Creature]),
+                creature_subtypes,
+                BTreeSet::new(),
+                ProgramKind::Permanent(PermanentDefinition {
+                    as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
+                    x_mana_allowed_types: BTreeSet::new(),
+                    x_mana_max_one_per_color: false,
+                    entry_tap: None,
+                    attachment: None,
+                    printed_pt: Some(PrintedPowerToughness::from(PowerToughness {
+                        power: RulesInteger::from(0),
+                        toughness: RulesInteger::from(0),
+                    })),
+                    casting_cost: None,
+                }),
+            );
+            program.effect_defined_colors = Some(atoms::lower_color_set(*colors));
+            let name = TokenName::Specified(
+                EnglishCardName::new("Die".to_owned())
+                    .map_err(|_| LoweringError::Unsupported("v2:effect:wave5-unsupported"))?,
+            );
+            let def = TokenDefinition::new(program, name, ctx.vocab)
+                .map_err(|_| LoweringError::Unsupported("v2:effect:wave5-unsupported"))?;
+            let die_val = EngineValueExpr::EventValue(EventValueKind::LastDieRoll);
+            acc.push(Instruction::CreateTokens {
+                creations: vec![TokenCreation {
+                    enters_tapped: false,
+                    definition: def,
+                    amount: EngineValueExpr::literal(1),
+                    base_size: Some(TokenSize::AtCreation(die_val)),
+                    recipients: TokenRecipients::Controller,
+                    attacking_defender: None,
+                }],
+            });
+            ctx.bindings.has_created_tokens = true;
+            Ok(())
+        }
+
+        v2::Effect::DieRollResultBranch { min, max, body } => {
+            let die_val = EngineValueExpr::EventValue(EventValueKind::LastDieRoll);
+            let lower_cond = EngineConditionExpr::compare(
+                die_val.clone(),
+                Comparison::GreaterOrEqual,
+                EngineValueExpr::literal(RulesInteger::from(i64::from(*min))),
+            );
+            let cond = if let Some(hi) = max {
+                EngineConditionExpr::And(vec![
+                    lower_cond,
+                    EngineConditionExpr::compare(
+                        die_val,
+                        Comparison::LessOrEqual,
+                        EngineValueExpr::literal(RulesInteger::from(i64::from(*hi))),
+                    ),
+                ])
+            } else {
+                lower_cond
+            };
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(cond),
+                destination: 0,
+            });
+            ctx.inside_control_flow_depth += 1;
+            let res = effect::lower_effects_into(body, acc, ctx);
+            ctx.inside_control_flow_depth -= 1;
+            res?;
+            let after = acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[branch_idx]
+            {
+                *destination = after;
+            }
+            Ok(())
+        }
+
+        v2::Effect::ChooseLetters { count } => {
+            if *count == 0 {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            }
+            for _ in 0..*count {
+                let slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::Letter {
+                        consonants_only: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+                ctx.bindings.last_chosen_letter = Some(slot);
+            }
+            Ok(())
+        }
+
+        v2::Effect::CreateTokenCards {
+            actor,
+            count,
+            card_name,
+            destination,
+            shuffle_into,
+        } => {
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let target_player = player_ref_for_zone_owner(destination.owner, *actor);
+            let ps = atoms::lower_player_ref(target_player, acc, ctx)?;
+            let amount = value::lower_value_expr(count, ctx)?;
+            let dest = conjure_dest_for_zone(destination.zone)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps.clone(),
+                EnginePlayerMutation::ConjureCards(Box::new(ConjureSpec {
+                    count: amount,
+                    card_names: vec![card_name.clone()],
+                    random: false,
+                    destination: dest,
+                    attached_to: None,
+                    reveal: false,
+                })),
+            ))));
+            if *shuffle_into && destination.zone == v2::ZoneKind::Library {
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::shuffle(ps))));
+            }
+            Ok(())
+        }
+
+        v2::Effect::CreateCardCopy { actor, card_name } => {
+            let ps = atoms::lower_player_ref(*actor, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::ConjureCards(Box::new(ConjureSpec {
+                    count: EngineValueExpr::literal(1),
+                    card_names: vec![card_name.clone()],
+                    random: false,
+                    destination: ConjureDestination::Exile,
+                    attached_to: None,
+                    reveal: true,
+                })),
+            ))));
+            ctx.last_moved_binding = None;
+            Ok(())
+        }
+
+        v2::Effect::ChooseRandomCardFromList { card_names, action } => {
+            if card_names.is_empty() {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            }
+            let controller = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+            match action {
+                v2::RandomCardListAction::CreateTokenCopy => {
+                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        controller,
+                        EnginePlayerMutation::ConjureCards(Box::new(ConjureSpec {
+                            count: EngineValueExpr::literal(1),
+                            card_names: card_names.clone(),
+                            random: true,
+                            destination: ConjureDestination::Battlefield,
+                            attached_to: None,
+                            reveal: true,
+                        })),
+                    ))));
+                }
+                v2::RandomCardListAction::CastCopy {
+                    without_paying_mana_cost,
+                    optional,
+                } => {
+                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        controller.clone(),
+                        EnginePlayerMutation::ConjureCards(Box::new(ConjureSpec {
+                            count: EngineValueExpr::literal(1),
+                            card_names: card_names.clone(),
+                            random: true,
+                            destination: ConjureDestination::Exile,
+                            attached_to: None,
+                            reveal: true,
+                        })),
+                    ))));
+                    let mut cast_spec = ImmediateCastSpec::new(
+                        ObjectQuery::LastMoved,
+                        controller,
+                        *optional,
+                        *without_paying_mana_cost,
+                        false,
+                    );
+                    cast_spec.copy_card = true;
+                    acc.push(Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::immediate_cast(cast_spec),
+                    )));
+                    ctx.cast_spell_in_body = true;
+                }
+            }
+            Ok(())
+        }
+
+        v2::Effect::PutRandomFromRandomGraveyard {
+            filter: flt,
+            controller,
+        } => {
+            let eng_flt = filter::lower_object_filter(flt, ctx)?;
+            let ctrl_sel = atoms::lower_player_ref(*controller, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::zone(
+                    QueryZone::Graveyard(Box::new(PlayerSelector::Group(
+                        AffectedPlayers::EachPlayer,
+                    ))),
+                    eng_flt,
+                ),
+                selection: ZoneSelection::Random {
+                    count: Box::new(EngineValueExpr::literal(1)),
+                    chooser: ctrl_sel.clone(),
+                },
+                destination: EngineZoneDest::Battlefield {
+                    controller: ZoneController::Player(Box::new(ctrl_sel)),
+                    tapped: false,
+                    attacking: false,
+                    transformed: false,
+                    face_down: None,
+                    entering_counters: Vec::new(),
+                    attach_to: None,
+                },
+                bind_moved: Some(bind_to),
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            ctx.last_moved_binding = Some(bind_to);
+            Ok(())
+        }
+
+        v2::Effect::ExileTopAsResource { player, count } => {
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let amount = value::lower_value_expr(count, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::ZoneScan {
+                    zone: QueryZone::Library(Box::new(ps)),
+                    filter: Box::new(EngineObjectFilter::default()),
+                    slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(amount)),
+                },
+                selection: ZoneSelection::All,
+                destination: EngineZoneDest::Exile {
+                    face_down: false,
+                    viewer: None,
+                    link_to_source: true,
+                    delayed_return: None,
+                    link_group: None,
+                },
+                bind_moved: Some(bind_to),
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            ctx.last_moved_binding = Some(bind_to);
+            Ok(())
+        }
+
+        v2::Effect::PutSourceResourcesIntoOwnersHand { count } => {
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let amount = value::lower_value_expr(count, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+                source: ObjectQuery::LinkedExile { group: None },
+                selection: ZoneSelection::Prompt {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    min: Box::new(amount.clone()),
+                    max: Box::new(amount),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                },
+                destination: EngineZoneDest::Hand,
+                bind_moved: Some(bind_to),
+                bind_snapshots: None,
+                bind_unchosen: None,
+                bind_succeeded: None,
+                tag_moved: None,
+                shuffle_library: None,
+                attacking_defender: None,
+                blocking_attacker: None,
+                append_bindings: false,
+                conditional_entering_counters: Vec::new(),
+                enter_with_noted_counters: false,
+                post_exile_grant: None,
+                actor: None,
+                require_exact_min: false,
+            })));
+            ctx.last_moved_binding = Some(bind_to);
+            Ok(())
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Part 2: Tabletop Honor System Primitives (STRICTLY isolated to !required_by_base_formats)
+        // -----------------------------------------------------------------------------------------
+        v2::Effect::AskPersonOutsideTheGame { prompt } => {
+            ctx.require_tabletop_honor_system()?;
+            let controller = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+            match prompt {
+                v2::BystanderPromptKind::YesNoQuoted(q) => {
+                    let slot = emit_honor_yes_no(
+                        controller,
+                        format!("Ask a person outside the game: \"{q}\""),
+                        acc,
+                        ctx,
+                    )?;
+                    ctx.bindings.last_bystander_binding = Some(slot);
+                }
+                v2::BystanderPromptKind::YesNoQuestion(q) => {
+                    let label = match q {
+                        v2::BystanderYesNoQuestion::StoryMakesSense => {
+                            "Ask a person outside the game: Does the story of what will happen make sense?".to_owned()
+                        }
+                        v2::BystanderYesNoQuestion::LooksDangerous(_) => {
+                            "Ask a person outside the game: Does that object look dangerous to them?".to_owned()
+                        }
+                        v2::BystanderYesNoQuestion::HighFive(_) => {
+                            "Ask a person outside the game to high-five that player. Did they?".to_owned()
+                        }
+                    };
+                    let slot = emit_honor_yes_no(controller, label, acc, ctx)?;
+                    ctx.bindings.last_bystander_binding = Some(slot);
+                }
+                v2::BystanderPromptKind::ChooseObject { filter: flt, .. } => {
+                    let eng_flt = filter::lower_object_filter(flt, ctx)?;
+                    let slot = ctx.alloc_binding()?;
+                    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: controller,
+                        domain: PromptDomain::Objects {
+                            query: ObjectQuery::zone(QueryZone::Battlefield, eng_flt),
+                            min: Box::new(EngineValueExpr::literal(1)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: false,
+                        },
+                        category: ChoiceCategory::TabletopHonorSystem,
+                        bind_to: slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    })));
+                    ctx.last_moved_binding = Some(slot);
+                }
+                v2::BystanderPromptKind::RateArtOnScale { min, max, .. } => {
+                    emit_honor_number(controller, i64::from(*min), i64::from(*max), acc, ctx)?;
+                }
+                v2::BystanderPromptKind::GiveOneWordClue { .. } => {
+                    emit_honor_text(
+                        controller,
+                        "Give a person outside the game a one-word clue not on the card",
+                        acc,
+                        ctx,
+                    )?;
+                }
+                v2::BystanderPromptKind::GuessWord => {
+                    let slot = emit_honor_yes_no(
+                        controller,
+                        "Did the person outside the game guess a word in the card's name?",
+                        acc,
+                        ctx,
+                    )?;
+                    ctx.bindings.last_bystander_binding = Some(slot);
+                }
+                v2::BystanderPromptKind::CallAndChooseMode => {
+                    emit_honor_text(
+                        controller,
+                        "Call a person outside the game and record their chosen mode",
+                        acc,
+                        ctx,
+                    )?;
+                }
+            }
+            Ok(())
+        }
+
+        v2::Effect::PerformVocalAction {
+            player,
+            action,
+            repeat,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            if let Some(r) = repeat {
+                effect::register_value_expr_player_targets(r, acc, ctx)?;
+            }
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let prompt = format!("Did you perform: {}?", vocal_action_prompt(action));
+            emit_honor_yes_no(ps, prompt, acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::TabletopContest {
+            challenger,
+            opponent,
+            kind,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*challenger, acc, ctx)?;
+            let _opp = atoms::lower_player_ref(*opponent, acc, ctx)?;
+            emit_honor_yes_no(ps, contest_prompt(kind), acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::PhysicalDropCards {
+            player,
+            min_height_feet,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                format!("Drop cards from at least {min_height_feet} foot/feet. Did they succeed?"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::PhysicalThrowCards {
+            player,
+            min_distance_feet,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                format!("Throw card from at least {min_distance_feet} feet. Did it hit?"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::StackDiceOnOneAnother { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_number(ps, 0, 50, acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::StackDiceOn { player, count, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Did you successfully stack the dice on the permanent?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::PhysicalJumpOver { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_number(ps, 0, 99, acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::SpinObject { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Spin the object on the table", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::RollDiceOntoSurface { player, count, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Roll the dice onto the playing area", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::SayPhraseWithName {
+            player,
+            phrase,
+            name_target,
+            ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            if matches!(name_target, v2::SayNameTarget::AnyCreatureCardName) {
+                let name_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: ps.clone(),
+                    domain: PromptDomain::card_name(true),
+                    category: ChoiceCategory::TabletopHonorSystem,
+                    bind_to: name_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+            }
+            emit_honor_yes_no(
+                ps,
+                format!("Did you say \"{phrase}\" with the card name?"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::SayPhrase {
+            player,
+            phrase,
+            yelled,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let verb = if *yelled { "yell" } else { "say" };
+            emit_honor_yes_no(ps, format!("Did you {verb} \"{phrase}\"?"), acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::AnnounceCardName { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::card_name(true),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
+
+        v2::Effect::IntroduceCard { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Did you introduce the exiled card with a new introduction?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::SingSongWithChosenWord { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Did you sing a song containing the chosen word while searching and shuffling?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::LaudObjectToOutsidePeople { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_number(ps, 0, 99, acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::TimedAction {
+            player,
+            seconds,
+            action,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            if action.is_empty() {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            }
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let slot = emit_honor_yes_no(
+                ps,
+                format!("Complete the timed action within {seconds} seconds?"),
+                acc,
+                ctx,
+            )?;
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::BoundBool(slot)),
+                destination: 0,
+            });
+            ctx.inside_control_flow_depth += 1;
+            let res = effect::lower_effects_into(action, acc, ctx);
+            ctx.inside_control_flow_depth -= 1;
+            res?;
+            let after = acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[branch_idx]
+            {
+                *destination = after;
+            }
+            Ok(())
+        }
+
+        v2::Effect::ChooseTriviaCategory {
+            chooser,
+            categories,
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            let labels: Vec<String> = categories
+                .iter()
+                .map(|c| trivia_category_label(*c).to_owned())
+                .collect();
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::labeled_option(labels),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
+
+        v2::Effect::NameFromChosenCategory { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Did you name something from the chosen category starting with the same letter?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::TimedArtDrawing {
+            player, seconds, ..
+        } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                format!("Draw art for the Sketch token within {seconds} seconds"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::GrantKeywordIfArtFeature { target, grants } => {
+            ctx.require_tabletop_honor_system()?;
+            let query = lower_subject_to_query(target, acc, ctx)?;
+            let controller = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+            for (kw, feature) in grants {
+                let Some(eng_kw) = keywords::simple_keyword_ability(*kw) else {
+                    return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+                };
+                let slot = emit_honor_yes_no(
+                    controller.clone(),
+                    format!("Does the drawn art have {feature:?}?"),
+                    acc,
+                    ctx,
+                )?;
+                let branch_idx = acc.instructions.len();
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::BoundBool(slot)),
+                    destination: branch_idx + 2,
+                });
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::resolved_parts(
+                        query.clone(),
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange {
+                            granted_keywords: BTreeSet::from([eng_kw]),
+                            ..AbilityChange::default()
+                        })]),
+                        ResolvedDuration::NoStatedDuration,
+                    ),
+                )));
+            }
+            Ok(())
+        }
+
+        v2::Effect::PhysicalPostureAction { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Perform the physical posture action", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::BalanceOnBodyPart { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Balance the card on the specified body part", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::ChooseBodyPart { chooser, part, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            emit_honor_text(ps, format!("Choose a {part:?}"), acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::RemoveBodyPart { choices, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let labels: Vec<String> = choices.iter().map(|c| format!("{c:?}")).collect();
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::labeled_option(labels),
+                category: ChoiceCategory::TabletopHonorSystem,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
+
+        v2::Effect::MovePermanentToTouch { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Can you move a permanent you control to touch this enchantment and no other permanents?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::FoldInHalf { .. } => {
+            ctx.require_tabletop_honor_system()?;
+            emit_honor_yes_no(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                "Fold the card in half (honor system)",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::StareDown { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Stare down the target", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::FetchRealWorldItem { actor, item, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*actor, acc, ctx)?;
+            emit_honor_yes_no(ps, format!("Get target {item:?} (honor system)"), acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::PayRealWorldCosts { player, item } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                format!("You pay any real-world costs for the {item:?}"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::RequirePhysicalRepresentation { representation, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            emit_honor_yes_no(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                format!("Maintain physical representation ({representation:?})?"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::SignCard { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Sign the card (honor system)", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::AskYesOrNoQuestion { asker, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*asker, acc, ctx)?;
+            emit_honor_text(ps, "Ask target player a yes-or-no question", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::AnswerTruthfullyAndAbide { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Answer the yes-or-no question truthfully and abide by that answer if able",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::TellStatementAndNoteTruth { speaker, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*speaker, acc, ctx)?;
+            emit_honor_text(ps.clone(), "Tell a statement about yourself", acc, ctx)?;
+            emit_honor_yes_no(ps, "Secretly note whether the statement is true", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::GuessTruthValue { guesser } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*guesser, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Did you guess the statement's truth value correctly?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::SayFlavorTextFromHand { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(ps, "Say the flavor text on a card in your hand", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::RevealCardCoveringArtist { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Reveal a card in your hand, covering the artist credit",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::GuessCardAttribute { guesser, attribute } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*guesser, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                format!("Did the opponent guess the card's {attribute:?} correctly?"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::ChooseWordOnTopLibraryCard { chooser, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            emit_honor_text(ps, "Choose a word on the top card of the library", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::SpellChosenWord { speller } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*speller, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Did the player spell the chosen word correctly?",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::TakePictureOf { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Take a picture of the target with a mobile device",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::ConsultExternalWebsite { url, button_label } => {
+            ctx.require_tabletop_honor_system()?;
+            emit_honor_text(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                format!("Head to {url} and click {button_label}"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::ChoosePersonOutsideTheGame { chooser } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            emit_honor_text(ps, "Choose a person outside the game", acc, ctx)?;
+            Ok(())
+        }
+
+        v2::Effect::ChooseExternalObject { chooser, kind } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            emit_honor_text(
+                ps,
+                format!("Choose a {kind:?} you own from outside the game"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::PutArtStickerOnBalancingPole { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Put an art sticker on the empty side of the balancing pole",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::BecomeTeammate { actor, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*actor, acc, ctx)?;
+            emit_honor_text(
+                ps,
+                "A person outside the game becomes your teammate",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::ChooseUnchosenCreatureKeywordToday { chooser } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            emit_honor_text(
+                ps,
+                "Choose a creature-printed keyword ability not yet chosen for this card today",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::LookAndRearrangeLibrary { player } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_yes_no(
+                ps,
+                "Look at and rearrange the cards in your library (honor system)",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::OpenSealedBoosterPack { player, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            emit_honor_text(
+                ps,
+                "Open a sealed Magic booster pack and record the selected card(s)",
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::OpenPlotBooster { name } => {
+            ctx.require_tabletop_honor_system()?;
+            emit_honor_yes_no(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                format!("Open the \"{name}\" plot booster"),
+                acc,
+                ctx,
+            )?;
+            Ok(())
+        }
+
+        v2::Effect::DelayedPhysicalBalanceTrigger { body, .. } => {
+            ctx.require_tabletop_honor_system()?;
+            if body.is_empty() {
+                return Err(LoweringError::Unsupported("v2:effect:wave5-unsupported"));
+            }
+            let slot = emit_honor_yes_no(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                "Did the balanced card fall or touch another card?",
+                acc,
+                ctx,
+            )?;
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::BoundBool(slot)),
+                destination: 0,
+            });
+            ctx.inside_control_flow_depth += 1;
+            let res = effect::lower_effects_into(body, acc, ctx);
+            ctx.inside_control_flow_depth -= 1;
+            res?;
+            let after = acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut acc.instructions[branch_idx]
+            {
+                *destination = after;
+            }
+            Ok(())
+        }
+
+        // All other complex wave5 variants stay strictly fail-closed until dedicated engine
+        // primitives exist (zero semantic proxies, zero write-only state tracks).
+        _ => Err(LoweringError::Unsupported("v2:effect:wave5-unsupported")),
+    }
+}

@@ -44,6 +44,9 @@ pub enum ChoiceCategory {
     /// Permanent choice that establishes the ability source's persistent `entry_chosen_permanent`
     /// for linked abilities (CR 607.2a, e.g. Zenos yae Galvus).
     SourceChosenPermanent,
+    /// Interactive Tabletop Honor System prompt strictly isolated to non-deterministic
+    /// Un-set / Acorn / casual tabletop cards (never emitted for black-border base formats).
+    TabletopHonorSystem,
     Custom(u16),
 }
 
@@ -155,6 +158,13 @@ pub enum PromptDomain {
     /// Choose any printed permanent counter kind (`CounterKind::PERMANENT`), binding
     /// `ExecValue::CounterKind(kind)` into `bind_to`.
     PrintedCounterKind,
+    /// Interactive Yes/No attestation prompt carrying an explicit question label.
+    /// Resolves to a 2-option `ResolvedPromptDomain::Options` (`[Yes, No]`), binding
+    /// `ExecValue::Bool(accepted)` into `bind_to` and setting `last_action_succeeded = accepted`.
+    YesNo { prompt: String },
+    /// Freeform text input prompt carrying an explicit instruction label.
+    /// Resolves to `ResolvedPromptDomain::Text`, binding `ExecValue::Text(value)` into `bind_to`.
+    Text { prompt: String },
 }
 
 /// English alphabet consonant labels (`Y` counts as a consonant per Unfinity rules).
@@ -273,6 +283,22 @@ impl PromptDomain {
         Self::CardName { nonland_only }
     }
 
+    /// Issue a Yes/No attestation prompt with an explicit question label.
+    #[must_use]
+    pub fn yes_no(prompt: impl Into<String>) -> Self {
+        Self::YesNo {
+            prompt: prompt.into(),
+        }
+    }
+
+    /// Issue a freeform text input prompt with an explicit instruction label.
+    #[must_use]
+    pub fn text(prompt: impl Into<String>) -> Self {
+        Self::Text {
+            prompt: prompt.into(),
+        }
+    }
+
     /// Whether any part of this domain depends on an announced target.
     #[must_use]
     pub fn uses_target(&self) -> bool {
@@ -321,7 +347,9 @@ impl PromptDomain {
             | Self::Subtype { .. }
             | Self::CardName { .. }
             | Self::Letter { .. }
-            | Self::PrintedCounterKind => false,
+            | Self::PrintedCounterKind
+            | Self::YesNo { .. }
+            | Self::Text { .. } => false,
         }
     }
 
@@ -421,7 +449,9 @@ impl PromptDomain {
             | Self::CardType { .. }
             | Self::CardName { .. }
             | Self::Letter { .. }
-            | Self::PrintedCounterKind => {}
+            | Self::PrintedCounterKind
+            | Self::YesNo { .. }
+            | Self::Text { .. } => {}
             Self::CounterKindOn { query } => {
                 query.validate_vocabulary(vocabulary)?;
             }
@@ -903,6 +933,10 @@ pub enum ResolvedPromptDomain {
         candidates: Vec<ObjectId>,
         total: u16,
     },
+    /// Freeform non-empty text input prompt.
+    Text {
+        prompt: String,
+    },
 }
 
 /// Single generic immutable choice frame emitted by the universal toolbox.
@@ -939,6 +973,7 @@ pub enum PromptChoiceReply {
     CardName(String),
     Partition(Vec<Vec<ObjectId>>),
     Distribution(std::collections::BTreeMap<ObjectId, u16>),
+    Text(String),
 }
 
 /// Immutable history record appended whenever a [`PromptChoiceSpec`] resolves.
@@ -1123,6 +1158,12 @@ pub fn validate_prompt_reply(
             }
             if sum != u32::from(*total) {
                 return Err(EffectError::InvalidSelectionCount);
+            }
+            Ok(())
+        }
+        (ResolvedPromptDomain::Text { .. }, PromptChoiceReply::Text(text)) => {
+            if text.trim().is_empty() {
+                return Err(EffectError::SelectionOutsideDomain);
             }
             Ok(())
         }

@@ -49,6 +49,9 @@ pub(crate) fn cached_oracle_vocab(vocab: &CreatureTypeVocabulary) -> Arc<OracleV
 pub(crate) struct LowerCtx<'a> {
     pub vocab: &'a CreatureTypeVocabulary,
     pub face_name: &'a str,
+    /// True only for non-base-format tabletop/Un-set/Acorn/casual cards (`!card.required_by_base_formats`).
+    /// Black-border base-format cards must NEVER emit Tabletop Honor System primitives.
+    pub allow_tabletop_honor_system: bool,
     pub next_mana_id: u64,
     pub next_activated_id: u64,
     pub next_triggered_id: u64,
@@ -328,6 +331,12 @@ pub(crate) struct BindingEnv {
     pub last_option_chooser: Option<spellwake_oracle_compiler::v2::ir::PlayerRef>,
     /// Option labels from the most recent in-body `ChooseFromNamedOptions`.
     pub last_option_labels: Vec<String>,
+    /// Binding holding the boolean result of the most recent Tabletop Honor System Yes/No prompt.
+    pub last_tabletop_yes_no_binding: Option<BindingId>,
+    /// Binding holding the result of the most recent `AskPersonOutsideTheGame` prompt.
+    pub last_bystander_binding: Option<BindingId>,
+    /// Binding holding the integer result of the most recent Tabletop Honor System numeric prompt.
+    pub last_tabletop_number_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -359,6 +368,7 @@ impl<'a> LowerCtx<'a> {
         Self {
             vocab,
             face_name,
+            allow_tabletop_honor_system: false,
             next_mana_id: 1_000,
             next_activated_id: 1_000,
             next_triggered_id: 1_000,
@@ -605,6 +615,18 @@ impl<'a> LowerCtx<'a> {
         self.next_replacement_id = inner.next_replacement_id;
         self.next_binding_slot = inner.next_binding_slot;
         res
+    }
+
+    /// Enforce strict isolation of Tabletop Honor System primitives from deterministic black-border
+    /// base-format cards.
+    pub fn require_tabletop_honor_system(&self) -> LowerResult<()> {
+        if self.allow_tabletop_honor_system {
+            Ok(())
+        } else {
+            Err(LoweringError::Unsupported(
+                "v2:honor-system:black-border-forbidden",
+            ))
+        }
     }
 
     pub fn alloc_mana_id(&mut self) -> ManaAbilityId {

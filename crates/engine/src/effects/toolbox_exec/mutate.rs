@@ -2786,13 +2786,16 @@ impl EffectWindow {
                     attacker_query,
                     self.resolution_cursor(),
                 )?;
-                if let Some(&attacker_id) = attackers.first() {
+                let mut mutated_set = BTreeSet::new();
+                for &attacker_id in &attackers {
                     for &blocker_id in &selected {
                         self.put_blocking(blocker_id, attacker_id)?;
-                        mutated.push(blocker_id);
+                        if mutated_set.insert(blocker_id) {
+                            mutated.push(blocker_id);
+                        }
                     }
-                    succeeded = !mutated.is_empty();
                 }
+                succeeded = !mutated.is_empty();
             }
             ObjectMutation::Combat(ObjectCombatOp::ExchangeBlockerAssignments) => {
                 if let [id_a, id_b] = selected.as_slice()

@@ -919,7 +919,9 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::PromptDomain::CardType { .. }
                     | crate::toolbox::PromptDomain::CardName { .. }
                     | crate::toolbox::PromptDomain::Letter { .. }
-                    | crate::toolbox::PromptDomain::PrintedCounterKind => {}
+                    | crate::toolbox::PromptDomain::PrintedCounterKind
+                    | crate::toolbox::PromptDomain::YesNo { .. }
+                    | crate::toolbox::PromptDomain::Text { .. } => {}
                 }
                 for branch in &mut spec.option_branches {
                     body(change, branch);
