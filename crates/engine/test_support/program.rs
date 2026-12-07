@@ -4142,12 +4142,22 @@ enum PrintedStatWire {
         multiplier: RulesInteger,
         offset: RulesInteger,
     },
+    HalfInteger {
+        halves: RulesInteger,
+    },
+    StarSquared {},
+    Infinity {},
+    QuestionMark {},
 }
 impl From<PrintedStatWire> for PrintedStat {
     fn from(value: PrintedStatWire) -> Self {
         match value {
             PrintedStatWire::Number { value } => Self::Number(value),
             PrintedStatWire::Star { multiplier, offset } => Self::Star { multiplier, offset },
+            PrintedStatWire::HalfInteger { halves } => Self::HalfInteger { halves },
+            PrintedStatWire::StarSquared {} => Self::StarSquared,
+            PrintedStatWire::Infinity {} => Self::Infinity,
+            PrintedStatWire::QuestionMark {} => Self::QuestionMark,
         }
     }
 }
@@ -8402,6 +8412,10 @@ pub fn decode_for_owner(
     let program = Program {
         cannot_be_copied: false,
         planar_subtypes: BTreeSet::new(),
+        supplemental_subtypes: BTreeSet::new(),
+        auxiliary_back: None,
+        augment: None,
+        has_offspring: false,
         cast_while_searching_library: false,
         any_number_in_deck: false,
         conditional_flash: None,
@@ -8753,6 +8767,12 @@ pub fn printed_pt(value: &PrintedPowerToughness) -> Value {
             PrintedStat::Star { multiplier, offset } => {
                 json!({"tag":"Star","multiplier":multiplier,"offset":offset})
             }
+            PrintedStat::HalfInteger { halves } => {
+                json!({"tag":"HalfInteger","halves":halves})
+            }
+            PrintedStat::StarSquared => json!({"tag":"StarSquared"}),
+            PrintedStat::Infinity => json!({"tag":"Infinity"}),
+            PrintedStat::QuestionMark => json!({"tag":"QuestionMark"}),
         }
     }
     json!({"power":stat(&value.power),"toughness":stat(&value.toughness)})

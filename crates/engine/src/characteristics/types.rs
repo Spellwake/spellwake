@@ -43,12 +43,34 @@ pub enum PrintedStat {
         multiplier: RulesInteger,
         offset: RulesInteger,
     },
+    /// Exact half-integer printed stat (e.g. `1.5` = 3 halves, `2.5` = 5 halves, `½` = 1 half).
+    /// Stored losslessly as an integer numerator in half-units (`halves / 2`).
+    HalfInteger {
+        halves: RulesInteger,
+    },
+    /// Squared star printed stat (`*²`, equal to `star * star`).
+    StarSquared,
+    /// Infinite printed stat (`∞`).
+    Infinity,
+    /// Unspecified printed stat determined as the permanent enters or by a special face rule (`?`).
+    QuestionMark,
 }
 impl PrintedStat {
     pub(crate) fn baseline(&self) -> RulesInteger {
         match self {
             Self::Number(value) => value.clone(),
             Self::Star { offset, .. } => offset.clone(),
+            Self::HalfInteger { halves } => {
+                if halves.is_positive() {
+                    halves.nonnegative_half_rounded_down()
+                } else {
+                    let zero: RulesInteger = 0.into();
+                    let neg_half = zero.minus(halves).nonnegative_half_rounded_down();
+                    zero.minus(&neg_half)
+                }
+            }
+            Self::StarSquared | Self::QuestionMark => 0.into(),
+            Self::Infinity => i64::MAX.into(),
         }
     }
 }

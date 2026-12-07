@@ -21,7 +21,7 @@ use spellwake_engine::{
     program::{
         ArtifactSubtype, BodyTarget, CardType, EnchantmentSubtype, ExecutableBody,
         PermanentDefinition, PlanarSubtype, PlaneswalkerSubtype, Program, ProgramKind,
-        SpellDefinition, SpellSubtype, Supertype,
+        SpellDefinition, SpellSubtype, Supertype, SupplementalSubtype,
     },
 };
 
@@ -50,6 +50,7 @@ pub(crate) struct ParsedTypeLine {
     pub spell_subtypes: BTreeSet<SpellSubtype>,
     pub planeswalker_subtypes: BTreeSet<PlaneswalkerSubtype>,
     pub planar_subtypes: BTreeSet<PlanarSubtype>,
+    pub supplemental_subtypes: BTreeSet<SupplementalSubtype>,
     pub is_aura: bool,
     pub is_equipment: bool,
     pub is_fortification: bool,
@@ -139,6 +140,7 @@ pub(crate) fn build_base_program(
             }),
         );
         p.spell_subtypes = types.spell_subtypes;
+        p.supplemental_subtypes = types.supplemental_subtypes;
         p
     } else {
         let is_spacecraft = types
@@ -190,6 +192,7 @@ pub(crate) fn build_base_program(
         p.enchantment_subtypes = types.enchantment_subtypes;
         p.planeswalker_subtypes = types.planeswalker_subtypes;
         p.planar_subtypes = types.planar_subtypes;
+        p.supplemental_subtypes = types.supplemental_subtypes;
         p.printed_loyalty = if is_planeswalker && !opts.loyalty_is_x {
             opts.printed_loyalty.map(|n| i64::from(n).into())
         } else {
@@ -391,14 +394,29 @@ pub(crate) fn parse_type_line(
     line: &str,
     vocab: &CreatureTypeVocabulary,
 ) -> LowerResult<ParsedTypeLine> {
+    if line.trim() == "Scariest Creature You'll Ever See" {
+        let mut parsed = ParsedTypeLine::default();
+        parsed.card_types.insert(CardType::Creature);
+        parsed
+            .supplemental_subtypes
+            .insert(SupplementalSubtype::ScariestYoullEverSee);
+        return Ok(parsed);
+    }
+
     let (types_part, subtypes_part) = line
         .split_once(" \u{2014} ")
         .or_else(|| line.split_once('\u{2014}'))
         .unwrap_or((line, ""));
     let mut parsed = ParsedTypeLine::default();
     let mut saw_token_prefix = false;
+    let mut saw_summon_prefix = false;
+    let mut summon_trailing_subtypes: Vec<&str> = Vec::new();
 
     for token in types_part.split_whitespace() {
+        if saw_summon_prefix && subtypes_part.trim().is_empty() {
+            summon_trailing_subtypes.push(token);
+            continue;
+        }
         match token {
             "Basic" => {
                 parsed.supertypes.insert(Supertype::Basic);
@@ -418,11 +436,26 @@ pub(crate) fn parse_type_line(
             "Elite" => {
                 parsed.supertypes.insert(Supertype::Elite);
             }
+            "Host" => {
+                parsed.supertypes.insert(Supertype::Host);
+            }
+            "Poly" => {
+                parsed.supertypes.insert(Supertype::Poly);
+            }
+            "Elemental" => {
+                parsed
+                    .supplemental_subtypes
+                    .insert(SupplementalSubtype::ElementalSpell);
+            }
             "Token" => {
                 saw_token_prefix = true;
             }
-            "Creature" => {
+            "Creature" | "Eaturecray" => {
                 parsed.card_types.insert(CardType::Creature);
+            }
+            "Summon" => {
+                parsed.card_types.insert(CardType::Creature);
+                saw_summon_prefix = true;
             }
             "Artifact" => {
                 parsed.card_types.insert(CardType::Artifact);
@@ -433,7 +466,7 @@ pub(crate) fn parse_type_line(
             "Land" => {
                 parsed.card_types.insert(CardType::Land);
             }
-            "Instant" => {
+            "Instant" | "instant" => {
                 parsed.card_types.insert(CardType::Instant);
             }
             "Sorcery" => {
@@ -486,6 +519,19 @@ pub(crate) fn parse_type_line(
         return Err(LoweringError::InvalidMetadata("v2:meta:empty-card-types"));
     }
 
+    if (parsed.supertypes.contains(&Supertype::Host)
+        && !parsed.card_types.contains(&CardType::Creature))
+        || (parsed.supertypes.contains(&Supertype::Poly)
+            && !parsed.card_types.contains(&CardType::Artifact))
+        || (parsed
+            .supplemental_subtypes
+            .contains(&SupplementalSubtype::ElementalSpell)
+            && !parsed.card_types.contains(&CardType::Instant)
+            && !parsed.card_types.contains(&CardType::Sorcery))
+    {
+        return Err(LoweringError::InvalidMetadata("v2:meta:unknown-card-type"));
+    }
+
     let is_creature_family = parsed.card_types.contains(&CardType::Creature)
         || parsed.card_types.contains(&CardType::Kindred);
     let is_land = parsed.card_types.contains(&CardType::Land);
@@ -495,6 +541,7 @@ pub(crate) fn parse_type_line(
     let is_emblem = parsed.card_types.contains(&CardType::Emblem);
     let is_plane = parsed.card_types.contains(&CardType::Plane);
     let is_battle = parsed.card_types.contains(&CardType::Battle);
+    let is_conspiracy = parsed.card_types.contains(&CardType::Conspiracy);
     let is_spell = parsed.card_types.contains(&CardType::Instant)
         || parsed.card_types.contains(&CardType::Sorcery);
 
@@ -505,8 +552,26 @@ pub(crate) fn parse_type_line(
         parsed.planar_subtypes.insert(pt);
         return Ok(parsed);
     }
+    if is_conspiracy
+        && !subtypes_part.trim().is_empty()
+        && let Some(st) = SupplementalSubtype::from_conspiracy_phrase(subtypes_part)
+    {
+        parsed.supplemental_subtypes.insert(st);
+        return Ok(parsed);
+    }
+    if is_creature_family
+        && !subtypes_part.trim().is_empty()
+        && let Some(st) = SupplementalSubtype::from_creature_phrase(subtypes_part)
+    {
+        parsed.supplemental_subtypes.insert(st);
+        return Ok(parsed);
+    }
 
-    let sub_tokens: Vec<&str> = subtypes_part.split_whitespace().collect();
+    let sub_tokens: Vec<&str> = if !summon_trailing_subtypes.is_empty() {
+        summon_trailing_subtypes
+    } else {
+        subtypes_part.split_whitespace().collect()
+    };
     let mut i = 0usize;
     while i < sub_tokens.len() {
         let tok = sub_tokens[i];
@@ -595,6 +660,38 @@ pub(crate) fn parse_type_line(
             i += 1;
             continue;
         }
+        if is_land && let Some(st) = SupplementalSubtype::from_land_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_artifact && let Some(st) = SupplementalSubtype::from_artifact_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_enchantment && let Some(st) = SupplementalSubtype::from_enchantment_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_spell && let Some(st) = SupplementalSubtype::from_spell_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if (is_planeswalker || is_emblem)
+            && let Some(st) = SupplementalSubtype::from_planeswalker_token(tok)
+        {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
+        if is_creature_family && let Some(st) = SupplementalSubtype::from_creature_token(tok) {
+            parsed.supplemental_subtypes.insert(st);
+            i += 1;
+            continue;
+        }
         return Err(LoweringError::InvalidMetadata(
             "v2:meta:unsupported-subtype",
         ));
@@ -603,13 +700,52 @@ pub(crate) fn parse_type_line(
     Ok(parsed)
 }
 
-/// Parse a printed power or toughness string (`"2"`, `"*"`, `"*+1"`, `"1+*"`, `"7-*"`, `"-1"`).
+/// Parse a printed power or toughness string (`"2"`, `"*"`, `"*+1"`, `"1+*"`, `"7-*"`, `"-1"`,
+/// `"1.5"`, `"2.5"`, `"½"`, `"*²"`, `"∞"`, `"?"`).
 pub(crate) fn parse_printed_stat(raw: &str) -> LowerResult<PrintedStat> {
     let t = raw.trim();
     if t == "*" {
         return Ok(PrintedStat::Star {
             multiplier: 1.into(),
             offset: 0.into(),
+        });
+    }
+    if t == "*\u{00B2}" {
+        return Ok(PrintedStat::StarSquared);
+    }
+    if t == "\u{221E}" {
+        return Ok(PrintedStat::Infinity);
+    }
+    if t == "?" {
+        return Ok(PrintedStat::QuestionMark);
+    }
+    if matches!(t, "\u{00BD}" | "+\u{00BD}" | ".5" | "+.5") {
+        return Ok(PrintedStat::HalfInteger { halves: 1.into() });
+    }
+    if matches!(t, "-\u{00BD}" | "-.5") {
+        return Ok(PrintedStat::HalfInteger {
+            halves: (-1).into(),
+        });
+    }
+    if let Some(prefix) = t.strip_suffix(".5").or_else(|| t.strip_suffix('\u{00BD}')) {
+        let (neg, digits) = if let Some(rest) = prefix.strip_prefix('-') {
+            (true, rest)
+        } else {
+            (false, prefix.strip_prefix('+').unwrap_or(prefix))
+        };
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(LoweringError::InvalidMetadata("v2:meta:bad-pt"));
+        }
+        let whole: i64 = digits
+            .parse()
+            .map_err(|_| LoweringError::InvalidMetadata("v2:meta:bad-pt"))?;
+        let abs_halves = whole
+            .checked_mul(2)
+            .and_then(|v| v.checked_add(1))
+            .ok_or(LoweringError::InvalidMetadata("v2:meta:bad-pt"))?;
+        let halves = if neg { -abs_halves } else { abs_halves };
+        return Ok(PrintedStat::HalfInteger {
+            halves: halves.into(),
         });
     }
     if let Some(off) = t.strip_prefix("*+").or_else(|| t.strip_suffix("+*")) {

@@ -11523,6 +11523,10 @@ pub enum Supertype {
     Snow,
     World,
     Elite,
+    /// Unstable host creature supertype (`Host Creature — ...`).
+    Host,
+    /// Pre-Sixth Edition / playtest artifact supertype (`Poly Artifact`).
+    Poly,
 }
 impl Supertype {
     /// Stable printed supertype word.
@@ -11534,6 +11538,8 @@ impl Supertype {
             Self::Snow => "Snow",
             Self::World => "World",
             Self::Elite => "Elite",
+            Self::Host => "Host",
+            Self::Poly => "Poly",
         }
     }
     /// Parse an exact supertype label.
@@ -11545,6 +11551,8 @@ impl Supertype {
             "Snow" => Some(Self::Snow),
             "World" => Some(Self::World),
             "Elite" => Some(Self::Elite),
+            "Host" => Some(Self::Host),
+            "Poly" => Some(Self::Poly),
             _ => None,
         }
     }
@@ -12089,6 +12097,8 @@ pub enum SpellSubtype {
     Trap,
     /// Omen (CR 205.3k).
     Omen,
+    /// Vengeance (cast only from your graveyard, then exile it).
+    Vengeance,
 }
 /// Artifact subtypes represented in the printed and evaluated characteristics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -12308,6 +12318,7 @@ impl SpellSubtype {
             Self::Lesson => "Lesson",
             Self::Trap => "Trap",
             Self::Omen => "Omen",
+            Self::Vengeance => "Vengeance",
         }
     }
     /// Parse an exact supported subtype label.
@@ -12318,9 +12329,224 @@ impl SpellSubtype {
             "Lesson" => Some(Self::Lesson),
             "Trap" => Some(Self::Trap),
             "Omen" => Some(Self::Omen),
+            "Vengeance" => Some(Self::Vengeance),
             _ => None,
         }
     }
+}
+
+/// Strictly closed vocabulary of non-CR (Acorn / Un-set / playtest) subtypes.
+/// Kept distinct from CR 205.3 canonical vocabularies so black-border type-choice domains
+/// (`LandType::ALL`, `PlaneswalkerSubtype::ALL`, `CreatureTypeVocabulary`) stay strictly CR-pure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SupplementalSubtype {
+    // Non-CR creature subtypes
+    Armored,
+    Art,
+    Chameleon,
+    Champion,
+    Deer,
+    Donkey,
+    ElementalQuestion,
+    Grandchild,
+    Gus,
+    Igpay,
+    LadyOfProperEtiquette,
+    Mammoth,
+    Mummy,
+    Ship,
+    Townsfolk,
+    AndOr,
+    TheBiggestBaddestNastiest,
+    ScariestYoullEverSee,
+    // Non-CR planeswalker subtypes
+    Abian,
+    Bob,
+    Duck,
+    Luxior,
+    You,
+    // Non-CR land subtypes
+    Cloud,
+    Omenpath,
+    Ulamogs,
+    // Non-CR enchantment subtypes
+    Quest,
+    Realm,
+    // Non-CR artifact subtypes
+    Key,
+    // Non-CR spell subtypes / playtest spell qualifiers
+    ElementalSpell,
+    Fire,
+    // Non-CR conspiracy subtypes
+    SecretMission,
+}
+
+impl SupplementalSubtype {
+    /// Exact printed label.
+    #[must_use]
+    pub const fn wire_label(self) -> &'static str {
+        match self {
+            Self::Armored => "Armored",
+            Self::Art => "Art",
+            Self::Chameleon => "Chameleon",
+            Self::Champion => "Champion",
+            Self::Deer => "Deer",
+            Self::Donkey => "Donkey",
+            Self::ElementalQuestion => "Elemental?",
+            Self::Grandchild => "Grandchild",
+            Self::Gus => "Gus",
+            Self::Igpay => "Igpay",
+            Self::LadyOfProperEtiquette => "Lady of Proper Etiquette",
+            Self::Mammoth => "Mammoth",
+            Self::Mummy => "Mummy",
+            Self::Ship => "Ship",
+            Self::Townsfolk => "Townsfolk",
+            Self::AndOr => "and/or",
+            Self::TheBiggestBaddestNastiest => "The Biggest, Baddest, Nastiest,",
+            Self::ScariestYoullEverSee => "Scariest You'll Ever See",
+            Self::Abian => "Abian",
+            Self::Bob => "B.O.B.",
+            Self::Duck => "Duck",
+            Self::Luxior => "Luxior",
+            Self::You => "You",
+            Self::Cloud => "Cloud",
+            Self::Omenpath => "Omenpath",
+            Self::Ulamogs => "Ulamog's",
+            Self::Quest => "Quest",
+            Self::Realm => "Realm",
+            Self::Key => "Key",
+            Self::ElementalSpell => "Elemental",
+            Self::Fire => "Fire",
+            Self::SecretMission => "Secret Mission",
+        }
+    }
+
+    /// Match a single-token non-CR creature subtype.
+    #[must_use]
+    pub fn from_creature_token(token: &str) -> Option<Self> {
+        match token {
+            "Armored" => Some(Self::Armored),
+            "Art" => Some(Self::Art),
+            "Chameleon" => Some(Self::Chameleon),
+            "Champion" => Some(Self::Champion),
+            "Deer" => Some(Self::Deer),
+            "Donkey" => Some(Self::Donkey),
+            "Elemental?" => Some(Self::ElementalQuestion),
+            "Grandchild" => Some(Self::Grandchild),
+            "Gus" => Some(Self::Gus),
+            "Igpay" => Some(Self::Igpay),
+            "Mammoth" => Some(Self::Mammoth),
+            "Mummy" => Some(Self::Mummy),
+            "Ship" => Some(Self::Ship),
+            "Townsfolk" => Some(Self::Townsfolk),
+            "and/or" => Some(Self::AndOr),
+            _ => None,
+        }
+    }
+
+    /// Match a multi-word non-CR creature subtype phrase against the full subtype slice.
+    #[must_use]
+    pub fn from_creature_phrase(phrase: &str) -> Option<Self> {
+        match phrase.trim() {
+            "Lady of Proper Etiquette" => Some(Self::LadyOfProperEtiquette),
+            "The Biggest, Baddest, Nastiest," => Some(Self::TheBiggestBaddestNastiest),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR planeswalker subtype token.
+    #[must_use]
+    pub fn from_planeswalker_token(token: &str) -> Option<Self> {
+        match token {
+            "Abian" => Some(Self::Abian),
+            "B.O.B." => Some(Self::Bob),
+            "Duck" => Some(Self::Duck),
+            "Luxior" => Some(Self::Luxior),
+            "You" => Some(Self::You),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR land subtype token.
+    #[must_use]
+    pub fn from_land_token(token: &str) -> Option<Self> {
+        match token {
+            "Cloud" => Some(Self::Cloud),
+            "Omenpath" => Some(Self::Omenpath),
+            "Ulamog's" | "Ulamog\u{2019}s" => Some(Self::Ulamogs),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR enchantment subtype token.
+    #[must_use]
+    pub fn from_enchantment_token(token: &str) -> Option<Self> {
+        match token {
+            "Quest" => Some(Self::Quest),
+            "Realm" => Some(Self::Realm),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR artifact subtype token.
+    #[must_use]
+    pub fn from_artifact_token(token: &str) -> Option<Self> {
+        match token {
+            "Key" => Some(Self::Key),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR spell subtype token.
+    #[must_use]
+    pub fn from_spell_token(token: &str) -> Option<Self> {
+        match token {
+            "Fire" => Some(Self::Fire),
+            _ => None,
+        }
+    }
+
+    /// Match a non-CR conspiracy subtype phrase.
+    #[must_use]
+    pub fn from_conspiracy_phrase(phrase: &str) -> Option<Self> {
+        match phrase.trim() {
+            "Secret Mission" => Some(Self::SecretMission),
+            _ => None,
+        }
+    }
+}
+
+/// Typed header replacing a host creature's ETB trigger when combined via Augment (Unstable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AugmentHeader {
+    /// Replaces the host's ETB trigger condition with these trigger specs, grouping, and optional
+    /// intervening-if condition.
+    Trigger {
+        specs: Vec<TriggerSpec>,
+        grouping: TriggerGrouping,
+        intervening_if: Option<Box<ResolutionCondition>>,
+    },
+    /// Replaces the host's ETB trigger with an activated ability bearing this cost.
+    Activated {
+        mana_cost: ManaCost,
+        source_cost: Box<crate::activated::SourceCost>,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
+}
+
+/// Typed augment definition for `augment` layout cards (Unstable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AugmentDef {
+    /// Mana cost of the `Augment <cost>` activated ability from hand.
+    pub cost: ManaCost,
+    /// Power/toughness delta applied to the host creature when combined.
+    pub power_delta: RulesInteger,
+    pub toughness_delta: RulesInteger,
+    /// Trigger or activation header that replaces the host's ETB trigger header.
+    pub header: AugmentHeader,
+    /// Whether this augment ability may be activated any time you could cast an instant.
+    pub instant_speed: bool,
 }
 
 // CR 205.3j. The same closed vocabulary is used for printed types and resolution choices.
@@ -12691,6 +12917,12 @@ pub struct Program {
     pub modal_back: Option<Box<Program>>,
     /// Flipped half of a Kamigawa flip card (CR 710).
     pub flip_back: Option<Box<Program>>,
+    /// Independent reverse face of a non-transforming dual-sided auxiliary/token cardboard printing
+    /// (e.g. `Vampire // Treasure`, `Undercity // The Initiative`). Not returned by `reverse_face()`
+    /// so transform effects cannot transform between unrelated printed token faces.
+    pub auxiliary_back: Option<Box<Program>>,
+    /// Typed Unstable Augment definition for `augment` layout cards.
+    pub augment: Option<Box<AugmentDef>>,
     /// Alternative prototyped characteristics (CR 702.160).
     pub prototype: Option<Box<Program>>,
     /// Independent alternative characteristics used when casting an Adventure.
@@ -12799,6 +13031,8 @@ pub struct Program {
     pub planeswalker_subtypes: BTreeSet<PlaneswalkerSubtype>,
     /// Copiable planar subtype family for Plane cards (CR 205.3n).
     pub planar_subtypes: BTreeSet<PlanarSubtype>,
+    /// Closed non-CR (Acorn / Un-set / playtest) subtypes, kept separate from CR 205.3 domains.
+    pub supplemental_subtypes: BTreeSet<SupplementalSubtype>,
     pub names: spellwake_contracts::names::ObjectNames,
     /// Printed copiable supertypes, independent of kind, subtype and name.
     pub supertypes: BTreeSet<Supertype>,
@@ -13051,6 +13285,7 @@ impl Program {
             enchantment_subtypes: BTreeSet::new(),
             planeswalker_subtypes: BTreeSet::new(),
             planar_subtypes: BTreeSet::new(),
+            supplemental_subtypes: BTreeSet::new(),
             splice: None,
             adventure: None,
             prepare_spell: None,
@@ -13060,6 +13295,8 @@ impl Program {
             transform_back: None,
             modal_back: None,
             flip_back: None,
+            auxiliary_back: None,
+            augment: None,
             prototype: None,
             printed_keywords: BTreeSet::new(),
             face_up_abilities: Vec::new(),
@@ -13697,11 +13934,14 @@ impl Program {
         if let Some(adventure) = &self.adventure {
             let is_adv = adventure.spell_subtypes.contains(&SpellSubtype::Adventure);
             let is_omen = adventure.spell_subtypes.contains(&SpellSubtype::Omen);
+            let is_vengeance = adventure.spell_subtypes.contains(&SpellSubtype::Vengeance);
+            let subtype_count = u8::from(is_adv) + u8::from(is_omen) + u8::from(is_vengeance);
             if self.spell_subtypes.contains(&SpellSubtype::Adventure)
                 || self.spell_subtypes.contains(&SpellSubtype::Omen)
+                || self.spell_subtypes.contains(&SpellSubtype::Vengeance)
                 || adventure.permanent().is_some()
                 || adventure.adventure.is_some()
-                || (is_adv == is_omen)
+                || subtype_count != 1
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -13777,6 +14017,40 @@ impl Program {
                 return Err(DefinitionError::InvalidInstruction);
             }
             back.validate(vocabulary)?;
+        }
+        if let Some(back) = &self.auxiliary_back {
+            if self.printed_mana_cost().is_some()
+                || back.printed_mana_cost().is_some()
+                || self.back_face().is_some()
+                || self.split.is_some()
+                || self.adventure.is_some()
+                || self.prototype.is_some()
+                || back.back_face().is_some()
+                || back.auxiliary_back.is_some()
+                || back.split.is_some()
+                || back.adventure.is_some()
+                || back.prototype.is_some()
+            {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            back.validate(vocabulary)?;
+        }
+        if let Some(aug) = &self.augment {
+            if !self.card_types.contains(&CardType::Creature)
+                || self.printed_mana_cost().is_some()
+                || !aug.cost.valid()
+            {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            match &aug.header {
+                AugmentHeader::Trigger { specs, .. } if specs.is_empty() => {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                AugmentHeader::Activated { mana_cost, .. } if !mana_cost.valid() => {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                _ => {}
+            }
         }
         if let Some(proto) = &self.prototype {
             if self.permanent().is_none()
