@@ -572,13 +572,7 @@ export function SeasonPage({
   const ranks = source.status === "ready" ? source.ranks : null;
   const rows = useMemo(() => {
     const raw = ranks?.rows ?? [];
-    return [...raw].sort((a, b) => {
-      const aUnplayed = isUnplayed(a) ? 1 : 0;
-      const bUnplayed = isUnplayed(b) ? 1 : 0;
-      if (aUnplayed !== bUnplayed) return aUnplayed - bUnplayed;
-      if (a.rating !== b.rating) return b.rating - a.rating;
-      return a.format.name.localeCompare(b.format.name);
-    });
+    return [...raw].sort((a, b) => a.format.name.localeCompare(b.format.name));
   }, [ranks?.rows]);
   const peak = useMemo(() => highestSeasonPayout(rows), [rows]);
 

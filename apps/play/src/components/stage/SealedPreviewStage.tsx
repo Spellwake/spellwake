@@ -35,6 +35,8 @@ export type SealedPreviewStageProps = {
   interactive?: boolean;
   /** Allow clicking the sealed preview to lift and zoom it to the center of the viewport. Defaults to `interactive`. */
   zoomable?: boolean;
+  /** Portal the zoom overlay to `document.body`. Pass `false` when already inside a top-layer `<dialog>`. Default true. */
+  zoomPortal?: boolean;
   /** Wrap inside the canonical InspectorArtStage chamber. Default true. */
   framed?: boolean;
 };
@@ -55,6 +57,7 @@ export function SealedPreviewStage({
   size = 276,
   interactive = true,
   zoomable,
+  zoomPortal = true,
   framed = true,
 }: SealedPreviewStageProps): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -172,6 +175,8 @@ export function SealedPreviewStage({
         isOpen={isZoomed && skin !== null}
         ariaLabel={title}
         origin={zoomOrigin}
+        portal={zoomPortal}
+        portalTarget={hostRef.current?.closest("dialog") ?? null}
         onClose={() => setIsZoomed(false)}
         onExitComplete={() => setIsLifted(false)}
       >

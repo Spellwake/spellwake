@@ -180,6 +180,8 @@ export function StandingsPage({
       if (isLimitedFormat(f.name)) limited.push(f);
       else constructed.push(f);
     }
+    constructed.sort((a, b) => a.name.localeCompare(b.name));
+    limited.sort((a, b) => a.name.localeCompare(b.name));
     return { constructedFormats: constructed, limitedFormats: limited };
   }, [formats]);
 

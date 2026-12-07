@@ -190,11 +190,11 @@ export const pathScroll = style({
 
 export const pathInner = style({
   position: "relative",
-  height: "268px",
+  height: "308px",
   minWidth: "100%",
   selectors: {
     [phone]: {
-      height: "234px",
+      height: "262px",
     },
   },
 });
@@ -563,6 +563,7 @@ export const startButton = style({
   fontFamily: t.font.face,
   fontSize: "13.5px",
   fontWeight: 600,
+  lineHeight: 1,
   fontVariantNumeric: "tabular-nums",
   cursor: "pointer",
   transition: "background-color 150ms ease, transform 150ms ease",

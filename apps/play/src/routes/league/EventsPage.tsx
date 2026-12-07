@@ -45,6 +45,11 @@ import {
 } from "../../league/event-calendar";
 import { SealedPreviewStage, stageStyles } from "../../components/stage";
 import { CardFace } from "../cards/CardFace";
+import {
+  CardZoomOverlay,
+  computeCardZoomOrigin,
+  type CardZoomOrigin,
+} from "../cards/CardZoomOverlay";
 import { BannerCursorTrail } from "../market/BannerCursorTrail";
 import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import {
@@ -287,6 +292,25 @@ function InlineCoin({ amount }: { amount: number }): ReactElement {
   );
 }
 
+function limitedOwnershipInfo(ev: DisplayEvent): {
+  tag: "Keeper" | "Phantom";
+  detail: string;
+} | null {
+  if (!isLimitedEvent(ev)) return null;
+  if (ev.requiredProductQty > 0) {
+    const isSealed =
+      ev.formatKey === "sealed" || ev.eventKind.includes("sealed");
+    return {
+      tag: "Keeper",
+      detail: isSealed ? "Keeper · Keep opened pool" : "Keeper · Keep drafted cards",
+    };
+  }
+  return {
+    tag: "Phantom",
+    detail: "Phantom · Cards not kept",
+  };
+}
+
 function EventEntryDisplay({
   event,
   compact = false,
@@ -297,6 +321,7 @@ function EventEntryDisplay({
   const hasPacks = Boolean(
     event.requiredProductKind && event.requiredProductQty > 0,
   );
+  const ownership = limitedOwnershipInfo(event);
   const setLabel = setDisplayName(event.setCode);
   const packPrefix = hasPacks
     ? compact
@@ -307,18 +332,17 @@ function EventEntryDisplay({
     : null;
 
   if (!packPrefix && event.entryCoins <= 0) {
-    return <span>Free entry</span>;
+    return <span>{ownership ? `${ownership.tag} · Free` : "Free entry"}</span>;
   }
   return (
     <>
+      {compact && ownership && <span>{ownership.tag} ·</span>}
       {packPrefix && <span>{packPrefix}</span>}
       {packPrefix && event.entryCoins > 0 && <span>+</span>}
       {event.entryCoins > 0 && <InlineCoin amount={event.entryCoins} />}
     </>
   );
 }
-
-const DEFAULT_SUPPLY_PACK_COINS = 400;
 
 function eventExpiresIso(ev: DisplayEvent): string {
   if (ev.lobbyExpiresAt) return ev.lobbyExpiresAt;
@@ -774,6 +798,17 @@ function EventShowcaseChamber({
 }): ReactElement {
   const code = effectiveSetCode(event);
   const limited = isLimitedEvent(event);
+  const cardHostRef = useRef<HTMLDivElement>(null);
+  const [cardZoomed, setCardZoomed] = useState(false);
+  const [cardLifted, setCardLifted] = useState(false);
+  const [cardZoomOrigin, setCardZoomOrigin] = useState<CardZoomOrigin | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setCardZoomed(false);
+    setCardLifted(false);
+  }, [event.id, media.faceUrl]);
 
   if (limited) {
     const packSetCode = code === "CHAOS" ? "FDN" : code;
@@ -794,13 +829,46 @@ function EventShowcaseChamber({
     );
   }
 
+  const cardDisplayName = media.cardName ?? formatDisplayName(event.formatKey);
+  const canZoomCard = Boolean(media.faceUrl);
+  const openCardZoom = (): void => {
+    if (!canZoomCard || !cardHostRef.current) return;
+    setCardZoomOrigin(
+      computeCardZoomOrigin(cardHostRef.current.getBoundingClientRect()),
+    );
+    setCardLifted(true);
+    setCardZoomed(true);
+  };
+
   return (
     <div className={s.modalShowcase}>
-      <div className={s.modalCardFrame}>
+      <div
+        ref={cardHostRef}
+        className={s.modalCardFrame}
+        role={canZoomCard ? "button" : undefined}
+        tabIndex={canZoomCard ? 0 : undefined}
+        aria-label={canZoomCard ? `Inspect ${cardDisplayName}` : undefined}
+        onClick={canZoomCard ? openCardZoom : undefined}
+        onKeyDown={
+          canZoomCard
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openCardZoom();
+                }
+              }
+            : undefined
+        }
+        style={{
+          cursor: canZoomCard ? "zoom-in" : undefined,
+          opacity: cardLifted ? 0 : 1,
+          pointerEvents: cardLifted ? "none" : undefined,
+        }}
+      >
         {media.faceUrl ? (
           <CardFace
             url={media.faceUrl}
-            name={media.cardName ?? formatDisplayName(event.formatKey)}
+            name={cardDisplayName}
             interactiveFoil
             hideFinishTag
             loading="eager"
@@ -815,6 +883,17 @@ function EventShowcaseChamber({
           />
         )}
       </div>
+      <CardZoomOverlay
+        card={
+          cardZoomed && media.faceUrl
+            ? { url: media.faceUrl, name: cardDisplayName }
+            : null
+        }
+        origin={cardZoomOrigin}
+        portalTarget={cardHostRef.current?.closest("dialog") ?? null}
+        onClose={() => setCardZoomed(false)}
+        onExitComplete={() => setCardLifted(false)}
+      />
     </div>
   );
 }
@@ -1231,6 +1310,78 @@ export function EventsPage(): ReactElement {
   }, [serverEvents]);
 
   const ownedMatchingPacks = selectedEvent?.myOwnedPacks ?? 0;
+
+  const selectedLimited = Boolean(selectedEvent && isLimitedEvent(selectedEvent));
+  const selectedRequiredPacks = selectedEvent?.requiredProductQty ?? 0;
+  const selectedMaxOwnedPacks = Math.min(selectedRequiredPacks, ownedMatchingPacks);
+  const selectedClampedOwned = Math.min(ownedPacksUsed, selectedMaxOwnedPacks);
+  const selectedSupplyPacksNeeded =
+    selectedLimited && selectedRequiredPacks > 0
+      ? Math.max(0, selectedRequiredPacks - selectedClampedOwned)
+      : 0;
+  const selectedSetCodeForQuote = selectedEvent
+    ? effectiveSetCode(selectedEvent)
+    : null;
+  const selectedPhaseForQuote = selectedEvent
+    ? eventPhase(selectedEvent, nowMs)
+    : null;
+
+  const liveSupplyPackQuoteQuery = useQuery({
+    queryKey: [
+      "event-live-supply-quote",
+      owner?.accountId ?? "anon",
+      selectedSetCodeForQuote ?? "none",
+      selectedEvent?.requiredProductKind ?? "none",
+      selectedSupplyPacksNeeded,
+    ],
+    enabled: Boolean(
+      owner &&
+        services &&
+        !isDemo &&
+        selectedEvent &&
+        selectedPhaseForQuote === "open" &&
+        selectedSupplyPacksNeeded > 0 &&
+        selectedSetCodeForQuote &&
+        selectedSetCodeForQuote !== "CHAOS",
+    ),
+    staleTime: 15_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !selectedSetCodeForQuote) return null;
+      const token = await ownerBearer(services, owner);
+      const shopRes = await services.api.supplyShop(
+        token,
+        selectedSetCodeForQuote,
+        signal,
+      );
+      if (shopRes.status !== "success") return null;
+      const pool = shopRes.data.pools[0];
+      if (!pool) return null;
+      const wantedKind = selectedEvent?.requiredProductKind ?? "";
+      const product =
+        pool.products.find(
+          (p) =>
+            p.packEquivalentUnits === 1 &&
+            wantedKind.length > 0 &&
+            (p.productLine.toLowerCase().includes(wantedKind.replace("_", " ")) ||
+              p.skuKey.toLowerCase().includes(wantedKind)),
+        ) ??
+        pool.products.find((p) => p.packEquivalentUnits === 1) ??
+        pool.products[0];
+      if (!product) return null;
+      const quoteRes = await services.api.supplyShopQuote(
+        token,
+        pool.poolId,
+        product.id,
+        selectedSupplyPacksNeeded,
+        signal,
+      );
+      if (quoteRes.status !== "success" || !quoteRes.data.quote.total) {
+        return null;
+      }
+      const parsed = Number(quoteRes.data.quote.total);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    },
+  });
 
   const eligibleDecks = useMemo(() => {
     if (!selectedEvent || isLimitedEvent(selectedEvent)) return [];
@@ -1694,11 +1845,20 @@ export function EventsPage(): ReactElement {
             selectedEvent.eventKind.includes("sealed");
           const requiredPacks = selectedEvent.requiredProductQty;
           const hasPackEntry = limited && requiredPacks > 0;
+          const ownership = limitedOwnershipInfo(selectedEvent);
           const maxOwnedPacks = Math.min(requiredPacks, ownedMatchingPacks);
           const clampedOwned = Math.min(ownedPacksUsed, maxOwnedPacks);
           const supplyPacksNeeded = Math.max(0, requiredPacks - clampedOwned);
-          const supplyPacksCoins = supplyPacksNeeded * DEFAULT_SUPPLY_PACK_COINS;
-          const totalCoinsDue = selectedEvent.entryCoins + supplyPacksCoins;
+          const liveSupplyPackCoins =
+            selectedPhase === "open" && supplyPacksNeeded > 0
+              ? (liveSupplyPackQuoteQuery.data ?? null)
+              : null;
+          const exactCoinsDue =
+            !hasPackEntry || supplyPacksNeeded === 0
+              ? selectedEvent.entryCoins
+              : liveSupplyPackCoins !== null
+                ? selectedEvent.entryCoins + liveSupplyPackCoins
+                : null;
           const resolvedSetCode = effectiveSetCode(selectedEvent);
           const setName =
             selectedEvent.setName ??
@@ -1790,15 +1950,42 @@ export function EventsPage(): ReactElement {
                     </dd>
                   </div>
                 )}
+                {limited && ownership && (
+                  <div className={s.summaryRow}>
+                    <dt>Cards</dt>
+                    <dd className={s.summaryVal}>
+                      <span>{ownership.detail}</span>
+                    </dd>
+                  </div>
+                )}
                 <div className={s.summaryRow}>
                   <dt>Entry</dt>
                   <dd className={s.summaryVal}>
                     {hasPackEntry && supplyPacksNeeded > 0 ? (
+                      exactCoinsDue !== null ? (
+                        <>
+                          <InlineCoin amount={exactCoinsDue} />
+                          <span>
+                            ({selectedEvent.entryCoins.toLocaleString()} +{" "}
+                            {supplyPacksNeeded}× live Supply)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <InlineCoin amount={selectedEvent.entryCoins} />
+                          <span>
+                            + {supplyPacksNeeded}× packs{" "}
+                            {selectedPhase === "open" &&
+                            liveSupplyPackQuoteQuery.isPending
+                              ? "(quoting Supply…)"
+                              : "(live Supply at join)"}
+                          </span>
+                        </>
+                      )
+                    ) : hasPackEntry && clampedOwned > 0 ? (
                       <>
-                        <InlineCoin amount={totalCoinsDue} />
-                        <span>
-                          ({selectedEvent.entryCoins.toLocaleString()} + {supplyPacksNeeded}× packs)
-                        </span>
+                        <InlineCoin amount={selectedEvent.entryCoins} />
+                        <span>+ {clampedOwned}× owned packs</span>
                       </>
                     ) : (
                       <InlineCoin amount={selectedEvent.entryCoins} />
@@ -1987,10 +2174,10 @@ export function EventsPage(): ReactElement {
                   >
                     {isModalBusy ? (
                       "Joining…"
-                    ) : (
+                    ) : exactCoinsDue !== null ? (
                       <>
                         <span>
-                          Join for {totalCoinsDue.toLocaleString()}
+                          Join for {exactCoinsDue.toLocaleString()}
                         </span>
                         <img
                           src={COIN}
@@ -1998,6 +2185,11 @@ export function EventsPage(): ReactElement {
                           className={s.inlineCoinImg}
                         />
                       </>
+                    ) : (
+                      <span>
+                        Join ({selectedEvent.entryCoins.toLocaleString()} +{" "}
+                        {supplyPacksNeeded}× packs)
+                      </span>
                     )}
                   </button>
                 ) : selectedPhase === "full" ? (

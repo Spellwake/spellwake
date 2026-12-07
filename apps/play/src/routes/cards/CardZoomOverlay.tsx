@@ -1,4 +1,4 @@
-import { useEffect, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type {
@@ -92,6 +92,7 @@ export function StageZoomOverlay({
   onExitComplete,
   onStep,
   portal = true,
+  portalTarget,
   children,
 }: {
   isOpen: boolean;
@@ -102,6 +103,8 @@ export function StageZoomOverlay({
   /** Optional Left/Right arrow navigation while zoomed (used by PackOpening). */
   onStep?: (delta: -1 | 1) => void;
   portal?: boolean;
+  /** Optional custom portal container (e.g. an enclosing top-layer `<dialog>`). Defaults to `document.body`. */
+  portalTarget?: Element | null | undefined;
   children: ReactNode;
 }): ReactElement | null {
   const reduce = useReducedMotion() ?? false;
@@ -133,8 +136,43 @@ export function StageZoomOverlay({
     };
   }, [isOpen, onClose, onStep]);
 
+  const topLayerRef = useRef<HTMLDialogElement>(null);
+  const [topLayerActive, setTopLayerActive] = useState(false);
+  const useTopLayer = portal && Boolean(portalTarget);
+
+  useEffect(() => {
+    if (!useTopLayer) return;
+    if (isOpen) {
+      setTopLayerActive(true);
+    }
+  }, [useTopLayer, isOpen]);
+
+  useEffect(() => {
+    if (!useTopLayer || !topLayerActive) return;
+    const dialog = topLayerRef.current;
+    if (!dialog) return;
+    if (!dialog.open && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+      }
+    };
+  }, [useTopLayer, topLayerActive]);
+
+  const handleExitComplete = (): void => {
+    if (useTopLayer) {
+      if (topLayerRef.current?.open) {
+        topLayerRef.current.close();
+      }
+      setTopLayerActive(false);
+    }
+    onExitComplete?.();
+  };
+
   const content = (
-    <AnimatePresence {...(onExitComplete ? { onExitComplete } : {})}>
+    <AnimatePresence onExitComplete={handleExitComplete}>
       {isOpen && (
         <motion.div
           className={s.overlay}
@@ -191,6 +229,35 @@ export function StageZoomOverlay({
   );
 
   if (portal && typeof document !== "undefined") {
+    if (useTopLayer) {
+      if (!topLayerActive && !isOpen) return null;
+      return createPortal(
+        <dialog
+          ref={topLayerRef}
+          aria-label={ariaLabel}
+          onCancel={(event) => {
+            event.preventDefault();
+            onClose();
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            width: "100vw",
+            height: "100vh",
+            maxWidth: "100vw",
+            maxHeight: "100vh",
+            margin: 0,
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            overflow: "visible",
+          }}
+        >
+          {content}
+        </dialog>,
+        document.body,
+      );
+    }
     return createPortal(content, document.body);
   }
   return content;
@@ -206,6 +273,7 @@ export function CardZoomOverlay({
   onExitComplete,
   onStep,
   portal = true,
+  portalTarget,
 }: {
   card: CardZoomCard | null;
   origin: CardZoomOrigin | null;
@@ -214,6 +282,7 @@ export function CardZoomOverlay({
   /** Optional Left/Right arrow navigation while zoomed (used by PackOpening). */
   onStep?: (delta: -1 | 1) => void;
   portal?: boolean;
+  portalTarget?: Element | null | undefined;
 }): ReactElement | null {
   return (
     <StageZoomOverlay
@@ -224,6 +293,7 @@ export function CardZoomOverlay({
       {...(onExitComplete ? { onExitComplete } : {})}
       {...(onStep ? { onStep } : {})}
       portal={portal}
+      portalTarget={portalTarget}
     >
       {card && (
         <div
